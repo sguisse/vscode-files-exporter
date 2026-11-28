@@ -155,10 +155,10 @@ async function handleHeadlessExportSelectedPaths(
         title: "Exporting selected paths...",
         cancellable: false
     }, async () => {
-        const workspacePath = configService.getWorkspaceRootPath();
+        configService.ensureTargetFolderInGitignore();
         const extensionConfig = configService.getConfiguration();
         const script = configService.getPythonScriptPath(context.extensionPath);
-        const destDir = path.join(workspacePath, ".exported-files");
+        const destDir = configService.getDefaultExportDirPath();
         const format = extensionConfig.get<string>('defaultFormat') || 'yaml';
         const maxFile = extensionConfig.get<number>('maxFileSizeKb') ?? 50;
         const maxChunk = 0;

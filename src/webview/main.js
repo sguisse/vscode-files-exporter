@@ -4,6 +4,7 @@ import { FilesTab } from './components/files-tab.js';
 import { TreeViewTab } from './components/tree-view-tab.js';
 import { TerminalTab } from './components/terminal-tab.js';
 import { HelpTab } from './components/help-tab.js';
+import { ImportTab } from './components/import-tab.js';
 import { SplitPane } from './js/components/split-pane.js';
 
 const tabs = {
@@ -11,7 +12,8 @@ const tabs = {
     filesTab: new FilesTab(),
     treeViewTab: new TreeViewTab(),
     terminalTab: new TerminalTab(),
-    helpTab: new HelpTab()
+    helpTab: new HelpTab(),
+    importTab: new ImportTab()
 };
 
 window.addEventListener('message', (event) => {

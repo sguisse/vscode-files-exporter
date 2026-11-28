@@ -8,6 +8,8 @@ import { registerCommands } from './commands/extension-commands';
 
 export function activate(context: vscode.ExtensionContext) {
     const configService = new ConfigService();
+    configService.ensureTargetFolderInGitignore();
+
     const historyService = new HistoryService(configService.getHistoryFilePath());
     const processRunner = new ProcessRunnerService();
 

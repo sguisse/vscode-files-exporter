@@ -1,10 +1,12 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { execSync } from 'child_process';
 
 export class ConfigService {
     private static readonly PREFIX = 'filesExporter';
+    private static readonly DEFAULT_TARGET_FOLDER = '.exported-files';
 
     public getConfiguration() {
         return vscode.workspace.getConfiguration(ConfigService.PREFIX);
@@ -16,6 +18,64 @@ export class ConfigService {
 
     public shouldPinBrowserTab(): boolean {
         return this.getConfiguration().get<boolean>('pinBrowserTab') ?? true;
+    }
+
+    public getTargetWorkspaceFolderName(): string {
+        const rawName = (this.getConfiguration().get<string>('targetWorkspaceFolderName') || '').trim();
+        const normalized = rawName.replace(/^[\\/]+|[\\/]+$/g, '');
+        return normalized || ConfigService.DEFAULT_TARGET_FOLDER;
+    }
+
+    public getDefaultExportDirPath(): string {
+        return path.join(this.getWorkspaceRootPath(), this.getTargetWorkspaceFolderName());
+    }
+
+    public isGitignoreAutoUpdateDisabled(): boolean {
+        return this.getConfiguration().get<boolean>('disableGitignoreAutoUpdate') ?? false;
+    }
+
+    public ensureTargetFolderInGitignore(): void {
+        if (this.isGitignoreAutoUpdateDisabled()) {
+            return;
+        }
+
+        if (!vscode.workspace.workspaceFolders || vscode.workspace.workspaceFolders.length === 0) {
+            return;
+        }
+
+        const workspaceRoot = vscode.workspace.workspaceFolders[0].uri.fsPath;
+        const gitignorePath = path.join(workspaceRoot, '.gitignore');
+
+        if (!fs.existsSync(gitignorePath)) {
+            return;
+        }
+
+        const targetFolderName = this.getTargetWorkspaceFolderName();
+        try {
+            const content = fs.readFileSync(gitignorePath, 'utf8');
+            const lines = content.split(/\r?\n/);
+
+            const alreadyIgnored = lines.some((rawLine) => {
+                const trimmed = rawLine.trim();
+                if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) {
+                    return false;
+                }
+                const normalizedEntry = trimmed
+                    .replace(/^\.\//, '')
+                    .replace(/^\/+/, '')
+                    .replace(/\/+\*{0,2}$/, '')
+                    .replace(/\/+$/, '');
+                return normalizedEntry === targetFolderName;
+            });
+
+            if (!alreadyIgnored) {
+                const needsLeadingNewline = content.length > 0 && !content.endsWith('\n');
+                const entryToAppend = `${needsLeadingNewline ? '\n' : ''}${targetFolderName}/\n`;
+                fs.appendFileSync(gitignorePath, entryToAppend, 'utf8');
+            }
+        } catch (err) {
+            console.error(`Failed to verify or update .gitignore at ${gitignorePath}:`, err);
+        }
     }
 
     public getPythonScriptPath(extensionPath: string): string {

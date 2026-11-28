@@ -1,6 +1,17 @@
 export class FilesTab {
-    // ✨ Appended totalSourceFiles as an optional input argument parameter
-    render(files, destDir, onFileClick, onFinderClick, isSplitActive, totalSourceFiles = 0) {
+    buildIconHtml(iconSpec, fallback = '📄') {
+        const raw = (iconSpec || '').trim();
+        if (!raw) return fallback;
+        if (/^https?:\/\//i.test(raw) || raw.startsWith('data:image/')) {
+            const safeUrl = raw.replace(/"/g, '&quot;');
+            return `<img src="${safeUrl}" alt="report icon" style="width: 14px; height: 14px; object-fit: contain; vertical-align: middle;" />`;
+        }
+        const safeText = raw.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `<span>${safeText}</span>`;
+    }
+
+    // ✨ Appended totalSourceFiles and reportIcon as optional input parameters
+    render(files, destDir, onFileClick, onFinderClick, isSplitActive, totalSourceFiles = 0, reportIcon = '') {
         const lists = {
             'exports': document.getElementById('exportedFilesList'),
             'logs': document.getElementById('logsList'),
@@ -67,13 +78,15 @@ export class FilesTab {
                     ? colorPalette[currentPaletteIndex]
                     : 'var(--vscode-textLink-foreground)';
 
+                const itemIcon = key === 'reports' ? this.buildIconHtml(reportIcon, '📄') : '📄';
+
                 return `
                     <div style="padding: 2px 6px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--vscode-panel-border);" class="file-item-row">
                         <div style="cursor: pointer; display: flex; align-items: center; gap: 6px; flex-grow: 1; padding: 4px 0;"
                              class="file-link-item"
                              data-path="${escapedPath}"
                              title="${fullPath}">
-                            📄 <span style="color: ${displayTextColor}; font-size: 12px; font-family: var(--vscode-editor-font-family); font-weight: 500;">${fileName}</span>
+                            ${itemIcon} <span style="color: ${displayTextColor}; font-size: 12px; font-family: var(--vscode-editor-font-family); font-weight: 500;">${fileName}</span>
                         </div>
                         <vscode-button appearance="icon" class="btn-reveal-finder tooltip-right" data-path="${escapedPath}" data-tooltip="Reveal this file in OS Explorer" style="height: 22px; width: 22px; flex-shrink: 0;">📂</vscode-button>
                     </div>

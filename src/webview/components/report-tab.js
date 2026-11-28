@@ -1,6 +1,6 @@
 import { PricingService } from '../js/services/pricing-service.js';
 import { bridge } from '../js/core/vscode.bridge.js';
-import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js'; // ✨ Add this import
+import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js';
 
 export class ReportTab {
     constructor() {
@@ -14,11 +14,13 @@ export class ReportTab {
         this.lastClickedRow = null;
     }
 
-        render(data, onFileClick) {
+    render(data, onFileClick) {
         this.currentData = data;
         try { this.renderTable(data); } catch(e) { console.error(e); }
-        try { this.renderChart(data);
-        this.renderCostEstimation(data); } catch(e) { console.error(e); }
+        try {
+            this.renderChart(data);
+            this.renderCostEstimation(data);
+        } catch(e) { console.error(e); }
 
         if (data.generated_files && typeof this.renderFiles === 'function') {
             this.renderFiles(data.generated_files, onFileClick);
@@ -130,12 +132,12 @@ export class ReportTab {
             const rejText = r > 0 ? `${r} (<a href="#" class="rej-size-link tooltip-bottom" data-size="${m.size_rejected.min}" data-tooltip="Click to set Max File to ${m.size_rejected.min}" style="color: inherit; text-decoration: underline;">${m.size_rejected.min}</a> / <a href="#" class="rej-size-link tooltip-bottom" data-size="${m.size_rejected.max}" data-tooltip="Click to set Max File to ${m.size_rejected.max}" style="color: inherit; text-decoration: underline;">${m.size_rejected.max}</a>)` : '-';
             const excText = x > 0 ? x : '-';
 
-            row.innerHTML = `<td style="padding: 1px 5px; border: 1px solid var(--vscode-panel-border); font-size: 12px; font-weight: 500;">
+            row.innerHTML = `<td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">
                                 <a href="#" class="ext-action-link" data-ext="${ext}" data-tooltip="Simple click add extension to &lt;strong&gt;&amp;quot;Include Exts&amp;quot;&lt;/strong&gt;&lt;br\/&gt; Press Cmd/Ctrl + click add extension to &lt;strong&gt;&amp;quot;Exclude Exts&amp;quot;&lt;/strong&gt;" style="color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer;">${ext === 'no_ext' ? 'No Extension' : ext}</a>
                              </td>
-                             <td style="padding: 1px 5px; border: 1px solid var(--vscode-panel-border); font-size: 12px;">${e > 0 ? e : '-'}</td>
-                             <td style="padding: 1px 5px; border: 1px solid var(--vscode-panel-border); font-size: 12px; ${r > 0 && !rowStyle ? 'color: #ffc107;' : ''}">${rejText}</td>
-                             <td style="padding: 1px 5px; border: 1px solid var(--vscode-panel-border); font-size: 12px; ${x > 0 && !rowStyle ? 'color: #f44336;' : ''}">${excText}</td>`;
+                             <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${e > 0 ? e : '-'}</td>
+                             <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${r > 0 && !rowStyle ? 'color: #ffc107;' : ''}">${rejText}</td>
+                             <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${x > 0 && !rowStyle ? 'color: #f44336;' : ''}">${excText}</td>`;
 
             row.querySelector('.ext-action-link')?.addEventListener('click', (event) => {
                 event.preventDefault();
@@ -172,11 +174,11 @@ export class ReportTab {
 
         const s = data.summary;
         if (tfoot && s) {
-            tfoot.innerHTML = `<tr style="background: #f0f0f0; font-weight: bold; color: #333;">
-                <td style="padding: 8px; border: 1px solid var(--vscode-panel-border);">Total</td>
-                <td style="padding: 8px; border: 1px solid var(--vscode-panel-border);">${s.total_exported || '-'}</td>
-                <td style="padding: 8px; border: 1px solid var(--vscode-panel-border); color: #ffc107;">${s.total_size_rejected || '-'}</td>
-                <td style="padding: 8px; border: 1px solid var(--vscode-panel-border); color: #f44336;">${s.total_regex_excluded || '-'}</td>
+            tfoot.innerHTML = `<tr style="background: #f0f0f0; font-weight: bold; color: #333; font-family: inherit; font-size: inherit;">
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Total</td>
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">${s.total_exported || '-'}</td>
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #ffc107;">${s.total_size_rejected || '-'}</td>
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #f44336;">${s.total_regex_excluded || '-'}</td>
             </tr>`;
         }
     }
@@ -210,18 +212,15 @@ export class ReportTab {
             const conflictSource = existsInInc ? 'Include Exts' : 'Exclude Exts';
             const conflictElement = existsInInc ? incElement : excElement;
 
-            // ✨ Use the externalized component
             PopupExtensionConflict.show(
                 [label],
                 conflictSource,
                 targetFieldName,
                 () => {
-                    // On Move: Remove from the old list, add to the new list
                     this.executeRemove(conflictElement, generatedPattern);
                     this.executeAppend(targetElement, generatedPattern);
                 },
                 () => {
-                    // On Add Anyway
                     this.executeAppend(targetElement, generatedPattern);
                 }
             );
@@ -230,7 +229,6 @@ export class ReportTab {
         }
     }
 
-    // ✨ Add this helper to remove a pattern when "Move" is clicked
     executeRemove(element, pattern) {
         if (!element) return;
         const currentVal = element.value;
@@ -276,14 +274,11 @@ export class ReportTab {
         }
     }
 
-        renderCostEstimation(data) {
+    renderCostEstimation(data) {
         const costSection = document.getElementById('costEstimationSection');
         const costTitle = document.getElementById('costEstimationTitle');
         const thCostTokens = document.getElementById('th-cost-tokens');
         const tbody = document.getElementById('pricingTableBody');
-        const header = document.getElementById('costEstimationHeader');
-
-
 
         if (!data || !data.metrics_per_extension) {
             if (costSection) costSection.style.display = 'none';
@@ -308,9 +303,9 @@ export class ReportTab {
             pricingData.llms.forEach(item => {
                 const row = document.createElement('tr');
                 row.innerHTML = `
-                    <td style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border); font-size: 12px;">${item.label}</td>
-                    <td style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border); font-size: 12px;">${item.model}</td>
-                    <td style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border); font-size: 12px; font-weight: bold; color: #4caf50;">$${item.price.toFixed(4)}</td>
+                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${item.label}</td>
+                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${item.model}</td>
+                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; color: #4caf50;">$${item.price.toFixed(4)}</td>
                 `;
                 tbody.appendChild(row);
             });

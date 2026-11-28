@@ -12,6 +12,7 @@ export const state = {
     currentRepo: '',
     osHome: '',
     predefinedInclusions: [],
+    overrideMatch: { exists: false, folderName: null, configMd5: '' },
     updatePaths(paths) { this.selectedPaths = paths || []; },
     updateHistory(history, selectedId) {
         this.historyList = history || [];

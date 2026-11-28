@@ -10,7 +10,7 @@
     },
     "repository": {
         "type": "git",
-        "url": "https://github.com/sguisse/vscode-files-exporter.git"
+        "url": "[https://github.com/sguisse/vscode-files-exporter.git](https://github.com/sguisse/vscode-files-exporter.git)"
     },
     "keywords": [
         "file",
@@ -93,6 +93,16 @@
                     "type": "string",
                     "default": "~/files-exporter/.files-exporter-history.yaml",
                     "description": "Absolute path to the history log file."
+                },
+                "filesExporter.targetWorkspaceFolderName": {
+                    "type": "string",
+                    "default": ".exported-files",
+                    "description": "Target workspace folder name used to store exported files."
+                },
+                "filesExporter.disableGitignoreAutoUpdate": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Disable automatic update of the workspace .gitignore file to include the target workspace folder name."
                 },
                 "filesExporter.maxFileSizeKb": {
                     "type": "number",
@@ -222,7 +232,7 @@
                     "default": [
                         {
                             "icon": "assets/brands/gemini.svg",
-                            "url": "https://gemini.google.com/",
+                            "url": "[https://gemini.google.com/](https://gemini.google.com/)",
                             "tooltip": "Open Gemini",
                             "height": "45px",
                             "width": "45px",
@@ -230,7 +240,7 @@
                         },
                         {
                             "icon": "assets/brands/notebookLM.svg",
-                            "url": "https://notebooklm.google.com/",
+                            "url": "[https://notebooklm.google.com/](https://notebooklm.google.com/)",
                             "tooltip": "Open NotebookLM",
                             "height": "45px",
                             "width": "45px",
@@ -659,15 +669,19 @@
         }
     },
     "scripts": {
-        "compile": "webpack",
-        "watch": "webpack --watch",
-        "package": "webpack --mode production",
+        "copy-webview-assets": "node -e \"const fs=require('fs'),p=require('path');const cp=(s,d)=>{if(!fs.existsSync(s))throw new Error('Missing asset: '+s);fs.mkdirSync(p.dirname(d),{recursive:true});fs.copyFileSync(s,d);};cp('node_modules/@vscode/webview-ui-toolkit/dist/toolkit.min.js','src/webview/vendor/toolkit/toolkit.min.js');cp('node_modules/@vscode/codicons/dist/codicon.css','src/webview/vendor/codicons/codicon.css');cp('node_modules/@vscode/codicons/dist/codicon.ttf','src/webview/vendor/codicons/codicon.ttf');cp('node_modules/chart.js/dist/chart.umd.min.js','src/webview/vendor/chartjs/chart.umd.min.js');\"",
+        "compile": "npm run copy-webview-assets && webpack",
+        "watch": "npm run copy-webview-assets && webpack --watch",
+        "package": "npm run copy-webview-assets && webpack --mode production",
         "vscode:prepublish": "npm run package"
     },
     "devDependencies": {
         "@types/mocha": "^10.0.10",
         "@types/node": "^18.19.0",
         "@types/vscode": "^1.80.0",
+        "@vscode/codicons": "^0.0.36",
+        "@vscode/webview-ui-toolkit": "^1.4.0",
+        "chart.js": "^4.4.7",
         "ts-loader": "^9.4.3",
         "typescript": "^5.1.3",
         "webpack": "^5.88.0",

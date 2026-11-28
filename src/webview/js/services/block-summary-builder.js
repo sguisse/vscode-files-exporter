@@ -90,16 +90,23 @@ export const BlockSummaryBuilder = {
             }
             case 'block-options': {
                 const chunk = document.getElementById('maxChunk')?.value || null;
-
-                return collectAndFormatValues({
+                const summaryMap = {
                     Format: (document.getElementById('format')?.value || 'yaml').toUpperCase(),
                     Chunk: chunk ? `${chunk}KB` : 'Not configured',
                     Split: document.getElementById('splitChunkByFileExtension')?.checked,
                     Copy2Clip: document.getElementById('copyGeneratedFilesToClipboard')?.checked,
                     Tree: document.getElementById('generateTreeView')?.checked,
                     Logs: document.getElementById('generateLogConsole')?.checked,
-                    LogsFile: document.getElementById('generateLogFile')?.checked,
-                });
+                    LogsFile: document.getElementById('generateLogFile')?.checked
+                };
+
+                if (document.getElementById('useGitignore')?.checked) summaryMap.Gitignore = true;
+                if (document.getElementById('minify')?.checked) summaryMap.Minify = true;
+                if (document.getElementById('lineNumbers')?.checked) summaryMap.LineNums = true;
+                if (document.getElementById('asciiTree')?.checked) summaryMap.AsciiTree = true;
+                if (document.getElementById('stdoutMode')?.checked) summaryMap.Stdout = true;
+
+                return collectAndFormatValues(summaryMap);
             }
             case 'costEstimationSection': {
                 const rows = Array.from(document.querySelectorAll('#pricingTableBody tr'));
@@ -113,7 +120,7 @@ export const BlockSummaryBuilder = {
                 });
                 return collectAndFormatValues(metrics);
             }
-                        case 'reportTableSection': {
+            case 'reportTableSection': {
                 const rows = Array.from(document.querySelectorAll('#reportTableBody tr'));
                 let treeStr = '';
                 const nodes = Array.from(document.querySelectorAll('#view-tree-content .tree-item, #view-tree-content .tree-folder')).length;
@@ -140,7 +147,6 @@ export const BlockSummaryBuilder = {
                 const rCount = Array.from(document.querySelectorAll('#reportsList div')).length;
                 return collectAndFormatValues({ Reports: `${rCount} items` });
             }
-            
             case 'section-terminal-cmd': {
                 const len = (document.getElementById('terminal-cmd')?.value || '').length;
                 return collectAndFormatValues({ CmdSize: `${len} chars` });

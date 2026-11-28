@@ -15,7 +15,7 @@ export class HistoryCommandHandler {
         if (message.id) {
             const repoDup = this.configService.getRepoName();
             const dup = await this.historyService.duplicateEntry(message.id, repoDup);
-            this.panel.webview.postMessage({ command: 'updateHistory', history: dup.history, selectedId: dup.newId });
+            this.panel.webview.postMessage({ command: 'updateHistory', history: dup.history, selectedId: dup.newId, enterRenameMode: true });
         }
     }
 
@@ -30,18 +30,15 @@ export class HistoryCommandHandler {
             repoNew,
             message.customName
         );
-        this.panel.webview.postMessage({ command: 'updateHistory', history: fresh.history, selectedId: fresh.newId });
+        this.panel.webview.postMessage({ command: 'updateHistory', history: fresh.history, selectedId: fresh.newId, enterRenameMode: true });
     }
 
-    private defaultConfig: ExportConfig | null = null;
-
     private getDefaultSettings(): ExportConfig {
-        if (this.defaultConfig) return this.defaultConfig;
         const workspacePath = this.configService.getWorkspaceRootPath();
         const extensionConfig = this.configService.getConfiguration();
-        this.defaultConfig = {
+        return {
             src: workspacePath,
-            dest: path.join(workspacePath, ".exported-files"),
+            dest: this.configService.getDefaultExportDirPath(),
             base_filename: '',
             format: extensionConfig.get<string>('defaultFormat') || 'yaml',
             max_file: (extensionConfig.get<number>('maxFileSizeKb') ?? 50).toString(),
@@ -54,8 +51,14 @@ export class HistoryCommandHandler {
             inc_paths: extensionConfig.get<string>('includePathsRegex') || '.*',
             exc_paths: extensionConfig.get<string>('excludePathsRegex') || '',
             inc_ext: extensionConfig.get<string>('includeExtensionsRegex') || '',
-            exc_ext: extensionConfig.get<string>('excludeExtensionsRegex') || ''
+            exc_ext: extensionConfig.get<string>('excludeExtensionsRegex') || '',
+            useGitignore: false,
+            minify: false,
+            lineNumbers: false,
+            asciiTree: false,
+            headerText: '',
+            instructionFile: '',
+            stdoutMode: false
         };
-        return this.defaultConfig;
     }
 }

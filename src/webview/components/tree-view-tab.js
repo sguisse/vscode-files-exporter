@@ -1,5 +1,5 @@
 import { bridge } from '../js/core/vscode.bridge.js';
-import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js'; // ✨ Add this import
+import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js';
 
 export class TreeViewTab {
     constructor() {
@@ -65,19 +65,19 @@ export class TreeViewTab {
     renderTreeHTML(node, isRoot = false) {
         if (node.type === 'file') {
             const fullName = node.extension && node.extension !== 'no_ext' ? `${node.name}.${node.extension}` : node.name;
+            const escapedPath = node.absolute_path.replace(/\\/g, '\\\\');
 
-            // ✨ Dynamic tooltip for files
             const excludeFileTooltip = this.viewMode === 'extension'
                 ? `Exclude this file : ${fullName}`
                 : `Exclude file path`;
 
             return `<div class="tree-item file-item" data-name="${fullName.toLowerCase()}">
-                        <input type="checkbox" class="tree-cb file-cb" data-path="${node.absolute_path.replace(/\\/g, '\\\\')}">
+                        <input type="checkbox" class="tree-cb file-cb" data-path="${escapedPath}">
+                        <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFileTooltip}" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>
                         <span class="tree-icon">📄</span>
-                        <span class="tree-name file-name" style="color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline;" data-path="${node.absolute_path.replace(/\\/g, '\\\\')}"
+                        <span class="tree-name file-name" style="color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${escapedPath}"
                             data-tooltip="Open file here, in VS Code">${fullName}</span>
-                        <vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal file in OS Explorer" data-path="${node.absolute_path.replace(/\\/g, '\\\\')}" style="height: 18px; width: 18px; margin-left: 10px;"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                        <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFileTooltip}" data-path="${node.absolute_path.replace(/\\/g, '\\\\')}" style="height: 18px; width: 18px; margin-right: 5px;">🚫</vscode-button>
+                        <vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal file in OS Explorer" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>`;
         }
 
@@ -97,14 +97,12 @@ export class TreeViewTab {
 
         const expandedClass = isRoot ? 'expanded' : '';
         const isExtensionModeFolder = this.viewMode === 'extension';
+        const escapedFolderPath = (node.absolute_path || '').replace(/\\/g, '\\\\');
 
         const finderBtnHTML = isExtensionModeFolder
             ? ''
-            : `<vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal folder in OS Explorer" data-path="${(node.absolute_path || '').replace(/\\/g, '\\\\')}" style="height: 18px; width: 18px; margin-left: 10px;"><span class="codicon codicon-folder-opened"></span></vscode-button>`;
+            : `<vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal folder in OS Explorer" data-path="${escapedFolderPath}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>`;
 
-        const excludeBtnMargin = isExtensionModeFolder ? '10px' : '5px';
-
-        // ✨ Dynamic tooltip for folders/extensions
         let excludeFolderTooltip = 'Exclude folder path';
         if (isExtensionModeFolder) {
             if (isRoot) {
@@ -119,10 +117,10 @@ export class TreeViewTab {
                 <div class="tree-folder-header">
                     <span class="tree-toggle">▶</span>
                     <input type="checkbox" class="tree-cb folder-cb">
+                    <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFolderTooltip}" data-path="${escapedFolderPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>
                     <span class="tree-icon">📁</span>
-                    <span class="tree-name folder-name" data-path="${(node.absolute_path || '').replace(/\\/g, '\\\\')}" style="cursor: pointer;" data-tooltip="Reveal folder in VS Code Explorer">${node.name}</span>
+                    <span class="tree-name folder-name" data-path="${escapedFolderPath}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="Reveal folder in VS Code Explorer">${node.name}</span>
                     ${finderBtnHTML}
-                    <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFolderTooltip}" data-path="${(node.absolute_path || '').replace(/\\/g, '\\\\')}" style="height: 18px; width: 18px; margin-left: ${excludeBtnMargin};">🚫</vscode-button>
                 </div>
                 <div class="tree-children">
                     ${childrenHTML}
@@ -158,60 +156,6 @@ export class TreeViewTab {
                 if (this.onFinderClick) {
                     const rawPath = btn.getAttribute('data-path');
                     this.onFinderClick(rawPath);
-                }
-            });
-        });
-
-        container.querySelectorAll('.btn-tree-exclude').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const rawPath = btn.getAttribute('data-path');
-                const excPathsEl = document.getElementById('excPaths');
-
-                if (excPathsEl) {
-                    const currentVal = excPathsEl.value.trim();
-
-                    const cleanRaw = rawPath.replace(/\\/g, '/');
-                    const cleanRoot = this.treeManifest && this.treeManifest.absolute_path
-                        ? this.treeManifest.absolute_path.replace(/\\/g, '/')
-                        : '';
-
-                    let relativePath = cleanRaw;
-                    if (cleanRoot && cleanRaw.startsWith(cleanRoot)) {
-                        relativePath = cleanRaw.slice(cleanRoot.length);
-                    }
-                    relativePath = relativePath.replace(/^\/+/, '');
-
-                    const escapedPath = relativePath.replace(/[-\^$*+?.()|[\]{}]/g, '\\$&');
-
-                    const isFolder = btn.getAttribute('data-tooltip')?.toLowerCase().includes('folder');
-                    let regexEntry = isFolder ? `.*/${escapedPath}/.*` : `.*/${escapedPath}$`;
-                    if (isFolder && (!escapedPath || relativePath === '')) {
-                        const folderHeader = btn.closest('.tree-folder-header');
-                        const folderNameEl = folderHeader ? folderHeader.querySelector('.folder-name') : null;
-                        const folderName = folderNameEl ? folderNameEl.innerText.trim() : '';
-                        if (this.viewMode === 'extension') {
-                            regexEntry = `.*\\.${folderName}$`;
-                        } else {
-                            regexEntry = `.*/${folderName}/.*`;
-                        }
-                    }
-
-                    if (currentVal === '') {
-                        excPathsEl.value = regexEntry;
-                    } else {
-                        const lines = currentVal.split('\n');
-                        if (!lines.includes(regexEntry)) {
-                            excPathsEl.value = currentVal + '\n' + regexEntry;
-                        }
-                    }
-
-                    excPathsEl.dispatchEvent(new Event('input', { bubbles: true }));
-                    excPathsEl.dispatchEvent(new Event('change', { bubbles: true }));
-                    bridge.postMessage('showNotification', {
-                        type: 'info',
-                        text: `Added relative pattern "${regexEntry}" to Exclude Paths.`
-                    });
                 }
             });
         });
@@ -271,21 +215,15 @@ export class TreeViewTab {
                 document.getElementById(this.collapseId).addEventListener('click', () => this.setExpandAll(false));
             }
 
-            // Fixed Button Toggle Mode Setup
             const toggleBtn = document.getElementById(this.toggleId);
             if (toggleBtn) {
                 toggleBtn.replaceWith(toggleBtn.cloneNode(true));
                 const freshToggleBtn = document.getElementById(this.toggleId);
-
-                // Initialize the attribute configuration context layout matching state
                 freshToggleBtn.setAttribute('data-mode', this.viewMode);
 
                 freshToggleBtn.addEventListener('click', () => {
                     this.viewMode = this.viewMode === 'standard' ? 'extension' : 'standard';
-
-                    // Keep DOM synchronized so bindExcludeHandlers context read queries succeed
                     freshToggleBtn.setAttribute('data-mode', this.viewMode);
-
                     freshToggleBtn.innerHTML = this.viewMode === 'standard'
                         ? '<span class="codicon codicon-list-flat"></span>'
                         : '<span class="codicon codicon-file"></span>';
@@ -438,7 +376,6 @@ export class TreeViewTab {
             }
         });
 
-        // ✨ If we collapse everything, we force the first node (the root) to remain deployed
         if (!expand) {
             const rootFolder = container.querySelector('.tree-folder');
             if (rootFolder) {
@@ -456,34 +393,21 @@ export class TreeViewTab {
 
     bindExcludeHandlers() {
         const toggleBtn = document.getElementById('btnTreeToggleMode');
-
-        const modeSource = toggleBtn ? 'Toggle button (UI)' : 'this.viewMode (Fallback)';
         const isExtensionMode = toggleBtn
             ? toggleBtn.getAttribute('data-mode') === 'extension'
             : this.viewMode === 'extension';
 
-        console.info(`[TreeExclude] Handlers initialization. Mode source: ${modeSource}. Extension Mode active?`, isExtensionMode);
-
-        // Clean up old listeners (Safety cloning)
         document.querySelectorAll('.btn-tree-exclude').forEach(btn => {
             btn.replaceWith(btn.cloneNode(true));
         });
 
-        // Bind new event listeners
         document.querySelectorAll('.btn-tree-exclude').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
 
                 const rawPath = btn.getAttribute('data-path');
-
-                // ✨ FIX: Check DOM structure instead of relying on tooltip text
                 const isFolder = btn.closest('.tree-folder-header') !== null;
-                const tooltip = btn.getAttribute('data-tooltip') || '';
-
-                console.info(`[TreeExclude] Click detected on an exclude button. Raw data:`, { rawPath, isFolder, tooltip });
-
                 const currentModeIsExtension = toggleBtn ? toggleBtn.getAttribute('data-mode') === 'extension' : isExtensionMode;
-                console.info(`[TreeExclude] Routing action to mode: ${currentModeIsExtension ? 'EXTENSION' : 'STANDARD'}`);
 
                 if (currentModeIsExtension) {
                     this._handleExtensionModeExclude(btn, rawPath, isFolder);
@@ -494,27 +418,15 @@ export class TreeViewTab {
         });
     }
 
-
-    /**
-     * Handles exclusions for "Extension" mode
-     * @private
-     */
     _handleExtensionModeExclude(btn, rawPath, isFolder) {
-        console.info(`[TreeExclude][ExtensionMode] Processing started. Type: ${isFolder ? 'Folder' : 'File'}`);
-
         if (!isFolder) {
-            console.info(`[TreeExclude][ExtensionMode] Leaf element clicked. Routing to standard mode path exclusion.`);
             this._handleStandardModeExclude(btn, rawPath, false);
             return;
         }
 
         const excExtsEl = document.getElementById('excExts');
         const incExtsEl = document.getElementById('incExts');
-
-        if (!excExtsEl || !incExtsEl) {
-            console.error(`[TreeExclude][ExtensionMode] Error: Core filter elements missing from DOM.`);
-            return;
-        }
+        if (!excExtsEl || !incExtsEl) return;
 
         let extsToExclude = new Set();
         const header = btn.closest('.tree-folder-header');
@@ -526,8 +438,7 @@ export class TreeViewTab {
                 const ext = el.innerText.trim();
                 if (ext) extsToExclude.add(ext);
             });
-        }
-        else if (folderName) {
+        } else if (folderName) {
             extsToExclude.add(folderName);
         }
 
@@ -535,7 +446,6 @@ export class TreeViewTab {
         const conflictPatterns = [];
         const readyPatterns = [];
 
-        // Sort extensions into conflicting and ready buckets
         extsToExclude.forEach(ext => {
             const pattern = ext === 'no_ext' ? '^[^.]+$' : '.*\\.' + ext + '$';
             const isIncluded = incExtsEl.value.split('\n').includes(pattern);
@@ -571,90 +481,59 @@ export class TreeViewTab {
             element.dispatchEvent(new Event('change', { bubbles: true }));
         };
 
-        // Trigger Conflict Modal if necessary
         if (conflicts.length > 0) {
             PopupExtensionConflict.show(
                 conflicts,
                 'Include Exts',
                 'Exclude Exts',
                 () => {
-                    // On Move
                     executeRemove(incExtsEl, conflictPatterns);
                     executeAdd([...conflictPatterns, ...readyPatterns]);
                 },
                 () => {
-                    // On Add Anyway
                     executeAdd([...conflictPatterns, ...readyPatterns]);
                 },
                 () => {
-                    // On Cancel (Only add non-conflicting ones)
                     if (readyPatterns.length > 0) executeAdd(readyPatterns);
                 }
             );
         } else {
-            // No conflicts, just process immediately
             executeAdd(readyPatterns);
         }
     }
 
-
-
-   /**
-    * Handles exclusions for "Standard Path" mode
-    * @private
-    */
     _handleStandardModeExclude(btn, rawPath, isFolder) {
-        console.info(`[TreeExclude][StandardMode] Standard path processing started.`);
-
-        // Live lazy DOM lookup
         const excPathsEl = document.getElementById('excPaths');
-
-        if (!excPathsEl) {
-            console.error(`[TreeExclude][StandardMode] Error: HTML element 'excPaths' not found in DOM yet.`);
-            return;
-        }
+        if (!excPathsEl) return;
 
         const cleanPath = rawPath.replace(/\\/g, '/');
         const root = this.treeManifest?.absolute_path?.replace(/\\/g, '/') || '';
         const rel = cleanPath.startsWith(root) ? cleanPath.slice(root.length).replace(/^\/+/, '') : cleanPath;
 
-        console.info(`[TreeExclude][StandardMode] Path calculations:`, { cleanPath, rootPath: root, relativePath: rel });
-
         let regex;
-
         if (isFolder && (rel === '' || !rel)) {
             const folderHeader = btn.closest('.tree-folder-header');
             const folderNameEl = folderHeader ? folderHeader.querySelector('.folder-name') : null;
             const folderName = folderNameEl ? folderNameEl.innerText.trim() : '';
             const escapedFolderName = folderName.replace(/[-\^$*+?.()|[\]{}]/g, '\\$&');
-
             regex = `.*/${escapedFolderName}/.*`;
-            console.info(`[TreeExclude][StandardMode] Empty relative path (Root Node). Fallback pattern: "${regex}"`);
         } else {
             const escapedRel = rel.replace(/[-\^$*+?.()|[\]{}]/g, '\\$&');
             regex = isFolder ? `.*/${escapedRel}/.*` : `.*/${escapedRel}$`;
         }
 
-        console.info(`[TreeExclude][StandardMode] Final calculated regular expression: "${regex}"`);
-
         if (!excPathsEl.value.includes(regex)) {
             excPathsEl.value = (excPathsEl.value ? excPathsEl.value + '\n' : '') + regex;
-            console.info(`[TreeExclude][StandardMode] Regex injected into excPaths. New value:`, excPathsEl.value);
             excPathsEl.dispatchEvent(new Event('input', { bubbles: true }));
-
-            // ✨ Notify the user that it was successfully added
             bridge.postMessage('showNotification', {
                 type: 'info',
                 text: `Added relative pattern "${regex}" to Exclude Paths.`
             });
         } else {
-            // ✨ Replace the console log with a visible UI info notification
             bridge.postMessage('showNotification', {
                 type: 'info',
                 text: `Regex "${regex}" already exists in Exclude Paths. Action ignored.`
             });
         }
     }
-
-
 }

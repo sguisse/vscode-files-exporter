@@ -40,3 +40,8 @@ Right-click any folder or file in the VS Code Explorer to access quick tools:
 * **Files Exporter - 04 --> 📥 Export selected paths:** Runs a silent headless export. A rich notification will pop up upon completion, and the generated files are instantly copied to your clipboard.
 * **Files Exporter - 05 --> 📋 Copy selected files:** Performs a deep recursive file discovery walk across chosen folders to stage absolute paths onto your clipboard. Governed by a safety modal guardrail warning triggering at 50+ files or 5MB+ size constraints.
 * **📋 Copy selected files:** Sweeps through your selections recursively to harvest all underlying absolute paths and copy them directly to the OS clipboard cache. Features a safety warning popup if you exceed 50 files or 5MB to ensure optimal performance.
+
+## 📎 Appendix
+
+### Acknowledgements & Inspiration
+Some AI-readiness and content-transformation features in **Files Exporter**—including `.gitignore`-aware filtering, comment/whitespace minification, line numbering, ASCII directory tree generation, custom AI context headers/instructions, and `stdout` streaming—were inspired by **[Repomix](https://github.com/yamadashy/repomix)**.

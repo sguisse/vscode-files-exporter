@@ -80,8 +80,6 @@ export class HistoryService {
             const existingIndex = wrapper.history.findIndex((h: any) => h.id === currentHistoryId);
             if (existingIndex !== -1 && !wrapper.history[existingIndex].frozen) {
                 wrapper.history[existingIndex].config = uiConfig;
-                // ✨ Fix: We DO NOT overwrite wrapper.history[existingIndex].repo here.
-                // It must retain its original creation scope.
 
                 const repoEntry = wrapper.config.repo.find((r: any) => r.repo === repo);
                 if (repoEntry) {
@@ -193,7 +191,7 @@ export class HistoryService {
         if (existsSync(this.historyFilePath)) {
             const now = new Date();
             const pad = (n: number) => n.toString().padStart(2, '0');
-            const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_\${pad(now.getHours())}-\${pad(now.getMinutes())}-\${pad(now.getSeconds())}`;
+            const timestamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
             const backupPath = `${this.historyFilePath}.${timestamp}.del`;
             await fs.copyFile(this.historyFilePath, backupPath);
         }
@@ -204,6 +202,8 @@ export class HistoryService {
             src: formData.paths.join(', '),
             dest: formData.destDir,
             base_filename: formData.baseFilename?.trim() || '',
+            base_filename_icon: formData.baseFilenameIcon?.trim() || '',
+            enableToggledConfigInWorkspace: !!formData.enableToggledConfigInWorkspace,
             format: formData.format,
             max_file: formData.maxFile,
             max_chunk: formData.maxChunk,
@@ -215,7 +215,20 @@ export class HistoryService {
             inc_paths: formData.incPaths,
             exc_paths: formData.excPaths,
             inc_ext: formData.incExts,
-            exc_ext: formData.excExts
+            exc_ext: formData.excExts,
+            useGitignore: !!formData.useGitignore,
+            minify: !!formData.minify,
+            lineNumbers: !!formData.lineNumbers,
+            asciiTree: !!formData.asciiTree,
+            headerText: formData.headerText || '',
+            instructionFile: formData.instructionFile || '',
+            stdoutMode: !!formData.stdoutMode,
+            overrideExistingExport: !!formData.overrideExistingExport,
+            includeTimestampInFilename: formData.includeTimestampInFilename !== false,
+            anonymizeRules: Array.isArray(formData.anonymizeRules) ? formData.anonymizeRules : [],
+            splitFileMaxLines: String(formData.splitFileMaxLines ?? '0'),
+            splitFileMaxKb: String(formData.splitFileMaxKb ?? '0'),
+            splitFilePattern: formData.splitFilePattern || ''
         };
     }
 }

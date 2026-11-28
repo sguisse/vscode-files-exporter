@@ -69,7 +69,7 @@ fi
 # Test Suites
 # ==============================================================================
 TEST_FILE_1="${SCRIPT_DIR}/files_exporter_test.py"
-TEST_FILE_2="${SCRIPT_DIR}/files_exporter_repomix-addon-test.py"
+TEST_FILE_2="${SCRIPT_DIR}/files_exporter_ai_context_test.py"
 
 if [[ ! -f "$TEST_FILE_1" ]]; then
     echo -e "${RED}❌ ERROR: Cannot find test file at ${TEST_FILE_1}${NC}"
@@ -166,7 +166,7 @@ run_suite() {
 }
 
 run_suite "Suite 1" "${TEST_FILE_1}"
-run_suite "Suite 2 (Repomix Addon)" "${TEST_FILE_2}"
+run_suite "Suite 2 (AI Context & Transforms)" "${TEST_FILE_2}"
 
 GRAND_KO=0
 for ko in "${STAT_KO[@]}"; do

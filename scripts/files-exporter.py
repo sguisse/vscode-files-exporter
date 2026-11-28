@@ -24,9 +24,23 @@ GENERATE_LOG_FILE = False
 GENERATE_TREE_VIEW = False
 TIMESTAMP = None
 BASE_FILENAME = "export"
+INCLUDE_TIMESTAMP_IN_FILENAME = True
 LOG_FILE_HANDLE = None
 GENERATED_FILES = {"exports": [], "logs": [], "reports": [], "manifests": []}
 PROCESSED_MANIFEST = []
+GITIGNORE_RAW_PATTERNS = []
+
+# Anonymization & File-Splitting global state
+ANONYMIZE_RULES = []
+ANONYMIZE_MAP = {}
+ANONYMIZE_REVERSE_CACHE = {}
+ANONYMIZE_COUNTER = 0
+ANONYMIZED_FILES_COUNT = 0
+
+SPLIT_FILE_MAX_LINES = 0
+SPLIT_FILE_MAX_BYTES = 0
+SPLIT_FILE_PATTERN = None
+SPLIT_FILES_REPORT = []
 
 # AI-readiness global flags (all disabled by default via HARDCODED_DEFAULTS)
 HEADER_TEXT = ""
@@ -47,6 +61,11 @@ HARDCODED_DEFAULTS = {
     'log_file': False,
     'group_ext': False,
     'tree_view': False,
+    'no_timestamp': False,
+    'anonymize_rules': '',
+    'split_file_max_lines': 0,
+    'split_file_max_kb': 0.0,
+    'split_file_pattern': '',
     # ─── AI-Readiness Feature Defaults (Disabled by Default) ───
     'header_text': '',
     'instruction_file': '',
@@ -69,7 +88,135 @@ HARDCODED_DEFAULTS = {
     ]),
 }
 
+# ─── Minification Constants & Per-Extension Strip Rules ───────────────────────
+
+EXTRA_SPACES = (" ", "\t", "\n", "\r")
+_EXTRA_SPACES_STR = "".join(EXTRA_SPACES)
+_EXTRA_SPACES_CLASS = "[" + re.escape(_EXTRA_SPACES_STR) + "]+"
+
+STRIP_EXTRA_SPACES_XML = True
+STRIP_EXTRA_SPACES_JSON = True
+PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS = True
+
+_C_STYLE_RE = re.compile(
+    r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')'
+    r'|//[^\n]*'
+    r'|/\*[\s\S]*?\*/'
+)
+
+_C_STYLE_BACKTICK_RE = re.compile(
+    r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`)'
+    r'|(?<=[=(:,\[!&|?{};\n])([ \t]*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+/[gimsuvy]*)'
+    r'|//[^\n]*'
+    r'|/\*[\s\S]*?\*/'
+)
+
+_HASH_PRESERVE_ALL_RE = re.compile(
+    r'("""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^\\])*?\'\'\'|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')'
+    r'|#[^\n]*'
+)
+
+_HASH_STRIP_DOCSTRINGS_RE = re.compile(
+    r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')'
+    r'|"""(?:\\.|[^\\])*?"""|\'\'\'(?:\\.|[^\\])*?\'\'\''
+    r'|#[^\n]*'
+)
+
+_HASH_ONLY_RE = re.compile(r'#[^\n]*')
+_XML_COMMENT_RE = re.compile(r'(<!\[CDATA\[[\s\S]*?\]\]>)|<!--[\s\S]*?-->')
+_XML_WS_BETWEEN_TAGS_RE = re.compile(r'>' + _EXTRA_SPACES_CLASS + r'<')
+
+_SQL_COMMENT_RE = re.compile(
+    r"('(?:''|[^'])*')"
+    r'|--[^\n]*'
+    r'|/\*[\s\S]*?\*/'
+)
+
+_JSON_EXTRA_SPACES_RE = re.compile(
+    r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')'
+    r'|' + _EXTRA_SPACES_CLASS
+)
+
+_C_STYLE_RULE = {
+    "mode": "c_style",
+    "patterns": ("//", "/*...*/"),
+    "support_backticks": False,
+    "strip_extra_spaces": False,
+}
+
+_C_STYLE_BACKTICK_RULE = {
+    "mode": "c_style",
+    "patterns": ("//", "/*...*/"),
+    "support_backticks": True,
+    "strip_extra_spaces": False,
+}
+
+_PYTHON_RULE = {
+    "mode": "hash",
+    "patterns": ("#",),
+    "preserve_strings": PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS,
+    "preserve_docstrings": PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS,
+    "strip_extra_spaces": False,
+}
+
+_HASH_RULE = {
+    "mode": "hash",
+    "patterns": ("#",),
+    "preserve_strings": True,
+    "preserve_docstrings": False,
+    "strip_extra_spaces": False,
+}
+
+_XML_RULE = {
+    "mode": "xml",
+    "patterns": ("<!--...-->",),
+    "strip_extra_spaces": STRIP_EXTRA_SPACES_XML,
+}
+
+_JSON_RULE = {
+    "mode": "json",
+    "patterns": (),
+    "strip_extra_spaces": STRIP_EXTRA_SPACES_JSON,
+}
+
+_JSONC_RULE = {
+    "mode": "c_style",
+    "patterns": ("//", "/*...*/"),
+    "support_backticks": False,
+    "strip_extra_spaces": STRIP_EXTRA_SPACES_JSON,
+}
+
+_SQL_RULE = {
+    "mode": "sql",
+    "patterns": ("--", "/*...*/"),
+    "strip_extra_spaces": False,
+}
+
+STRIP_PATTERNS_BY_EXTENSION = {
+    "java": _C_STYLE_RULE, "kt": _C_STYLE_RULE, "kts": _C_STYLE_RULE, "scala": _C_STYLE_RULE, "groovy": _C_STYLE_RULE,
+    "js": _C_STYLE_BACKTICK_RULE, "jsx": _C_STYLE_BACKTICK_RULE, "mjs": _C_STYLE_BACKTICK_RULE, "cjs": _C_STYLE_BACKTICK_RULE,
+    "ts": _C_STYLE_BACKTICK_RULE, "tsx": _C_STYLE_BACKTICK_RULE,
+    "c": _C_STYLE_RULE, "cpp": _C_STYLE_RULE, "cc": _C_STYLE_RULE, "cxx": _C_STYLE_RULE, "h": _C_STYLE_RULE, "hpp": _C_STYLE_RULE,
+    "cs": _C_STYLE_RULE, "go": _C_STYLE_BACKTICK_RULE, "rs": _C_STYLE_RULE, "swift": _C_STYLE_RULE, "dart": _C_STYLE_RULE,
+    "php": _C_STYLE_RULE, "css": _C_STYLE_RULE, "scss": _C_STYLE_RULE, "less": _C_STYLE_RULE,
+    "py": _PYTHON_RULE, "pyw": _PYTHON_RULE, "pyx": _PYTHON_RULE,
+    "sh": _HASH_RULE, "bash": _HASH_RULE, "zsh": _HASH_RULE, "rb": _HASH_RULE,
+    "yaml": _HASH_RULE, "yml": _HASH_RULE, "toml": _HASH_RULE,
+    "properties": _HASH_RULE, "prop": _HASH_RULE, "env": _HASH_RULE,
+    "ini": _HASH_RULE, "cfg": _HASH_RULE, "conf": _HASH_RULE, "config": _HASH_RULE, "pl": _HASH_RULE, "r": _HASH_RULE,
+    "xml": _XML_RULE, "xsd": _XML_RULE, "html": _XML_RULE, "htm": _XML_RULE, "svg": _XML_RULE,
+    "vue": _XML_RULE, "svelte": _XML_RULE, "astro": _XML_RULE,
+    "json": _JSON_RULE, "jsonc": _JSONC_RULE, "json5": _JSONC_RULE,
+    "sql": _SQL_RULE,
+}
+
 # ─── Utility & Initialization Helpers ─────────────────────────────────────────
+
+def _file_prefix():
+    if INCLUDE_TIMESTAMP_IN_FILENAME:
+        return f"{BASE_FILENAME}-{TIMESTAMP}"
+    return BASE_FILENAME
+
 
 def log(msg, emoji="", add_ts=True, force_console=False):
     global GENERATE_LOG_FILE, LOG_FILE_HANDLE, GENERATE_LOG_CONSOLE, STDOUT_MODE
@@ -106,6 +253,142 @@ def compile_regexes(name, patterns):
     except re.error as e:
         log("Invalid regex in " + name + ": " + str(e), emoji="❗", force_console=True)
         sys.exit(2)
+
+
+def compile_anonymize_rules(raw_rules_json):
+    """Parses and compiles anonymization rules from JSON string."""
+    if not raw_rules_json or not raw_rules_json.strip():
+        return []
+    try:
+        parsed = json.loads(raw_rules_json)
+        if not isinstance(parsed, list):
+            return []
+        compiled = []
+        for idx, item in enumerate(parsed):
+            if not isinstance(item, dict):
+                continue
+            pat = (item.get("pattern") or "").strip()
+            if not pat:
+                continue
+            rep = (item.get("replacement") or f"ANON_{idx + 1}").strip()
+            raw_exts = (item.get("extensions") or "").strip()
+            ext_set = set()
+            if raw_exts:
+                for e in re.split(r'[,;\s]+', raw_exts):
+                    cleaned = e.strip().lstrip('.').lower()
+                    if cleaned:
+                        ext_set.add(cleaned)
+            compiled.append({
+                "regex": re.compile(pat),
+                "pattern": pat,
+                "replacement": rep,
+                "extensions": ext_set,
+            })
+        return compiled
+    except Exception as e:
+        log(f"Invalid anonymization rules: {e}", emoji="❗", force_console=True)
+        sys.exit(2)
+
+
+def apply_anonymization(content, ext=""):
+    """Applies matching anonymization regex rules and records reversible token mappings."""
+    global ANONYMIZE_RULES, ANONYMIZE_MAP, ANONYMIZE_REVERSE_CACHE, ANONYMIZE_COUNTER
+    if not ANONYMIZE_RULES:
+        return content, False
+
+    ext_lower = (ext or "").lower().lstrip('.')
+    was_anonymized = False
+
+    for rule in ANONYMIZE_RULES:
+        if rule["extensions"] and ext_lower not in rule["extensions"]:
+            continue
+
+        def _replace(match):
+            nonlocal was_anonymized
+            global ANONYMIZE_COUNTER
+            original = match.group(0)
+            was_anonymized = True
+            cache_key = (rule["replacement"], original)
+            if cache_key in ANONYMIZE_REVERSE_CACHE:
+                return ANONYMIZE_REVERSE_CACHE[cache_key]
+            ANONYMIZE_COUNTER += 1
+            token = f"__{rule['replacement']}_{ANONYMIZE_COUNTER:04d}__"
+            ANONYMIZE_REVERSE_CACHE[cache_key] = token
+            ANONYMIZE_MAP[token] = original
+            return token
+
+        content = rule["regex"].sub(_replace, content)
+
+    return content, was_anonymized
+
+
+def split_file_content(content):
+    """Transparently splits a file's content into ordered parts when it exceeds chunk size or explicit rules."""
+    parts = [content]
+    reasons = []
+
+    if SPLIT_FILE_PATTERN is not None:
+        pattern_parts = []
+        for chunk in parts:
+            lines = chunk.splitlines(keepends=True)
+            if not lines:
+                pattern_parts.append(chunk)
+                continue
+            current = []
+            for idx, line in enumerate(lines):
+                if idx > 0 and SPLIT_FILE_PATTERN.search(line):
+                    pattern_parts.append("".join(current))
+                    current = [line]
+                else:
+                    current.append(line)
+            if current:
+                pattern_parts.append("".join(current))
+        if len(pattern_parts) > len(parts):
+            reasons.append("pattern")
+        parts = pattern_parts
+
+    if SPLIT_FILE_MAX_LINES > 0:
+        line_parts = []
+        for chunk in parts:
+            lines = chunk.splitlines(keepends=True)
+            if len(lines) <= SPLIT_FILE_MAX_LINES:
+                line_parts.append(chunk)
+            else:
+                for i in range(0, len(lines), SPLIT_FILE_MAX_LINES):
+                    line_parts.append("".join(lines[i:i + SPLIT_FILE_MAX_LINES]))
+        if len(line_parts) > len(parts):
+            reasons.append("line_count")
+        parts = line_parts
+
+    effective_max_bytes = SPLIT_FILE_MAX_BYTES
+    if effective_max_bytes <= 0 and MAX_OUTPUT_SIZE_BYTES > 0:
+        effective_max_bytes = MAX_OUTPUT_SIZE_BYTES
+
+    if effective_max_bytes > 0:
+        size_parts = []
+        for chunk in parts:
+            if len(chunk.encode("utf-8")) <= effective_max_bytes:
+                size_parts.append(chunk)
+                continue
+            lines = chunk.splitlines(keepends=True)
+            current = []
+            current_bytes = 0
+            for line in lines:
+                line_bytes = len(line.encode("utf-8"))
+                if current and (current_bytes + line_bytes) > effective_max_bytes:
+                    size_parts.append("".join(current))
+                    current = [line]
+                    current_bytes = line_bytes
+                else:
+                    current.append(line)
+                    current_bytes += line_bytes
+            if current:
+                size_parts.append("".join(current))
+        if len(size_parts) > len(parts):
+            reasons.append("size")
+        parts = size_parts
+
+    return parts, reasons
 
 
 def format_size(num_bytes):
@@ -199,20 +482,40 @@ def _gitignore_line_to_regex(raw_line):
 
 
 def get_gitignore_filters(source_dirs):
-    """Parses .gitignore files in target source roots into compiled exclusion regexes."""
+    """Walks upward from each target source root to the git/workspace root to parse .gitignore files."""
+    global GITIGNORE_RAW_PATTERNS
     patterns = []
+    raw_lines = []
+    seen_raw = set()
+    seen_files = set()
+
     for src in source_dirs:
-        root = src if os.path.isdir(src) else os.path.dirname(src)
-        gi_path = os.path.join(root, '.gitignore')
-        if os.path.exists(gi_path):
-            try:
-                with open(gi_path, 'r', encoding='utf-8', errors='replace') as f:
-                    for line in f:
-                        compiled = _gitignore_line_to_regex(line)
-                        if compiled:
-                            patterns.append(compiled)
-            except OSError as e:
-                log(f"Could not read .gitignore at {gi_path}: {e}", emoji="⚠️")
+        current = os.path.abspath(src if os.path.isdir(src) else os.path.dirname(src))
+        while current:
+            gi_path = os.path.join(current, '.gitignore')
+            if gi_path not in seen_files and os.path.isfile(gi_path):
+                seen_files.add(gi_path)
+                try:
+                    with open(gi_path, 'r', encoding='utf-8', errors='replace') as f:
+                        for line in f:
+                            stripped = line.strip()
+                            compiled = _gitignore_line_to_regex(line)
+                            if compiled:
+                                patterns.append(compiled)
+                                if stripped and stripped not in seen_raw:
+                                    seen_raw.add(stripped)
+                                    raw_lines.append(stripped)
+                except OSError as e:
+                    log(f"Could not read .gitignore at {gi_path}: {e}", emoji="⚠️")
+
+            if os.path.exists(os.path.join(current, '.git')):
+                break
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
+
+    GITIGNORE_RAW_PATTERNS = raw_lines
     return patterns
 
 
@@ -242,10 +545,82 @@ def generate_ascii_tree(paths, common_prefix):
     return "\n".join([root_name] + render_tree(tree_dict))
 
 
-def transform_content(content, minify=False, line_numbers=False):
-    """Applies optional blank-line minification and line-number prefixing."""
+def _keep_group1(match):
+    return match.group(1) or ""
+
+
+def _keep_c_backtick(match):
+    if match.group(1) is not None:
+        return match.group(1)
+    if match.group(2) is not None:
+        return match.group(2)
+    return ""
+
+
+def _strip_c_style_comments(content, support_backticks=False):
+    if support_backticks:
+        return _C_STYLE_BACKTICK_RE.sub(_keep_c_backtick, content)
+    return _C_STYLE_RE.sub(_keep_group1, content)
+
+
+def _strip_hash_comments(content, preserve_strings=True, preserve_docstrings=True):
+    if not preserve_strings:
+        return _HASH_ONLY_RE.sub("", content)
+    if preserve_docstrings:
+        return _HASH_PRESERVE_ALL_RE.sub(_keep_group1, content)
+    return _HASH_STRIP_DOCSTRINGS_RE.sub(_keep_group1, content)
+
+
+def _strip_sql_comments(content):
+    return _SQL_COMMENT_RE.sub(_keep_group1, content)
+
+
+def _strip_extra_spaces_json(content):
+    try:
+        parsed = json.loads(content)
+        return json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        return _JSON_EXTRA_SPACES_RE.sub(_keep_group1, content)
+
+
+def _strip_extra_spaces_xml(content):
+    return _XML_WS_BETWEEN_TAGS_RE.sub("><", content).strip(_EXTRA_SPACES_STR)
+
+
+def strip_content_by_extension(content, ext=""):
+    ext_lower = (ext or "").lower().lstrip('.')
+    rule = STRIP_PATTERNS_BY_EXTENSION.get(ext_lower)
+    if not rule:
+        return content
+
+    mode = rule.get("mode")
+    if mode == "c_style":
+        content = _strip_c_style_comments(content, support_backticks=rule.get("support_backticks", False))
+    elif mode == "hash":
+        content = _strip_hash_comments(
+            content,
+            preserve_strings=rule.get("preserve_strings", True),
+            preserve_docstrings=rule.get("preserve_docstrings", True),
+        )
+    elif mode == "xml":
+        content = _XML_COMMENT_RE.sub(_keep_group1, content)
+    elif mode == "sql":
+        content = _strip_sql_comments(content)
+
+    if rule.get("strip_extra_spaces"):
+        if mode == "xml":
+            content = _strip_extra_spaces_xml(content)
+        elif mode in ("json", "c_style") and ext_lower in ("json", "jsonc", "json5"):
+            content = _strip_extra_spaces_json(content)
+
+    return content
+
+
+def transform_content(content, minify=False, line_numbers=False, ext=""):
     if not minify and not line_numbers:
         return content
+    if minify:
+        content = strip_content_by_extension(content, ext)
     lines = content.splitlines()
     if minify:
         lines = [line.rstrip() for line in lines if line.strip()]
@@ -270,33 +645,50 @@ class StreamExporter:
         elif self.fmt in ['yaml', 'yml']:
             self.out_file.write('files:\n')
 
-    def write_file(self, fname, ext, folder, content, rel_path):
+    def write_file(self, fname, ext, folder, content, rel_path, anonymized=False, part_index=None, total_parts=None):
+        part_suffix = f" [part {part_index}/{total_parts}]" if (part_index and total_parts and total_parts > 1) else ""
+        anon_suffix = " [anonymized]" if anonymized else ""
+
         if self.fmt == 'txt':
-            self.out_file.write(f"{'=' * 162}\n{rel_path}\n--->\n\n{content}\n<---\n\n")
+            self.out_file.write(f"{'=' * 162}\n{rel_path}{part_suffix}{anon_suffix}\n--->\n\n{content}\n<---\n\n")
         elif self.fmt in ['md', 'markdown']:
-            self.out_file.write(f"### File: `{rel_path}`\n\n```{ext}\n{content}")
+            self.out_file.write(f"### File: `{rel_path}`{part_suffix}{anon_suffix}\n\n```{ext}\n{content}")
             if not content.endswith('\n'):
                 self.out_file.write("\n")
             self.out_file.write("```\n\n")
         elif self.fmt == 'json':
             if not self.first_file:
                 self.out_file.write(',\n')
-            obj = {"filename": fname, "extension": ext, "path": folder, "content": content}
+            obj = {"filename": fname, "extension": ext, "path": folder, "anonymized": bool(anonymized)}
+            if part_index is not None and total_parts is not None and total_parts > 1:
+                obj["part_index"] = part_index
+                obj["total_parts"] = total_parts
+            obj["content"] = content
             self.out_file.write("    " + json.dumps(obj).replace('\n', '\n    '))
         elif self.fmt == 'xml':
             safe_content = content.replace(']]>', ']]]]><![CDATA[>')
             self.out_file.write(f"    <file>\n      <filename>{fname}</filename>\n")
             self.out_file.write(f"      <extension>{ext}</extension>\n      <path>{folder}</path>\n")
+            self.out_file.write(f"      <anonymized>{'true' if anonymized else 'false'}</anonymized>\n")
+            if part_index is not None and total_parts is not None and total_parts > 1:
+                self.out_file.write(f"      <part_index>{part_index}</part_index>\n      <total_parts>{total_parts}</total_parts>\n")
             self.out_file.write(f"      <content><![CDATA[{safe_content}]]></content>\n    </file>\n")
         elif self.fmt in ['yaml', 'yml']:
             self.out_file.write(f"  - filename: {json.dumps(fname)}\n    extension: {json.dumps(ext)}\n")
-            self.out_file.write(f"    path: {json.dumps(folder)}\n    content: |-\n")
+            self.out_file.write(f"    path: {json.dumps(folder)}\n")
+            self.out_file.write(f"    anonymized: {'true' if anonymized else 'false'}\n")
+            if part_index is not None and total_parts is not None and total_parts > 1:
+                self.out_file.write(f"    part_index: {part_index}\n    total_parts: {total_parts}\n")
+            self.out_file.write("    content: |-\n")
             for line in content.splitlines():
                 self.out_file.write(f"      {line}\n")
             self.out_file.write("\n")
         elif self.fmt == 'toml':
             self.out_file.write(f"[[files]]\nfilename = {json.dumps(fname)}\n")
             self.out_file.write(f"extension = {json.dumps(ext)}\npath = {json.dumps(folder)}\n")
+            self.out_file.write(f"anonymized = {'true' if anonymized else 'false'}\n")
+            if part_index is not None and total_parts is not None and total_parts > 1:
+                self.out_file.write(f"part_index = {part_index}\ntotal_parts = {total_parts}\n")
             self.out_file.write(f"content = {json.dumps(content)}\n\n")
         self.first_file = False
 
@@ -314,7 +706,6 @@ class FileScanner:
         self.filters = filters
         self.exporters = {}
 
-        # Global metrics
         self.g_fold = set()
         self.g_exts = defaultdict(int)
         self.g_rej = defaultdict(int)
@@ -322,7 +713,6 @@ class FileScanner:
         self.g_tokens = defaultdict(int)
         self.g_bnd = defaultdict(lambda: {'min': float('inf'), 'max': 0})
 
-        # Current chunk metrics
         self.c_fold = set()
         self.c_exts = defaultdict(int)
         self.c_rej = defaultdict(int)
@@ -341,7 +731,7 @@ class FileScanner:
             exporter.start()
             return sys.stdout, exporter
         ext_part = f"_{ext}" if GROUP_BY_EXT and ext else ""
-        out_filepath = os.path.join(DEST_DIR, f"{BASE_FILENAME}-{TIMESTAMP}{ext_part}_{index:02d}.{OUTPUT_FORMAT}")
+        out_filepath = os.path.join(DEST_DIR, f"{_file_prefix()}{ext_part}_{index:02d}.{OUTPUT_FORMAT}")
         out_file = open(out_filepath, "w", encoding="utf-8")
         GENERATED_FILES["exports"].append(out_filepath)
         exporter = StreamExporter(OUTPUT_FORMAT, out_file)
@@ -377,6 +767,7 @@ class FileScanner:
             self.c_exc.clear()
 
     def process_file(self, fp, rel_fp, file_name, abs_f):
+        global ANONYMIZED_FILES_COUNT, SPLIT_FILES_REPORT
         fname, ext_dot = os.path.splitext(file_name)
         ext = ext_dot.lstrip('.')
 
@@ -397,23 +788,47 @@ class FileScanner:
             return
 
         ext_key = ext if GROUP_BY_EXT else "default"
-        exp_data = self._get_exporter(ext)
-        self._check_chunk_rotation(ext_key)
+        self._get_exporter(ext)
 
         try:
             with open(fp, "r", encoding="utf-8", errors="replace") as f:
                 content = f.read()
 
-            content = transform_content(content, MINIFY_CONTENT, INJECT_LINE_NUMBERS)
-            tokens = estimate_tokens(content)
+            content = transform_content(content, MINIFY_CONTENT, INJECT_LINE_NUMBERS, ext=ext)
+            content, is_anonymized = apply_anonymization(content, ext=ext)
+            if is_anonymized:
+                ANONYMIZED_FILES_COUNT += 1
 
-            self.exporters[ext_key]['exporter'].write_file(fname, ext, abs_f, content, rel_path=rel_fp)
+            parts, split_reasons = split_file_content(content)
+            total_parts = len(parts)
+            if total_parts > 1:
+                SPLIT_FILES_REPORT.append({
+                    "file": rel_fp,
+                    "absolute_path": os.path.abspath(fp),
+                    "parts": total_parts,
+                    "reasons": split_reasons,
+                })
+
+            total_file_tokens = 0
+            for part_idx, part_content in enumerate(parts, start=1):
+                self._check_chunk_rotation(ext_key)
+                total_file_tokens += estimate_tokens(part_content)
+                self.exporters[ext_key]['exporter'].write_file(
+                    fname,
+                    ext,
+                    abs_f,
+                    part_content,
+                    rel_path=rel_fp,
+                    anonymized=is_anonymized,
+                    part_index=part_idx if total_parts > 1 else None,
+                    total_parts=total_parts if total_parts > 1 else None,
+                )
 
             self.c_exts[ext] += 1
             self.c_fold.add(abs_f)
             self.g_exts[ext] += 1
             self.g_fold.add(abs_f)
-            self.g_tokens[ext] += tokens
+            self.g_tokens[ext] += total_file_tokens
             PROCESSED_MANIFEST.append(os.path.abspath(fp))
         except Exception as e:
             log(f"Failed to read {rel_fp}: {e}", emoji="⚠️")
@@ -458,6 +873,32 @@ class FileScanner:
 
 # ─── Reporting & Manifest Generation ──────────────────────────────────────────
 
+def create_anonymization_map_file():
+    global DEST_DIR, TIMESTAMP, ANONYMIZE_MAP, STDOUT_MODE
+    if STDOUT_MODE or not ANONYMIZE_MAP:
+        return None
+    map_path = os.path.join(DEST_DIR, f"{_file_prefix()}-anonymization-map.json")
+    try:
+        with open(map_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "timestamp": TIMESTAMP,
+                    "total_replacements": len(ANONYMIZE_MAP),
+                    "anonymized_files_count": ANONYMIZED_FILES_COUNT,
+                    "mappings": ANONYMIZE_MAP,
+                },
+                f,
+                indent=4,
+                ensure_ascii=False,
+            )
+        GENERATED_FILES["manifests"].append(map_path)
+        log(f"Anonymization map generated: {map_path}", emoji="🔒")
+        return map_path
+    except Exception as e:
+        log(f"Failed to write anonymization map: {e}", emoji="⚠️")
+        return None
+
+
 def create_tree_manifest():
     global DEST_DIR, TIMESTAMP, PROCESSED_MANIFEST, STDOUT_MODE
     if STDOUT_MODE or not PROCESSED_MANIFEST:
@@ -496,7 +937,7 @@ def create_tree_manifest():
                         }
                     current = current["children"][part]
 
-        tree_path = os.path.join(DEST_DIR, f"{BASE_FILENAME}-{TIMESTAMP}-tree.json")
+        tree_path = os.path.join(DEST_DIR, f"{_file_prefix()}-tree.json")
         with open(tree_path, "w", encoding="utf-8") as f:
             json.dump({"timestamp": TIMESTAMP, "root": root_node}, f, indent=4)
 
@@ -509,14 +950,13 @@ def create_tree_manifest():
 
 
 def create_ai_context_manifest():
-    """Exports header text, AI instructions, and ASCII directory tree to a dedicated file."""
     global DEST_DIR, TIMESTAMP, PROCESSED_MANIFEST
     global HEADER_TEXT, INSTRUCTION_TEXT, GENERATE_ASCII_TREE, STDOUT_MODE
 
     if STDOUT_MODE or not any([HEADER_TEXT, INSTRUCTION_TEXT, GENERATE_ASCII_TREE]):
         return None
 
-    context_path = os.path.join(DEST_DIR, f"{BASE_FILENAME}-{TIMESTAMP}-ai-context.md")
+    context_path = os.path.join(DEST_DIR, f"{_file_prefix()}-ai-context.md")
     try:
         with open(context_path, "w", encoding="utf-8") as f:
             f.write("# 🧠 AI Export Context & Instructions\n\n")
@@ -546,7 +986,7 @@ def create_json_report(config_data, results_data):
     global DEST_DIR, TIMESTAMP, STDOUT_MODE
     if STDOUT_MODE:
         return None
-    report_path = os.path.join(DEST_DIR, f"{BASE_FILENAME}-{TIMESTAMP}-report.json")
+    report_path = os.path.join(DEST_DIR, f"{_file_prefix()}-report.json")
     try:
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump({"timestamp": TIMESTAMP, "configuration": config_data, "results": results_data}, f, indent=4)
@@ -623,6 +1063,7 @@ def print_configuration(inc_paths, exc_paths, inc_ext, exc_ext, mode="standard")
   🧹 Minify Content: {'Yes' if MINIFY_CONTENT else 'No'}
   🔢 Line Numbers  : {'Yes' if INJECT_LINE_NUMBERS else 'No'}
   🛡️  Use Gitignore : {'Yes' if USE_GITIGNORE else 'No'}
+  🔒 Anonymize     : {f'{len(ANONYMIZE_RULES)} rule(s)' if ANONYMIZE_RULES else 'No'}
 """
     if mode == "paths-export":
         config_msg += "\n🔍 FILTERS:\n  ⚠️  ALL REGEX FILTERS BYPASSED (paths-export mode)\n"
@@ -708,6 +1149,7 @@ def parse_arguments():
     parser.add_argument("--src", nargs="+", default=HARDCODED_DEFAULTS['src'])
     parser.add_argument("--dest", default=HARDCODED_DEFAULTS['dest'])
     parser.add_argument("--base-filename", default="export")
+    parser.add_argument("--no-timestamp", action="store_true", default=HARDCODED_DEFAULTS['no_timestamp'], help="Omit timestamp from generated filenames while keeping it in report metadata")
     parser.add_argument("--format", default=HARDCODED_DEFAULTS['format'], help="yaml, json, toml, xml, txt, md, markdown")
     parser.add_argument("--max-file", type=float, default=HARDCODED_DEFAULTS['max_file'])
     parser.add_argument("--max-chunk", type=float, default=HARDCODED_DEFAULTS['max_chunk'])
@@ -721,11 +1163,15 @@ def parse_arguments():
     parser.add_argument("--tree-view", action="store_true", default=HARDCODED_DEFAULTS['tree_view'])
     parser.add_argument("--show-help", action="store_true", help="Show detailed help with samples")
 
-    # AI-Readiness arguments (all linked to HARDCODED_DEFAULTS, disabled by default)
+    parser.add_argument("--anonymize-rules", type=str, default=HARDCODED_DEFAULTS['anonymize_rules'], help="JSON array of anonymization rules [{pattern, replacement, extensions}]")
+    parser.add_argument("--split-file-max-lines", type=int, default=HARDCODED_DEFAULTS['split_file_max_lines'], help="Split individual file content into parts exceeding this line count (0 = disabled)")
+    parser.add_argument("--split-file-max-kb", type=float, default=HARDCODED_DEFAULTS['split_file_max_kb'], help="Split individual file content into parts exceeding this size in KB (0 = disabled)")
+    parser.add_argument("--split-file-pattern", type=str, default=HARDCODED_DEFAULTS['split_file_pattern'], help="Regex pattern to split individual file content on matching lines")
+
     parser.add_argument("--stdout", action="store_true", default=HARDCODED_DEFAULTS['stdout'], help="Pipe exported content directly to stdout")
     parser.add_argument("--header-text", type=str, default=HARDCODED_DEFAULTS['header_text'], help="Custom context header exported to dedicated AI context manifest")
     parser.add_argument("--instruction-file", type=str, default=HARDCODED_DEFAULTS['instruction_file'], help="Path to instructions file exported to dedicated AI context manifest")
-    parser.add_argument("--minify", action="store_true", default=HARDCODED_DEFAULTS['minify'], help="Strip blank lines and trailing whitespace")
+    parser.add_argument("--minify", action="store_true", default=HARDCODED_DEFAULTS['minify'], help="Strip comments, blank lines, trailing whitespace, and configured extra spaces")
     parser.add_argument("--line-numbers", action="store_true", default=HARDCODED_DEFAULTS['line_numbers'], help="Prefix each exported line with its line number")
     parser.add_argument("--use-gitignore", action="store_true", default=HARDCODED_DEFAULTS['use_gitignore'], help="Parse and apply .gitignore exclusion patterns")
     parser.add_argument("--ascii-tree", action="store_true", default=HARDCODED_DEFAULTS['ascii_tree'], help="Generate an ASCII directory tree into the dedicated AI context manifest")
@@ -766,11 +1212,22 @@ def execute_standard_export(filters):
 
     tree_path = create_tree_manifest() if GENERATE_TREE_VIEW else None
     ai_context_path = create_ai_context_manifest()
+    anon_map_path = create_anonymization_map_file()
+
+    filters_report = {
+        "inc_paths": [p.pattern for p in filters['inc_paths']],
+        "exc_paths": [p.pattern for p in filters['exc_paths']],
+        "inc_ext": [p.pattern for p in filters['inc_ext']],
+        "exclude_ext": [p.pattern for p in filters['exc_ext']],
+    }
+    if USE_GITIGNORE:
+        filters_report["gitignore"] = list(GITIGNORE_RAW_PATTERNS)
 
     config_data = {
         "source_dirs": DIRS_TO_PARSE,
         "dest_dir": DEST_DIR,
         "base_filename": BASE_FILENAME,
+        "include_timestamp_in_filename": INCLUDE_TIMESTAMP_IN_FILENAME,
         "format": OUTPUT_FORMAT,
         "max_file_size_kb": MAX_SIZE_BYTES / 1024,
         "max_output_size_kb": MAX_OUTPUT_SIZE_BYTES / 1024,
@@ -778,6 +1235,11 @@ def execute_standard_export(filters):
         "generate_log_file": GENERATE_LOG_FILE,
         "group_export_by_file_extension": GROUP_BY_EXT,
         "generate_tree_view": GENERATE_TREE_VIEW,
+        "anonymization": {
+            "enabled": bool(ANONYMIZE_RULES),
+            "rules_count": len(ANONYMIZE_RULES),
+            "map_file": anon_map_path,
+        },
         "ai_features": {
             "header_text_provided": bool(HEADER_TEXT),
             "instruction_text_provided": bool(INSTRUCTION_TEXT),
@@ -787,12 +1249,7 @@ def execute_standard_export(filters):
             "use_gitignore": USE_GITIGNORE,
             "stdout_mode": STDOUT_MODE,
         },
-        "filters": {
-            "inc_paths": [p.pattern for p in filters['inc_paths']],
-            "exc_paths": [p.pattern for p in filters['exc_paths']],
-            "inc_ext": [p.pattern for p in filters['inc_ext']],
-            "exclude_ext": [p.pattern for p in filters['exc_ext']],
-        },
+        "filters": filters_report,
     }
 
     results_data = {
@@ -803,6 +1260,8 @@ def execute_standard_export(filters):
             "total_size_rejected": sum(rej_cnts.values()),
             "total_regex_excluded": sum(exc_cnts.values()),
             "total_estimated_tokens": sum(tokens_counts.values()),
+            "total_anonymized_files": ANONYMIZED_FILES_COUNT,
+            "total_split_files": len(SPLIT_FILES_REPORT),
         },
         "metrics_per_extension": {
             ext: {
@@ -817,6 +1276,7 @@ def execute_standard_export(filters):
             }
             for ext in (set(ext_cnts.keys()) | set(rej_cnts.keys()) | set(exc_cnts.keys()))
         },
+        "split_files": SPLIT_FILES_REPORT,
         "generated_files": GENERATED_FILES,
     }
 
@@ -830,6 +1290,9 @@ def execute_standard_export(filters):
     if ai_context_path:
         results_data["ai_context_manifest_path"] = ai_context_path
 
+    if anon_map_path:
+        results_data["anonymization_map_path"] = anon_map_path
+
     create_json_report(config_data, results_data)
     log("Export complete!", emoji="✅")
     log(f"Generated {chunks} file(s) in {DEST_DIR}", emoji="🎉")
@@ -841,6 +1304,9 @@ def main():
     global HARDCODED_DEFAULTS, DIRS_TO_PARSE, DEST_DIR, OUTPUT_FORMAT, MAX_SIZE_BYTES
     global MAX_OUTPUT_SIZE_BYTES, GROUP_BY_EXT, GENERATE_LOG_CONSOLE, GENERATE_LOG_FILE
     global GENERATE_TREE_VIEW, TIMESTAMP, LOG_FILE_HANDLE, BASE_FILENAME
+    global INCLUDE_TIMESTAMP_IN_FILENAME, GITIGNORE_RAW_PATTERNS
+    global ANONYMIZE_RULES, ANONYMIZE_MAP, ANONYMIZE_REVERSE_CACHE, ANONYMIZE_COUNTER, ANONYMIZED_FILES_COUNT
+    global SPLIT_FILE_MAX_LINES, SPLIT_FILE_MAX_BYTES, SPLIT_FILE_PATTERN, SPLIT_FILES_REPORT
     global HEADER_TEXT, INSTRUCTION_TEXT, MINIFY_CONTENT, INJECT_LINE_NUMBERS
     global USE_GITIGNORE, GENERATE_ASCII_TREE, STDOUT_MODE
 
@@ -851,6 +1317,26 @@ def main():
         return
 
     STDOUT_MODE = args.stdout or args.dest == "-"
+    INCLUDE_TIMESTAMP_IN_FILENAME = not args.no_timestamp
+    GITIGNORE_RAW_PATTERNS = []
+
+    ANONYMIZE_RULES = compile_anonymize_rules(args.anonymize_rules)
+    ANONYMIZE_MAP = {}
+    ANONYMIZE_REVERSE_CACHE = {}
+    ANONYMIZE_COUNTER = 0
+    ANONYMIZED_FILES_COUNT = 0
+
+    SPLIT_FILE_MAX_LINES = max(0, int(args.split_file_max_lines or 0))
+    SPLIT_FILE_MAX_BYTES = int((args.split_file_max_kb or 0.0) * 1024)
+    SPLIT_FILE_PATTERN = None
+    if args.split_file_pattern and args.split_file_pattern.strip():
+        try:
+            SPLIT_FILE_PATTERN = re.compile(args.split_file_pattern.strip())
+        except re.error as e:
+            log(f"Invalid --split-file-pattern regex: {e}", emoji="❗", force_console=True)
+            sys.exit(2)
+    SPLIT_FILES_REPORT = []
+
     HEADER_TEXT = args.header_text
     if args.instruction_file:
         if not os.path.exists(args.instruction_file):
@@ -864,7 +1350,6 @@ def main():
     USE_GITIGNORE = args.use_gitignore
     GENERATE_ASCII_TREE = args.ascii_tree
 
-    # 1. ─── Compile Filters Early ───
     filters = {
         'inc_paths': compile_regexes("INCLUDE_PATHS", args.inc_paths),
         'exc_paths': compile_regexes("EXCLUDE_PATHS", args.exc_paths),
@@ -872,16 +1357,14 @@ def main():
         'exc_ext': compile_regexes("EXCLUDE_FILE_EXTENSIONS", args.exc_ext),
     }
 
-    # 2. ─── Intercept Filter Check Mode Immediately ───
     if args.mode == "filter-check":
         try:
             execute_filter_check(args.paths_to_check, filters)
         except Exception as e:
             print(f"Treatment error during filter check: {e}", file=sys.stderr)
             sys.exit(2)
-        return  # Exit immediately! No folders are created.
+        return
 
-    # 3. ─── Process Core Variables (Only for Real Exports) ───
     split_srcs = []
     for src_item in args.src:
         if src_item:
@@ -918,15 +1401,12 @@ def main():
     if not STDOUT_MODE:
         os.makedirs(DEST_DIR, exist_ok=True)
         if GENERATE_LOG_FILE:
-            LOG_FILE_PATH = os.path.join(DEST_DIR, f"{BASE_FILENAME}-{TIMESTAMP}.log")
+            LOG_FILE_PATH = os.path.join(DEST_DIR, f"{_file_prefix()}.log")
             LOG_FILE_HANDLE = open(LOG_FILE_PATH, 'w', encoding='utf-8')
             GENERATED_FILES["logs"].append(LOG_FILE_PATH)
 
-    # 4. ─── Dispatch Standard Export Modes ───
     if args.mode == "paths-export":
         print_configuration(args.inc_paths, args.exc_paths, args.inc_ext, args.exc_ext, mode=args.mode)
-
-        # Inject empty filters to bypass all regex logic while preserving size limits
         empty_filters = {
             'inc_paths': [],
             'exc_paths': [],
@@ -934,7 +1414,6 @@ def main():
             'exc_ext': []
         }
         execute_standard_export(empty_filters)
-
     else:
         print_configuration(args.inc_paths, args.exc_paths, args.inc_ext, args.exc_ext, mode=args.mode)
         execute_standard_export(filters)

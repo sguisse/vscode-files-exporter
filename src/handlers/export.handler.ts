@@ -20,9 +20,9 @@ export class ExportHandler {
 
     public handleKillExport() {
         const killed = this.orchestrator.cancelActiveExport();
+        this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🛑 Export process killed manually via interface selection parameters.\n` });
+        this.panel.webview.postMessage({ command: 'terminalLog', text: 'Export aborted.\n' });
         if (killed) {
-            this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🛑 Export process killed manually via interface selection parameters.\n` });
-            this.panel.webview.postMessage({ command: 'terminalLog', text: 'Export aborted.' });
             vscode.window.showWarningMessage("Export Process Terminated Successfully.");
         }
     }

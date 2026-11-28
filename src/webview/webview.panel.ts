@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
-import * as path from 'path';
 import { ConfigService } from '../services/config.service';
 import { HistoryService } from '../services/history.service';
 import { ProcessRunnerService } from '../services/process-runner.service';
@@ -43,6 +42,7 @@ export class ExporterWebviewPanel {
 
     public show(launchType: 'open' | 'add') {
         this._currentLaunchType = launchType;
+        this.configService.ensureTargetFolderInGitignore();
 
         if (this._panel) {
             this._panel.reveal(vscode.ViewColumn.One);
@@ -88,6 +88,9 @@ export class ExporterWebviewPanel {
                     fileExtsCategoryGroups: this.configService.getFileExtsCategoryGroups()
                 });
             }
+            if (e.affectsConfiguration('filesExporter.targetWorkspaceFolderName')) {
+                this.configService.ensureTargetFolderInGitignore();
+            }
         });
 
         this.pinPanelIfEnabled();
@@ -118,7 +121,7 @@ export class ExporterWebviewPanel {
 
         const defaultSettings = {
             src: workspacePath,
-            dest: path.join(workspacePath, ".exported-files"),
+            dest: this.configService.getDefaultExportDirPath(),
             format: extensionConfig.get<string>('defaultFormat') || 'yaml',
             max_file: (extensionConfig.get<number>('maxFileSizeKb') ?? 50).toString(),
             max_chunk: (extensionConfig.get<number>('maxChunkSizeKb') ?? 0).toString(),
@@ -130,7 +133,14 @@ export class ExporterWebviewPanel {
             inc_paths: extensionConfig.get<string>('includePathsRegex') || '.*',
             exc_paths: extensionConfig.get<string>('excludePathsRegex') || '',
             inc_ext: extensionConfig.get<string>('includeExtensionsRegex') || '',
-            exc_ext: extensionConfig.get<string>('excludeExtensionsRegex') || ''
+            exc_ext: extensionConfig.get<string>('excludeExtensionsRegex') || '',
+            useGitignore: false,
+            minify: false,
+            lineNumbers: false,
+            asciiTree: false,
+            headerText: '',
+            instructionFile: '',
+            stdoutMode: false
         };
 
         let targetSelectedId = 'default';
@@ -189,19 +199,21 @@ export class ExporterWebviewPanel {
         const htmlPath = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview', 'webview.html');
         let html = fs.readFileSync(htmlPath.fsPath, 'utf8');
         const baseUri = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'));
-        return html.replace('<head>', `<head>\n        <base href="${baseUri}/">`);
+        const cspSource = this._panel!.webview.cspSource;
+        return html
+            .replace('<head>', `<head>\n        <base href="${baseUri}/">`)
+            .replace(/\{\{cspSource\}\}/g, cspSource);
     }
 
     public async exportSelectedPaths(paths: string[]) {
         this.show('open'); // Ensure the Webview panel is active to receive process logs
 
-        const workspacePath = this.configService.getWorkspaceRootPath();
         const extensionConfig = this.configService.getConfiguration();
 
         // Assemble payload with default options while applying mode 'paths-export'
         const formData = {
             paths: paths,
-            destDir: path.join(workspacePath, ".exported-files"),
+            destDir: this.configService.getDefaultExportDirPath(),
             format: extensionConfig.get<string>('defaultFormat') || 'yaml',
             maxFile: extensionConfig.get<number>('maxFileSizeKb') ?? 50,
             maxChunk: extensionConfig.get<number>('maxChunkSizeKb') ?? 0,

@@ -2,6 +2,7 @@ import { state } from '../core/state.manager.js';
 import { bridge } from '../core/vscode.bridge.js';
 import { ValidatorService } from './validator.service.js';
 import { UIController } from '../core/ui.controller.js';
+import { AnonymizationManager } from './anonymization-manager.js';
 
 export const HistoryManager = {
     updateHistoryViewToggleButton() {
@@ -80,6 +81,11 @@ export const HistoryManager = {
         const setCheck = (id, val) => { const el = document.getElementById(id); if (el) el.checked = val; };
         setVal('destDir', cfg.dest); setVal('format', cfg.format || 'yaml');
         setVal('baseFilename', cfg.base_filename);
+        setVal('baseFilenameIcon', cfg.base_filename_icon);
+        if (typeof window.updateBaseFilenameIconPreview === 'function') {
+            window.updateBaseFilenameIconPreview(cfg.base_filename_icon || '');
+        }
+        setCheck('enableToggledConfigInWorkspace', !!cfg.enableToggledConfigInWorkspace);
         setVal('maxFile', cfg.max_file || '50'); setVal('maxChunk', cfg.max_chunk || '0');
         setCheck('splitChunkByFileExtension', !!cfg.groupByExt);
         setCheck('copyGeneratedFilesToClipboard', !!cfg.copyGeneratedFilesToClipboard);
@@ -88,6 +94,29 @@ export const HistoryManager = {
         setCheck('generateTreeView', cfg.generateTreeView !== false);
         setVal('incPaths', cfg.inc_paths); setVal('excPaths', cfg.exc_paths);
         setVal('incExts', cfg.inc_ext); setVal('excExts', cfg.exc_ext);
+
+        setCheck('useGitignore', !!cfg.useGitignore);
+        setCheck('minify', !!cfg.minify);
+        setCheck('lineNumbers', !!cfg.lineNumbers);
+        setCheck('asciiTree', !!cfg.asciiTree);
+        setVal('headerText', cfg.headerText);
+        setVal('instructionFile', cfg.instructionFile);
+        setCheck('stdoutMode', !!cfg.stdoutMode);
+        setCheck('overrideExistingExport', !!cfg.overrideExistingExport);
+        setCheck('includeTimestampInFilename', cfg.includeTimestampInFilename !== false);
+
+        AnonymizationManager.setRules(cfg.anonymizeRules || []);
+        setVal('splitFileMaxLines', cfg.splitFileMaxLines || '0');
+        setVal('splitFileMaxKb', cfg.splitFileMaxKb || '0');
+        setVal('splitFilePattern', cfg.splitFilePattern || '');
+
+        const gitignoreContainer = document.getElementById('gitignore-exclusions-container');
+        if (gitignoreContainer) {
+            gitignoreContainer.style.display = cfg.useGitignore ? 'block' : 'none';
+        }
+        if (cfg.useGitignore) {
+            bridge.postMessage('loadGitignorePatterns', { paths: state.selectedPaths });
+        }
     },
     updateHistoryCombo(selectedId) {
         const combo = document.getElementById('historyCombo');
@@ -120,10 +149,6 @@ export const HistoryManager = {
             this.applyHistorySelection('default');
         }
 
-        // ====================================================================
-        // FIX CRITIQUE : Le WebComponent a besoin d'un court délai pour
-        // mapper les <vscode-option> créés avec sa propriété interne 'value'.
-        // ====================================================================
         setTimeout(() => {
             combo.value = finalId;
             UIController.syncButtonsState(finalId);

@@ -1,11 +1,14 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as os from 'os';
+import * as crypto from 'crypto';
 import { ConfigService } from './config.service';
 import { ProcessRunnerService } from './process-runner.service';
 
 export class ExportOrchestratorService {
+    private isExportRunning = false;
+    private isCancelled = false;
+
     constructor(
         private readonly context: vscode.ExtensionContext,
         private readonly configService: ConfigService,
@@ -13,9 +16,45 @@ export class ExportOrchestratorService {
         private readonly webviewPanel: vscode.WebviewPanel
     ) {}
 
+    public getPythonScriptPath(): string {
+        return this.configService.getPythonScriptPath(this.context.extensionPath);
+    }
+
     public cancelActiveExport(): boolean {
+        this.isCancelled = true;
         const script = this.configService.getPythonScriptPath(this.context.extensionPath);
-        return this.processRunner.killActivePythonScript(script);
+        const killedProcess = this.processRunner.killActivePythonScript(script);
+        return killedProcess || this.isExportRunning;
+    }
+
+    public async checkOverrideTarget(formData: any): Promise<{ exists: boolean; folderName: string | null; configMd5: string }> {
+        const workspaceRoot = this.configService.getWorkspaceRootPath();
+        const absoluteSourcesArray = this.makePathsAbsolute(formData.paths || [], workspaceRoot);
+        const baseDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
+        const defaultBaseFilename = path.basename(workspaceRoot) || 'export';
+        const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
+
+        const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
+
+        if (!fs.existsSync(baseDestDirectory)) {
+            return { exists: false, folderName: null, configMd5 };
+        }
+
+        try {
+            const entries = await fs.promises.readdir(baseDestDirectory, { withFileTypes: true });
+            const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
+            for (const entry of entries) {
+                if (!entry.isDirectory()) continue;
+                const match = entry.name.match(folderPattern);
+                if (match && match[2].toLowerCase() === configMd5.toLowerCase()) {
+                    return { exists: true, folderName: entry.name, configMd5 };
+                }
+            }
+        } catch {
+            // Ignore unreadable destination directory
+        }
+
+        return { exists: false, folderName: null, configMd5 };
     }
 
     private makePathsAbsolute(paths: string[], workspaceRoot: string): string[] {
@@ -38,37 +77,122 @@ export class ExportOrchestratorService {
         return clean;
     }
 
-    private async verifyFilesReady(filePaths: string[], retries = 5, delay = 500): Promise<boolean> {
-    for (const path of filePaths) {
-        for (let i = 0; i < retries; i++) {
-            try {
-                // Verify existence and basic accessibility
-                await fs.promises.access(path, fs.constants.R_OK);
-                // Optional: Check if content is actually written (stat.size > 0)
-                const stats = await fs.promises.stat(path);
-                if (stats.size > 0) break;
-            } catch (err) {
-                if (i === retries - 1) return false;
-                await new Promise(resolve => setTimeout(resolve, delay));
+    private computeConfigMd5(formData: any, absoluteSources: string[], baseDestDir: string, baseFilename: string): string {
+        const normalizedConfig = {
+            src: absoluteSources,
+            dest: baseDestDir,
+            baseFilename,
+            baseFilenameIcon: (formData.baseFilenameIcon || '').trim(),
+            enableToggledConfigInWorkspace: !!formData.enableToggledConfigInWorkspace,
+            format: (formData.format || 'yaml').toLowerCase(),
+            maxFile: String(formData.maxFile ?? '50'),
+            maxChunk: String(formData.maxChunk ?? '0'),
+            groupByExt: !!formData.groupByExt,
+            copyGeneratedFilesToClipboard: !!formData.copyGeneratedFilesToClipboard,
+            generateTreeView: formData.generateTreeView !== false,
+            logConsole: formData.logConsole !== false,
+            logFile: !!formData.logFile,
+            incPaths: formData.incPaths || '',
+            excPaths: formData.excPaths || '',
+            incExts: formData.incExts || '',
+            excExts: formData.excExts || '',
+            useGitignore: !!formData.useGitignore,
+            minify: !!formData.minify,
+            lineNumbers: !!formData.lineNumbers,
+            asciiTree: !!formData.asciiTree,
+            headerText: (formData.headerText || '').trim(),
+            instructionFile: (formData.instructionFile || '').trim(),
+            stdoutMode: !!formData.stdoutMode,
+            includeTimestampInFilename: formData.includeTimestampInFilename !== false,
+            anonymizeRules: Array.isArray(formData.anonymizeRules) ? formData.anonymizeRules : [],
+            splitFileMaxLines: String(formData.splitFileMaxLines ?? '0'),
+            splitFileMaxKb: String(formData.splitFileMaxKb ?? '0'),
+            splitFilePattern: (formData.splitFilePattern || '').trim()
+        };
+        return crypto.createHash('md5').update(JSON.stringify(normalizedConfig)).digest('hex');
+    }
+
+    private async resolveIndexedExportSubdir(baseDestDir: string, configMd5: string, overrideExisting: boolean): Promise<string> {
+        await fs.promises.mkdir(baseDestDir, { recursive: true });
+        const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
+        const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
+
+        let maxIndex = 0;
+        let existingMatchDir: string | null = null;
+
+        for (const entry of entries) {
+            if (!entry.isDirectory()) continue;
+            const match = entry.name.match(folderPattern);
+            if (!match) continue;
+            const idx = parseInt(match[1], 10);
+            if (idx > maxIndex) maxIndex = idx;
+            if (match[2].toLowerCase() === configMd5.toLowerCase()) {
+                existingMatchDir = path.join(baseDestDir, entry.name);
             }
         }
+
+        if (overrideExisting && existingMatchDir) {
+            const existingFiles = await fs.promises.readdir(existingMatchDir);
+            for (const f of existingFiles) {
+                await fs.promises.rm(path.join(existingMatchDir, f), { recursive: true, force: true });
+            }
+            return existingMatchDir;
+        }
+
+        const nextPrefix = String(maxIndex + 1).padStart(3, '0');
+        const targetSubdir = path.join(baseDestDir, `${nextPrefix}_${configMd5}`);
+        await fs.promises.mkdir(targetSubdir, { recursive: true });
+        return targetSubdir;
     }
-    return true;
-}
+
+    private async verifyFilesReady(filePaths: string[], retries = 5, delay = 500): Promise<boolean> {
+        for (const filePath of filePaths) {
+            if (this.isCancelled) return false;
+            for (let i = 0; i < retries; i++) {
+                if (this.isCancelled) return false;
+                try {
+                    await fs.promises.access(filePath, fs.constants.R_OK);
+                    const stats = await fs.promises.stat(filePath);
+                    if (stats.size > 0) break;
+                } catch (err) {
+                    if (i === retries - 1) return false;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+        return !this.isCancelled;
+    }
 
     public async run(formData: any): Promise<void> {
+        this.isExportRunning = true;
+        this.isCancelled = false;
+
         const script = this.configService.getPythonScriptPath(this.context.extensionPath);
         const workspaceRoot = this.configService.getWorkspaceRootPath();
 
         const absoluteSourcesArray = this.makePathsAbsolute(formData.paths || [], workspaceRoot);
-        const absoluteDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
+        const baseDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
         const concatenatedSources = absoluteSourcesArray.join(',');
-        const baseFilename = formData.baseFilename?.trim() || 'export';
+        const defaultBaseFilename = path.basename(workspaceRoot) || 'export';
+        const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
+        const baseFilenameIcon = formData.baseFilenameIcon?.trim() || '';
+        const enableToggledConfigInWorkspace = !!formData.enableToggledConfigInWorkspace;
+        const includeTimestampInFilename = formData.includeTimestampInFilename !== false;
+        const overrideExistingExport = !!formData.overrideExistingExport;
+
+        const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
+        const effectiveDestDir = formData.stdoutMode
+            ? baseDestDirectory
+            : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport);
 
         const runtimeTransmittedData = {
             ...formData,
-            destDir: absoluteDestDirectory,
-            baseFilename
+            destDir: effectiveDestDir,
+            baseFilename,
+            baseFilenameIcon,
+            enableToggledConfigInWorkspace,
+            includeTimestampInFilename,
+            configMd5
         };
 
         const execArgs = this.buildArgs(runtimeTransmittedData, concatenatedSources);
@@ -78,24 +202,45 @@ export class ExportOrchestratorService {
         this.webviewPanel.webview.postMessage({ command: 'updateCommand', text: fullCommand });
 
         try {
+            if (this.isCancelled) {
+                return;
+            }
+
             const { code, signal, stdout, stderr } = await this.processRunner.executePython(
                 script, execArgs,
-                (out) => this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: out }),
-                (err) => this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\x1b[91mERROR: ${err}\x1b[0m` })
+                (out) => {
+                    if (!this.isCancelled) {
+                        this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: out });
+                    }
+                },
+                (err) => {
+                    if (!this.isCancelled) {
+                        this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\x1b[91mERROR: ${err}\x1b[0m` });
+                    }
+                }
             );
 
-            // If the user killed the process or it exited via signal, abort and suppress confirmation alert maps
-            if (signal !== null || code === null) {
+            if (this.isCancelled || signal !== null || code === null) {
                 return;
             }
 
             if (code === 0) {
                 this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n✅ Process exited safely.\n` });
                 vscode.window.showInformationMessage("Export Complete!");
-                const generatedFiles = this.parseAndSendReport(stdout, runtimeTransmittedData.destDir, runtimeTransmittedData.baseFilename);
-                // Use verified readiness before copying
+                const generatedFiles = this.parseAndSendReport(
+                    stdout,
+                    runtimeTransmittedData.destDir,
+                    runtimeTransmittedData.baseFilename,
+                    runtimeTransmittedData.baseFilenameIcon,
+                    includeTimestampInFilename,
+                    configMd5,
+                    enableToggledConfigInWorkspace
+                );
                 const isReady = await this.verifyFilesReady(generatedFiles);
-                if (isReady && runtimeTransmittedData.copyGeneratedFilesToClipboard) {
+                if (this.isCancelled) {
+                    return;
+                }
+                if (isReady && runtimeTransmittedData.copyGeneratedFilesToClipboard && !runtimeTransmittedData.stdoutMode) {
                     await this.copyGeneratedFilesToClipboard(generatedFiles);
                 } else if (!isReady) {
                     this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Clipboard copy failed: Files not ready after generation.\n` });
@@ -107,20 +252,43 @@ export class ExportOrchestratorService {
                 vscode.window.showErrorMessage(`Export engine failed with exit code ${code}${detail}`);
             }
         } catch (e: any) {
-            if (e.message && e.message.includes('Error: kill')) return;
+            if (this.isCancelled || (e.message && e.message.includes('Error: kill'))) return;
             vscode.window.showErrorMessage(`Engine Error : ${e.message}`);
+        } finally {
+            this.isExportRunning = false;
         }
     }
 
     private buildArgs(formData: any, sources: string): string[] {
         const args: string[] = ['--src', sources, '--dest', formData.destDir, '--base-filename', formData.baseFilename || 'export', '--format', formData.format];
-        if (formData.mode) args.push('--mode', formData.mode); // Inject Mode
+        if (formData.includeTimestampInFilename === false) args.push('--no-timestamp');
+        if (formData.mode) args.push('--mode', formData.mode);
         if (formData.maxFile) args.push('--max-file', formData.maxFile.toString());
         if (formData.maxChunk) args.push('--max-chunk', formData.maxChunk.toString());
         if (formData.groupByExt) args.push('--group-ext');
         if (formData.logConsole) args.push('--log-console');
         if (formData.logFile) args.push('--log-file');
         if (formData.generateTreeView) args.push('--tree-view');
+        if (formData.useGitignore) args.push('--use-gitignore');
+        if (formData.minify) args.push('--minify');
+        if (formData.lineNumbers) args.push('--line-numbers');
+        if (formData.asciiTree) args.push('--ascii-tree');
+        if (formData.headerText && formData.headerText.trim()) args.push('--header-text', formData.headerText.trim());
+        if (formData.instructionFile && formData.instructionFile.trim()) args.push('--instruction-file', formData.instructionFile.trim());
+        if (formData.stdoutMode) args.push('--stdout');
+
+        if (Array.isArray(formData.anonymizeRules) && formData.anonymizeRules.length > 0) {
+            args.push('--anonymize-rules', JSON.stringify(formData.anonymizeRules));
+        }
+        if (Number(formData.splitFileMaxLines) > 0) {
+            args.push('--split-file-max-lines', String(formData.splitFileMaxLines));
+        }
+        if (Number(formData.splitFileMaxKb) > 0) {
+            args.push('--split-file-max-kb', String(formData.splitFileMaxKb));
+        }
+        if (formData.splitFilePattern && formData.splitFilePattern.trim()) {
+            args.push('--split-file-pattern', formData.splitFilePattern.trim());
+        }
 
         const cleanFilters = (val: string) => val.split(/[\n,]/).map(s => s.trim()).filter(s => s).join(',');
         if (formData.incPaths) args.push('--inc-paths', cleanFilters(formData.incPaths));
@@ -132,13 +300,34 @@ export class ExportOrchestratorService {
 
     private buildDisplayArgs(formData: any, sources: string): string[] {
         const args: string[] = ['--src', `'${sources}'`, '--dest', `'${formData.destDir}'`, '--base-filename', `'${formData.baseFilename || 'export'}'`, '--format', `'${formData.format}'`];
-        if (formData.mode) args.push('--mode', `'${formData.mode}'`); // Inject Mode
+        if (formData.includeTimestampInFilename === false) args.push('--no-timestamp');
+        if (formData.mode) args.push('--mode', `'${formData.mode}'`);
         if (formData.maxFile) args.push('--max-file', `'${formData.maxFile}'`);
         if (formData.maxChunk) args.push('--max-chunk', `'${formData.maxChunk}'`);
         if (formData.groupByExt) args.push('--group-ext');
         if (formData.logConsole) args.push('--log-console');
         if (formData.logFile) args.push('--log-file');
         if (formData.generateTreeView) args.push('--tree-view');
+        if (formData.useGitignore) args.push('--use-gitignore');
+        if (formData.minify) args.push('--minify');
+        if (formData.lineNumbers) args.push('--line-numbers');
+        if (formData.asciiTree) args.push('--ascii-tree');
+        if (formData.headerText && formData.headerText.trim()) args.push('--header-text', `'${formData.headerText.trim()}'`);
+        if (formData.instructionFile && formData.instructionFile.trim()) args.push('--instruction-file', `'${formData.instructionFile.trim()}'`);
+        if (formData.stdoutMode) args.push('--stdout');
+
+        if (Array.isArray(formData.anonymizeRules) && formData.anonymizeRules.length > 0) {
+            args.push('--anonymize-rules', `'${JSON.stringify(formData.anonymizeRules)}'`);
+        }
+        if (Number(formData.splitFileMaxLines) > 0) {
+            args.push('--split-file-max-lines', `'${formData.splitFileMaxLines}'`);
+        }
+        if (Number(formData.splitFileMaxKb) > 0) {
+            args.push('--split-file-max-kb', `'${formData.splitFileMaxKb}'`);
+        }
+        if (formData.splitFilePattern && formData.splitFilePattern.trim()) {
+            args.push('--split-file-pattern', `'${formData.splitFilePattern.trim()}'`);
+        }
 
         const cleanFilters = (val: string) => val.split(/[\n,]/).map(s => s.trim()).filter(s => s).join(',');
         if (formData.incPaths) args.push('--inc-paths', `'${cleanFilters(formData.incPaths)}'`);
@@ -148,7 +337,15 @@ export class ExportOrchestratorService {
         return args;
     }
 
-    private parseAndSendReport(stdout: string, destDirOverride: string, baseFilename: string): string[] {
+    private parseAndSendReport(
+        stdout: string,
+        destDirOverride: string,
+        baseFilename: string,
+        baseFilenameIcon: string = '',
+        includeTimestampInFilename: boolean = true,
+        configMd5: string = '',
+        enableToggledConfigInWorkspace: boolean = false
+    ): string[] {
         const lines = stdout.split('\n');
         let timestamp: string | undefined;
         for (let i = lines.length - 1; i >= 0; i--) {
@@ -158,46 +355,76 @@ export class ExportOrchestratorService {
             }
         }
         if (timestamp) {
-            const destDir = destDirOverride || path.join(this.configService.getWorkspaceRootPath(), ".exported-files");
-            const reportFileName = `${baseFilename}-${timestamp}-report.json`;
+            const destDir = destDirOverride || this.configService.getDefaultExportDirPath();
+            const prefix = includeTimestampInFilename ? `${baseFilename}-${timestamp}` : baseFilename;
+            const reportFileName = `${prefix}-report.json`;
             const reportPath = path.join(destDir, reportFileName);
             if (fs.existsSync(reportPath)) {
                 const reportContent = fs.readFileSync(reportPath, 'utf8');
                 const reportData = JSON.parse(reportContent);
+                if (!reportData.results) reportData.results = {};
                 if (!reportData.results.generated_files) reportData.results.generated_files = {};
-                reportData.results.generated_files.reports = [reportFileName];
-                reportData.results.generated_files.logs = fs.existsSync(path.join(destDir, `${baseFilename}-${timestamp}.log`)) ? [`${baseFilename}-${timestamp}.log`] : [];
+                if (!reportData.results.summary) reportData.results.summary = {};
+                reportData.results.generated_files.reports = [path.join(destDir, reportFileName)];
+                reportData.results.generated_files.logs = fs.existsSync(path.join(destDir, `${prefix}.log`)) ? [path.join(destDir, `${prefix}.log`)] : [];
 
-                const treeFileName = `${baseFilename}-${timestamp}-tree.json`;
+                const treeFileName = `${prefix}-tree.json`;
                 const treePath = path.join(destDir, treeFileName);
                 if (fs.existsSync(treePath)) {
                     reportData.results.tree_manifest = JSON.parse(fs.readFileSync(treePath, 'utf8'));
                 }
 
-                // Deterministic and precise calculation of the number of tokens (Blended Char/Word count) on exported files
-                    const exportedFilesList = (reportData.results.generated_files.exports || []).filter((filePath: string) => fs.existsSync(filePath));
-                    let totalTokens = 0;
+                const exportedFilesList = (reportData.results.generated_files.exports || []).filter((filePath: string) => fs.existsSync(filePath));
+                let totalTokens = 0;
 
-                    for (const filePath of exportedFilesList) {
-                        try {
-                            const text = fs.readFileSync(filePath, 'utf8').replace(/\r/g, '');
-                            const normalized = text.replace(/\s+/g, ' ').trim();
+                for (const filePath of exportedFilesList) {
+                    try {
+                        const text = fs.readFileSync(filePath, 'utf8').replace(/\r/g, '');
+                        const normalized = text.replace(/\s+/g, ' ').trim();
 
-                            const charCount = normalized.length;
-                            const wordCount = normalized ? normalized.split(' ').length : 0;
+                        const charCount = normalized.length;
+                        const wordCount = normalized ? normalized.split(' ').length : 0;
 
-                            const charEstimate = charCount / 4;
-                            const wordEstimate = wordCount * 0.75;
+                        const charEstimate = charCount / 4;
+                        const wordEstimate = wordCount * 0.75;
 
-                            const blended = (charEstimate + wordEstimate) / 2;
-                            totalTokens += Math.max(0, Math.round(blended));
-                        } catch (err) {
-                            console.error('Error calculating file tokens:', filePath, err);
-                        }
+                        const blended = (charEstimate + wordEstimate) / 2;
+                        totalTokens += Math.max(0, Math.round(blended));
+                    } catch (err) {
+                        console.error('Error calculating file tokens:', filePath, err);
                     }
-                    reportData.results.estimatedInputTokens = totalTokens;
+                }
 
-                    this.webviewPanel.webview.postMessage({ command: 'updateExportReport', data: reportData.results });
+                reportData.results.estimatedInputTokens = totalTokens;
+                if (!reportData.results.summary.total_estimated_tokens || reportData.results.summary.total_estimated_tokens === 0) {
+                    reportData.results.summary.total_estimated_tokens = totalTokens;
+                }
+                if (baseFilenameIcon) {
+                    reportData.results.reportIcon = baseFilenameIcon;
+                    if (reportData.configuration) {
+                        reportData.configuration.base_filename_icon = baseFilenameIcon;
+                    }
+                }
+                if (reportData.configuration) {
+                    reportData.configuration.workspace_folder_name = path.basename(this.configService.getWorkspaceRootPath());
+                    reportData.configuration.enable_toggled_config_in_workspace = enableToggledConfigInWorkspace;
+                    if (configMd5) {
+                        reportData.configuration.config_md5 = configMd5;
+                    }
+                }
+
+                try {
+                    const persistedReport = {
+                        ...reportData,
+                        results: { ...reportData.results }
+                    };
+                    delete persistedReport.results.tree_manifest;
+                    fs.writeFileSync(reportPath, JSON.stringify(persistedReport, null, 4), 'utf8');
+                } catch (writeErr) {
+                    console.error('Failed to persist enriched report metadata:', writeErr);
+                }
+
+                this.webviewPanel.webview.postMessage({ command: 'updateExportReport', data: reportData.results });
                 return (reportData.results.generated_files.exports || []).filter((filePath: string) => fs.existsSync(filePath));
             }
         }
@@ -242,7 +469,6 @@ export class ExportOrchestratorService {
         console.info(`[Orchestrator Backend] ⚙️ Arguments:`, args);
 
         try {
-            // Execute silently but capture stdout and stderr for our console.info trace
             const { code, stdout, stderr } = await this.processRunner.executePython(script, args, () => {}, () => {});
 
             console.info(`[Orchestrator Backend] ✅ Python process finished with Exit Code: ${code}`);

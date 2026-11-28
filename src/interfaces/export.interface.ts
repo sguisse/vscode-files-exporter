@@ -1,7 +1,15 @@
+export interface AnonymizeRule {
+    pattern: string;
+    replacement: string;
+    extensions: string;
+}
+
 export interface ExportConfig {
     src: string;
     dest: string;
     base_filename: string;
+    base_filename_icon?: string;
+    enableToggledConfigInWorkspace?: boolean;
     format: string;
     max_file: string;
     max_chunk: string;
@@ -14,6 +22,19 @@ export interface ExportConfig {
     exc_paths: string;
     inc_ext: string;
     exc_ext: string;
+    useGitignore?: boolean;
+    minify?: boolean;
+    lineNumbers?: boolean;
+    asciiTree?: boolean;
+    headerText?: string;
+    instructionFile?: string;
+    stdoutMode?: boolean;
+    overrideExistingExport?: boolean;
+    includeTimestampInFilename?: boolean;
+    anonymizeRules?: AnonymizeRule[];
+    splitFileMaxLines?: string;
+    splitFileMaxKb?: string;
+    splitFilePattern?: string;
 }
 
 export interface HistoryEntry {

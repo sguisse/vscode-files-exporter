@@ -11,10 +11,133 @@ import { ExportManager } from '../services/export-manager.js';
 import { HandlerManager } from '../services/handler-manager.js';
 import { BlockSummaryBuilder } from '../services/block-summary-builder.js';
 import { FiltersSimulator } from '../services/filters-simulator.js';
+import { AnonymizationManager } from '../services/anonymization-manager.js';
 
 let isModifierPressed = false;
 
 export const InitializationManager = {
+    getHomeSaveDir() {
+        const home = (state.osHome || '').replace(/[\\/]+$/, '');
+        const sep = home.includes('\\') ? '\\' : '/';
+        return home ? `${home}${sep}.exported-files${sep}save` : '~/.exported-files/save';
+    },
+
+    getWorkspaceDefaultDestDir() {
+        return state.defaultSettings?.dest || '';
+    },
+
+    renderIconPreviewImage(previewEl, srcUrl) {
+        previewEl.style.display = 'inline-flex';
+        previewEl.innerHTML = '';
+
+        if (!srcUrl) {
+            previewEl.textContent = '❌';
+            return;
+        }
+
+        const img = document.createElement('img');
+        img.src = srcUrl;
+        img.alt = 'icon preview';
+        img.style.cssText = 'max-width: 32px; max-height: 32px; object-fit: contain; display: block;';
+        img.onerror = () => {
+            if (previewEl.contains(img)) {
+                previewEl.textContent = '❌';
+            }
+        };
+        previewEl.appendChild(img);
+    },
+
+    updateBaseFilenameIconPreview(rawValue) {
+        const previewEl = document.getElementById('baseFilenameIconPreview');
+        if (!previewEl) return;
+
+        const val = String(rawValue ?? '').trim();
+        const isEmojiOnly = val !== '' && /^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*$/u.test(val);
+
+        if (!val || isEmojiOnly) {
+            previewEl.style.display = 'none';
+            previewEl.innerHTML = '';
+            return;
+        }
+
+        if (/^(https?:\/\/|data:image\/)/i.test(val)) {
+            this.renderIconPreviewImage(previewEl, val);
+        } else if (/^file:\/\//i.test(val) || val.startsWith('/') || val.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(val)) {
+            bridge.postMessage('resolveIconPreview', { rawIcon: val });
+        } else {
+            previewEl.style.display = 'inline-flex';
+            previewEl.textContent = '❌';
+        }
+    },
+
+    handleIconPreviewResolved(message) {
+        const currentVal = (document.getElementById('baseFilenameIcon')?.value || '').trim();
+        if (currentVal !== String(message.rawIcon || '').trim()) return;
+
+        const previewEl = document.getElementById('baseFilenameIconPreview');
+        if (!previewEl) return;
+
+        this.renderIconPreviewImage(previewEl, message.resolvedSrc || '');
+    },
+
+    updateScopeToggleButton(btn, scope) {
+        if (!btn) return;
+        btn.setAttribute('data-scope', scope);
+        if (scope === 'home') {
+            btn.innerHTML = '<span class="codicon codicon-folder-library"></span>';
+            btn.setAttribute('data-tooltip', 'Currently pointing to USER_HOME/.exported-files/save — click to switch to Workspace export folder');
+        } else {
+            btn.innerHTML = '<span class="codicon codicon-home"></span>';
+            btn.setAttribute('data-tooltip', 'Currently pointing to Workspace export folder — click to switch to USER_HOME/.exported-files/save');
+        }
+    },
+
+    renderWorkspaceToggles(toggles) {
+        const container = document.getElementById('workspace-toggles-container');
+        if (!container) return;
+        container.innerHTML = '';
+
+        const list = Array.isArray(toggles) ? toggles : [];
+        list.forEach((item) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `workspace-toggle-btn ${item.isActive ? 'active' : ''}`;
+            const pct = typeof item.correspondencePercent === 'number' ? item.correspondencePercent : 0;
+            const existing = typeof item.existingFiles === 'number' ? item.existingFiles : 0;
+            const total = typeof item.totalFiles === 'number' ? item.totalFiles : 0;
+            const statusText = item.isActive
+                ? 'Active in workspace (>= 80%) — click to remove files'
+                : 'Not active in workspace (< 80%) — click to unarchive files';
+            btn.setAttribute(
+                'data-tooltip',
+                `<strong>${item.name}</strong><br/>${statusText}<br/>Workspace match: <strong>${pct}%</strong> (${existing}/${total} files)`
+            );
+
+            const rawIcon = (item.icon || '').trim();
+            if (/^(https?:\/\/|data:image\/)/i.test(rawIcon)) {
+                const img = document.createElement('img');
+                img.src = rawIcon;
+                img.alt = item.name;
+                img.style.maxWidth = '32px';
+                img.style.maxHeight = '32px';
+                img.style.objectFit = 'contain';
+                btn.appendChild(img);
+            } else {
+                btn.textContent = rawIcon || '📦';
+            }
+
+            btn.addEventListener('click', () => {
+                btn.disabled = true;
+                bridge.postMessage('toggleWorkspaceConfig', {
+                    reportPath: item.reportPath,
+                    enable: !item.isActive
+                });
+            });
+
+            container.appendChild(btn);
+        });
+    },
+
     refreshBlockSummaryUI(blockId, isCollapsed) {
         const summaryElement = document.getElementById(`summary-${blockId}`);
         if (!summaryElement) return;
@@ -38,12 +161,30 @@ export const InitializationManager = {
         });
     },
 
+    syncGitignoreBoxVisibility() {
+        const useGitignoreCb = document.getElementById('useGitignore');
+        const container = document.getElementById('gitignore-exclusions-container');
+        if (!useGitignoreCb || !container) return;
+
+        const isEnabled = !!useGitignoreCb.checked;
+        container.style.display = isEnabled ? 'block' : 'none';
+
+        if (isEnabled) {
+            const currentPaths = (document.getElementById('pathList')?.value || '')
+                .split(/[\n,;]/)
+                .map(p => p.trim())
+                .filter(Boolean);
+            bridge.postMessage('loadGitignorePatterns', { paths: currentPaths });
+        }
+    },
+
     setupTextAreaSync() {
         const textAreas = [
             document.getElementById('incPaths'),
             document.getElementById('incExts'),
             document.getElementById('excPaths'),
-            document.getElementById('excExts')
+            document.getElementById('excExts'),
+            document.getElementById('gitignoreExclusions')
         ].filter(Boolean);
 
         let isSynchronizing = false;
@@ -112,11 +253,61 @@ export const InitializationManager = {
         window.filesTab = tabs.filesTab;
         window.treeViewTab = tabs.treeViewTab;
         window.terminalTab = tabs.terminalTab;
+        window.importTab = tabs.importTab;
+        window.updateBaseFilenameIconPreview = (val) => this.updateBaseFilenameIconPreview(val);
 
         UIController.injectShadowDomStyles();
         UIController.initCursorTooltipTracker();
 
         if (tabs.helpTab) tabs.helpTab.render();
+        if (tabs.importTab) tabs.importTab.init();
+        AnonymizationManager.init();
+
+        const iconInputEl = document.getElementById('baseFilenameIcon');
+        if (iconInputEl) {
+            iconInputEl.addEventListener('input', (e) => {
+                this.updateBaseFilenameIconPreview(e.target.value);
+            });
+            iconInputEl.addEventListener('change', (e) => {
+                this.updateBaseFilenameIconPreview(e.target.value);
+            });
+            this.updateBaseFilenameIconPreview(iconInputEl.value || '');
+        }
+
+        document.getElementById('tab-main-import')?.addEventListener('click', () => {
+            tabs.importTab?.onTabActivated();
+        });
+
+        const destToggleBtn = document.getElementById('btn-toggle-dest-scope');
+        destToggleBtn?.addEventListener('click', () => {
+            const destEl = document.getElementById('destDir');
+            if (!destEl) return;
+            const homeDir = this.getHomeSaveDir();
+            const wsDir = this.getWorkspaceDefaultDestDir();
+            const isCurrentlyHome = destEl.value.trim() === homeDir;
+            const nextScope = isCurrentlyHome ? 'workspace' : 'home';
+            destEl.value = nextScope === 'home' ? homeDir : wsDir;
+            this.updateScopeToggleButton(destToggleBtn, nextScope);
+            destEl.dispatchEvent(new Event('input', { bubbles: true }));
+            destEl.dispatchEvent(new Event('change', { bubbles: true }));
+            ValidatorService.executeFieldValidation('destDir');
+            UIController.checkSyncStatus();
+            window.forceGlobalSummariesUpdate();
+        });
+
+        const importToggleBtn = document.getElementById('btn-import-toggle-dir');
+        importToggleBtn?.addEventListener('click', () => {
+            const importDirEl = document.getElementById('importDestDir');
+            if (!importDirEl) return;
+            const homeDir = this.getHomeSaveDir();
+            const wsDir = this.getWorkspaceDefaultDestDir();
+            const isCurrentlyHome = importDirEl.value.trim() === homeDir;
+            const nextScope = isCurrentlyHome ? 'workspace' : 'home';
+            const nextDir = nextScope === 'home' ? homeDir : wsDir;
+            importDirEl.value = nextDir;
+            this.updateScopeToggleButton(importToggleBtn, nextScope);
+            tabs.importTab?.requestReportsList(nextDir);
+        });
 
         const allBlocks = [
             'block-history', 'block-sourcepaths', 'block-filters', 'block-destination', 'block-options',
@@ -286,14 +477,30 @@ export const InitializationManager = {
             const pathsStr = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p).join(', ');
 
             const screenConfig = {
-                src: pathsStr, dest: getVal('destDir'), format: getVal('format'),
+                src: pathsStr, dest: getVal('destDir'), base_filename: getVal('baseFilename'),
+                base_filename_icon: getVal('baseFilenameIcon'),
+                enableToggledConfigInWorkspace: getCheck('enableToggledConfigInWorkspace'),
+                format: getVal('format'),
                 max_file: getVal('maxFile'), max_chunk: getVal('maxChunk'),
                 groupByExt: getCheck('splitChunkByFileExtension'),
                 copyGeneratedFilesToClipboard: getCheck('copyGeneratedFilesToClipboard'),
                 generateTreeView: getCheck('generateTreeView'),
                 logConsole: getCheck('generateLogConsole'), logFile: getCheck('generateLogFile'),
                 inc_paths: getVal('incPaths'), exc_paths: getVal('excPaths'),
-                inc_ext: getVal('incExts'), exc_ext: getVal('excExts')
+                inc_ext: getVal('incExts'), exc_ext: getVal('excExts'),
+                useGitignore: getCheck('useGitignore'),
+                minify: getCheck('minify'),
+                lineNumbers: getCheck('lineNumbers'),
+                asciiTree: getCheck('asciiTree'),
+                headerText: getVal('headerText'),
+                instructionFile: getVal('instructionFile'),
+                stdoutMode: getCheck('stdoutMode'),
+                overrideExistingExport: getCheck('overrideExistingExport'),
+                includeTimestampInFilename: getCheck('includeTimestampInFilename'),
+                anonymizeRules: AnonymizationManager.getRules(),
+                splitFileMaxLines: getVal('splitFileMaxLines'),
+                splitFileMaxKb: getVal('splitFileMaxKb'),
+                splitFilePattern: getVal('splitFilePattern')
             };
 
             let customDisplayName = null;
@@ -330,6 +537,14 @@ export const InitializationManager = {
         document.getElementById('btn-run')?.addEventListener('click', () => ExportManager.runExport());
 
         document.getElementById('btn-copy-cmd')?.addEventListener('click', () => tabs.terminalTab?.copyCommand());
+        document.getElementById('btn-download-cmd-zip')?.addEventListener('click', () => {
+            const rawCommand = document.getElementById('terminal-cmd')?.innerText || '';
+            bridge.postMessage('exportStandaloneBundle', { mode: 'zip', rawCommand });
+        });
+        document.getElementById('btn-export-cmd-folder')?.addEventListener('click', () => {
+            const rawCommand = document.getElementById('terminal-cmd')?.innerText || '';
+            bridge.postMessage('exportStandaloneBundle', { mode: 'folder', rawCommand });
+        });
         document.getElementById('btn-copy-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term && term.innerText) { navigator.clipboard.writeText(term.innerText).then(() => { bridge.postMessage('showNotification', { type: 'info', text: 'Terminal content successfully copied to clipboard.' }); }); } });
         document.getElementById('btn-clear-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term) term.innerText = ''; });
         document.getElementById('btn-copy-latest-files')?.addEventListener('click', DestinationManager.copyLatestExportedFiles);
@@ -358,7 +573,8 @@ export const InitializationManager = {
                     (p) => bridge.postMessage('openFile', {path:p}),
                     (p) => bridge.postMessage('openFinder', {path:p}),
                     document.getElementById('splitChunkByFileExtension').checked,
-                    state.totalExportedSourceFiles
+                    state.totalExportedSourceFiles,
+                    document.getElementById('baseFilenameIcon')?.value || ''
                 );
             }
             if (state.lastReportPayload && tabs.treeViewTab) {
@@ -366,7 +582,22 @@ export const InitializationManager = {
             }
         });
 
-        const observedFields = ['pathList', 'destDir', 'baseFilename', 'maxFile', 'maxChunk', 'incPaths', 'excPaths', 'incExts', 'excExts', 'format', 'splitChunkByFileExtension', 'copyGeneratedFilesToClipboard', 'generateTreeView', 'generateLogConsole', 'generateLogFile'];
+        document.getElementById('useGitignore')?.addEventListener('change', () => {
+            this.syncGitignoreBoxVisibility();
+            UIController.checkSyncStatus();
+            window.forceGlobalSummariesUpdate();
+        });
+
+        const observedFields = [
+            'pathList', 'destDir', 'baseFilename', 'baseFilenameIcon', 'enableToggledConfigInWorkspace',
+            'maxFile', 'maxChunk', 'incPaths', 'excPaths', 'incExts', 'excExts', 'format',
+            'splitChunkByFileExtension', 'copyGeneratedFilesToClipboard',
+            'generateTreeView', 'generateLogConsole', 'generateLogFile',
+            'useGitignore', 'minify', 'lineNumbers', 'asciiTree',
+            'headerText', 'instructionFile', 'stdoutMode',
+            'overrideExistingExport', 'includeTimestampInFilename',
+            'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'
+        ];
         observedFields.forEach(id => {
             const el = document.getElementById(id);
             if (el) {
@@ -381,15 +612,18 @@ export const InitializationManager = {
                     window.forceGlobalSummariesUpdate();
                 });
                 el.addEventListener('change', () => {
+                    UIController.checkSyncStatus();
                     window.forceGlobalSummariesUpdate();
                 });
             }
         });
 
-        // Shared cross-extension real-time bidirectional input synchronization hook
         document.getElementById('pathList')?.addEventListener('input', (e) => {
-            const currentLines = e.target.value.split('\n').map(p => p.trim()).filter(p => p);
+            const currentLines = e.target.value.split(/[\n,;]/).map(p => p.trim()).filter(p => p);
             bridge.postMessage('syncPaths', { paths: currentLines });
+            if (document.getElementById('useGitignore')?.checked) {
+                bridge.postMessage('loadGitignorePatterns', { paths: currentLines });
+            }
         });
 
         this.setupTextAreaSync();
@@ -401,16 +635,28 @@ export const InitializationManager = {
         switch (message.command) {
             case 'excludeExplorerPathSelection': HandlerManager.handleExcludeExplorerPathSelection(message, tabs); break;
             case 'checkPathsResult': HandlerManager.handleCheckPathsResult(message, tabs); break;
+            case 'overrideStatusResult': UIController.applyOverrideStatus(message); break;
+            case 'iconPreviewResolved': this.handleIconPreviewResolved(message); break;
+            case 'workspaceTogglesResult': this.renderWorkspaceToggles(message.toggles); break;
+            case 'gitignorePatternsResult': HandlerManager.handleGitignorePatternsResult(message); break;
+            case 'exportReportsListResult': tabs.importTab?.renderReportsList(message); break;
+            case 'exportReportDetailResult': tabs.importTab?.renderReportDetail(message); break;
+            case 'importTreeChildrenResult': tabs.importTab?.appendTreeChildren(message); break;
             case 'updatePaths': HandlerManager.handleUpdatePaths(message, tabs); break;
             case 'initSettings':
                 HandlerManager.handleInitSettings(message, tabs, isModifierPressed);
+                this.updateBaseFilenameIconPreview(document.getElementById('baseFilenameIcon')?.value || '');
+                bridge.postMessage('listWorkspaceToggles');
                 setTimeout(() => { if (typeof window.forceGlobalSummariesUpdate === 'function') window.forceGlobalSummariesUpdate(); }, 120);
                 break;
             case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;
             case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
             case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
             case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
-            case 'updateExportReport': HandlerManager.handleUpdateExportReport(message, tabs); break;
+            case 'updateExportReport':
+                HandlerManager.handleUpdateExportReport(message, tabs);
+                bridge.postMessage('listWorkspaceToggles');
+                break;
             case 'filteredFilesResult': HandlerManager.handleFilteredFilesResult(message, tabs); break;
             case 'showRichNotification': HandlerManager.handleShowRichNotification(message); break;
             case 'analyzeErrorStackResult': if (typeof window.handleErrorAnalysisResponse === 'function') window.handleErrorAnalysisResponse(message.paths); break;

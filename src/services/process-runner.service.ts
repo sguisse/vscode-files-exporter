@@ -14,7 +14,7 @@ export class ProcessRunnerService {
     ): Promise<{ code: number | null, signal: string | null, stdout: string, stderr: string }> {
         return new Promise((resolve, reject) => {
             if (!existsSync(scriptPath)) {
-                return reject(new Error(`Le script moteur est introuvable à l'adresse : ${scriptPath}`));
+                return reject(new Error(`Engine script not found at: ${scriptPath}`));
             }
 
             const command = process.platform === 'win32' ? 'python' : 'python3';
@@ -41,12 +41,16 @@ export class ProcessRunnerService {
 
             // Capture both termination exit code and close signals atomically without masking overrides
             child.on('close', (code, signal) => {
-                this.activeProcesses.delete(processTrackingKey);
+                if (this.activeProcesses.get(processTrackingKey) === child) {
+                    this.activeProcesses.delete(processTrackingKey);
+                }
                 resolve({ code, signal, stdout: fullStdout, stderr: fullStderr });
             });
 
             child.on('error', (err) => {
-                this.activeProcesses.delete(processTrackingKey);
+                if (this.activeProcesses.get(processTrackingKey) === child) {
+                    this.activeProcesses.delete(processTrackingKey);
+                }
                 reject(err);
             });
         });
@@ -54,12 +58,30 @@ export class ProcessRunnerService {
 
     public killActivePythonScript(scriptPath: string): boolean {
         const child = this.activeProcesses.get(scriptPath);
-        if (child) {
-            child.kill('SIGKILL');
-            this.activeProcesses.delete(scriptPath);
-            return true;
+        if (!child) {
+            return false;
         }
-        return false;
+
+        this.activeProcesses.delete(scriptPath);
+
+        try {
+            if (process.platform === 'win32' && child.pid) {
+                exec(`taskkill /pid ${child.pid} /T /F`);
+            } else {
+                const killed = child.kill('SIGKILL');
+                if (!killed) {
+                    child.kill();
+                }
+            }
+        } catch {
+            try {
+                child.kill();
+            } catch {
+                // Process may have already exited
+            }
+        }
+
+        return true;
     }
 
     public copyFilesToClipboard(filePaths: string[], timeoutMs: number = 10000): Promise<string> {

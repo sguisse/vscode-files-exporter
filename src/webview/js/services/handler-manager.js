@@ -89,6 +89,26 @@ export const HandlerManager = {
         ValidatorService.executeFieldValidation('pathList', false, true);
     },
 
+    handleGitignorePatternsResult(message) {
+        const gitignoreEl = document.getElementById('gitignoreExclusions');
+        if (!gitignoreEl) return;
+
+        const patterns = Array.isArray(message.patterns) ? message.patterns : [];
+        const text = patterns.join('\n');
+
+        const applyValue = () => {
+            gitignoreEl.value = text;
+            gitignoreEl.setAttribute('value', text);
+            const innerTextarea = gitignoreEl.shadowRoot?.querySelector('textarea');
+            if (innerTextarea && innerTextarea.value !== text) {
+                innerTextarea.value = text;
+            }
+        };
+
+        applyValue();
+        requestAnimationFrame(applyValue);
+    },
+
     handleUpdatePaths(message, tabs) {
         console.log("[HandlerManager UI] Intercepted incoming 'updatePaths' synchronization payload from backend:", message.paths);
         state.selectedPaths = message.paths || [];
@@ -99,6 +119,9 @@ export const HandlerManager = {
         } else {
             console.error("[HandlerManager UI] CRITICAL HOOK ERROR: Visual container component element '#pathList' was not located in the visible view tree hierarchy!");
         }
+        if (document.getElementById('useGitignore')?.checked) {
+            bridge.postMessage('loadGitignorePatterns', { paths: state.selectedPaths });
+        }
         UIController.checkSyncStatus();
         ValidatorService.executeFieldValidation('pathList');
         if (typeof window.forceGlobalSummariesUpdate === 'function') {
@@ -108,6 +131,7 @@ export const HandlerManager = {
 
     handleInitSettings(message, tabs, isModifierPressed) {
         state.defaultSettings = message.defaultSettings || {};
+        state.osHome = message.osHome || '';
         if (message.tooltipDelay !== undefined) state.tooltipDelayValue = message.tooltipDelay;
         state.isInitializing = true;
         state.historyList = message.history || [];
@@ -124,6 +148,9 @@ export const HandlerManager = {
             state.selectedPaths = message.paths;
             const pathListEl = document.getElementById('pathList');
             if (pathListEl) pathListEl.value = state.selectedPaths.join('\n');
+            if (document.getElementById('useGitignore')?.checked) {
+                bridge.postMessage('loadGitignorePatterns', { paths: state.selectedPaths });
+            }
         }
 
         FiltersManager.renderPredefinedMenu('predefined-inclusions-menu', 'incExts', 'includeExtsMenuEnabled', isModifierPressed);
@@ -154,7 +181,7 @@ export const HandlerManager = {
         if (!message.skipFieldSync) HistoryManager.applyHistorySelection(state.currentSelectedId);
 
         UIController.checkSyncStatus();
-        if (state.currentSelectedId && state.currentSelectedId.endsWith('-new')) {
+        if (message.enterRenameMode || (state.currentSelectedId && state.currentSelectedId.endsWith('-new'))) {
             HistoryManager.enterInlineRenameMode();
         }
     },
@@ -185,6 +212,7 @@ export const HandlerManager = {
             if (message.data) {
                 state.lastReportPayload = message.data;
                 state.totalExportedSourceFiles = message.data.summary?.total_exported || 0;
+                const reportIcon = message.data.reportIcon || document.getElementById('baseFilenameIcon')?.value || '';
 
                 if (message.data.generated_files && tabs.filesTab) {
                     state.lastGeneratedFilesPayload = JSON.parse(JSON.stringify(message.data.generated_files));
@@ -194,7 +222,8 @@ export const HandlerManager = {
                         (p) => bridge.postMessage('openFile', {path:p}),
                         (p) => bridge.postMessage('openFinder', {path:p}),
                         document.getElementById('splitChunkByFileExtension').checked,
-                        state.totalExportedSourceFiles
+                        state.totalExportedSourceFiles,
+                        reportIcon
                     );
                 }
                 if (tabs.treeViewTab) tabs.treeViewTab.render(message.data, (p) => bridge.postMessage('openFile',{path:p}), (p) => bridge.postMessage('openFinder',{path:p}));
@@ -206,6 +235,7 @@ export const HandlerManager = {
     handleFilteredFilesResult(message, tabs) {
         try {
             const payload = { ...state.lastGeneratedFilesPayload, exports: message.files };
+            const reportIcon = state.lastReportPayload?.reportIcon || document.getElementById('baseFilenameIcon')?.value || '';
             if (tabs.filesTab) {
                 tabs.filesTab.render(
                     payload,
@@ -213,7 +243,8 @@ export const HandlerManager = {
                     (p) => bridge.postMessage('openFile', {path:p}),
                     (p) => bridge.postMessage('openFinder', {path:p}),
                     document.getElementById('splitChunkByFileExtension').checked,
-                    state.totalExportedSourceFiles
+                    state.totalExportedSourceFiles,
+                    reportIcon
                 );
             }
         } catch (e) {}
