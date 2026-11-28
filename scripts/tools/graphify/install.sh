@@ -19,7 +19,7 @@ node_modules
 .vscode-test/
 *.vsix
 .history
-exported-files
+.exported-files
 *.bak*
 *.lock
 graphify-out/

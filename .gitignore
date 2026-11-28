@@ -4,8 +4,10 @@ node_modules
 .vscode-test/
 *.vsix
 .history
-exported-files
+*exported-files
 *.bak*
 graphify-out
 .graph-rag-explorer
 zz*
+tests_workspace
+__pycache__

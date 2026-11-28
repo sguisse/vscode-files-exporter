@@ -158,7 +158,7 @@ async function handleHeadlessExportSelectedPaths(
         const workspacePath = configService.getWorkspaceRootPath();
         const extensionConfig = configService.getConfiguration();
         const script = configService.getPythonScriptPath(context.extensionPath);
-        const destDir = path.join(workspacePath, "exported-files");
+        const destDir = path.join(workspacePath, ".exported-files");
         const format = extensionConfig.get<string>('defaultFormat') || 'yaml';
         const maxFile = extensionConfig.get<number>('maxFileSizeKb') ?? 50;
         const maxChunk = 0;

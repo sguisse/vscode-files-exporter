@@ -118,7 +118,7 @@ export class ExporterWebviewPanel {
 
         const defaultSettings = {
             src: workspacePath,
-            dest: path.join(workspacePath, "exported-files"),
+            dest: path.join(workspacePath, ".exported-files"),
             format: extensionConfig.get<string>('defaultFormat') || 'yaml',
             max_file: (extensionConfig.get<number>('maxFileSizeKb') ?? 50).toString(),
             max_chunk: (extensionConfig.get<number>('maxChunkSizeKb') ?? 0).toString(),
@@ -201,7 +201,7 @@ export class ExporterWebviewPanel {
         // Assemble payload with default options while applying mode 'paths-export'
         const formData = {
             paths: paths,
-            destDir: path.join(workspacePath, "exported-files"),
+            destDir: path.join(workspacePath, ".exported-files"),
             format: extensionConfig.get<string>('defaultFormat') || 'yaml',
             maxFile: extensionConfig.get<number>('maxFileSizeKb') ?? 50,
             maxChunk: extensionConfig.get<number>('maxChunkSizeKb') ?? 0,

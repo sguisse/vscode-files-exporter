@@ -20,7 +20,7 @@ tsconfig.json
 
 out
 .history
-exported-files
+.exported-files
 *.bak*
 graphify-out
 zz-tmp

@@ -158,7 +158,7 @@ export class ExportOrchestratorService {
             }
         }
         if (timestamp) {
-            const destDir = destDirOverride || path.join(this.configService.getWorkspaceRootPath(), "exported-files");
+            const destDir = destDirOverride || path.join(this.configService.getWorkspaceRootPath(), ".exported-files");
             const reportFileName = `${baseFilename}-${timestamp}-report.json`;
             const reportPath = path.join(destDir, reportFileName);
             if (fs.existsSync(reportPath)) {
