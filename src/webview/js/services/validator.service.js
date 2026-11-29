@@ -14,6 +14,26 @@ export const ValidatorService = {
         }
         return null;
     },
+    isAbsolutePathString(rawPath) {
+        if (!rawPath) return false;
+        return rawPath.startsWith('/') || rawPath.startsWith('~') || /^[a-zA-Z]:[\\/]/.test(rawPath);
+    },
+    isPathOutsideWorkspace(rawLine, workspaceRoot) {
+        const cleanLine = String(rawLine || '').replace(/^['"]|['"]$/g, '').trim();
+        if (!cleanLine || cleanLine.startsWith('#') || !workspaceRoot) return false;
+
+        // Relative paths ("./some/path" or "some/other/path") are resolved against workspaceRoot
+        if (!this.isAbsolutePathString(cleanLine)) {
+            const normalizedRel = cleanLine.replace(/\\/g, '/');
+            // Only external if it explicitly traverses above workspace root
+            return normalizedRel === '..' || normalizedRel.startsWith('../');
+        }
+
+        // Absolute paths are external UNLESS they contain/start with the current workspace root
+        const normTarget = cleanLine.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        const normWs = workspaceRoot.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        return !(normTarget === normWs || normTarget.startsWith(`${normWs}/`));
+    },
     validatePathList(val) {
         // Always reset path validity state before performing evaluations
         state.pathListInvalid = false;
@@ -97,11 +117,8 @@ export const ValidatorService = {
 
                 let isOutsideWorkspace = false;
                 linesToCheck.forEach(line => {
-                    if (line && !line.startsWith('#') && workspaceRoot) {
-                        let cleanLine = line.replace(/^['"]|['"]$/g, '').trim();
-                        if (!cleanLine.toLowerCase().startsWith(workspaceRoot.toLowerCase())) {
-                            isOutsideWorkspace = true;
-                        }
+                    if (this.isPathOutsideWorkspace(line, workspaceRoot)) {
+                        isOutsideWorkspace = true;
                     }
                 });
 

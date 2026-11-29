@@ -1,1771 +1,450 @@
 generation:
   files:
-    - filename: "webview"
-      extension: "html"
-      path: "src/webview"
+    - filename: "removal_guardrail_ts_test"
+      extension: "py"
+      path: "scripts/tests"
+      action: create
+      content: |-
+        #!/usr/bin/env python3
+        import json
+        import os
+        import re
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        import unittest
+
+        CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+        REPO_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, "..", ".."))
+
+
+        class TestRemovalGuardrailTypeScriptAndAudit(unittest.TestCase):
+            """Verifies the mandatory workspace + .git removal guardrail across TypeScript services
+            (PathResolverService, FileSystemService, ExportOrchestratorService, MessageRouter)
+            and performs a static audit of all removal call sites in src/.
+            """
+
+            @classmethod
+            def setUpClass(cls):
+                cls.compile_dir = tempfile.mkdtemp(prefix="vfe-ts-guardrail-")
+                cls.ts_compiled = False
+                tsc_bin = os.path.join(REPO_ROOT, "node_modules", ".bin", "tsc")
+                if os.name == "nt":
+                    tsc_bin += ".cmd"
+
+                path_resolver_ts = os.path.join(REPO_ROOT, "src", "services", "path-resolver.service.ts")
+                fs_service_ts = os.path.join(REPO_ROOT, "src", "services", "file-system.service.ts")
+
+                if os.path.exists(tsc_bin) and os.path.exists(path_resolver_ts) and os.path.exists(fs_service_ts):
+                    res = subprocess.run(
+                        [
+                            tsc_bin,
+                            path_resolver_ts,
+                            fs_service_ts,
+                            "--module", "commonjs",
+                            "--target", "es2020",
+                            "--moduleResolution", "node",
+                            "--esModuleInterop",
+                            "--skipLibCheck",
+                            "--outDir", cls.compile_dir,
+                        ],
+                        cwd=REPO_ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
+                    cls.ts_compiled = res.returncode == 0
+
+            @classmethod
+            def tearDownClass(cls):
+                shutil.rmtree(cls.compile_dir, ignore_errors=True)
+
+            def setUp(self):
+                self.test_dir = tempfile.mkdtemp(prefix="vfe-ts-ws-")
+                self.workspace_dir = os.path.join(self.test_dir, "workspace")
+                self.external_dir = os.path.join(self.test_dir, "external")
+                os.makedirs(self.workspace_dir, exist_ok=True)
+                os.makedirs(self.external_dir, exist_ok=True)
+
+            def tearDown(self):
+                shutil.rmtree(self.test_dir, ignore_errors=True)
+
+            def _run_node(self, js_code):
+                if not self.ts_compiled:
+                    self.skipTest("TypeScript compiler (node_modules/.bin/tsc) not available in this environment")
+                res = subprocess.run(
+                    ["node", "-e", js_code],
+                    cwd=self.compile_dir,
+                    capture_output=True,
+                    text=True,
+                )
+                return res
+
+            def test_710_path_resolver_relative_and_absolute_classification(self):
+                """PathResolverService: classifies relative paths as internal and external absolute paths as external."""
+                ws = self.workspace_dir
+                ext = self.external_dir
+                js = f"""
+        const {{ PathResolverService }} = require('./path-resolver.service.js');
+        const ws = {json.dumps(ws)};
+        const ext = {json.dumps(ext)};
+        const r1 = PathResolverService.resolvePath('./some/path', ws);
+        const r2 = PathResolverService.resolvePath('some/other/path', ws);
+        const r3 = PathResolverService.resolvePath(ext, ws);
+        const r4 = PathResolverService.resolvePath(ws + '/nested/file.ts', ws);
+        console.log(JSON.stringify({{ r1, r2, r3, r4 }}));
+        """
+                res = self._run_node(js)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                data = json.loads(res.stdout)
+                self.assertTrue(data["r1"]["isInsideWorkspace"])
+                self.assertFalse(data["r1"]["isExternal"])
+                self.assertTrue(data["r2"]["isInsideWorkspace"])
+                self.assertFalse(data["r2"]["isExternal"])
+                self.assertFalse(data["r3"]["isInsideWorkspace"])
+                self.assertTrue(data["r3"]["isExternal"])
+                self.assertTrue(data["r4"]["isInsideWorkspace"])
+                self.assertFalse(data["r4"]["isExternal"])
+
+            def test_711_validate_safe_removal_requires_workspace_and_git(self):
+                """PathResolverService.validateSafeRemoval: allows ONLY inside workspace WITH .git."""
+                ws = self.workspace_dir
+                ext = self.external_dir
+                os.makedirs(os.path.join(ext, ".git"), exist_ok=True)
+
+                js = f"""
+        const fs = require('fs');
+        const path = require('path');
+        const {{ PathResolverService }} = require('./path-resolver.service.js');
+        const ws = {json.dumps(ws)};
+        const ext = {json.dumps(ext)};
+
+        const noGitInside = PathResolverService.validateSafeRemoval(path.join(ws, 'sub'), ws);
+        const externalWithGit = PathResolverService.validateSafeRemoval(ext, ws);
+
+        fs.mkdirSync(path.join(ws, '.git'), {{ recursive: true }});
+        const gitInside = PathResolverService.validateSafeRemoval(path.join(ws, 'sub'), ws);
+        const gitExternal = PathResolverService.validateSafeRemoval(ext, ws);
+
+        console.log(JSON.stringify({{ noGitInside, externalWithGit, gitInside, gitExternal }}));
+        """
+                res = self._run_node(js)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                data = json.loads(res.stdout)
+                self.assertFalse(data["noGitInside"]["allowed"])
+                self.assertIn(".git", data["noGitInside"]["reason"])
+                self.assertFalse(data["externalWithGit"]["allowed"])
+                self.assertIn("outside the current workspace", data["externalWithGit"]["reason"])
+                self.assertTrue(data["gitInside"]["allowed"])
+                self.assertFalse(data["gitExternal"]["allowed"])
+
+            def test_712_file_system_service_clear_directory_guardrail(self):
+                """FileSystemService.clearDirectory: blocks external paths and non-Git workspaces; allows Git workspace."""
+                ws = self.workspace_dir
+                ext = self.external_dir
+                ws_sub = os.path.join(ws, "exported")
+                os.makedirs(ws_sub, exist_ok=True)
+                ws_file = os.path.join(ws_sub, "a.yaml")
+                ext_file = os.path.join(ext, "b.yaml")
+                with open(ws_file, "w", encoding="utf-8") as f:
+                    f.write("data")
+                with open(ext_file, "w", encoding="utf-8") as f:
+                    f.write("external")
+
+                js = f"""
+        const fs = require('fs');
+        const path = require('path');
+        const {{ FileSystemService }} = require('./file-system.service.js');
+        (async () => {{
+            const svc = new FileSystemService();
+            const ws = {json.dumps(ws)};
+            const wsSub = {json.dumps(ws_sub)};
+            const ext = {json.dumps(ext)};
+            const results = {{}};
+
+            try {{
+                await svc.clearDirectory(wsSub, ws);
+                results.noGitBlocked = false;
+            }} catch (e) {{
+                results.noGitBlocked = true;
+            }}
+
+            fs.mkdirSync(path.join(ws, '.git'), {{ recursive: true }});
+            try {{
+                await svc.clearDirectory(ext, ws);
+                results.externalBlocked = false;
+            }} catch (e) {{
+                results.externalBlocked = true;
+            }}
+
+            await svc.clearDirectory(wsSub, ws);
+            results.gitInsideCleared = !fs.existsSync(path.join(wsSub, 'a.yaml'));
+            results.extStillExists = fs.existsSync(path.join(ext, 'b.yaml'));
+            console.log(JSON.stringify(results));
+        }})();
+        """
+                res = self._run_node(js)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                data = json.loads(res.stdout)
+                self.assertTrue(data["noGitBlocked"])
+                self.assertTrue(data["externalBlocked"])
+                self.assertTrue(data["gitInsideCleared"])
+                self.assertTrue(data["extStillExists"])
+
+            def test_713_static_audit_all_ts_removal_sites_use_guardrail(self):
+                """Static Audit: verifies MessageRouter, ExportOrchestratorService, and FileSystemService enforce PathResolverService.validateSafeRemoval."""
+                files_to_check = [
+                    os.path.join(REPO_ROOT, "src", "handlers", "message.router.ts"),
+                    os.path.join(REPO_ROOT, "src", "services", "export-orchestrator.service.ts"),
+                    os.path.join(REPO_ROOT, "src", "services", "file-system.service.ts"),
+                ]
+                for fp in files_to_check:
+                    self.assertTrue(os.path.exists(fp), f"Missing expected service file: {fp}")
+                    with open(fp, "r", encoding="utf-8") as f:
+                        content = f.read()
+                    self.assertIn(
+                        "PathResolverService.validateSafeRemoval",
+                        content,
+                        f"{os.path.basename(fp)} must enforce PathResolverService.validateSafeRemoval",
+                    )
+
+            def test_714_static_audit_message_router_passes_require_git_on_remove(self):
+                """Static Audit: verifies MessageRouter passes requireGit=true when invoking files-importer.py in remove mode."""
+                router_path = os.path.join(REPO_ROOT, "src", "handlers", "message.router.ts")
+                with open(router_path, "r", encoding="utf-8") as f:
+                    content = f.read()
+                self.assertRegex(
+                    content,
+                    r"runPythonImporter\s*\(\s*'remove'[^)]*true\s*\)",
+                    "MessageRouter must pass requireGit=true to runPythonImporter('remove', ...)",
+                )
+
+
+        if __name__ == "__main__":
+            unittest.main(verbosity=2)
+    - filename: "run-tests"
+      extension: "sh"
+      path: "scripts/tests"
       action: update
       content: |-
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>Files Exporter</title>
-            <meta http-equiv="Content-Security-Policy"
-                content="default-src 'none'; img-src {{cspSource}} https: data:; font-src {{cspSource}}; style-src 'unsafe-inline' {{cspSource}}; script-src 'unsafe-inline' 'unsafe-eval' {{cspSource}};">
-            <link href="vendor/codicons/codicon.css" rel="stylesheet">
-            <script type="module" src="vendor/toolkit/toolkit.min.js"></script>
-            <script src="vendor/chartjs/chart.umd.min.js"></script>
-            <style>
-                *, *::before, *::after { box-sizing: border-box; }
-                html, body { max-width: 100%; overflow-x: hidden; margin: 0; }
-                body { padding: 0px 10px 10px 10px; display: flex; flex-direction: column; gap: 0px; }
-                .grid-2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
-                .full-width { width: 100%; min-width: 0; }
-                .paths-list { background: var(--vscode-input-background); padding: 10px; border: 1px solid var(--vscode-input-border); border-radius: 3px; max-height: 150px; overflow-y: auto; font-family: var(--vscode-editor-font-family); font-size: 12px;}
-                .terminal { background: #1e1e1e; color: #d4d4d4; padding: 10px; font-family: var(--vscode-font-family); font-size: 12px; height: 100%; overflow-y: auto; border-radius: 4px; white-space: pre-wrap; word-break: break-word; }
-                .terminal-container { display: flex; flex-direction: column; flex-grow: 1; height: 100%; }
-                .chart-container { position: relative; height: 300px; width: 100%; margin-top: 20px; }
-                .selected-row { background-color: var(--vscode-list-activeSelectionBackground) !important; color: var(--vscode-list-activeSelectionForeground) !important; }
-                .import-report-meta { font-size: 11px; color: var(--vscode-descriptionForeground); display: flex; justify-content: space-between; }
-                .import-report-item.selected-row .import-report-meta,
-                .import-report-item.selected-row .import-report-meta span { color: #bae6fd !important; }
-                #terminal-cmd, #terminal-cmd::part(control) { color: #d4d4d4 !important; --text-color: #d4d4d4 !important; --input-text-color: #d4d4d4 !important; }
-                th { cursor: pointer; }
-
-                #exportedFilesList, #manifestsList { resize: vertical; overflow: auto; min-height: 80px; max-height: 400px; }
-                .field-label { display: inline-block; margin-bottom: 4px; }
-                .field-hint { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 3px; line-height: 1.3; }
-
-                .icon-input-wrapper {
-                    position: relative;
-                    flex: 1;
-                    min-width: 140px;
-                    display: flex;
-                    align-items: center;
-                }
-                .icon-input-wrapper vscode-text-field::part(control) {
-                    padding-right: 38px;
-                }
-                #baseFilenameIconPreview {
-                    display: none;
-                    position: absolute;
-                    right: 4px;
-                    top: 50%;
-                    transform: translateY(-50%);
-                    max-width: 32px;
-                    max-height: 32px;
-                    align-items: center;
-                    justify-content: center;
-                    pointer-events: none;
-                    z-index: 2;
-                    font-size: 14px;
-                    line-height: 1;
-                }
-                #baseFilenameIconPreview img {
-                    max-width: 32px;
-                    max-height: 32px;
-                    object-fit: contain;
-                    display: block;
-                }
-
-                .history-actions-container { display: flex; gap: 5px; align-items: center; width: 100%; min-width: 0; }
-                .icon-btn, .history-actions-container vscode-button { width: 26px !important; height: 26px !important; min-width: 26px !important; padding: 0px !important; --button-padding-horizontal: 0px !important; --button-padding-vertical: 0px !important; }
-
-                .vertical-divider { width: 1px; height: 18px; background-color: var(--vscode-panel-border); margin: 0 3px; flex-shrink: 0; }
-
-                .tree-spinner-input {
-                    width: 46px;
-                    height: 22px;
-                    background: var(--vscode-input-background);
-                    color: var(--vscode-input-foreground);
-                    border: 1px solid var(--vscode-input-border, #555);
-                    border-radius: 2px;
-                    padding: 0 4px;
-                    font-family: var(--vscode-font-family);
-                    font-size: 11px;
-                }
-
-                .main-tabs-wrapper {
-                    position: relative;
-                    width: 100%;
-                    max-width: 100%;
-                    overflow-x: hidden;
-                }
-                #workspace-toggles-container {
-                    position: absolute;
-                    top: 2px;
-                    right: 4px;
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    z-index: 20;
-                }
-                .workspace-toggle-btn {
-                    display: inline-flex;
-                    align-items: center;
-                    justify-content: center;
-                    min-width: 34px;
-                    height: 34px;
-                    border-radius: 4px;
-                    border: 1px solid var(--vscode-panel-border);
-                    background: var(--vscode-input-background);
-                    color: var(--vscode-foreground);
-                    cursor: pointer;
-                    opacity: 0.45;
-                    filter: grayscale(80%);
-                    transition: all 0.2s ease;
-                    padding: 2px;
-                }
-                .workspace-toggle-btn:hover {
-                    opacity: 0.9;
-                    border-color: var(--vscode-focusBorder);
-                }
-                .workspace-toggle-btn.active {
-                    opacity: 1;
-                    filter: none;
-                    background: rgba(33, 150, 243, 0.22);
-                    border-color: #2196f3;
-                    box-shadow: 0 0 0 1px rgba(33, 150, 243, 0.45);
-                }
-
-                #main-mode-panels {
-                    margin-top: 0px;
-                    padding-top: 0px;
-                    border-top: none;
-                    width: 100%;
-                    max-width: 100%;
-                }
-                .import-home-dir {
-                    --input-background: rgba(33, 150, 243, 0.18) !important;
-                    --background-color: rgba(33, 150, 243, 0.18) !important;
-                    outline: 1px solid #2196f3 !important;
-                    border-radius: 2px;
-                }
-                .import-home-dir::part(control), .import-home-dir::part(root) {
-                    background-color: rgba(33, 150, 243, 0.18) !important;
-                }
-                .import-layout {
-                    display: flex;
-                    gap: 12px;
-                    width: 100%;
-                    min-height: 540px;
-                    border: 1px solid var(--vscode-panel-border);
-                    border-radius: 4px;
-                    overflow: hidden;
-                    background: var(--vscode-editor-background);
-                }
-                .import-sidebar {
-                    width: 320px;
-                    min-width: 240px;
-                    border-right: 1px solid var(--vscode-panel-border);
-                    display: flex;
-                    flex-direction: column;
-                    background: var(--vscode-sideBar-background);
-                }
-                .import-sidebar-toolbar {
-                    padding: 6px 8px;
-                    border-bottom: 1px solid var(--vscode-panel-border);
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                }
-                .import-detail-pane {
-                    flex: 1;
-                    overflow-y: auto;
-                    min-width: 0;
-                }
-                .import-kpi-grid {
-                    display: grid;
-                    grid-template-columns: repeat(5, minmax(0, 1fr));
-                    gap: 8px;
-                }
-                .import-kpi-card {
-                    border: 1px solid var(--vscode-panel-border);
-                    border-radius: 4px;
-                    padding: 8px;
-                    background: var(--vscode-sideBar-background);
-                    text-align: center;
-                }
-                .import-kpi-label {
-                    font-size: 10px;
-                    text-transform: uppercase;
-                    color: var(--vscode-descriptionForeground);
-                }
-                .import-kpi-value {
-                    font-size: 16px;
-                    font-weight: 700;
-                    margin-top: 2px;
-                }
-                .import-badge {
-                    display: inline-block;
-                    padding: 1px 6px;
-                    border-radius: 3px;
-                    font-size: 11px;
-                    background: var(--vscode-badge-background);
-                    color: var(--vscode-badge-foreground);
-                    margin-right: 4px;
-                }
-
-                .options-groups-grid {
-                    display: grid;
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                    gap: 12px;
-                    margin-bottom: 6px;
-                    width: 100%;
-                }
-                .options-group-card {
-                    border: 1px solid var(--vscode-panel-border);
-                    border-radius: 4px;
-                    padding: 8px 10px;
-                    background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.06));
-                    display: flex;
-                    flex-direction: column;
-                    gap: 8px;
-                    min-width: 0;
-                    overflow: hidden;
-                }
-                .options-group-title {
-                    font-size: 11px;
-                    font-weight: 600;
-                    text-transform: uppercase;
-                    letter-spacing: 0.4px;
-                    color: var(--vscode-descriptionForeground);
-                    border-bottom: 1px solid var(--vscode-panel-border);
-                    padding-bottom: 4px;
-                }
-                .options-row {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 10px 14px;
-                    align-items: flex-end;
-                }
-                .options-fields-row {
-                    display: grid;
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                    gap: 10px;
-                    align-items: start;
-                }
-                .options-fields-row-3 {
-                    display: grid;
-                    grid-template-columns: repeat(3, minmax(0, 1fr));
-                    gap: 8px;
-                    align-items: end;
-                }
-
-                .tree-folder > .tree-children { display: none; padding-left: 14px; border-left: 1px solid var(--vscode-panel-border); margin-left: 5px; margin-top: 2px;}
-                .tree-folder.expanded > .tree-children { display: block; }
-                .tree-folder-header { cursor: pointer; display: flex; align-items: center; padding: 2px 0; }
-                .tree-folder-header:hover { background-color: var(--vscode-list-hoverBackground); }
-                .tree-toggle { display: inline-block; width: 14px; font-size: 10px; text-align: center; margin-right: 4px; color: var(--vscode-icon-foreground); transition: transform 0.15s ease;}
-                .tree-folder.expanded > .tree-folder-header .tree-toggle { transform: rotate(90deg); }
-                .tree-item { display: flex; align-items: center; padding: 2px 0; padding-left: 14px; }
-                .tree-item:hover { background-color: var(--vscode-list-hoverBackground); }
-                .tree-icon { margin-right: 4px; font-size: 12px; }
-
-                #treeSearchInput { max-width: 220px !important; width: 180px !important; }
-
-                .tree-cb {
-                    -webkit-appearance: none;
-                    appearance: none;
-                    width: 14px;
-                    height: 14px;
-                    border: 1px solid var(--vscode-checkbox-border, #858585);
-                    background-color: var(--vscode-input-background, #ffffff);
-                    border-radius: 3px;
-                    margin: 0 6px 0 0;
-                    cursor: pointer;
-                    display: inline-flex;
-                    align-items: center;
-                    justify-content: center;
-                    position: relative;
-                    box-sizing: border-box;
-                    vertical-align: middle;
-                }
-
-                .tree-cb:checked, .tree-cb.is-indeterminate {
-                    background-color: var(--vscode-checkbox-background, #007fd4);
-                    border-color: var(--vscode-checkbox-selectBorder, var(--vscode-checkbox-background), #007fd4);
-                }
-
-                .tree-cb:checked::after {
-                    content: '';
-                    width: 3px;
-                    height: 6px;
-                    border: solid var(--vscode-checkbox-foreground, #ffffff);
-                    border-width: 0 2px 2px 0;
-                    transform: translate(-50%, -60%) rotate(45deg);
-                    position: absolute;
-                    top: 50%;
-                    left: 50%;
-                }
-
-                .tree-cb.is-indeterminate::after {
-                    content: '';
-                    width: 8px;
-                    height: 2px;
-                    background-color: var(--vscode-checkbox-foreground, #ffffff);
-                    position: absolute;
-                    top: 50%;
-                    left: 50%;
-                    transform: translate(-50%, -50%);
-                }
-
-                #global-cursor-tooltip { position: fixed; background-color: #000000; color: #ffffff; border: 1px solid #454545; box-shadow: 0px 5px 12px rgba(0, 0, 0, 0.6); padding: 6px 10px; border-radius: 4px; font-family: var(--vscode-font-family, sans-serif); font-size: 11px; font-weight: normal; z-index: 999999; pointer-events: none; display: none; width: max-content; max-width: 200px; white-space: normal; word-wrap: break-word; height: auto; }
-
-                .btn-run-custom {
-                    background: linear-gradient(135deg, var(--vscode-button-background), #6b21a8);
-                    color: var(--vscode-button-foreground);
-                    border: 1px solid rgba(255, 255, 255, 0.1);
-                    padding: 12px 20px;
-                    font-size: 14px;
-                    font-family: var(--vscode-font-family);
-                    font-weight: 600;
-                    letter-spacing: 1px;
-                    border-radius: 4px;
-                    cursor: pointer;
-                    transition: all 0.3s ease;
-                    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 8px;
-                }
-                .btn-run-custom:hover {
-                    background: linear-gradient(135deg, var(--vscode-button-hoverBackground), #9333ea);
-                    box-shadow: 0 6px 12px rgba(0, 0, 0, 0.35);
-                    transform: translateY(-1px);
-                }
-                .btn-run-custom:active {
-                    transform: translateY(1px);
-                    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
-                }
-
-                @keyframes spin { 100% { transform: rotate(360deg); } }
-                .spin-anim { animation: spin 1s linear infinite; display: inline-block; }
-
-                vscode-panels {
-                   margin-top: 10px;
-                   min-height: 500px;
-                   border-top: 1px solid var(--vscode-panel-border);
-                   padding-top: 0px;
-                   max-width: 100%;
-                }
-                #tree-sub-panels {
-                   margin-top: 0px;
-                   min-height: 0px;
-                   border-top: none;
-                }
-
-                .filter-actions-header {
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                    margin-bottom: 4px;
-                }
-                .filter-btn-group {
-                    display: flex;
-                    gap: 2px;
-                    align-items: center;
-                }
-
-                .collapsible-block-header {
-                    font-size: 14px;
-                    font-weight: 600;
-                    cursor: pointer;
-                    border-bottom: 1px solid var(--vscode-panel-border);
-                    padding-bottom: 5px;
-                    margin-bottom: 10px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    user-select: none;
-                    box-shadow: 0px 4px 5px -3px rgba(0, 0, 0, 0.25);
-                }
-                .collapsible-title-group {
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                }
-                .collapsible-summary-text {
-                    font-size: 11px;
-                    font-weight: normal;
-                    color: var(--vscode-descriptionForeground, #858585);
-                    font-style: italic;
-                    padding-left: 10px;
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    max-width: 65%;
-                }
-                .collapsible-block-content {
-                    margin-bottom: 15px;
-                }
-            </style>
-        </head>
-        <body>
-            <input type="hidden" id="hiddenPathListCursorIndex" value="0" />
-
-            <div class="main-tabs-wrapper">
-                <div id="workspace-toggles-container"></div>
-                <vscode-panels id="main-mode-panels">
-                    <vscode-panel-tab id="tab-main-export">
-                        <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
-                    </vscode-panel-tab>
-                    <vscode-panel-tab id="tab-main-import">
-                        <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
-                    </vscode-panel-tab>
-                    <vscode-panel-tab id="tab-main-config">
-                        <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
-                    </vscode-panel-tab>
-
-                    <vscode-panel-view id="view-main-export">
-                        <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
-                            <div class="collapsible-block" id="block-history">
-                                <div class="collapsible-block-header tooltip-bottom" data-tooltip="History profile logs containing previously saved and automated configuration entries parameters values.">
-                                    <div class="collapsible-title-group">
-                                        <span class="codicon codicon-chevron-down" id="icon-block-history"></span>
-                                        <span>🕒 Configuration History</span>
-                                    </div>
-                                    <span class="collapsible-summary-text" id="summary-block-history"></span>
-                                </div>
-                                <div class="collapsible-block-content" id="content-block-history">
-                                    <div class="history-actions-container">
-                                        <vscode-button id="btn-toggle-history-view" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Toggle history scope:<br/> - 🏠 Current Repo<br/> - 🌐 All Repos">🏠</vscode-button>
-                                        <vscode-dropdown id="historyCombo" style="flex-grow: 1; min-width: 0;"></vscode-dropdown>
-                                        <vscode-text-field id="historyRenameInput" style="display: none; flex-grow: 1; min-width: 0;" placeholder="Enter profile name display identifier..." data-tooltip="Press 'Enter' to confirm or 'Escape' to cancel layout edits"></vscode-text-field>
-                                        <vscode-button id="btn-freeze-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Freeze or unfreeze profile. Unfreezing allows overwriting and re-naming configurations" disabled><span class="codicon codicon-unlock"></span></vscode-button>
-                                        <vscode-button id="btn-reset-config" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reset configuration to last saved values." disabled><span class="codicon codicon-debug-restart"></span></vscode-button>
-                                        <vscode-button id="btn-edit-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Rename the selected profile item display name" disabled><span class="codicon codicon-edit"></span></vscode-button>
-                                        <vscode-button id="btn-duplicate-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Duplicate current screen configuration elements parameters values"><span class="codicon codicon-files"></span></vscode-button>
-                                        <vscode-button id="btn-add-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Create a new fresh profile configuration from default settings"><span class="codicon codicon-add"></span></vscode-button>
-                                        <div class="vertical-divider"></div>
-                                        <vscode-button id="btn-open-history-file" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open history log file config directly in VS Code"><span class="codicon codicon-file"></span></vscode-button>
-                                        <vscode-button id="btn-reveal-history-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reveal the physical history log file database in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                                        <vscode-button id="btn-clear-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Remove items or clear all saved configuration history entries"><span class="codicon codicon-trash"></span></vscode-button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="collapsible-block" id="block-sourcepaths">
-                                <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute directory or single files locations targeted for aggregation and token estimation context.">
-                                    <div class="collapsible-title-group">
-                                        <span class="codicon codicon-chevron-down" id="icon-block-sourcepaths"></span>
-                                        <span>📁 Source Paths</span>
-                                    </div>
-                                    <span class="collapsible-summary-text" id="summary-block-sourcepaths"></span>
-                                </div>
-                                <div class="collapsible-block-content" id="content-block-sourcepaths">
-                                    <div style="display: flex; gap: 5px; align-items: center;">
-                                        <vscode-text-area id="pathList" rows="4" resize="vertical" placeholder="Enter source paths (one per line)" style="flex-grow: 1; width: 100%; min-width: 0;"></vscode-text-area>
-                                        <vscode-button id="btn-add-open-files" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Add all currently open files to source path selection"><span class="codicon-go-to-file codicon"></span></vscode-button>
-                                        <vscode-button id="btn-add-git-diff" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Use <strong>git-diff</strong> to add modified files since <strong>last commit</strong> to source path selection"><span class="codicon codicon-git-compare"></span></vscode-button>
-                                        <vscode-button id="btn-add-error-files" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Identify and extract absolute references from raw crash logs / trace contexts"><span class="codicon codicon-bug"></span></vscode-button>
-                                        <vscode-button id="btn-open-cursor-line" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open path defined by current text cursor line index selection context"><span class="codicon codicon-link-external"></span></vscode-button>
-                                        <vscode-button id="btn-clear-paths" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear current source paths selection"><span class="codicon-clear-all codicon"></span></vscode-button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="collapsible-block" id="block-filters">
-                                <div class="collapsible-block-header tooltip-bottom" data-tooltip="Regular Expression masks defining targeted directories and source formatting inclusions or exclusions lists.">
-                                    <div class="collapsible-title-group">
-                                        <span class="codicon codicon-chevron-down" id="icon-block-filters"></span>
-                                        <span>🔍 Filters & Scope Constraints</span>
-                                    </div>
-                                    <span class="collapsible-summary-text" id="summary-block-filters"></span>
-                                </div>
-                                <div class="collapsible-block-content" id="content-block-filters">
-                                    <div id="source-paths-filters" style="display: flex; gap: 10px; width: 100%; min-width: 0;">
-                                        <div style="flex-shrink: 0;">
-                                            <span class="field-label" data-tooltip="Max authorized physical size for a single file in Kilobytes. Larger files are skipped.">🏋️ Max File (KB)</span><br />
-                                            <vscode-text-field id="maxFile" value="50" style="width: 100px;"></vscode-text-field>
-                                        </div>
-                                        <div style="flex: 1; min-width: 0;">
-                                            <div class="filter-actions-header">
-                                                <span class="field-label" data-tooltip="Regex mapping specifying inside-folder structures to explicitly allow.">✅ Include Paths</span>
-                                                <div class="filter-btn-group">
-                                                    <vscode-button id="btn-sort-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
-                                                    <vscode-button id="btn-explode-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
-                                                    <vscode-button id="btn-clear-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
-                                                </div>
-                                            </div>
-                                            <vscode-text-area id="incPaths" class="full-width" rows="6" resize="vertical"></vscode-text-area>
-                                        </div>
-                                        <div style="flex: 1; min-width: 0; position: relative;">
-                                            <div class="filter-actions-header">
-                                                <span class="field-label" data-tooltip="Regex checklist specifying file extensions to let through during discovery.">🟢 Include exts</span>
-                                                <div class="filter-btn-group">
-                                                    <vscode-button id="btn-sort-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
-                                                    <vscode-button id="btn-group-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Group extensions by category categories structure"><span class="codicon codicon-library"></span></vscode-button>
-                                                    <vscode-button id="btn-explode-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
-                                                    <vscode-button id="btn-clear-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
-                                                    <vscode-button id="btn-predefined-inclusions" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Predefined extension inclusions."><span class="codicon codicon-kebab-vertical"></span></vscode-button>
-                                                </div>
-                                            </div>
-                                            <div id="predefined-inclusions-menu" style="display: none; position: absolute; top: 24px; right: 0; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); border-radius: 3px; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; min-width: 160px;"></div>
-                                            <vscode-text-area id="incExts" class="full-width" rows="6" resize="vertical"></vscode-text-area>
-                                        </div>
-                                        <div style="flex: 1; min-width: 0;">
-                                            <div class="filter-actions-header">
-                                                <span class="field-label" data-tooltip="Regex blacklisting targeted folder structures (e.g. node_modules, .git) to skip.">🚫 Exclude Paths</span>
-                                                <div class="filter-btn-group">
-                                                    <vscode-button id="btn-sort-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
-                                                    <vscode-button id="btn-explode-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
-                                                    <vscode-button id="btn-clear-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
-                                                </div>
-                                            </div>
-                                            <vscode-text-area id="excPaths" class="full-width" rows="6" resize="vertical"></vscode-text-area>
-                                        </div>
-                                        <div style="flex: 1; min-width: 0; position: relative;">
-                                            <div class="filter-actions-header">
-                                                <span class="field-label" data-tooltip="Regex mapping identifying forbidden raw formats (e.g. log, exe, png) to skip.">🔴 Exclude exts</span>
-                                                <div class="filter-btn-group">
-                                                    <vscode-button id="btn-sort-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
-                                                    <vscode-button id="btn-group-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Group extensions by category categories structure"><span class="codicon codicon-library"></span></vscode-button>
-                                                    <vscode-button id="btn-explode-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
-                                                    <vscode-button id="btn-clear-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
-                                                    <vscode-button id="btn-predefined-exclusions" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Predefined extension exclusions."><span class="codicon codicon-kebab-vertical"></span></vscode-button>
-                                                </div>
-                                            </div>
-                                            <div id="predefined-exclusions-menu" style="display: none; position: absolute; top: 24px; right: 0; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); border-radius: 3px; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; min-width: 160px;"></div>
-                                            <vscode-text-area id="excExts" class="full-width" rows="6" resize="vertical"></vscode-text-area>
-                                        </div>
-                                        <div id="gitignore-exclusions-container" style="display: none; flex: 1; min-width: 0;">
-                                            <div class="filter-actions-header">
-                                                <span class="field-label" data-tooltip="Active exclusion rules loaded from .gitignore files in target source roots (read-only).">🛡️ .gitignore</span>
-                                                <div class="filter-btn-group">
-                                                    <vscode-button id="btn-close-gitignore" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Disable Use .gitignore and hide this list"><span class="codicon codicon-close"></span></vscode-button>
-                                                </div>
-                                            </div>
-                                            <vscode-text-area id="gitignoreExclusions" class="full-width" rows="6" resize="vertical" readonly placeholder="No .gitignore patterns found."></vscode-text-area>
-                                        </div>
-                                    </div>
-
-                                    <div id="filters-simulator-container" style="display: flex; gap: 5px; width: 100%; margin-top: 6px;">
-                                        <span class="field-label" data-tooltip="Test your filter expressions in real-time. Enter a string to see if it matches your include/exclude patterns." style="min-width: 120px; max-width: 120px;">🧪&nbsp;Filters&nbsp;Simulator</span>
-                                        <span class="full-width">
-                                            <vscode-text-field id="filters-simulator-input" placeholder="Enter text to test filters..." class="full-width"></vscode-text-field>
-                                        </span>
-                                        <span id="filters-simulator-emoji" data-tooltip="Fill 'Filter Simulator' field to check if Filters match." style="font-size: 13px;margin-top: 2px;">❓</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="collapsible-block" id="block-destination">
-                                <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute distribution path folder location where structured files will be generated in indexed 00X_&lt;MD5&gt; subfolders.">
-                                    <div class="collapsible-title-group">
-                                        <span class="codicon codicon-chevron-down" id="icon-block-destination"></span>
-                                        <span>💾 Destination Directory</span>
-                                    </div>
-                                    <span class="collapsible-summary-text" id="summary-block-destination"></span>
-                                </div>
-                                <div class="collapsible-block-content" id="content-block-destination">
-                                    <div style="display: flex; gap: 5px; align-items: center;">
-                                        <vscode-button id="btn-toggle-dest-scope" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch destination between Workspace folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
-                                        <vscode-text-field id="destDir" class="full-width" placeholder="/absolute/path/to/output"></vscode-text-field>
-                                        <vscode-button id="btn-copy-latest-files" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy last exported files to OS clipboard"><span class="codicon codicon-clippy"></span></vscode-button>
-                                        <vscode-button id="btn-open-finder-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open destination directory in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                                        <vscode-button id="btn-clear-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clean destination directory content"><span class="codicon codicon-trash"></span></vscode-button>
-                                    </div>
-                                    <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
-                                        <vscode-button id="btn-set-base-filename-workspace" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Set Base Filename to current workspace folder name"><span class="codicon codicon-root-folder"></span></vscode-button>
-                                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Base name used as the prefix for generated files. Defaults to current workspace folder name.">Base&nbsp;Filename</span>
-                                        <vscode-text-field id="baseFilename" style="flex: 2; min-width: 140px;" placeholder="export"></vscode-text-field>
-                                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Optional emoji, image URL, or file:// path used as the report file icon in the Files tab and workspace toggle.">Icon</span>
-                                        <div class="icon-input-wrapper">
-                                            <vscode-text-field id="baseFilenameIcon" class="full-width" placeholder="Emoji, https://, or file:/// path"></vscode-text-field>
-                                            <span id="baseFilenameIconPreview"></span>
-                                        </div>
-                                        <vscode-checkbox id="enableToggledConfigInWorkspace" data-tooltip="Show a quick toggle button next to the top tabs to add/remove this exported config's files in the current workspace.">Enable&nbsp;toggled&nbsp;config&nbsp;in&nbsp;workspace</vscode-checkbox>
-                                        <vscode-checkbox id="overrideExistingExport" data-tooltip="Override existing 00X_&lt;MD5&gt; subfolder if an export with the exact same configuration already exists.">Override&nbsp;existing</vscode-checkbox>
-                                        <vscode-checkbox id="includeTimestampInFilename" data-tooltip="Include timestamp in generated output filenames (timestamp is always saved inside report.json)." checked>Timestamp&nbsp;in&nbsp;filename</vscode-checkbox>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="collapsible-block" id="block-options">
-                                <div class="collapsible-block-header tooltip-bottom" data-tooltip="Aggregated output payload formats schemas, text partitions thresholds, chunk splits, anonymization, AI transformations and logging rules.">
-                                    <div class="collapsible-title-group">
-                                        <span class="codicon codicon-chevron-down" id="icon-block-options"></span>
-                                        <span>⚙️ Output Formatting & Rules</span>
-                                    </div>
-                                    <span class="collapsible-summary-text" id="summary-block-options"></span>
-                                </div>
-                                <div class="collapsible-block-content" id="content-block-options">
-                                    <div class="options-groups-grid">
-                                        <div class="options-group-card">
-                                            <div class="options-group-title">📦 Format &amp; Chunking</div>
-                                            <div class="options-fields-row">
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Structured file format schema template applied to aggregate the files contents.">Output Format</span>
-                                                    <vscode-dropdown id="format" class="full-width">
-                                                        <vscode-option value="yaml">YAML</vscode-option>
-                                                        <vscode-option value="json">JSON</vscode-option>
-                                                        <vscode-option value="xml">XML</vscode-option>
-                                                        <vscode-option value="toml">TOML</vscode-option>
-                                                        <vscode-option value="txt">TXT</vscode-option>
-                                                        <vscode-option value="md">Markdown (MD)</vscode-option>
-                                                    </vscode-dropdown>
-                                                </div>
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Maximum payload slice limit for chunk splitting in Kilobytes (0 means unlimited size). Large files are transparently split into parts.">Max Chunk (KB)</span>
-                                                    <vscode-text-field id="maxChunk" class="full-width" value="0"></vscode-text-field>
-                                                </div>
-                                            </div>
-                                            <div class="options-row">
-                                                <vscode-checkbox id="splitChunkByFileExtension" data-tooltip="Force the export runner to partition output chunks whenever a change of file extension occurs.">Split&nbsp;by&nbsp;extension</vscode-checkbox>
-                                                <vscode-checkbox id="generateTreeView" data-tooltip="Instruct the backend engine to build an isolated hierarchical JSON manifest describing all processed source components." checked>Tree&nbsp;View</vscode-checkbox>
-                                            </div>
-                                        </div>
-
-                                        <div class="options-group-card">
-                                            <div class="options-group-title">🔒 Anonymization</div>
-                                            <div class="options-fields-row-3">
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Regular expression matching sensitive values to anonymize.">Regex Pattern</span>
-                                                    <vscode-text-field id="anonPatternInput" class="full-width" placeholder="e.g. AKIA[0-9A-Z]{16}"></vscode-text-field>
-                                                </div>
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Token prefix used to replace matches (reversible map saved to -anonymization-map.json).">Replacement</span>
-                                                    <vscode-text-field id="anonReplacementInput" class="full-width" placeholder="e.g. AWS_KEY"></vscode-text-field>
-                                                </div>
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Extensions separated by ', ' (leave empty for all extensions).">Extensions</span>
-                                                    <vscode-text-field id="anonExtensionsInput" class="full-width" placeholder="e.g. env, properties, yaml"></vscode-text-field>
-                                                </div>
-                                            </div>
-                                            <div style="display: flex; gap: 6px; align-items: center;">
-                                                <vscode-button id="btn-anon-save" appearance="primary" style="font-size: 11px;">Add</vscode-button>
-                                                <vscode-button id="btn-anon-cancel" appearance="secondary" style="display: none; font-size: 11px;">Cancel</vscode-button>
-                                            </div>
-                                            <div style="max-height: 120px; overflow-y: auto;">
-                                                <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--vscode-font-family);">
-                                                    <thead>
-                                                        <tr style="background: var(--vscode-editor-background); text-align: left;">
-                                                            <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Regex</th>
-                                                            <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Token</th>
-                                                            <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Exts</th>
-                                                            <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); width: 52px;">Actions</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody id="anonRulesTableBody"></tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-
-                                        <div class="options-group-card">
-                                            <div class="options-group-title">🧹 Content &amp; Filtering</div>
-                                            <div class="options-row">
-                                                <vscode-checkbox id="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">Use&nbsp;.gitignore</vscode-checkbox>
-                                                <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
-                                                <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
-                                            </div>
-                                        </div>
-
-                                        <div class="options-group-card">
-                                            <div class="options-group-title">📋 Output &amp; Logging</div>
-                                            <div class="options-row">
-                                                <vscode-checkbox id="copyGeneratedFilesToClipboard" data-tooltip="Automatically copy generated export files to the OS clipboard after each successful run.">Copy&nbsp;to&nbsp;clip</vscode-checkbox>
-                                                <vscode-checkbox id="generateLogConsole" data-tooltip="Enable standard output logging directly streaming into this extension terminal window view.">Log&nbsp;Console</vscode-checkbox>
-                                                <vscode-checkbox id="generateLogFile" data-tooltip="Instruct the exporter engine to save a physical log tracing history report in the destination directory.">Log&nbsp;File</vscode-checkbox>
-                                                <vscode-checkbox id="stdoutMode" data-tooltip="Pipe exported content directly to stdout without writing output files to disk (--stdout).">Stdout&nbsp;Mode</vscode-checkbox>
-                                            </div>
-                                        </div>
-
-                                        <div class="options-group-card" style="grid-column: span 2;">
-                                            <div class="options-group-title">🧠 AI Context &amp; Manifests</div>
-                                            <div class="options-row">
-                                                <vscode-checkbox id="asciiTree" data-tooltip="Generate an ASCII directory tree into the dedicated AI context manifest file.">ASCII&nbsp;Tree</vscode-checkbox>
-                                            </div>
-                                            <div class="options-fields-row">
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Custom context header text exported to the dedicated AI context manifest (--header-text).">Header Text</span>
-                                                    <vscode-text-field id="headerText" class="full-width" placeholder="e.g. Backend API - Order Service"></vscode-text-field>
-                                                    <div class="field-hint">Short summary of the exported project/module written into the AI context manifest.</div>
-                                                </div>
-                                                <div>
-                                                    <span class="field-label" data-tooltip="Path to a custom instructions file exported to the dedicated AI context manifest (--instruction-file).">Instruction File</span>
-                                                    <vscode-text-field id="instructionFile" class="full-width" placeholder="e.g. AGENTS.md or /path/to/rules.md"></vscode-text-field>
-                                                    <div class="field-hint">Path to a local file whose prompt/rules content is embedded in the AI context manifest.</div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div style="display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; margin: 10px 0;">
-                                <button id="btn-run" class="btn-run-custom" style="width: 200px; flex-shrink: 0;">
-                                    <span class="codicon codicon-play"></span> RUN <br/> EXPORT
-                                </button>
-                                <div id="exchange-buttons-container" style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;"></div>
-                            </div>
-
-                            <vscode-panels>
-                                <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
-                                <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
-                                <vscode-panel-tab id="tab-terminal">TERMINAL</vscode-panel-tab>
-                                <vscode-panel-tab id="tab-help">HELP</vscode-panel-tab>
-                                <vscode-panel-view id="view-report">
-                                    <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
-                                        <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon-chevron-right codicon" id="icon-costEstimationSection"></span>
-                                                    <span id="costEstimationTitle">💰 Cost Estimation (0 tokens)</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-costEstimationSection"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-costEstimationSection" style="display: none; padding-top: 10px;">
-                                                <table id="pricingTable" style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px; border: 1px solid var(--vscode-panel-border);">
-                                                    <thead>
-                                                        <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
-                                                            <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">LLM</th>
-                                                            <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Model</th>
-                                                            <th id="th-cost-tokens" style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Cost</th>
-                                                        </tr>
-                                                    </thead>
-                                                    <tbody id="pricingTableBody"></tbody>
-                                                </table>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="reportTableSection" style="display: none; margin-bottom: 15px; width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-reportTableSection"></span>
-                                                    <span>📊 Export Report &amp; Tree View</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-reportTableSection"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-reportTableSection" style="padding-top: 10px;">
-                                                <div style="display: flex; width: 100%; border: 1px solid var(--vscode-panel-border); min-height: 400px; max-height: 600px; overflow: hidden; background: var(--vscode-editor-background);">
-                                                    <div id="split-left-table" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px;">
-                                                        <table id="reportTable" style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
-                                                            <thead>
-                                                                <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
-                                                                    <th id="th-ext" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Extension ↕</th>
-                                                                    <th id="th-exported" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Exported ↕</th>
-                                                                    <th id="th-rejected" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Size Rejected ↕</th>
-                                                                    <th id="th-excluded" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Excluded ↕</th>
-                                                                </tr>
-                                                            </thead>
-                                                            <tbody id="reportTableBody"></tbody>
-                                                            <tfoot id="reportTableFooter"></tfoot>
-                                                        </table>
-                                                    </div>
-                                                    <div id="split-resizer" style="width: 2px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.2s;" onmouseover="this.style.background='var(--vscode-focusBorder)'" onmouseout="this.style.background='var(--vscode-panel-border)'"></div>
-                                                    <div id="split-right-tree" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px; border-left: 1px solid var(--vscode-panel-border);">
-                                                        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;">
-                                                            <vscode-button id="btnTreeToggleMode" appearance="icon" class="tooltip-bottom icon-btn" data-tooltip="Toggle structure mapping mode"><span class="codicon-list-flat codicon"></span></vscode-button>
-                                                            <vscode-text-field id="treeSearchInput" placeholder="Search files/extensions..."></vscode-text-field>
-                                                            <vscode-checkbox id="cbTreeRegexp">.*</vscode-checkbox>
-                                                            <vscode-button id="btnTreeClearSearch" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-clear-all codicon"></span></vscode-button>
-                                                            <div class="vertical-divider"></div>
-                                                            <vscode-button id="btnTreeExpandAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon codicon-expand-all"></span></vscode-button>
-                                                            <vscode-button id="btnTreeCollapseAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-collapse-all codicon"></span></vscode-button>
-                                                            <div class="vertical-divider"></div>
-                                                            <vscode-button id="btnTreeExport" appearance="icon" class="tooltip-left icon-btn"><span class="codicon codicon-export"></span></vscode-button>
-                                                            <div class="vertical-divider"></div>
-                                                            <span style="font-size: 11px; white-space: nowrap; color: var(--vscode-descriptionForeground);" data-tooltip="Number of parent folder levels included when excluding a path from the tree (0–10).">Max parent exclusion level</span>
-                                                            <input type="number" id="treeMaxParentExclusionLevel" class="tree-spinner-input" min="0" max="10" value="1" />
-                                                        </div>
-
-                                                        <vscode-panels id="tree-sub-panels">
-                                                            <vscode-panel-tab id="tab-tree-exported">📂 Exported Files</vscode-panel-tab>
-                                                            <vscode-panel-tab id="tab-tree-excluded">🚫 Excluded Paths</vscode-panel-tab>
-                                                            <vscode-panel-view id="view-tree-exported">
-                                                                <div id="view-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
-                                                            </vscode-panel-view>
-                                                            <vscode-panel-view id="view-tree-excluded">
-                                                                <div id="view-excluded-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
-                                                            </vscode-panel-view>
-                                                        </vscode-panels>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="reportGraphSection" style="display: none; margin-bottom: 15px; width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-right" id="icon-reportGraphSection"></span>
-                                                    <span>🥧 Distribution (Pie Chart)</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-reportGraphSection"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-reportGraphSection" style="display: none; padding-top: 10px;">
-                                                <div class="chart-container"><canvas id="reportChart"></canvas></div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </vscode-panel-view>
-
-                                <vscode-panel-view id="view-files">
-                                    <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
-                                        <div class="collapsible-block" id="section-reports-block" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-reports-block"></span>
-                                                    <span>📑 Reports</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-reports-block"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-reports-block">
-                                                <div id="reportsList" class="paths-list" style="max-height: 100px;"></div>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="section-exported-files" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-exported-files"></span>
-                                                    <span id="exportedFilesTitle">📂 Exported Files</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-exported-files"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-exported-files" style="padding-top: 5px;">
-                                                <div style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 10px; width: 100%;">
-                                                    <div style="flex-grow: 1;">
-                                                        <span class="field-label">File Name</span>
-                                                        <vscode-text-field id="filterFileName" placeholder="Regex pattern" class="full-width"></vscode-text-field>
-                                                    </div>
-                                                    <div style="flex-grow: 1;">
-                                                        <span class="field-label">File Content</span>
-                                                        <vscode-text-field id="filterFileContent" placeholder="Regex pattern" class="full-width"></vscode-text-field>
-                                                    </div>
-                                                    <vscode-button id="btn-filter-files" appearance="primary">Filter</vscode-button>
-                                                    <vscode-button id="btn-reset-filter" appearance="icon"><span class="codicon codicon-debug-restart"></span></vscode-button>
-                                                </div>
-                                                <div id="exportedFilesList" class="paths-list" style="margin-bottom: 15px;"></div>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="section-manifests-block" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-manifests-block"></span>
-                                                    <span>🧠 Manifests &amp; Auxiliary Files (AI Context, Anonymization Map, Trees)</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-manifests-block"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-manifests-block">
-                                                <div id="manifestsList" class="paths-list"></div>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="section-logs-block" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-logs-block"></span>
-                                                    <span>📝 Logs</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-logs-block"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-logs-block">
-                                                <div id="logsList" class="paths-list" style="max-height: 100px;"></div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </vscode-panel-view>
-
-                                <vscode-panel-view id="view-terminal">
-                                    <div class="terminal-container" style="width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 0px;">
-                                        <div class="collapsible-block" id="section-terminal-cmd" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-terminal-cmd"></span>
-                                                    <span>⚙️ Bash command run by the tool</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-terminal-cmd"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-terminal-cmd" style="padding-top: 5px;">
-                                                <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
-                                                    <div class="terminal" id="terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 150px; height: 240px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
-                                                    <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
-                                                        <vscode-button id="btn-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy terminal cmd to clipboard">
-                                                            <span class="codicon codicon-copy"></span>
-                                                        </vscode-button>
-                                                        <vscode-button id="btn-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download standalone export bundle (.zip) containing scripts and runnable .sh command">
-                                                            <span class="codicon codicon-cloud-download"></span>
-                                                        </vscode-button>
-                                                        <vscode-button id="btn-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Export standalone scripts and runnable .sh command as extracted files to a selected folder">
-                                                            <span class="codicon codicon-folder-library"></span>
-                                                        </vscode-button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="section-terminal-logs" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-terminal-logs"></span>
-                                                    <span>🐍 Python script Logs</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-terminal-logs"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-terminal-logs" style="padding-top: 5px;">
-                                                <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
-                                                    <div class="terminal" id="terminal" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 150px; height: 240px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
-                                                    <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
-                                                        <vscode-button id="btn-copy-terminal-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy terminal logs to clipboard">
-                                                            <span class="codicon codicon-copy"></span>
-                                                        </vscode-button>
-                                                        <vscode-button id="btn-clear-terminal-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear terminal logs">
-                                                            <span class="codicon codicon-trash"></span>
-                                                        </vscode-button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </vscode-panel-view>
-
-                                <vscode-panel-view id="view-help"></vscode-panel-view>
-                            </vscode-panels>
-                        </div>
-                    </vscode-panel-view>
-
-                    <vscode-panel-view id="view-main-import">
-                        <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
-                            <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
-                                <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
-                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;"><span class="codicon codicon-folder-library"></span>Export Reports Path</span>
-                                <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
-                                <vscode-button id="btn-import-refresh" appearance="icon" class="icon-btn" title="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
-                                <vscode-button id="btn-import-open-dir" appearance="icon" class="icon-btn" title="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                            </div>
-
-                            <div class="import-layout">
-                                <div class="import-sidebar">
-                                    <div style="padding: 6px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3); display: flex; align-items: center; justify-content: space-between;">
-                                        <span style="display: inline-flex; align-items: center; gap: 6px;">
-                                            <span class="codicon codicon-file-submodule"></span>
-                                            <span>Export Reports <span id="import-reports-count">(0)</span></span>
-                                        </span>
-                                    </div>
-                                    <div class="import-sidebar-toolbar">
-                                        <vscode-text-field id="importReportsSearchInput" class="full-width" placeholder="Search configurations..."></vscode-text-field>
-                                        <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" style="height: 24px; width: 24px;">
-                                            <span class="codicon codicon-arrow-down"></span>
-                                        </vscode-button>
-                                    </div>
-                                    <div id="import-reports-list" style="flex: 1; overflow-y: auto;"></div>
-                                </div>
-                                <div id="import-report-detail" class="import-detail-pane">
-                                    <div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">
-                                        Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </vscode-panel-view>
-
-                    <vscode-panel-view id="view-main-config">
-                        <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 8px;">
-                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
-                                <div style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;">
-                                    <span class="codicon codicon-settings-gear"></span>
-                                    <span>Plugin Settings &amp; Configuration</span>
-                                </div>
-                                <div style="display: flex; gap: 8px; align-items: center;">
-                                    <vscode-dropdown id="cfg-saveScope" style="width: 130px;">
-                                        <vscode-option value="workspace">Workspace</vscode-option>
-                                        <vscode-option value="global">Global (User)</vscode-option>
-                                    </vscode-dropdown>
-                                    <vscode-button id="btn-config-save" appearance="primary"><span class="codicon codicon-save" style="margin-right: 4px;"></span>Save Settings</vscode-button>
-                                    <vscode-button id="btn-config-refresh" appearance="icon" class="icon-btn" title="Reload settings"><span class="codicon codicon-refresh"></span></vscode-button>
-                                    <vscode-button id="btn-config-open-vscode" appearance="secondary" title="Open native VS Code Settings">Open in VS Code Settings</vscode-button>
-                                </div>
-                            </div>
-
-                            <div id="config-status-msg" style="font-size: 12px; color: var(--vscode-descriptionForeground); min-height: 16px;"></div>
-
-                            <div class="options-groups-grid">
-                                <div class="options-group-card">
-                                    <div class="options-group-title"><span class="codicon codicon-settings" style="vertical-align: middle; margin-right: 4px;"></span>General &amp; Import Defaults</div>
-                                    <div class="options-fields-row">
-                                        <div>
-                                            <span class="field-label">Default Output Format</span>
-                                            <vscode-dropdown id="cfg-defaultFormat" class="full-width">
-                                                <vscode-option value="yaml">YAML</vscode-option>
-                                                <vscode-option value="json">JSON</vscode-option>
-                                                <vscode-option value="xml">XML</vscode-option>
-                                                <vscode-option value="toml">TOML</vscode-option>
-                                                <vscode-option value="txt">TXT</vscode-option>
-                                                <vscode-option value="md">Markdown (MD)</vscode-option>
-                                            </vscode-dropdown>
-                                        </div>
-                                        <div>
-                                            <span class="field-label">Max File Size (KB)</span>
-                                            <vscode-text-field id="cfg-maxFileSizeKb" class="full-width" value="50"></vscode-text-field>
-                                        </div>
-                                    </div>
-                                    <div class="options-fields-row">
-                                        <div>
-                                            <span class="field-label">Default Import Target Path</span>
-                                            <vscode-text-field id="cfg-defaultImportPath" class="full-width" placeholder="${workspaceFolder}/import"></vscode-text-field>
-                                        </div>
-                                        <div>
-                                            <span class="field-label">Max Parent Exclusion Level (0–10)</span>
-                                            <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="1"></vscode-text-field>
-                                        </div>
-                                    </div>
-                                    <div class="options-fields-row">
-                                        <div>
-                                            <span class="field-label">Tooltip Delay (ms)</span>
-                                            <vscode-text-field id="cfg-tooltipDelay" class="full-width" value="400"></vscode-text-field>
-                                        </div>
-                                        <div>
-                                            <span class="field-label">Clipboard Timeout (ms)</span>
-                                            <vscode-text-field id="cfg-copyFilesToClipboardTimeout" class="full-width" value="10000"></vscode-text-field>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
-                                        <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
-                                    </div>
-                                </div>
-
-                                <div class="options-group-card">
-                                    <div class="options-group-title"><span class="codicon codicon-filter" style="vertical-align: middle; margin-right: 4px;"></span>Default Regex Filters</div>
-                                    <div>
-                                        <span class="field-label">Include Paths Regex</span>
-                                        <vscode-text-area id="cfg-includePathsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
-                                    </div>
-                                    <div>
-                                        <span class="field-label">Exclude Paths Regex</span>
-                                        <vscode-text-area id="cfg-excludePathsRegex" class="full-width" rows="3" resize="vertical"></vscode-text-area>
-                                    </div>
-                                    <div>
-                                        <span class="field-label">Include Extensions Regex</span>
-                                        <vscode-text-area id="cfg-includeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
-                                    </div>
-                                    <div>
-                                        <span class="field-label">Exclude Extensions Regex</span>
-                                        <vscode-text-area id="cfg-excludeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </vscode-panel-view>
-                </vscode-panels>
-            </div>
-
-            <div id="global-cursor-tooltip"></div>
-            <script type="module" src="main.js"></script>
-        </body>
-        </html>
-    - filename: "initialization.manager"
-      extension: "js"
-      path: "src/webview/js/core"
-      action: update
-      content: |-
-        import { ErrorFilesModalComponent } from '../components/error-files-modal.component.js';
-        import { bridge } from './vscode.bridge.js';
-        import { state } from './state.manager.js';
-        import { ValidatorService } from '../services/validator.service.js';
-        import { UIController } from './ui.controller.js';
-        import { HistoryManager } from '../services/history-manager.js';
-        import { SourcePathsManager } from '../services/source-paths-manager.js';
-        import { FiltersManager } from '../services/filters-manager.js';
-        import { DestinationManager } from '../services/destination-manager.js';
-        import { ExportManager } from '../services/export-manager.js';
-        import { HandlerManager } from '../services/handler-manager.js';
-        import { BlockSummaryBuilder } from '../services/block-summary-builder.js';
-        import { FiltersSimulator } from '../services/filters-simulator.js';
-        import { AnonymizationManager } from '../services/anonymization-manager.js';
-
-        let isModifierPressed = false;
-
-        export const InitializationManager = {
-            getHomeSaveDir() {
-                const home = (state.osHome || '').replace(/[\\/]+$/, '');
-                const sep = home.includes('\\') ? '\\' : '/';
-                return home ? `${home}${sep}.exported-files${sep}save` : '~/.exported-files/save';
-            },
-
-            getWorkspaceDefaultDestDir() {
-                return state.defaultSettings?.dest || '';
-            },
-
-            renderIconPreviewImage(previewEl, srcUrl) {
-                previewEl.style.display = 'inline-flex';
-                previewEl.innerHTML = '';
-
-                if (!srcUrl) {
-                    previewEl.textContent = '❌';
-                    return;
-                }
-
-                const img = document.createElement('img');
-                img.src = srcUrl;
-                img.alt = 'icon preview';
-                img.style.cssText = 'max-width: 32px; max-height: 32px; object-fit: contain; display: block;';
-                img.onerror = () => {
-                    if (previewEl.contains(img)) {
-                        previewEl.textContent = '❌';
-                    }
-                };
-                previewEl.appendChild(img);
-            },
-
-            updateBaseFilenameIconPreview(rawValue) {
-                const previewEl = document.getElementById('baseFilenameIconPreview');
-                if (!previewEl) return;
-
-                const val = String(rawValue ?? '').trim();
-                const isEmojiOnly = val !== '' && /^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*$/u.test(val);
-
-                if (!val || isEmojiOnly) {
-                    previewEl.style.display = 'none';
-                    previewEl.innerHTML = '';
-                    return;
-                }
-
-                if (/^(https?:\/\/|data:image\/)/i.test(val)) {
-                    this.renderIconPreviewImage(previewEl, val);
-                } else if (/^file:\/\//i.test(val) || val.startsWith('/') || val.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(val)) {
-                    bridge.postMessage('resolveIconPreview', { rawIcon: val });
-                } else {
-                    previewEl.style.display = 'inline-flex';
-                    previewEl.textContent = '❌';
-                }
-            },
-
-            handleIconPreviewResolved(message) {
-                const currentVal = (document.getElementById('baseFilenameIcon')?.value || '').trim();
-                if (currentVal !== String(message.rawIcon || '').trim()) return;
-
-                const previewEl = document.getElementById('baseFilenameIconPreview');
-                if (!previewEl) return;
-
-                this.renderIconPreviewImage(previewEl, message.resolvedSrc || '');
-            },
-
-            updateScopeToggleButton(btn, scope) {
-                if (!btn) return;
-                btn.setAttribute('data-scope', scope);
-                if (scope === 'home') {
-                    btn.innerHTML = '<span class="codicon codicon-folder-library"></span>';
-                    btn.setAttribute('data-tooltip', 'Currently pointing to USER_HOME/.exported-files/save — click to switch to Workspace export folder');
-                } else {
-                    btn.innerHTML = '<span class="codicon codicon-home"></span>';
-                    btn.setAttribute('data-tooltip', 'Currently pointing to Workspace export folder — click to switch to USER_HOME/.exported-files/save');
-                }
-            },
-
-            renderWorkspaceToggles(toggles) {
-                const container = document.getElementById('workspace-toggles-container');
-                if (!container) return;
-                container.innerHTML = '';
-
-                const list = Array.isArray(toggles) ? toggles : [];
-                list.forEach((item) => {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = `workspace-toggle-btn ${item.isActive ? 'active' : ''}`;
-                    const pct = typeof item.correspondencePercent === 'number' ? item.correspondencePercent : 0;
-                    const existing = typeof item.existingFiles === 'number' ? item.existingFiles : 0;
-                    const total = typeof item.totalFiles === 'number' ? item.totalFiles : 0;
-                    const statusText = item.isActive
-                        ? 'Active in workspace (>= 80%) — click to remove files'
-                        : 'Not active in workspace (< 80%) — click to unarchive files';
-                    btn.setAttribute(
-                        'data-tooltip',
-                        `<strong>${item.name}</strong><br/>${statusText}<br/>Workspace match: <strong>${pct}%</strong> (${existing}/${total} files)`
-                    );
-
-                    const rawIcon = (item.icon || '').trim();
-                    if (/^(https?:\/\/|data:image\/)/i.test(rawIcon)) {
-                        const img = document.createElement('img');
-                        img.src = rawIcon;
-                        img.alt = item.name;
-                        img.style.maxWidth = '32px';
-                        img.style.maxHeight = '32px';
-                        img.style.objectFit = 'contain';
-                        btn.appendChild(img);
-                    } else {
-                        btn.textContent = rawIcon || '📦';
-                    }
-
-                    btn.addEventListener('click', () => {
-                        btn.disabled = true;
-                        bridge.postMessage('toggleWorkspaceConfig', {
-                            reportPath: item.reportPath,
-                            enable: !item.isActive
-                        });
-                    });
-
-                    container.appendChild(btn);
-                });
-            },
-
-            refreshBlockSummaryUI(blockId, isCollapsed) {
-                const summaryElement = document.getElementById(`summary-${blockId}`);
-                if (!summaryElement) return;
-
-                if (isCollapsed) {
-                    summaryElement.innerHTML = BlockSummaryBuilder.computeBlockSummary(blockId);
-                    summaryElement.style.display = 'inline-block';
-                } else {
-                    summaryElement.innerHTML = '';
-                    summaryElement.style.display = 'none';
-                }
-            },
-
-            setupFilterSimulator() {
-                const filterSimulatorInput = document.getElementById('filters-simulator-input');
-                filterSimulatorInput.addEventListener('input', (e) => {
-                    FiltersSimulator.updateEmoji(e.target.value);
-                });
-                filterSimulatorInput.addEventListener('blur', (e) => {
-                    FiltersSimulator.updateEmoji(e.target.value);
-                });
-            },
-
-            syncGitignoreBoxVisibility() {
-                const useGitignoreCb = document.getElementById('useGitignore');
-                const container = document.getElementById('gitignore-exclusions-container');
-                if (!useGitignoreCb || !container) return;
-
-                const isEnabled = !!useGitignoreCb.checked;
-                container.style.display = isEnabled ? 'block' : 'none';
-
-                if (isEnabled) {
-                    const currentPaths = (document.getElementById('pathList')?.value || '')
-                        .split(/[\n,;]/)
-                        .map(p => p.trim())
-                        .filter(Boolean);
-                    bridge.postMessage('loadGitignorePatterns', { paths: currentPaths });
-                } else {
-                    const giArea = document.getElementById('gitignoreExclusions');
-                    if (giArea) giArea.value = '';
-                }
-            },
-
-            setupTextAreaSync() {
-                const textAreas = [
-                    document.getElementById('incPaths'),
-                    document.getElementById('incExts'),
-                    document.getElementById('excPaths'),
-                    document.getElementById('excExts'),
-                    document.getElementById('gitignoreExclusions')
-                ].filter(Boolean);
-
-                let isSynchronizing = false;
-
-                const synchronizeHeights = (targetHeight) => {
-                    if (isSynchronizing) return;
-                    isSynchronizing = true;
-
-                    let maxHeight = targetHeight;
-
-                    if (!maxHeight) {
-                        const heights = textAreas.map(ta => {
-                            const inner = ta.shadowRoot?.querySelector('textarea');
-                            return inner ? inner.offsetHeight : ta.offsetHeight;
-                        });
-                        maxHeight = Math.max(...heights);
-                    }
-
-                    textAreas.forEach(ta => {
-                        ta.style.height = `${maxHeight}px`;
-                        const inner = ta.shadowRoot?.querySelector('textarea');
-                        if (inner) {
-                            inner.style.height = '100%';
-                        }
-                    });
-
-                    isSynchronizing = false;
-                };
-
-                if (typeof ResizeObserver !== 'undefined' && textAreas.length > 0) {
-                    const observer = new ResizeObserver((entries) => {
-                        if (isSynchronizing) return;
-
-                        let highest = 0;
-                        for (const entry of entries) {
-                            const height = entry.borderBoxSize?.[0]?.blockSize || entry.target.offsetHeight;
-                            if (height > highest) {
-                                highest = height;
-                            }
-                        }
-
-                        if (highest > 0) {
-                            synchronizeHeights(highest);
-                        }
-                    });
-
-                    textAreas.forEach(ta => {
-                        observer.observe(ta);
-                        const inner = ta.shadowRoot?.querySelector('textarea');
-                        if (inner) {
-                            observer.observe(inner);
-                        } else {
-                            setTimeout(() => {
-                                const dynamicInner = ta.shadowRoot?.querySelector('textarea');
-                                if (dynamicInner) observer.observe(dynamicInner);
-                            }, 100);
-                        }
-                    });
-                }
-
-                setTimeout(() => synchronizeHeights(), 100);
-            },
-
-            init(tabs) {
-                window.reportTab = tabs.reportTab;
-                window.filesTab = tabs.filesTab;
-                window.treeViewTab = tabs.treeViewTab;
-                window.terminalTab = tabs.terminalTab;
-                window.importTab = tabs.importTab;
-                window.configTab = tabs.configTab;
-                window.updateBaseFilenameIconPreview = (val) => this.updateBaseFilenameIconPreview(val);
-
-                UIController.injectShadowDomStyles();
-                UIController.initCursorTooltipTracker();
-
-                if (tabs.helpTab) tabs.helpTab.render();
-                if (tabs.importTab) tabs.importTab.init();
-                if (tabs.configTab) tabs.configTab.init();
-                AnonymizationManager.init();
-
-                const iconInputEl = document.getElementById('baseFilenameIcon');
-                if (iconInputEl) {
-                    iconInputEl.addEventListener('input', (e) => {
-                        this.updateBaseFilenameIconPreview(e.target.value);
-                    });
-                    iconInputEl.addEventListener('change', (e) => {
-                        this.updateBaseFilenameIconPreview(e.target.value);
-                    });
-                    this.updateBaseFilenameIconPreview(iconInputEl.value || '');
-                }
-
-                document.getElementById('tab-main-import')?.addEventListener('click', () => {
-                    tabs.importTab?.onTabActivated();
-                });
-
-                document.getElementById('tab-main-config')?.addEventListener('click', () => {
-                    tabs.configTab?.onTabActivated();
-                });
-
-                const destToggleBtn = document.getElementById('btn-toggle-dest-scope');
-                destToggleBtn?.addEventListener('click', () => {
-                    const destEl = document.getElementById('destDir');
-                    if (!destEl) return;
-                    const homeDir = this.getHomeSaveDir();
-                    const wsDir = this.getWorkspaceDefaultDestDir();
-                    const isCurrentlyHome = destEl.value.trim() === homeDir;
-                    const nextScope = isCurrentlyHome ? 'workspace' : 'home';
-                    destEl.value = nextScope === 'home' ? homeDir : wsDir;
-                    this.updateScopeToggleButton(destToggleBtn, nextScope);
-                    destEl.dispatchEvent(new Event('input', { bubbles: true }));
-                    destEl.dispatchEvent(new Event('change', { bubbles: true }));
-                    ValidatorService.executeFieldValidation('destDir');
-                    UIController.checkSyncStatus();
-                    window.forceGlobalSummariesUpdate();
-                });
-
-                document.getElementById('btn-set-base-filename-workspace')?.addEventListener('click', () => {
-                    const baseEl = document.getElementById('baseFilename');
-                    if (!baseEl) return;
-                    baseEl.value = HistoryManager.getDefaultWorkspaceBaseFilename();
-                    baseEl.dispatchEvent(new Event('input', { bubbles: true }));
-                    baseEl.dispatchEvent(new Event('change', { bubbles: true }));
-                    ValidatorService.executeFieldValidation('baseFilename');
-                    UIController.checkSyncStatus();
-                    window.forceGlobalSummariesUpdate();
-                });
-
-                const importToggleBtn = document.getElementById('btn-import-toggle-dir');
-                importToggleBtn?.addEventListener('click', () => {
-                    const importDirEl = document.getElementById('importDestDir');
-                    if (!importDirEl) return;
-                    const homeDir = this.getHomeSaveDir();
-                    const wsDir = this.getWorkspaceDefaultDestDir();
-                    const isCurrentlyHome = importDirEl.value.trim() === homeDir;
-                    const nextScope = isCurrentlyHome ? 'workspace' : 'home';
-                    const nextDir = nextScope === 'home' ? homeDir : wsDir;
-                    importDirEl.value = nextDir;
-                    this.updateScopeToggleButton(importToggleBtn, nextScope);
-                    tabs.importTab?.requestReportsList(nextDir);
-                });
-
-                const allBlocks = [
-                    'block-history', 'block-sourcepaths', 'block-filters', 'block-destination', 'block-options',
-                    'costEstimationSection', 'reportTableSection', 'reportGraphSection',
-                    'section-exported-files', 'section-manifests-block', 'section-logs-block', 'section-reports-block',
-                    'section-terminal-cmd', 'section-terminal-logs'
-                ];
-
-                const collapsedByDefault = ['costEstimationSection', 'reportGraphSection'];
-
-                allBlocks.forEach(blockId => {
-                    const blockEl = document.getElementById(blockId);
-                    if (!blockEl) return;
-
-                    const header = blockEl.querySelector('.collapsible-block-header');
-                    const content = blockEl.querySelector('.collapsible-block-content');
-                    const icon = document.getElementById(`icon-${blockId}`) || blockEl.querySelector('.collapsible-title-group .codicon');
-
-                    if (header && content && icon) {
-                        const shouldCollapse = collapsedByDefault.includes(blockId);
-                        content.style.display = shouldCollapse ? 'none' : 'block';
-                        icon.className = shouldCollapse ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
-                        this.refreshBlockSummaryUI(blockId, shouldCollapse);
-
-                        header.onclick = (e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            const isClosed = content.style.display === 'none';
-                            content.style.display = isClosed ? 'block' : 'none';
-                            icon.className = isClosed ? 'codicon codicon-chevron-down' : 'codicon codicon-chevron-right';
-                            this.refreshBlockSummaryUI(blockId, !isClosed);
-                        };
-                    }
-                });
-
-                window.forceGlobalSummariesUpdate = () => {
-                    allBlocks.forEach(id => {
-                        const content = document.getElementById(`content-${id}`);
-                        if (content && content.style.display === 'none') {
-                            this.refreshBlockSummaryUI(id, true);
-                        }
-                    });
-                };
-
-                window.addEventListener('keydown', (e) => {
-                    if (e.key === 'Control' || e.key === 'Meta') {
-                        if (!isModifierPressed) {
-                            isModifierPressed = true;
-                            FiltersManager.updateMenuHotkeysLayout(isModifierPressed);
-                        }
-                    }
-                });
-
-                window.addEventListener('keyup', (e) => {
-                    if (e.key === 'Control' || e.key === 'Meta') {
-                        if (isModifierPressed) {
-                            isModifierPressed = false;
-                            FiltersManager.updateMenuHotkeysLayout(isModifierPressed);
-                        }
-                    }
-                });
-
-                document.getElementById('btn-sort-incPaths')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('incPaths'));
-                document.getElementById('btn-sort-excPaths')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('excPaths'));
-                document.getElementById('btn-sort-incExts')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('incExts'));
-                document.getElementById('btn-sort-excExts')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('excExts'));
-
-                document.getElementById('btn-explode-incExts')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('incExts'));
-                document.getElementById('btn-explode-incPaths')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('incPaths'));
-                document.getElementById('btn-explode-excPaths')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('excPaths'));
-                document.getElementById('btn-explode-excExts')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('excExts'));
-
-                document.getElementById('btn-clear-incPaths')?.addEventListener('click', () => FiltersManager.clearTextArea('incPaths'));
-                document.getElementById('btn-clear-excPaths')?.addEventListener('click', () => FiltersManager.clearTextArea('excPaths'));
-                document.getElementById('btn-clear-incExts')?.addEventListener('click', () => FiltersManager.clearTextArea('incExts'));
-                document.getElementById('btn-clear-excExts')?.addEventListener('click', () => FiltersManager.clearTextArea('excExts'));
-
-                document.getElementById('btn-close-gitignore')?.addEventListener('click', () => {
-                    const useGitignoreCb = document.getElementById('useGitignore');
-                    if (useGitignoreCb) {
-                        useGitignoreCb.checked = false;
-                    }
-                    this.syncGitignoreBoxVisibility();
-                    UIController.checkSyncStatus();
-                    window.forceGlobalSummariesUpdate();
-                });
-
-                document.getElementById('btn-group-incExts')?.addEventListener('click', () => FiltersManager.groupTextAreaExtensions('incExts'));
-                document.getElementById('btn-group-excExts')?.addEventListener('click', () => FiltersManager.groupTextAreaExtensions('excExts'));
-
-                document.getElementById('btn-predefined-inclusions')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const menu = document.getElementById('predefined-inclusions-menu');
-                    if (menu) {
-                        const isOpening = menu.style.display !== 'block';
-                        if (isOpening) {
-                            FiltersManager.renderPredefinedMenu('predefined-inclusions-menu', 'incExts', 'includeExtsMenuEnabled', isModifierPressed);
-                            menu.style.display = 'block';
-                        } else {
-                            menu.style.display = 'none';
-                        }
-                    }
-                });
-
-                document.getElementById('btn-predefined-exclusions')?.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const menu = document.getElementById('predefined-exclusions-menu');
-                    if (menu) {
-                        const isOpening = menu.style.display !== 'block';
-                        if (isOpening) {
-                            FiltersManager.renderPredefinedMenu('predefined-exclusions-menu', 'excExts', 'excludeExtsMenuEnabled', isModifierPressed);
-                            menu.style.display = 'block';
-                        } else {
-                            menu.style.display = 'none';
-                        }
-                    }
-                });
-
-                document.addEventListener('click', () => {
-                    const incMenu = document.getElementById('predefined-inclusions-menu');
-                    const excMenu = document.getElementById('predefined-exclusions-menu');
-                    if (incMenu) incMenu.style.display = 'none';
-                    if (excMenu) excMenu.style.display = 'none';
-                });
-
-                document.getElementById('btn-toggle-history-view')?.addEventListener('click', () => {
-                    state.historyViewMode = state.historyViewMode === 'scope-current-repo' ? 'scope-all-repo' : 'scope-current-repo';
-                    HistoryManager.updateHistoryViewToggleButton();
-                    HistoryManager.updateHistoryCombo(state.currentSelectedId);
-                    bridge.postMessage('updateHistoryViewMode', { mode: state.historyViewMode });
-                });
-
-                document.getElementById('historyCombo')?.addEventListener('change', (e) => {
-                    const val = e.target.value;
-                    if (!val || state.isInitializing) return;
-                    state.currentSelectedId = val;
-                    HistoryManager.applyHistorySelection(val);
-                    UIController.syncButtonsState(val);
-                    ValidatorService.clearAllValidationStyles();
-                    UIController.checkSyncStatus();
-                    setTimeout(window.forceGlobalSummariesUpdate, 60);
-                });
-
-                document.getElementById('btn-freeze-history')?.addEventListener('click', () => {
-                    if (state.currentSelectedId && state.currentSelectedId !== 'default') {
-                        const entry = state.historyList.find(h => h.id === state.currentSelectedId);
-                        if (entry) bridge.postMessage('toggleFreezeHistory', { id: state.currentSelectedId, frozen: !entry.frozen });
-                    }
-                });
-
-                document.getElementById('btn-reset-config')?.addEventListener('click', () => {
-                    HistoryManager.resetCurrentConfigFields();
-                    setTimeout(window.forceGlobalSummariesUpdate, 20);
-                });
-
-                document.getElementById('btn-edit-history')?.addEventListener('click', HistoryManager.enterInlineRenameMode);
-
-                document.getElementById('historyRenameInput')?.addEventListener('keydown', (e) => {
-                    if (e.key === 'Enter') {
-                        const val = e.target.value.trim();
-                        if (val && state.currentSelectedId && state.currentSelectedId !== 'default') {
-                            bridge.postMessage('editHistoryName', { id: state.currentSelectedId, newName: val });
-                        }
-                        HistoryManager.cancelInlineHistoryRename();
-                    } else if (e.key === 'Escape') {
-                        HistoryManager.cancelInlineHistoryRename();
-                    }
-                });
-
-                document.getElementById('historyRenameInput')?.addEventListener('blur', () => {
-                    setTimeout(() => { HistoryManager.cancelInlineHistoryRename(); }, 180);
-                });
-
-                document.getElementById('btn-duplicate-history')?.addEventListener('click', () => {
-                    const getVal = (id) => document.getElementById(id)?.value || '';
-                    const getCheck = (id) => !!document.getElementById(id)?.checked;
-                    const pathsStr = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p).join(', ');
-
-                    const screenConfig = {
-                        src: pathsStr, dest: getVal('destDir'), base_filename: getVal('baseFilename'),
-                        base_filename_icon: getVal('baseFilenameIcon'),
-                        enableToggledConfigInWorkspace: getCheck('enableToggledConfigInWorkspace'),
-                        format: getVal('format'),
-                        max_file: getVal('maxFile'), max_chunk: getVal('maxChunk'),
-                        groupByExt: getCheck('splitChunkByFileExtension'),
-                        copyGeneratedFilesToClipboard: getCheck('copyGeneratedFilesToClipboard'),
-                        generateTreeView: getCheck('generateTreeView'),
-                        logConsole: getCheck('generateLogConsole'), logFile: getCheck('generateLogFile'),
-                        inc_paths: getVal('incPaths'), exc_paths: getVal('excPaths'),
-                        inc_ext: getVal('incExts'), exc_ext: getVal('excExts'),
-                        useGitignore: getCheck('useGitignore'),
-                        minify: getCheck('minify'),
-                        lineNumbers: getCheck('lineNumbers'),
-                        asciiTree: getCheck('asciiTree'),
-                        headerText: getVal('headerText'),
-                        instructionFile: getVal('instructionFile'),
-                        stdoutMode: getCheck('stdoutMode'),
-                        overrideExistingExport: getCheck('overrideExistingExport'),
-                        includeTimestampInFilename: getCheck('includeTimestampInFilename'),
-                        anonymizeRules: AnonymizationManager.getRules(),
-                        splitFileMaxLines: getVal('splitFileMaxLines'),
-                        splitFileMaxKb: getVal('splitFileMaxKb'),
-                        splitFilePattern: getVal('splitFilePattern')
-                    };
-
-                    let customDisplayName = null;
-                    if (state.currentSelectedId && state.currentSelectedId !== 'default') {
-                        const selectedEntry = state.historyList.find(h => h.id === state.currentSelectedId);
-                        if (selectedEntry) customDisplayName = `${selectedEntry.display} - copy`;
-                    }
-
-                    bridge.postMessage('addNewConfigProfile', { duplicateConfig: screenConfig, customName: customDisplayName });
-                });
-
-                document.getElementById('btn-add-history')?.addEventListener('click', () => bridge.postMessage('addNewConfigProfile'));
-                document.getElementById('btn-open-history-file')?.addEventListener('click', () => bridge.postMessage('openHistoryInVSCode'));
-                document.getElementById('btn-reveal-history-folder')?.addEventListener('click', () => bridge.postMessage('revealHistoryInOS'));
-                document.getElementById('btn-clear-history')?.addEventListener('click', () => bridge.postMessage('clearHistory', { selectedId: state.currentSelectedId }));
-
-                document.getElementById('btn-clear-paths')?.addEventListener('click', () => {
-                    SourcePathsManager.clearPaths();
-                    setTimeout(window.forceGlobalSummariesUpdate, 20);
-                });
-                document.getElementById('btn-add-open-files')?.addEventListener('click', SourcePathsManager.addOpenFiles);
-                document.getElementById('btn-add-git-diff')?.addEventListener('click', SourcePathsManager.addGitDiffFiles);
-                document.getElementById('btn-add-error-files')?.addEventListener('click', () => ErrorFilesModalComponent.render());
-
-                const pathListTextArea = document.getElementById('pathList');
-                if (pathListTextArea) {
-                    const targetTextarea = pathListTextArea.shadowRoot?.querySelector('textarea') || pathListTextArea;
-                    targetTextarea.addEventListener('blur', SourcePathsManager.saveActiveTextareaCursorIndex);
-                    targetTextarea.addEventListener('keyup', SourcePathsManager.saveActiveTextareaCursorIndex);
-                    targetTextarea.addEventListener('click', SourcePathsManager.saveActiveTextareaCursorIndex);
-                }
-
-                document.getElementById('btn-open-cursor-line')?.addEventListener('click', SourcePathsManager.openPathAtCursor);
-                document.getElementById('btn-run')?.addEventListener('click', () => ExportManager.runExport());
-
-                document.getElementById('btn-copy-cmd')?.addEventListener('click', () => tabs.terminalTab?.copyCommand());
-                document.getElementById('btn-download-cmd-zip')?.addEventListener('click', () => {
-                    const rawCommand = document.getElementById('terminal-cmd')?.innerText || '';
-                    bridge.postMessage('exportStandaloneBundle', { mode: 'zip', rawCommand });
-                });
-                document.getElementById('btn-export-cmd-folder')?.addEventListener('click', () => {
-                    const rawCommand = document.getElementById('terminal-cmd')?.innerText || '';
-                    bridge.postMessage('exportStandaloneBundle', { mode: 'folder', rawCommand });
-                });
-                document.getElementById('btn-copy-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term && term.innerText) { navigator.clipboard.writeText(term.innerText).then(() => { bridge.postMessage('showNotification', { type: 'info', text: 'Terminal content successfully copied to clipboard.' }); }); } });
-                document.getElementById('btn-clear-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term) term.innerText = ''; });
-                document.getElementById('btn-copy-latest-files')?.addEventListener('click', DestinationManager.copyLatestExportedFiles);
-                document.getElementById('btn-open-finder-dest')?.addEventListener('click', DestinationManager.openFinder);
-                document.getElementById('btn-clear-dest')?.addEventListener('click', DestinationManager.clearDestDirectory);
-
-                document.getElementById('btn-filter-files')?.addEventListener('click', () => {
-                    if (!state.lastGeneratedFilesPayload) return;
-                    bridge.postMessage('applyFileFilter', {
-                        data: {
-                            fileNameRegex: document.getElementById('filterFileName').value,
-                            fileContentRegex: document.getElementById('filterFileContent').value,
-                            destDir: document.getElementById('destDir').value,
-                            files: state.lastGeneratedFilesPayload.exports || []
-                        }
-                    });
-                });
-
-                document.getElementById('btn-reset-filter')?.addEventListener('click', () => {
-                    if (document.getElementById('filterFileName')) document.getElementById('filterFileName').value = '';
-                    if (document.getElementById('filterFileContent')) document.getElementById('filterFileContent').value = '';
-                    if (state.lastGeneratedFilesPayload && tabs.filesTab) {
-                        tabs.filesTab.render(
-                            state.lastGeneratedFilesPayload,
-                            document.getElementById('destDir').value,
-                            (p) => bridge.postMessage('openFile', {path:p}),
-                            (p) => bridge.postMessage('openFinder', {path:p}),
-                            document.getElementById('splitChunkByFileExtension').checked,
-                            state.totalExportedSourceFiles,
-                            document.getElementById('baseFilenameIcon')?.value || ''
-                        );
-                    }
-                    if (state.lastReportPayload && tabs.treeViewTab) {
-                        tabs.treeViewTab.render(state.lastReportPayload, (p) => bridge.postMessage('openFile',{path:p}), (p) => bridge.postMessage('openFinder',{path:p}));
-                    }
-                });
-
-                document.getElementById('useGitignore')?.addEventListener('change', () => {
-                    this.syncGitignoreBoxVisibility();
-                    UIController.checkSyncStatus();
-                    window.forceGlobalSummariesUpdate();
-                });
-
-                const observedFields = [
-                    'pathList', 'destDir', 'baseFilename', 'baseFilenameIcon', 'enableToggledConfigInWorkspace',
-                    'maxFile', 'maxChunk', 'incPaths', 'excPaths', 'incExts', 'excExts', 'format',
-                    'splitChunkByFileExtension', 'copyGeneratedFilesToClipboard',
-                    'generateTreeView', 'generateLogConsole', 'generateLogFile',
-                    'useGitignore', 'minify', 'lineNumbers', 'asciiTree',
-                    'headerText', 'instructionFile', 'stdoutMode',
-                    'overrideExistingExport', 'includeTimestampInFilename',
-                    'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'
-                ];
-                observedFields.forEach(id => {
-                    const el = document.getElementById(id);
-                    if (el) {
-                        el.addEventListener('blur', () => {
-                            ValidatorService.executeFieldValidation(id);
-                            UIController.checkSyncStatus();
-                            window.forceGlobalSummariesUpdate();
-                        });
-                        el.addEventListener('input', () => {
-                            ValidatorService.executeFieldValidation(id);
-                            UIController.checkSyncStatus();
-                            window.forceGlobalSummariesUpdate();
-                        });
-                        el.addEventListener('change', () => {
-                            UIController.checkSyncStatus();
-                            window.forceGlobalSummariesUpdate();
-                        });
-                    }
-                });
-
-                document.getElementById('pathList')?.addEventListener('input', (e) => {
-                    const currentLines = e.target.value.split(/[\n,;]/).map(p => p.trim()).filter(p => p);
-                    bridge.postMessage('syncPaths', { paths: currentLines });
-                    if (document.getElementById('useGitignore')?.checked) {
-                        bridge.postMessage('loadGitignorePatterns', { paths: currentLines });
-                    }
-                });
-
-                this.setupTextAreaSync();
-                this.setupFilterSimulator();
-                bridge.postMessage('webviewReady');
-            },
-
-            handleMessage(message, tabs) {
-                switch (message.command) {
-                    case 'excludeExplorerPathSelection': HandlerManager.handleExcludeExplorerPathSelection(message, tabs); break;
-                    case 'checkPathsResult': HandlerManager.handleCheckPathsResult(message, tabs); break;
-                    case 'overrideStatusResult': UIController.applyOverrideStatus(message); break;
-                    case 'iconPreviewResolved': this.handleIconPreviewResolved(message); break;
-                    case 'workspaceTogglesResult': this.renderWorkspaceToggles(message.toggles); break;
-                    case 'pluginSettingsResult': tabs.configTab?.renderSettings(message); break;
-                    case 'gitignorePatternsResult': HandlerManager.handleGitignorePatternsResult(message); break;
-                    case 'exportReportsListResult': tabs.importTab?.renderReportsList(message); break;
-                    case 'exportReportDetailResult': tabs.importTab?.renderReportDetail(message); break;
-                    case 'importTreeChildrenResult': tabs.importTab?.appendTreeChildren(message); break;
-                    case 'updateImportCommand': tabs.importTab?.updateImportCommand(message.text); break;
-                    case 'importTerminalLog': tabs.importTab?.showAndAppendImportLog(message.text, false); break;
-                    case 'updatePaths': HandlerManager.handleUpdatePaths(message, tabs); break;
-                    case 'initSettings':
-                        HandlerManager.handleInitSettings(message, tabs, isModifierPressed);
-                        this.updateBaseFilenameIconPreview(document.getElementById('baseFilenameIcon')?.value || '');
-                        bridge.postMessage('listWorkspaceToggles');
-                        bridge.postMessage('loadPluginSettings');
-                        setTimeout(() => { if (typeof window.forceGlobalSummariesUpdate === 'function') window.forceGlobalSummariesUpdate(); }, 120);
-                        break;
-                    case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;
-                    case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
-                    case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
-                    case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
-                    case 'updateExportReport':
-                        HandlerManager.handleUpdateExportReport(message, tabs);
-                        bridge.postMessage('listWorkspaceToggles');
-                        break;
-                    case 'filteredFilesResult': HandlerManager.handleFilteredFilesResult(message, tabs); break;
-                    case 'showRichNotification': HandlerManager.handleShowRichNotification(message); break;
-                    case 'analyzeErrorStackResult': if (typeof window.handleErrorAnalysisResponse === 'function') window.handleErrorAnalysisResponse(message.paths); break;
-                    case 'simulateFiltersResult':
-                        import('../services/filters-simulator.js').then(module => {
-                            module.FiltersSimulator.updateEmojiResult(message.code);
-                        });
-                        break;
-                }
-            }
-        };
+        #!/usr/bin/env bash
+
+        # Enable error stopping
+        set -e
+
+        # ==============================================================================
+        # Helper to get the absolute path to the directory where this script lives
+        # ==============================================================================
+        SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+        TEST_WORKSPACE_DIR="${SCRIPT_DIR}/tests_workspace"
+
+        # ==============================================================================
+        # Terminal Colors
+        # ==============================================================================
+        GREEN='\033[0;32m'
+        CYAN='\033[0;36m'
+        YELLOW='\033[1;33m'
+        RED='\033[0;31m'
+        NC='\033[0m' # No Color
+
+        # ==============================================================================
+        # Argument Parsing
+        # ==============================================================================
+        KEEP_RESULTS=0
+        FORWARD_ARGS=()
+
+        for arg in "$@"; do
+            if [[ "$arg" == "--keep-results" ]]; then
+                KEEP_RESULTS=1
+            else
+                FORWARD_ARGS+=("$arg")
+            fi
+        done
+
+        # ==============================================================================
+        # Execution
+        # ==============================================================================
+        echo -e "${CYAN}======================================================================${NC}"
+        echo -e "${CYAN}🚀 LAUNCHING FILES-EXPORTER TEST SUITE${NC}"
+        echo -e "${CYAN}======================================================================${NC}"
+        echo -e "${YELLOW}Root Directory:${NC} ${ROOT_DIR}"
+        echo -e "${YELLOW}Python Version:${NC} $(python3 --version 2>&1 || python --version 2>&1)"
+
+        if [[ $KEEP_RESULTS -eq 1 ]]; then
+            export KEEP_TEST_WORKSPACE="1"
+            export TEST_WORKSPACE_DIR="${SCRIPT_DIR}/tests_workspace"
+            echo -e "${YELLOW}Keep Results:${NC}   ACTIVE"
+            echo -e "${YELLOW}Workspace Dir:${NC}  ${TEST_WORKSPACE_DIR}"
+
+            # Clean previous test results if they exist
+            rm -rf "${TEST_WORKSPACE_DIR}"
+            mkdir -p "${TEST_WORKSPACE_DIR}"
+        fi
+
+        echo -e "${CYAN}----------------------------------------------------------------------${NC}\n"
+
+        # Check if python3 is available, fallback to python
+        PYTHON_CMD="python3"
+        if ! command -v $PYTHON_CMD &> /dev/null; then
+            PYTHON_CMD="python"
+            if ! command -v $PYTHON_CMD &> /dev/null; then
+                echo -e "${RED}❌ ERROR: Python 3 could not be found. Please install Python 3.${NC}"
+                exit 1
+            fi
+        fi
+
+        # ==============================================================================
+        # Test Suites
+        # ==============================================================================
+        TEST_FILE_1="${SCRIPT_DIR}/files_exporter_test.py"
+        TEST_FILE_2="${SCRIPT_DIR}/files_exporter_ai_context_test.py"
+        TEST_FILE_3="${SCRIPT_DIR}/files_importer_test.py"
+        TEST_FILE_4="${SCRIPT_DIR}/removal_guardrail_python_test.py"
+        TEST_FILE_5="${SCRIPT_DIR}/removal_guardrail_ts_test.py"
+
+        for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5"; do
+            if [[ ! -f "$tf" ]]; then
+                echo -e "${RED}❌ ERROR: Cannot find test file at ${tf}${NC}"
+                exit 1
+            fi
+        done
+
+        STAT_FILES=()
+        STAT_OK=()
+        STAT_KO=()
+        STAT_TOTAL=()
+        YAML_TMP="$(mktemp)"
+
+        colorize_results() {
+            local line
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                case "$line" in
+                    ok)
+                        printf "${GREEN}✅ ok${NC}\n" ;;
+                    ERROR|FAIL)
+                        printf "${RED}❌ %s${NC}\n" "$line" ;;
+                    *" ... ok")
+                        printf "%s ... ${GREEN}✅ ok${NC}\n" "${line% ... ok}" ;;
+                    *" ... ERROR")
+                        printf "%s ... ${RED}❌ ERROR${NC}\n" "${line% ... ERROR}" ;;
+                    *" ... FAIL")
+                        printf "%s ... ${RED}❌ FAIL${NC}\n" "${line% ... FAIL}" ;;
+                    *)
+                        printf '%s\n' "$line" ;;
+                esac
+            done
+        }
+
+        run_suite() {
+            local label="$1"
+            local test_file="$2"
+            local out_file
+            out_file="$(mktemp)"
+
+            echo -e "Executing ${label}: ${GREEN}${PYTHON_CMD} $(basename "${test_file}") ${FORWARD_ARGS[*]}${NC}\n"
+            set +e
+            $PYTHON_CMD "${test_file}" "${FORWARD_ARGS[@]}" 2>&1 | tee "${out_file}" | colorize_results
+            local status=${PIPESTATUS[0]}
+            set -e
+
+            local total ko summary names fail_names test_name result
+            total=$(sed -n 's/^Ran \([0-9][0-9]*\) test.* in .*/\1/p' "${out_file}" | tail -n 1)
+            summary=$(grep -E '^FAILED \(' "${out_file}" | tail -n 1)
+            names=$(sed -n 's/^\(test_[A-Za-z0-9_]*\) (.*/\1/p' "${out_file}")
+            fail_names=$(sed -En 's/^(ERROR|FAIL): (test_[A-Za-z0-9_]*) \(.*/\1 \2/p' "${out_file}")
+            ko=0
+            if [[ -n "$summary" ]]; then
+                ko=$(echo "$summary" | grep -oE '[0-9]+' | awk '{s+=$1} END{print s+0}')
+            fi
+            if [[ -z "$total" ]]; then
+                total=0
+            fi
+            if [[ $status -ne 0 && $ko -eq 0 ]]; then
+                ko=1
+            fi
+
+            {
+                echo "  - file: $(basename "${test_file}")"
+                echo "    total: ${total}"
+                echo "    ok: $((total - ko))"
+                echo "    ko: ${ko}"
+                echo "    tests:"
+                while IFS= read -r test_name; do
+                    [[ -z "${test_name}" ]] && continue
+                    result="✅"
+                    if grep -q "^ERROR ${test_name}$" <<< "${fail_names}"; then result="❌"; fi
+                    if grep -q "^FAIL ${test_name}$" <<< "${fail_names}"; then result="❌"; fi
+                    echo "      - name: ${test_name}"
+                    echo "        result: \"${result}\""
+                done <<< "${names}"
+            } >> "${YAML_TMP}"
+
+            rm -f "${out_file}"
+
+            STAT_FILES+=("$(basename "${test_file}")")
+            STAT_OK+=("$((total - ko))")
+            STAT_KO+=("${ko}")
+            STAT_TOTAL+=("${total}")
+
+            if [[ $ko -eq 0 ]]; then
+                echo -e "\n${GREEN}✔ ${label} Passed${NC}\n"
+            else
+                echo -e "\n${RED}✖ ${label} Failed (${ko} KO)${NC}\n"
+            fi
+        }
+
+        run_suite "Suite 1" "${TEST_FILE_1}"
+        run_suite "Suite 2 (AI Context & Transforms)" "${TEST_FILE_2}"
+        run_suite "Suite 3 (Files Importer)" "${TEST_FILE_3}"
+        run_suite "Suite 4 (Removal Guardrail - Python & Shell)" "${TEST_FILE_4}"
+        run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE_5}"
+
+        GRAND_KO=0
+        for ko in "${STAT_KO[@]}"; do
+            GRAND_KO=$((GRAND_KO + ko))
+        done
+
+        echo -e "\n${CYAN}======================================================================${NC}"
+        if [[ $GRAND_KO -eq 0 ]]; then
+            echo -e "${GREEN}✅ ALL TEST SUITES COMPLETED SUCCESSFULLY!${NC}"
+        else
+            echo -e "${RED}❌ TEST SUITES FINISHED WITH FAILURES${NC}"
+        fi
+        if [[ $KEEP_RESULTS -eq 1 ]]; then
+            echo -e "${YELLOW}📁 Test workspaces have been preserved in:${NC}"
+            echo -e "${CYAN}   ${TEST_WORKSPACE_DIR}${NC}"
+        fi
+        echo -e "${CYAN}======================================================================${NC}"
+        echo -e "${CYAN}📊 TEST STATS BY FILE (OK / KO / Total)${NC}"
+        printf "%-45s %6s %6s %6s\n" "File" "OK" "KO" "Total"
+        GRAND_OK=0
+        GRAND_TOTAL=0
+        for i in "${!STAT_FILES[@]}"; do
+            printf "%-45s %6s %6s %6s\n" "${STAT_FILES[$i]}" "${STAT_OK[$i]}" "${STAT_KO[$i]}" "${STAT_TOTAL[$i]}"
+            GRAND_OK=$((GRAND_OK + STAT_OK[i]))
+            GRAND_TOTAL=$((GRAND_TOTAL + STAT_TOTAL[i]))
+        done
+        printf "%-45s %6s %6s %6s\n" "TOTAL" "${GRAND_OK}" "${GRAND_KO}" "${GRAND_TOTAL}"
+        echo -e "${CYAN}======================================================================${NC}"
+
+        mkdir -p "${TEST_WORKSPACE_DIR}"
+        YAML_FILE="${TEST_WORKSPACE_DIR}/test-results.yaml"
+        {
+            echo "generated_at: \"$(date '+%Y-%m-%dT%H:%M:%S%z')\""
+            echo "overall:"
+            echo "  total: ${GRAND_TOTAL}"
+            echo "  ok: ${GRAND_OK}"
+            echo "  ko: ${GRAND_KO}"
+            echo "files:"
+            cat "${YAML_TMP}"
+        } > "${YAML_FILE}"
+        rm -f "${YAML_TMP}"
+        echo -e "📝 Test results YAML: ${CYAN}${YAML_FILE}${NC}"
+
+        if [[ $GRAND_KO -eq 0 ]]; then
+            exit 0
+        fi
+        exit 1
 commit:
-  message: "feat(ui): ✨ Add button before Base Filename to force value to current workspace folder name"
+  message: "test(security): ✅ add TypeScript & static audit removal guardrail suite and wire Suites 4 & 5 into run-tests.sh"

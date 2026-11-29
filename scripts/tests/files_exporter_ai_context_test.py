@@ -420,7 +420,7 @@ class TestAiContextFeatures(unittest.TestCase):
     def test_228_ai_context_with_tree_view(self):
         self._run_script("--src", self.src_dir, "--dest", self.dest_dir, "--ascii-tree", "--tree-view")
         self.assertEqual(self._count("export-*-ai-context.md"), 1)
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_229_minify_with_json_format(self):
         self._run_script("--src", self.src_dir, "--dest", self.dest_dir, "--format", "json", "--minify", "--inc-ext", "py")
@@ -528,7 +528,7 @@ class TestAiContextFeatures(unittest.TestCase):
 
     def test_249_gitignore_with_tree_view(self):
         self._run_script("--src", self.src_dir, "--dest", self.dest_dir, "--use-gitignore", "--tree-view")
-        tree = self._read_file("export-*-tree.json")
+        tree = self._read_file("export-*-exported-tree.json")
         self.assertNotIn("test.secret", tree)
 
     def test_250_gitignore_with_base_filename(self):
@@ -876,7 +876,7 @@ class TestAiContextFeatures(unittest.TestCase):
             "    }\n"
             "}\n"
         )
-        payload = java_block * 135  # ~45 KB per file (under default 50 KB limit)
+        payload = java_block * 135  # ~48 KB per file
         for i in range(50):
             with open(os.path.join(bench_src, f"BenchEntity{i:02d}.java"), "w", encoding="utf-8") as f:
                 f.write(payload)
@@ -886,24 +886,27 @@ class TestAiContextFeatures(unittest.TestCase):
 
         res_raw = self._run_script(
             "--src", bench_src, "--dest", dest_raw,
-            "--format", "yaml", "--inc-ext", ".*\\.java$"
+            "--format", "yaml", "--max-file", "100", "--inc-ext", ".*\\.java$"
         )
         self.assertEqual(res_raw.returncode, 0)
 
         t0 = time.perf_counter()
         res_min = self._run_script(
             "--src", bench_src, "--dest", dest_min,
-            "--format", "yaml", "--minify", "--inc-ext", ".*\\.java$"
+            "--format", "yaml", "--max-file", "100", "--minify", "--inc-ext", ".*\\.java$"
         )
         elapsed = time.perf_counter() - t0
         self.assertEqual(res_min.returncode, 0)
 
-        raw_report = json.loads(open(glob.glob(os.path.join(dest_raw, "*-report.json"))[0], encoding="utf-8").read())
-        min_report = json.loads(open(glob.glob(os.path.join(dest_min, "*-report.json"))[0], encoding="utf-8").read())
+        with open(glob.glob(os.path.join(dest_raw, "*-report.json"))[0], encoding="utf-8") as f:
+            raw_report = json.load(f)
+        with open(glob.glob(os.path.join(dest_min, "*-report.json"))[0], encoding="utf-8") as f:
+            min_report = json.load(f)
 
         raw_tokens = raw_report["results"]["summary"]["total_estimated_tokens"]
         min_tokens = min_report["results"]["summary"]["total_estimated_tokens"]
 
+        self.assertGreater(raw_tokens, 0, f"Expected exported Java tokens > 0, summary={raw_report['results']['summary']}")
         self.assertLess(min_tokens, raw_tokens * 0.65, f"Expected significant token reduction, got {min_tokens} vs {raw_tokens}")
         self.assertLess(elapsed, 5.0, f"Minified export of 50x45KB Java files took too long: {elapsed:.2f}s")
 

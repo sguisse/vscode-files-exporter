@@ -13,6 +13,12 @@ for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8", errors="replace")
 
+# ─── Standalone Deployment Constants ──────────────────────────────────────────
+# Current folder where this import script is executed (all bundled archive paths are relative to this folder)
+SCRIPT_EXECUTION_DIR = os.path.dirname(os.path.abspath(__file__))
+# Default target directory where exported files will be unarchived (populated on standalone download/copy)
+DEFAULT_TARGET_DIR = ""
+
 
 # ─── Archive Parsers (JSON, XML, YAML/YML, TOML) ──────────────────────────────
 
@@ -243,7 +249,41 @@ def _find_report_in_dir(root_dir):
     return candidates[0][1]
 
 
-# ─── Path Resolution & Anonymization Reversal ─────────────────────────────────
+# ─── Path Resolution & Removal Safety Guardrail ───────────────────────────────
+
+def _is_path_within(candidate_path, root_path):
+    """Returns True if candidate_path is equal to or strictly inside root_path (resolving symlinks)."""
+    real_candidate = os.path.realpath(candidate_path)
+    real_root = os.path.realpath(root_path)
+    try:
+        return os.path.commonpath([real_root, real_candidate]) == real_root
+    except ValueError:
+        return False
+
+
+def validate_safe_removal(target_dir, workspace_root="", require_git=False):
+    """Validates that removal occurs strictly inside the current workspace and (when required)
+    that a .git directory/file exists at the workspace root.
+    """
+    resolved_target = os.path.abspath(target_dir)
+    boundary_root = os.path.abspath(workspace_root) if workspace_root else resolved_target
+
+    if workspace_root and not _is_path_within(resolved_target, boundary_root):
+        raise PermissionError(
+            f'Removal blocked: "{resolved_target}" is outside the current workspace ("{boundary_root}"). '
+            "Deleting files in external paths is strictly forbidden."
+        )
+
+    if require_git:
+        git_marker = os.path.join(boundary_root, ".git")
+        if not os.path.exists(git_marker):
+            raise PermissionError(
+                f'Removal blocked: no ".git" directory found in target workspace "{boundary_root}". '
+                "Removal is only allowed in Git-versioned workspaces."
+            )
+
+    return resolved_target, boundary_root
+
 
 def resolve_entry_relative_dir(entry_folder, workspace_folder_name, normalized_sources):
     """Resolves an archived folder path relative to the target workspace root."""
@@ -280,6 +320,11 @@ def load_anonymization_map(report_data, report_path):
         candidate = re.sub(r"-report\.json$", "-anonymization-map.json", report_path)
         if os.path.exists(candidate):
             map_path = candidate
+
+    if map_path and not os.path.exists(map_path):
+        fallback_map = os.path.join(os.path.dirname(os.path.abspath(report_path)), os.path.basename(map_path))
+        if os.path.exists(fallback_map):
+            map_path = fallback_map
 
     if map_path and os.path.exists(map_path):
         try:
@@ -327,8 +372,11 @@ def load_report_and_reassemble(report_path, target_dir, reverse_anonymize=False)
         archive_path = archive_ref if os.path.isabs(archive_ref) else os.path.join(report_dir, archive_ref)
         if not os.path.exists(archive_path):
             fallback = os.path.join(report_dir, os.path.basename(archive_ref))
+            script_fallback = os.path.join(SCRIPT_EXECUTION_DIR, os.path.basename(archive_ref))
             if os.path.exists(fallback):
                 archive_path = fallback
+            elif os.path.exists(script_fallback):
+                archive_path = script_fallback
             else:
                 continue
 
@@ -418,9 +466,12 @@ def execute_status(report_path, target_dir):
     }
 
 
-def execute_remove(report_path, target_dir):
-    _, reassembled, _ = load_report_and_reassemble(report_path, target_dir, reverse_anonymize=False)
-    target_root = os.path.abspath(target_dir)
+def execute_remove(report_path, target_dir, require_git=False, workspace_root=""):
+    target_root, boundary_root = validate_safe_removal(
+        target_dir, workspace_root=workspace_root, require_git=require_git
+    )
+
+    _, reassembled, _ = load_report_and_reassemble(report_path, target_root, reverse_anonymize=False)
     removed_files = []
     touched_dirs = set()
 
@@ -428,6 +479,12 @@ def execute_remove(report_path, target_dir):
         resolved = os.path.abspath(out_path)
         if not resolved.startswith(target_root + os.sep):
             continue
+        if not _is_path_within(resolved, boundary_root):
+            continue
+        if os.path.islink(resolved):
+            # Refuse to follow or remove symlinks pointing outside the workspace boundary
+            if not _is_path_within(os.path.realpath(resolved), boundary_root):
+                continue
         if os.path.exists(resolved):
             os.remove(resolved)
             removed_files.append(resolved)
@@ -437,6 +494,8 @@ def execute_remove(report_path, target_dir):
     for d in sorted(touched_dirs, key=len, reverse=True):
         curr = d
         while curr.startswith(target_root + os.sep) and curr != target_root:
+            if not _is_path_within(curr, boundary_root):
+                break
             try:
                 if not os.listdir(curr):
                     os.rmdir(curr)
@@ -466,12 +525,27 @@ def parse_arguments():
     )
     parser.add_argument("--report", default="", help="Path to the *-report.json file.")
     parser.add_argument("--source", default="", help="Path to a *-report.json file, export folder, or .zip archive.")
-    parser.add_argument("--target-dir", required=True, help="Target workspace or destination directory.")
+    parser.add_argument(
+        "--target-dir",
+        default=DEFAULT_TARGET_DIR,
+        help="Target workspace or destination directory (defaults to DEFAULT_TARGET_DIR when bundled).",
+    )
+    parser.add_argument(
+        "--workspace-root",
+        default="",
+        help="Current workspace root boundary. When supplied with --mode remove, removal outside this root is blocked.",
+    )
     parser.add_argument(
         "--reverse-anonymize",
         action="store_true",
         default=False,
         help="Restore anonymized values using the companion -anonymization-map.json file.",
+    )
+    parser.add_argument(
+        "--require-git",
+        action="store_true",
+        default=False,
+        help="Require a .git directory in the workspace before allowing file removal.",
     )
     return parser.parse_args()
 
@@ -480,21 +554,35 @@ def main():
     args = parse_arguments()
     tmp_dir = None
     try:
+        target_dir = args.target_dir or DEFAULT_TARGET_DIR
+        if not target_dir:
+            print(json.dumps({"status": "error", "error": "the following arguments are required: --target-dir"}), file=sys.stderr)
+            sys.exit(2)
+
         if args.report:
             report_path = args.report
+            if not os.path.isabs(report_path) and not os.path.exists(report_path):
+                rel_candidate = os.path.join(SCRIPT_EXECUTION_DIR, report_path)
+                if os.path.exists(rel_candidate):
+                    report_path = rel_candidate
         elif args.source:
             report_path, tmp_dir = resolve_report_from_source(args.source)
         else:
             raise FileNotFoundError("Either --report or --source must be provided.")
 
         if args.mode == "extract":
-            result = execute_extract(report_path, args.target_dir, reverse_anonymize=args.reverse_anonymize)
+            result = execute_extract(report_path, target_dir, reverse_anonymize=args.reverse_anonymize)
         elif args.mode == "list-targets":
-            result = execute_list_targets(report_path, args.target_dir)
+            result = execute_list_targets(report_path, target_dir)
         elif args.mode == "status":
-            result = execute_status(report_path, args.target_dir)
+            result = execute_status(report_path, target_dir)
         elif args.mode == "remove":
-            result = execute_remove(report_path, args.target_dir)
+            result = execute_remove(
+                report_path,
+                target_dir,
+                require_git=args.require_git,
+                workspace_root=args.workspace_root,
+            )
         else:
             print(json.dumps({"status": "error", "error": f"Unknown mode: {args.mode}"}), file=sys.stderr)
             sys.exit(2)
@@ -504,6 +592,9 @@ def main():
     except FileNotFoundError as e:
         print(json.dumps({"status": "error", "error": str(e)}), file=sys.stderr)
         sys.exit(2)
+    except PermissionError as e:
+        print(json.dumps({"status": "error", "error": str(e)}), file=sys.stderr)
+        sys.exit(3)
     except Exception as e:
         print(json.dumps({"status": "error", "error": str(e)}), file=sys.stderr)
         sys.exit(1)

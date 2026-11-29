@@ -71,21 +71,15 @@ fi
 TEST_FILE_1="${SCRIPT_DIR}/files_exporter_test.py"
 TEST_FILE_2="${SCRIPT_DIR}/files_exporter_ai_context_test.py"
 TEST_FILE_3="${SCRIPT_DIR}/files_importer_test.py"
+TEST_FILE_4="${SCRIPT_DIR}/removal_guardrail_python_test.py"
+TEST_FILE_5="${SCRIPT_DIR}/removal_guardrail_ts_test.py"
 
-if [[ ! -f "$TEST_FILE_1" ]]; then
-    echo -e "${RED}❌ ERROR: Cannot find test file at ${TEST_FILE_1}${NC}"
-    exit 1
-fi
-
-if [[ ! -f "$TEST_FILE_2" ]]; then
-    echo -e "${RED}❌ ERROR: Cannot find test file at ${TEST_FILE_2}${NC}"
-    exit 1
-fi
-
-if [[ ! -f "$TEST_FILE_3" ]]; then
-    echo -e "${RED}❌ ERROR: Cannot find test file at ${TEST_FILE_3}${NC}"
-    exit 1
-fi
+for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5"; do
+    if [[ ! -f "$tf" ]]; then
+        echo -e "${RED}❌ ERROR: Cannot find test file at ${tf}${NC}"
+        exit 1
+    fi
+done
 
 STAT_FILES=()
 STAT_OK=()
@@ -174,6 +168,8 @@ run_suite() {
 run_suite "Suite 1" "${TEST_FILE_1}"
 run_suite "Suite 2 (AI Context & Transforms)" "${TEST_FILE_2}"
 run_suite "Suite 3 (Files Importer)" "${TEST_FILE_3}"
+run_suite "Suite 4 (Removal Guardrail - Python & Shell)" "${TEST_FILE_4}"
+run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE_5}"
 
 GRAND_KO=0
 for ko in "${STAT_KO[@]}"; do

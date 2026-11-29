@@ -7,6 +7,10 @@ import { execSync } from 'child_process';
 export class ConfigService {
     private static readonly PREFIX = 'filesExporter';
     private static readonly DEFAULT_TARGET_FOLDER = '.exported-files';
+    private static readonly DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS = [
+        '${workspaceFolder}/${targetWorkspaceFolderName}',
+        '~/.exported-files/save'
+    ];
 
     public getConfiguration() {
         return vscode.workspace.getConfiguration(ConfigService.PREFIX);
@@ -28,6 +32,49 @@ export class ConfigService {
 
     public getDefaultExportDirPath(): string {
         return path.join(this.getWorkspaceRootPath(), this.getTargetWorkspaceFolderName());
+    }
+
+    public getDefaultToggledConfigSearchPaths(): string[] {
+        return [...ConfigService.DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS];
+    }
+
+    public getToggledConfigSearchPaths(): string[] {
+        const configured = this.getConfiguration().get<string[]>('toggledConfigSearchPaths');
+        const rawPaths = Array.isArray(configured) && configured.length > 0
+            ? configured
+            : ConfigService.DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS;
+
+        const wsRoot = this.getWorkspaceRootPath();
+        const targetFolderName = this.getTargetWorkspaceFolderName();
+        const homeDir = os.homedir();
+
+        const resolvedPaths: string[] = [];
+        for (const entry of rawPaths) {
+            const trimmed = String(entry || '').trim();
+            if (!trimmed) {
+                continue;
+            }
+
+            let resolved = trimmed
+                .replace(/\$\{workspaceFolder\}/g, wsRoot)
+                .replace(/\$\{targetWorkspaceFolderName\}/g, targetFolderName);
+
+            if (resolved === '~') {
+                resolved = homeDir;
+            } else if (resolved.startsWith('~/') || resolved.startsWith('~\\')) {
+                resolved = path.join(homeDir, resolved.slice(2));
+            }
+
+            if (!path.isAbsolute(resolved)) {
+                resolved = path.resolve(wsRoot, resolved);
+            } else {
+                resolved = path.normalize(resolved);
+            }
+
+            resolvedPaths.push(resolved);
+        }
+
+        return Array.from(new Set(resolvedPaths));
     }
 
     public isGitignoreAutoUpdateDisabled(): boolean {

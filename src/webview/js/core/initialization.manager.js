@@ -26,6 +26,17 @@ export const InitializationManager = {
         return state.defaultSettings?.dest || '';
     },
 
+    getWorkspaceName() {
+        const wsRoot = String(state.defaultSettings?.src || '').trim().replace(/[\\/]+$/, '');
+        if (wsRoot) {
+            const parts = wsRoot.split(/[\\/]/).filter(Boolean);
+            if (parts.length > 0) {
+                return parts[parts.length - 1];
+            }
+        }
+        return String(state.currentRepo || '').trim();
+    },
+
     renderIconPreviewImage(previewEl, srcUrl) {
         previewEl.style.display = 'inline-flex';
         previewEl.innerHTML = '';
@@ -93,6 +104,11 @@ export const InitializationManager = {
     },
 
     renderWorkspaceToggles(toggles) {
+        const refreshIcon = document.querySelector('#btn-refresh-workspace-toggles .codicon');
+        if (refreshIcon) {
+            refreshIcon.classList.remove('spin-anim');
+        }
+
         const container = document.getElementById('workspace-toggles-container');
         if (!container) return;
         container.innerHTML = '';
@@ -278,6 +294,29 @@ export const InitializationManager = {
             });
             this.updateBaseFilenameIconPreview(iconInputEl.value || '');
         }
+
+        document.getElementById('btn-refresh-workspace-toggles')?.addEventListener('click', () => {
+            const refreshIcon = document.querySelector('#btn-refresh-workspace-toggles .codicon');
+            if (refreshIcon) {
+                refreshIcon.classList.add('spin-anim');
+            }
+            bridge.postMessage('listWorkspaceToggles');
+        });
+
+        document.getElementById('btn-set-base-filename-workspace')?.addEventListener('click', () => {
+            const baseFilenameEl = document.getElementById('baseFilename');
+            const workspaceName = this.getWorkspaceName();
+            if (!baseFilenameEl || !workspaceName) return;
+
+            baseFilenameEl.value = workspaceName;
+            baseFilenameEl.dispatchEvent(new Event('input', { bubbles: true }));
+            baseFilenameEl.dispatchEvent(new Event('change', { bubbles: true }));
+            ValidatorService.executeFieldValidation('baseFilename');
+            UIController.checkSyncStatus();
+            if (typeof window.forceGlobalSummariesUpdate === 'function') {
+                window.forceGlobalSummariesUpdate();
+            }
+        });
 
         document.getElementById('tab-main-import')?.addEventListener('click', () => {
             tabs.importTab?.onTabActivated();

@@ -1,6 +1,8 @@
 import { bridge } from '../js/core/vscode.bridge.js';
 import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js';
 
+const ONE_MB_BYTES = 1024 * 1024;
+
 export class TreeViewTab {
     constructor() {
         this.containerId = 'view-tree-content';
@@ -13,6 +15,8 @@ export class TreeViewTab {
         this.toggleId = 'btnTreeToggleMode';
         this.exportBtnId = 'btnTreeExport';
         this.maxParentLevelId = 'treeMaxParentExclusionLevel';
+        this.sortNameBtnId = 'btnTreeSortName';
+        this.sortSizeBtnId = 'btnTreeSortSize';
         this.onFileClick = null;
         this.onFinderClick = null;
         this.actionsBound = false;
@@ -20,21 +24,69 @@ export class TreeViewTab {
         this.excludedTreeManifest = null;
         this.viewMode = 'standard';
         this.activeSubTab = 'exported';
+        this.sortBy = 'name';
+        this.sortDir = 'asc';
     }
 
     getMaxParentExclusionLevel() {
         const el = document.getElementById(this.maxParentLevelId);
-        if (!el) return 1;
+        if (!el) return 0;
         const parsed = parseInt(el.value, 10);
-        if (isNaN(parsed)) return 1;
+        if (Number.isNaN(parsed)) return 0;
         return Math.max(0, Math.min(10, parsed));
     }
 
     setMaxParentExclusionLevel(level) {
         const el = document.getElementById(this.maxParentLevelId);
         if (!el) return;
-        const clamped = Math.max(0, Math.min(10, parseInt(level, 10) || 1));
+        const parsed = parseInt(level, 10);
+        const clamped = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(10, parsed));
         el.value = String(clamped);
+    }
+
+    formatSize(bytes) {
+        const safeBytes = Number(bytes) || 0;
+        if (safeBytes >= ONE_MB_BYTES) {
+            return `${(safeBytes / ONE_MB_BYTES).toFixed(2)} MB`;
+        }
+        const kb = safeBytes / 1024;
+        return `${kb > 0 && kb < 0.1 ? '0.1' : kb.toFixed(1)} KB`;
+    }
+
+    getFolderStatsRecursively(node) {
+        if (!node) return { count: 0, sizeBytes: 0 };
+        if (node.type === 'file') {
+            return { count: 1, sizeBytes: Number(node.size_bytes) || 0 };
+        }
+        if (!node.children) return { count: 0, sizeBytes: 0 };
+        return Object.values(node.children).reduce(
+            (acc, child) => {
+                const childStats = this.getFolderStatsRecursively(child);
+                acc.count += childStats.count;
+                acc.sizeBytes += childStats.sizeBytes;
+                return acc;
+            },
+            { count: 0, sizeBytes: 0 }
+        );
+    }
+
+    updateSortButtonsUI() {
+        const nameBtn = document.getElementById(this.sortNameBtnId);
+        const sizeBtn = document.getElementById(this.sortSizeBtnId);
+        if (nameBtn) {
+            const isActive = this.sortBy === 'name';
+            nameBtn.classList.toggle('active', isActive);
+            const dirLabel = isActive ? this.sortDir.toUpperCase() : 'ASC';
+            nameBtn.setAttribute('data-dir', isActive ? this.sortDir : 'asc');
+            nameBtn.setAttribute('data-tooltip', `Sort folders and files by Name (${dirLabel})`);
+        }
+        if (sizeBtn) {
+            const isActive = this.sortBy === 'size';
+            sizeBtn.classList.toggle('active', isActive);
+            const dirLabel = isActive ? this.sortDir.toUpperCase() : 'DESC';
+            sizeBtn.setAttribute('data-dir', isActive ? this.sortDir : 'desc');
+            sizeBtn.setAttribute('data-tooltip', `Sort folders and files by Size (${dirLabel})`);
+        }
     }
 
     escapeRegexSegment(segment) {
@@ -90,6 +142,7 @@ export class TreeViewTab {
 
         this.attachEvents();
         this.bindExcludeHandlers();
+        this.updateSortButtonsUI();
 
         const searchInput = document.getElementById(this.searchId);
         if (searchInput && searchInput.value.trim() !== '') {
@@ -107,7 +160,10 @@ export class TreeViewTab {
                     extRoot.children[ext] = { name: ext, type: 'directory', children: {}, absolute_path: '' };
                 }
                 const fullName = ext === 'no_ext' ? node.name : `${node.name}.${ext}`;
-                extRoot.children[ext].children[fullName] = node;
+                const uniqueKey = extRoot.children[ext].children[fullName]
+                    ? `${fullName} (${node.absolute_path || ''})`
+                    : fullName;
+                extRoot.children[ext].children[uniqueKey] = node;
             } else if (node.children) {
                 Object.values(node.children).forEach(traverse);
             }
@@ -120,7 +176,21 @@ export class TreeViewTab {
         if (node.type === 'file') {
             const fullName = node.extension && node.extension !== 'no_ext' ? `${node.name}.${node.extension}` : node.name;
             const escapedPath = (node.absolute_path || '').replace(/\\/g, '\\\\');
+            const sizeBytes = Number(node.size_bytes) || 0;
+            const isSizeRejected = isReadOnlyExcluded && node.reason === 'size';
+            const isLargeFile = sizeBytes >= ONE_MB_BYTES;
 
+            let fileColor = 'var(--vscode-textLink-foreground)';
+            let sizeColor = 'var(--vscode-descriptionForeground)';
+            if (isSizeRejected) {
+                fileColor = '#ffc107';
+                sizeColor = '#ffc107';
+            } else if (isLargeFile) {
+                fileColor = '#f44336';
+                sizeColor = '#f44336';
+            }
+
+            const fileSizeLabel = this.formatSize(sizeBytes);
             const excludeFileTooltip = this.viewMode === 'extension'
                 ? `Exclude this file : ${fullName}`
                 : `Exclude file path`;
@@ -133,20 +203,34 @@ export class TreeViewTab {
             return `<div class="tree-item file-item" data-name="${fullName.toLowerCase()}">
                         ${controlsHtml}
                         <span class="tree-icon">📄</span>
-                        <span class="tree-name file-name" style="color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${escapedPath}"
-                            data-tooltip="Open file here, in VS Code">${fullName}</span>
+                        <span class="tree-name file-name" style="color: ${fileColor}; cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${escapedPath}"
+                            data-tooltip="${isSizeRejected ? 'Excluded due to max file size limit — click to open in VS Code' : 'Open file here, in VS Code'}">${fullName}</span>
+                        <span class="tree-file-size" style="margin-left: 6px; color: ${sizeColor}; font-size: 11px;">(${fileSizeLabel})</span>
                         <vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal file in OS Explorer" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>`;
         }
 
         let childrenHTML = '';
         if (node.children) {
+            const dirMult = this.sortDir === 'asc' ? 1 : -1;
             const sortedKeys = Object.keys(node.children).sort((a, b) => {
                 const childA = node.children[a];
                 const childB = node.children[b];
                 if (childA.type === 'directory' && childB.type !== 'directory') return -1;
                 if (childA.type !== 'directory' && childB.type === 'directory') return 1;
-                return a.localeCompare(b);
+
+                if (this.sortBy === 'size') {
+                    const sizeA = childA.type === 'directory'
+                        ? this.getFolderStatsRecursively(childA).sizeBytes
+                        : (Number(childA.size_bytes) || 0);
+                    const sizeB = childB.type === 'directory'
+                        ? this.getFolderStatsRecursively(childB).sizeBytes
+                        : (Number(childB.size_bytes) || 0);
+                    if (sizeA !== sizeB) {
+                        return dirMult * (sizeA - sizeB);
+                    }
+                }
+                return dirMult * a.localeCompare(b);
             });
             for (const key of sortedKeys) {
                 childrenHTML += this.renderTreeHTML(node.children[key], false, isReadOnlyExcluded);
@@ -156,6 +240,8 @@ export class TreeViewTab {
         const expandedClass = isRoot ? 'expanded' : '';
         const isExtensionModeFolder = this.viewMode === 'extension';
         const escapedFolderPath = (node.absolute_path || '').replace(/\\/g, '\\\\');
+        const folderStats = this.getFolderStatsRecursively(node);
+        const folderStatsHtml = `(<strong>${folderStats.count}</strong> / ${this.formatSize(folderStats.sizeBytes)})`;
 
         const finderBtnHTML = isExtensionModeFolder
             ? ''
@@ -178,6 +264,7 @@ export class TreeViewTab {
                     ${folderControlsHtml}
                     <span class="tree-icon">📁</span>
                     <span class="tree-name folder-name" data-path="${escapedFolderPath}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="Reveal folder in VS Code Explorer">${node.name}</span>
+                    <span class="tree-folder-stats" style="margin-left: 6px; color: var(--vscode-descriptionForeground); font-size: 11px;">${folderStatsHtml}</span>
                     ${finderBtnHTML}
                 </div>
                 <div class="tree-children">
@@ -185,6 +272,17 @@ export class TreeViewTab {
                 </div>
             </div>
         `;
+    }
+
+    rerenderCurrentTrees() {
+        this.render(
+            {
+                tree_manifest: this.treeManifest ? { root: this.treeManifest } : null,
+                excluded_tree_manifest: this.excludedTreeManifest ? { root: this.excludedTreeManifest } : null
+            },
+            this.onFileClick,
+            this.onFinderClick
+        );
     }
 
     attachEvents() {
@@ -289,14 +387,7 @@ export class TreeViewTab {
                         ? '<span class="codicon codicon-list-flat"></span>'
                         : '<span class="codicon codicon-file"></span>';
 
-                    this.render(
-                        {
-                            tree_manifest: this.treeManifest ? { root: this.treeManifest } : null,
-                            excluded_tree_manifest: this.excludedTreeManifest ? { root: this.excludedTreeManifest } : null
-                        },
-                        this.onFileClick,
-                        this.onFinderClick
-                    );
+                    this.rerenderCurrentTrees();
                 });
             }
 
@@ -316,6 +407,34 @@ export class TreeViewTab {
                         updates: { maxParentExclusionLevel: clamped },
                         silent: true
                     });
+                });
+            }
+
+            const sortNameBtn = document.getElementById(this.sortNameBtnId);
+            if (sortNameBtn) {
+                sortNameBtn.replaceWith(sortNameBtn.cloneNode(true));
+                document.getElementById(this.sortNameBtnId).addEventListener('click', () => {
+                    if (this.sortBy === 'name') {
+                        this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        this.sortBy = 'name';
+                        this.sortDir = 'asc';
+                    }
+                    this.rerenderCurrentTrees();
+                });
+            }
+
+            const sortSizeBtn = document.getElementById(this.sortSizeBtnId);
+            if (sortSizeBtn) {
+                sortSizeBtn.replaceWith(sortSizeBtn.cloneNode(true));
+                document.getElementById(this.sortSizeBtnId).addEventListener('click', () => {
+                    if (this.sortBy === 'size') {
+                        this.sortDir = this.sortDir === 'desc' ? 'asc' : 'desc';
+                    } else {
+                        this.sortBy = 'size';
+                        this.sortDir = 'desc';
+                    }
+                    this.rerenderCurrentTrees();
                 });
             }
 

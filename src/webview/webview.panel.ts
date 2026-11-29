@@ -210,7 +210,7 @@ export class ExporterWebviewPanel {
 
         const extensionConfig = this.configService.getConfiguration();
 
-        // Assemble payload with default options while applying mode 'paths-export'
+        // Assemble payload using defined default settings
         const formData = {
             paths: paths,
             destDir: this.configService.getDefaultExportDirPath(),
@@ -222,11 +222,17 @@ export class ExporterWebviewPanel {
             generateTreeView: extensionConfig.get<boolean>('generateTreeView') ?? true,
             logConsole: extensionConfig.get<boolean>('generateLogConsole') ?? true,
             logFile: extensionConfig.get<boolean>('generateLogFile') ?? false,
-            incPaths: '',
-            excPaths: '',
-            incExts: '',
-            excExts: '',
-            mode: 'paths-export' // Explicitly triggers regex bypass in python script
+            incPaths: extensionConfig.get<string>('includePathsRegex') || '.*',
+            excPaths: extensionConfig.get<string>('excludePathsRegex') || '',
+            incExts: extensionConfig.get<string>('includeExtensionsRegex') || '',
+            excExts: extensionConfig.get<string>('excludeExtensionsRegex') || '',
+            useGitignore: false,
+            minify: false,
+            lineNumbers: false,
+            asciiTree: false,
+            headerText: '',
+            instructionFile: '',
+            stdoutMode: false
         };
 
         if (this._panel) {

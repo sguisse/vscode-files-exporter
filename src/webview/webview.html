@@ -64,6 +64,7 @@
 
         .history-actions-container { display: flex; gap: 5px; align-items: center; width: 100%; min-width: 0; }
         .icon-btn, .history-actions-container vscode-button { width: 26px !important; height: 26px !important; min-width: 26px !important; padding: 0px !important; --button-padding-horizontal: 0px !important; --button-padding-vertical: 0px !important; }
+        .tree-sort-btn.active { background-color: var(--vscode-button-background, #007fd4) !important; color: var(--vscode-button-foreground, #ffffff) !important; border-radius: 3px; }
 
         .vertical-divider { width: 1px; height: 18px; background-color: var(--vscode-panel-border); margin: 0 3px; flex-shrink: 0; }
 
@@ -85,7 +86,7 @@
             max-width: 100%;
             overflow-x: hidden;
         }
-        #workspace-toggles-container {
+        #workspace-toggles-toolbar {
             position: absolute;
             top: 2px;
             right: 4px;
@@ -93,6 +94,11 @@
             align-items: center;
             gap: 6px;
             z-index: 20;
+        }
+        #workspace-toggles-container {
+            display: flex;
+            align-items: center;
+            gap: 6px;
         }
         .workspace-toggle-btn {
             display: inline-flex;
@@ -400,7 +406,13 @@
     <input type="hidden" id="hiddenPathListCursorIndex" value="0" />
 
     <div class="main-tabs-wrapper">
-        <div id="workspace-toggles-container"></div>
+        <div id="workspace-toggles-toolbar">
+            <div id="workspace-toggles-container"></div>
+            <div class="vertical-divider"></div>
+            <vscode-button id="btn-refresh-workspace-toggles" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Refresh toggled workspace config icons from configured search paths">
+                <span class="codicon codicon-refresh"></span>
+            </vscode-button>
+        </div>
         <vscode-panels id="main-mode-panels">
             <vscode-panel-tab id="tab-main-export">
                 <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
@@ -562,6 +574,7 @@
                                 <vscode-button id="btn-clear-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clean destination directory content"><span class="codicon codicon-trash"></span></vscode-button>
                             </div>
                             <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+                                <vscode-button id="btn-set-base-filename-workspace" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Force Base Filename to current workspace name"><span class="codicon codicon-folder"></span></vscode-button>
                                 <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Base name used as the prefix for generated files. Defaults to current workspace folder name.">Base&nbsp;Filename</span>
                                 <vscode-text-field id="baseFilename" style="flex: 2; min-width: 140px;" placeholder="export"></vscode-text-field>
                                 <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Optional emoji, image URL, or file:// path used as the report file icon in the Files tab and workspace toggle.">Icon</span>
@@ -761,7 +774,10 @@
                                                     <vscode-button id="btnTreeExport" appearance="icon" class="tooltip-left icon-btn"><span class="codicon codicon-export"></span></vscode-button>
                                                     <div class="vertical-divider"></div>
                                                     <span style="font-size: 11px; white-space: nowrap; color: var(--vscode-descriptionForeground);" data-tooltip="Number of parent folder levels included when excluding a path from the tree (0–10).">Max parent exclusion level</span>
-                                                    <input type="number" id="treeMaxParentExclusionLevel" class="tree-spinner-input" min="0" max="10" value="1" />
+                                                    <input type="number" id="treeMaxParentExclusionLevel" class="tree-spinner-input" min="0" max="10" value="0" />
+                                                    <div class="vertical-divider"></div>
+                                                    <vscode-button id="btnTreeSortName" appearance="icon" class="tooltip-left icon-btn tree-sort-btn active" data-dir="asc" data-tooltip="Sort folders and files by Name (ASC)"><span class="codicon codicon-case-sensitive"></span></vscode-button>
+                                                    <vscode-button id="btnTreeSortSize" appearance="icon" class="tooltip-left icon-btn tree-sort-btn" data-dir="desc" data-tooltip="Sort folders and files by Size (DESC)"><span class="codicon codicon-database"></span></vscode-button>
                                                 </div>
 
                                                 <vscode-panels id="tree-sub-panels">
@@ -1002,7 +1018,7 @@
                                 </div>
                                 <div>
                                     <span class="field-label">Max Parent Exclusion Level (0–10)</span>
-                                    <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="1"></vscode-text-field>
+                                    <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="0"></vscode-text-field>
                                 </div>
                             </div>
                             <div class="options-fields-row">
@@ -1019,24 +1035,49 @@
                                 <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
                                 <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
                             </div>
+                            <div>
+                                <span class="field-label">Toggled Config Search Paths (one path per line)</span>
+                                <vscode-text-area id="cfg-toggledConfigSearchPaths" class="full-width" rows="3" resize="vertical" placeholder="${workspaceFolder}/${targetWorkspaceFolderName}&#10;~/.exported-files/save"></vscode-text-area>
+                                <div class="field-hint">Directories scanned for reports with <code>enable_toggled_config_in_workspace</code> enabled. Supports <code>${workspaceFolder}</code>, <code>${targetWorkspaceFolderName}</code>, and <code>~</code>.</div>
+                            </div>
                         </div>
 
                         <div class="options-group-card">
                             <div class="options-group-title"><span class="codicon codicon-filter" style="vertical-align: middle; margin-right: 4px;"></span>Default Regex Filters</div>
                             <div>
-                                <span class="field-label">Include Paths Regex</span>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Include Paths Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-includePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
                                 <vscode-text-area id="cfg-includePathsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
                             </div>
                             <div>
-                                <span class="field-label">Exclude Paths Regex</span>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Exclude Paths Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-excludePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
                                 <vscode-text-area id="cfg-excludePathsRegex" class="full-width" rows="3" resize="vertical"></vscode-text-area>
                             </div>
                             <div>
-                                <span class="field-label">Include Extensions Regex</span>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Include Extensions Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-includeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
                                 <vscode-text-area id="cfg-includeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
                             </div>
                             <div>
-                                <span class="field-label">Exclude Extensions Regex</span>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Exclude Extensions Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-excludeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
                                 <vscode-text-area id="cfg-excludeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
                             </div>
                         </div>

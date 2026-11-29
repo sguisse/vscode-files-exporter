@@ -254,7 +254,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
 
         json_exports = glob.glob(os.path.join(self.dest_dir, "export-*_01.json"))
-        tree_files = glob.glob(os.path.join(self.dest_dir, "export-*-tree.json"))
+        tree_files = glob.glob(os.path.join(self.dest_dir, "export-*-exported-tree.json"))
         self.assertEqual(len(json_exports), 1)
         self.assertEqual(len(tree_files), 1)
 
@@ -587,7 +587,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
 
-        tree_files = glob.glob(os.path.join(self.dest_dir, "export-*-tree.json"))
+        tree_files = glob.glob(os.path.join(self.dest_dir, "export-*-exported-tree.json"))
         self.assertEqual(len(tree_files), 1)
         self.assertEqual(len(glob.glob(os.path.join(self.dest_dir, "export-*_py_01.yaml"))), 1)
         self.assertEqual(len(glob.glob(os.path.join(self.dest_dir, "export-*_js_01.yaml"))), 1)
@@ -865,7 +865,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--format", "xml", "--tree-view", "--inc-ext", ".*\\.xml$"
         )
         self.assertEqual(self._xml_file_count("export-*_01.xml"), 1)
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_145_toml_with_tree_view(self):
         """Combination: --format toml with --tree-view emits the TOML export and the tree manifest."""
@@ -874,7 +874,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--format", "toml", "--tree-view", "--inc-ext", ".*\\.py$"
         )
         self.assertIn('extension = "py"', self._read_one("export-*_01.toml"))
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_146_txt_with_tree_view(self):
         """Combination: --format txt with --tree-view emits the TXT export and the tree manifest."""
@@ -883,7 +883,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--format", "txt", "--tree-view", "--inc-ext", ".*\\.js$"
         )
         self.assertIn("console.log('init');", self._read_one("export-*_01.txt"))
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_147_yml_with_tree_view(self):
         """Combination: --format yml with --tree-view emits the YML export and the tree manifest."""
@@ -892,7 +892,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--format", "yml", "--tree-view", "--inc-ext", ".*\\.js$"
         )
         self.assertTrue(self._read_one("export-*_01.yml").startswith("files:\n"))
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_148_json_with_log_file(self):
         """Combination: --format json with --log-file writes both the JSON export and a log file."""
@@ -1058,7 +1058,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--mode", "paths-export", "--tree-view",
             "--src", debug_log, "--dest", self.dest_dir
         )
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_166_filter_check_with_exc_ext(self):
         """Combination: --mode filter-check with --exc-ext rejects the excluded extension."""
@@ -1172,7 +1172,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--src", self.src_dir, "--dest", self.dest_dir,
             "--inc-paths", ".*\\.py$", "--tree-view"
         )
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
         self.assertIn("tree_manifest", self._get_report()["results"])
 
     def test_177_exc_paths_with_tree_view(self):
@@ -1181,7 +1181,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--src", self.src_dir, "--dest", self.dest_dir,
             "--exc-paths", ".*/utils/.*", "--tree-view"
         )
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
         self.assertNotIn("VALUE = 42", self._read_one("export-*_01.yaml"))
 
     def test_178_inc_ext_with_max_file(self):
@@ -1253,7 +1253,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
         content = self._read_one("export-*_01.yaml")
         self.assertIn("VALUE = 42", content)
         self.assertIn("class Service:", content)
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_185_single_file_src_with_base_filename(self):
         """Combination: a single file --src with --base-filename names the output after the custom base."""
@@ -1281,7 +1281,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--dest", self.dest_dir, "--format", "json", "--tree-view"
         )
         self.assertIn("class Service:", self._read_one("export-*_01.json"))
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_188_log_console_with_log_file_and_tree_view(self):
         """Combination: --log-console, --log-file, and --tree-view together."""
@@ -1291,7 +1291,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
         )
         self.assertIn("LAUNCHING PYTHON EXPORTER", res.stdout)
         self.assertIn("Export complete!", self._read_one("export-*.log"))
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
 
     def test_189_log_console_with_paths_export(self):
         """Combination: --log-console with --mode paths-export prints the bypass banner."""
@@ -1329,7 +1329,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--src", self.src_dir, "--dest", self.dest_dir,
             "--base-filename", "bundle", "--tree-view", "--inc-ext", ".*\\.py$"
         )
-        self.assertEqual(self._count("bundle-*-tree.json"), 1)
+        self.assertEqual(self._count("bundle-*-exported-tree.json"), 1)
         self.assertIn("tree_manifest", self._get_report("bundle")["results"])
 
     def test_193_base_filename_with_group_ext_and_json(self):
@@ -1383,7 +1383,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--src", self.src_dir, "--dest", self.dest_dir,
             "--tree-view", "--max-chunk", "0.05"
         )
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
         self.assertGreater(self._count("export-*_[0-9][0-9].yaml"), 1)
 
     def test_199_tree_view_with_log_console_and_group_ext(self):
@@ -1393,7 +1393,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--tree-view", "--log-console", "--group-ext", "--inc-ext", ".*\\.py$"
         )
         self.assertIn("LAUNCHING PYTHON EXPORTER", res.stdout)
-        self.assertEqual(self._count("export-*-tree.json"), 1)
+        self.assertEqual(self._count("export-*-exported-tree.json"), 1)
         self.assertEqual(self._count("export-*_py_01.yaml"), 1)
 
     def test_200_all_output_options_with_json_and_base_filename(self):
@@ -1404,7 +1404,7 @@ class TestOriginalFilesExporter(unittest.TestCase):
             "--tree-view", "--log-file", "--inc-ext", ".*\\.py$"
         )
         self.assertEqual(self._count("bundle-*_01.json"), 1)
-        self.assertEqual(self._count("bundle-*-tree.json"), 1)
+        self.assertEqual(self._count("bundle-*-exported-tree.json"), 1)
         self.assertEqual(self._count("bundle-*.log"), 1)
         self.assertEqual(self._get_report("bundle")["configuration"]["format"], "json")
 

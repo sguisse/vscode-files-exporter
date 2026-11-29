@@ -12,6 +12,7 @@ import { ExtensionState } from '../interfaces/export.interface';
 import { ProcessRunnerService } from '../services/process-runner.service';
 import { GitService } from '../services/git.service';
 import { FileSystemService } from '../services/file-system.service';
+import { PathResolverService } from '../services/path-resolver.service';
 
 export class MessageRouter {
     private exportHandler!: ExportHandler;
@@ -39,6 +40,7 @@ export class MessageRouter {
             case 'checkOverrideStatus': await this.handleCheckOverrideStatus(message); break;
             case 'resolveIconPreview': await this.handleResolveIconPreview(message); break;
             case 'exportStandaloneBundle': await this.handleExportStandaloneBundle(message); break;
+            case 'exportStandaloneImportBundle': await this.handleExportStandaloneImportBundle(message); break;
             case 'listWorkspaceToggles': await this.handleListWorkspaceToggles(); break;
             case 'toggleWorkspaceConfig': await this.handleToggleWorkspaceConfig(message); break;
             case 'loadPluginSettings': await this.handleLoadPluginSettings(false); break;
@@ -144,7 +146,8 @@ export class MessageRouter {
         reportPath: string,
         targetDir: string,
         reverseAnonymize: boolean = false,
-        streamLogsToImportTab: boolean = false
+        streamLogsToImportTab: boolean = false,
+        requireGit: boolean = false
     ): Promise<any> {
         const importerPath = this.getImporterScriptPath();
         if (!fs.existsSync(importerPath)) {
@@ -154,6 +157,9 @@ export class MessageRouter {
         const args = ['--mode', mode, '--report', reportPath, '--target-dir', targetDir];
         if (reverseAnonymize) {
             args.push('--reverse-anonymize');
+        }
+        if (requireGit) {
+            args.push('--require-git');
         }
 
         const { code, stdout, stderr } = await this.processRunner.executePython(
@@ -192,13 +198,17 @@ export class MessageRouter {
             maxFileSizeKb: cfg.get<number>('maxFileSizeKb', 50),
             tooltipDelay: cfg.get<number>('tooltipDelay', 400),
             defaultImportPath: cfg.get<string>('defaultImportPath', '${workspaceFolder}/import'),
-            maxParentExclusionLevel: cfg.get<number>('maxParentExclusionLevel', 1),
+            maxParentExclusionLevel: cfg.get<number>('maxParentExclusionLevel', 0),
             historyYamlPath: cfg.get<string>('historyYamlPath', ''),
             copyFilesToClipboardTimeout: cfg.get<number>('copyFilesToClipboardTimeout', 10000),
             includePathsRegex: cfg.get<string>('includePathsRegex', '.*'),
             excludePathsRegex: cfg.get<string>('excludePathsRegex', ''),
             includeExtensionsRegex: cfg.get<string>('includeExtensionsRegex', ''),
-            excludeExtensionsRegex: cfg.get<string>('excludeExtensionsRegex', '')
+            excludeExtensionsRegex: cfg.get<string>('excludeExtensionsRegex', ''),
+            toggledConfigSearchPaths: cfg.get<string[]>(
+                'toggledConfigSearchPaths',
+                this.configService.getDefaultToggledConfigSearchPaths()
+            )
         };
         this.panel.webview.postMessage({ command: 'pluginSettingsResult', settings, saved });
     }
@@ -218,6 +228,9 @@ export class MessageRouter {
                 vscode.window.showInformationMessage('✅ Files Exporter settings saved.');
             }
             await this.handleLoadPluginSettings(!message.silent);
+            if ('toggledConfigSearchPaths' in updates || 'targetWorkspaceFolderName' in updates) {
+                await this.handleListWorkspaceToggles();
+            }
         } catch (err: any) {
             vscode.window.showErrorMessage(`Failed to save settings: ${err.message}`);
         }
@@ -278,16 +291,18 @@ export class MessageRouter {
         });
     }
 
-    private buildPortableRunScript(rawCommand: string, scriptFileName: string): string {
-        const escapedScript = this.orchestrator.getPythonScriptPath().replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    private buildPortableRunScript(rawCommand: string, scriptFileName: string, scriptFullPath?: string): string {
+        const targetScriptPath = scriptFullPath || this.orchestrator.getPythonScriptPath();
+        const escapedScript = targetScriptPath.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
         let adapted = rawCommand.replace(
             new RegExp(`(['"]?)${escapedScript}\\1`),
             `"\${SCRIPT_DIR}/${scriptFileName}"`
         );
 
         if (!adapted.includes(`\${SCRIPT_DIR}/${scriptFileName}`)) {
+            const escapedFileName = scriptFileName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
             adapted = adapted.replace(
-                /(['"]?)[^'"\s]*files-exporter\.py\1/,
+                new RegExp(`(['"]?)[^'"\\s]*${escapedFileName}\\1`),
                 `"\${SCRIPT_DIR}/${scriptFileName}"`
             );
         }
@@ -299,6 +314,81 @@ export class MessageRouter {
             'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
             '',
             adapted.trim(),
+            ''
+        ].join('\n');
+    }
+
+    private collectExportConfigBundleFiles(reportPath: string): Array<{ name: string; sourcePath: string }> {
+        const collected = new Map<string, string>();
+        if (!reportPath || !fs.existsSync(reportPath)) {
+            return [];
+        }
+
+        const reportDir = path.dirname(path.resolve(reportPath));
+        const addFile = (candidatePath: string) => {
+            if (!candidatePath) return;
+            let resolved = path.isAbsolute(candidatePath)
+                ? candidatePath
+                : path.join(reportDir, candidatePath);
+            if (!fs.existsSync(resolved)) {
+                const fallback = path.join(reportDir, path.basename(candidatePath));
+                if (fs.existsSync(fallback)) {
+                    resolved = fallback;
+                } else {
+                    return;
+                }
+            }
+            try {
+                if (fs.statSync(resolved).isFile()) {
+                    collected.set(path.basename(resolved), resolved);
+                }
+            } catch {
+                // ignore unreadable entries
+            }
+        };
+
+        addFile(reportPath);
+
+        try {
+            const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+            const gen = parsed?.results?.generated_files || {};
+            for (const group of ['exports', 'manifests', 'logs', 'reports']) {
+                const items = gen[group];
+                if (Array.isArray(items)) {
+                    items.forEach((fp: string) => addFile(fp));
+                }
+            }
+            if (parsed?.results?.anonymization_map_path) {
+                addFile(parsed.results.anonymization_map_path);
+            }
+            if (parsed?.results?.ai_context_manifest_path) {
+                addFile(parsed.results.ai_context_manifest_path);
+            }
+        } catch {
+            // keep at least reportPath
+        }
+
+        return Array.from(collected.entries()).map(([name, sourcePath]) => ({ name, sourcePath }));
+    }
+
+    private buildPortableImporterPython(scriptPath: string, unarchiveTargetDir: string): string {
+        const rawPy = fs.readFileSync(scriptPath, 'utf8');
+        const escapedTarget = JSON.stringify(unarchiveTargetDir);
+        return rawPy.replace(
+            /^DEFAULT_TARGET_DIR\s*=\s*.*$/m,
+            `DEFAULT_TARGET_DIR = ${escapedTarget}`
+        );
+    }
+
+    private buildPortableImportRunScript(scriptFileName: string, reportFileName: string, unarchiveTargetDir: string): string {
+        return [
+            '#!/usr/bin/env bash',
+            'set -euo pipefail',
+            '',
+            'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+            `TARGET_DIR="\${1:-${unarchiveTargetDir}}"`,
+            '',
+            `python3 "\${SCRIPT_DIR}/${scriptFileName}" --mode extract --report "\${SCRIPT_DIR}/${reportFileName}" --target-dir "\${TARGET_DIR}"`,
             ''
         ].join('\n');
     }
@@ -362,7 +452,7 @@ export class MessageRouter {
         const targetDir = picked[0].fsPath;
         const scriptFileName = path.basename(scriptPath);
         const shFileName = 'run-export.sh';
-        const shContent = this.buildPortableRunScript(rawCommand, scriptFileName);
+        const shContent = this.buildPortableRunScript(rawCommand, scriptFileName, scriptPath);
 
         try {
             if (mode === 'folder') {
@@ -405,11 +495,103 @@ export class MessageRouter {
         }
     }
 
+    private async handleExportStandaloneImportBundle(message: any) {
+        const rawCommand: string = (message.rawCommand || '').trim();
+        const reportPath: string = (message.reportPath || '').trim();
+        const mode: 'zip' | 'folder' = message.mode === 'folder' ? 'folder' : 'zip';
+
+        if (!rawCommand && !reportPath) {
+            vscode.window.showWarningMessage('No import configuration selected yet. Select an export report first.');
+            return;
+        }
+
+        const scriptPath = this.getImporterScriptPath();
+        if (!scriptPath || !fs.existsSync(scriptPath)) {
+            vscode.window.showErrorMessage(`Python importer script not found at: ${scriptPath}`);
+            return;
+        }
+
+        const wsPath = this.configService.getWorkspaceRootPath();
+        const picked = await vscode.window.showOpenDialog({
+            canSelectFolders: true,
+            canSelectFiles: false,
+            canSelectMany: false,
+            defaultUri: vscode.Uri.file(wsPath),
+            openLabel: mode === 'zip' ? 'Save Complete Import Bundle ZIP Here' : 'Copy Complete Import Bundle Here'
+        });
+
+        if (!picked || picked.length === 0) {
+            return;
+        }
+
+        const targetDir = picked[0].fsPath;
+        const scriptFileName = path.basename(scriptPath);
+        const shFileName = 'run-import.sh';
+        const reportFileName = reportPath ? path.basename(reportPath) : 'export-report.json';
+        const configFiles = this.collectExportConfigBundleFiles(reportPath);
+
+        // Populate DEFAULT_TARGET_DIR in the standalone copy only (keep textarea command untouched)
+        const adaptedPyContent = this.buildPortableImporterPython(scriptPath, wsPath);
+        const shContent = this.buildPortableImportRunScript(scriptFileName, reportFileName, wsPath);
+
+        try {
+            if (mode === 'folder') {
+                await fs.promises.mkdir(targetDir, { recursive: true });
+                const destScriptPath = path.join(targetDir, scriptFileName);
+                const destShPath = path.join(targetDir, shFileName);
+
+                await fs.promises.writeFile(destScriptPath, adaptedPyContent, { encoding: 'utf8', mode: 0o755 });
+                await fs.promises.writeFile(destShPath, shContent, { encoding: 'utf8', mode: 0o755 });
+                try {
+                    await fs.promises.chmod(destScriptPath, 0o755);
+                    await fs.promises.chmod(destShPath, 0o755);
+                } catch {
+                    // Ignore chmod errors on Windows
+                }
+
+                for (const item of configFiles) {
+                    await fs.promises.copyFile(item.sourcePath, path.join(targetDir, item.name));
+                }
+
+                vscode.window.showInformationMessage(
+                    `✅ Copied complete import bundle (${configFiles.length + 2} file(s)) to ${targetDir}`
+                );
+            } else {
+                const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'fi-bundle-'));
+                const tmpPyPath = path.join(tmpDir, scriptFileName);
+                const tmpShPath = path.join(tmpDir, shFileName);
+                await fs.promises.writeFile(tmpPyPath, adaptedPyContent, 'utf8');
+                await fs.promises.writeFile(tmpShPath, shContent, 'utf8');
+
+                const now = new Date();
+                const pad = (n: number) => n.toString().padStart(2, '0');
+                const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+                const zipFilePath = path.join(targetDir, `files-importer-bundle-${ts}.zip`);
+
+                const zipEntries: Array<{ name: string; sourcePath: string; executable?: boolean }> = [
+                    { name: scriptFileName, sourcePath: tmpPyPath, executable: true },
+                    { name: shFileName, sourcePath: tmpShPath, executable: true },
+                    ...configFiles.map((item) => ({ name: item.name, sourcePath: item.sourcePath, executable: false }))
+                ];
+
+                try {
+                    await this.createZipArchiveWithPython(zipFilePath, zipEntries);
+                } finally {
+                    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+                }
+
+                vscode.window.showInformationMessage(
+                    `✅ Complete standalone import bundle (${zipEntries.length} file(s)) saved: ${zipFilePath}`
+                );
+            }
+        } catch (err: any) {
+            vscode.window.showErrorMessage(`Failed to create standalone import bundle: ${err.message}`);
+        }
+    }
+
     private async handleListWorkspaceToggles() {
         const wsPath = this.configService.getWorkspaceRootPath();
-        const homeSaveDir = path.join(os.homedir(), '.exported-files', 'save');
-        const wsExportDir = this.configService.getDefaultExportDirPath();
-        const scanRoots = Array.from(new Set([homeSaveDir, wsExportDir]));
+        const scanRoots = this.configService.getToggledConfigSearchPaths();
 
         const reportFiles: string[] = [];
         const scanDir = (dirPath: string, depth: number) => {
@@ -491,7 +673,15 @@ export class MessageRouter {
                 const res = await this.runPythonImporter('extract', reportPath, wsPath);
                 vscode.window.showInformationMessage(`✅ Extracted ${res.extracted_count ?? 0} file(s) into ${wsPath}`);
             } else {
-                const res = await this.runPythonImporter('remove', reportPath, wsPath);
+                // MANDATORY GUARDRAIL: Removal is ONLY allowed inside current workspace AND when .git exists
+                const validation = PathResolverService.validateSafeRemoval(wsPath, wsPath);
+                if (!validation.allowed) {
+                    vscode.window.showWarningMessage(`🛑 ${validation.reason}`);
+                    await this.handleListWorkspaceToggles();
+                    return;
+                }
+
+                const res = await this.runPythonImporter('remove', reportPath, wsPath, false, false, true);
                 vscode.window.showInformationMessage(`🗑️ Removed ${res.removed_count ?? 0} file(s) from workspace.`);
             }
         } catch (err: any) {
@@ -538,10 +728,8 @@ export class MessageRouter {
 
     private async handleListExportReports(message: any) {
         const wsPath = this.configService.getWorkspaceRootPath();
-        let targetDir = (message.destDir || '').trim() || this.configService.getDefaultExportDirPath();
-        if (!path.isAbsolute(targetDir)) {
-            targetDir = path.join(wsPath, targetDir);
-        }
+        const rawDir = (message.destDir || '').trim() || this.configService.getDefaultExportDirPath();
+        const targetDir = PathResolverService.resolvePath(rawDir, wsPath).resolvedPath;
 
         const reports: Array<{ fileName: string; filePath: string; sizeBytes: number; modifiedAt: string; mtimeMs: number; tsKey: string; reportIcon: string }> = [];
 
@@ -876,12 +1064,9 @@ export class MessageRouter {
             const normalizedWsRoot = path.resolve(wsPath);
 
             for (const rawPath of rawPaths) {
-                let clean = (rawPath || '').replace(/^['"]|['"]$/g, '').trim();
-                if (!clean) continue;
-                if (!path.isAbsolute(clean)) {
-                    clean = path.join(wsPath, clean);
-                }
-                clean = path.resolve(clean);
+                const resolvedInfo = PathResolverService.resolvePath(rawPath, normalizedWsRoot);
+                if (!resolvedInfo.rawPath) continue;
+                const clean = resolvedInfo.resolvedPath;
 
                 let currentDir = clean;
                 try {
@@ -1009,12 +1194,9 @@ export class MessageRouter {
         }
 
         const wsPath = this.configService.getWorkspaceRootPath();
-        let cleanPath = rawPath.replace(/^['"]|['"]$/g, '').trim();
-        if (!cleanPath) return;
-
-        if (!path.isAbsolute(cleanPath)) {
-            cleanPath = path.join(wsPath, cleanPath);
-        }
+        const resolvedInfo = PathResolverService.resolvePath(rawPath, wsPath);
+        if (!resolvedInfo.rawPath) return;
+        const cleanPath = resolvedInfo.resolvedPath;
 
         if (!fs.existsSync(cleanPath)) {
             vscode.window.showWarningMessage(`The path '${rawPath}' at line n° ${lineNum} does not exist`);
@@ -1183,11 +1365,26 @@ export class MessageRouter {
 
     private async handleClearDestDirectory(message: any) {
         try {
-            const destDir = message.path;
-            if (!destDir || !this.fileSystemService.exists(destDir)) {
+            const wsPath = this.configService.getWorkspaceRootPath();
+            const rawDestDir = message.path;
+            if (!rawDestDir) {
                 vscode.window.showWarningMessage('Destination directory does not exist or is empty.');
                 return;
             }
+
+            // MANDATORY GUARDRAIL: Removal is ONLY allowed inside current workspace AND when .git exists
+            const validation = PathResolverService.validateSafeRemoval(rawDestDir, wsPath);
+            if (!validation.allowed) {
+                vscode.window.showWarningMessage(`🛑 ${validation.reason}`);
+                return;
+            }
+
+            const destDir = validation.resolvedTargetPath!;
+            if (!this.fileSystemService.exists(destDir)) {
+                vscode.window.showWarningMessage('Destination directory does not exist or is empty.');
+                return;
+            }
+
             const choice = await vscode.window.showWarningMessage(
                 `Are you sure you want to permanently delete all contents inside: ${destDir}?`,
                 { modal: true }, 'Clean Directory'

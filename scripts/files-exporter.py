@@ -858,12 +858,20 @@ def _build_tree_structure(entries):
             is_last = (i == len(parts) - 1)
             if is_last and entry_type == "file":
                 fname, ext_dot = os.path.splitext(part)
-                current["children"][part] = {
+                try:
+                    size_bytes = os.path.getsize(p) if os.path.exists(p) else 0
+                except OSError:
+                    size_bytes = 0
+                file_node = {
                     "name": fname,
                     "extension": ext_dot.lstrip('.'),
                     "type": "file",
                     "absolute_path": p,
+                    "size_bytes": size_bytes,
                 }
+                if entry.get("reason"):
+                    file_node["reason"] = entry["reason"]
+                current["children"][part] = file_node
             else:
                 if part not in current["children"]:
                     current["children"][part] = {

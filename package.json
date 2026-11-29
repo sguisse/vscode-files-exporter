@@ -119,6 +119,17 @@
                     "default": ".exported-files",
                     "description": "Target workspace folder name used to store exported files."
                 },
+                "filesExporter.toggledConfigSearchPaths": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "default": [
+                        "${workspaceFolder}/${targetWorkspaceFolderName}",
+                        "~/.exported-files/save"
+                    ],
+                    "description": "List of directory paths searched for export reports with enable_toggled_config_in_workspace enabled. Supports ${workspaceFolder}, ${targetWorkspaceFolderName}, and ~."
+                },
                 "filesExporter.defaultImportPath": {
                     "type": "string",
                     "default": "${workspaceFolder}/import",

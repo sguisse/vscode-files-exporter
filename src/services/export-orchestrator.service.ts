@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { ConfigService } from './config.service';
 import { ProcessRunnerService } from './process-runner.service';
+import { PathResolverService } from './path-resolver.service';
 
 export class ExportOrchestratorService {
     private isExportRunning = false;
@@ -58,23 +59,15 @@ export class ExportOrchestratorService {
     }
 
     private makePathsAbsolute(paths: string[], workspaceRoot: string): string[] {
-        return paths.map(p => {
-            let clean = p.replace(/^['"]|['"]$/g, '').trim();
-            if (!clean) return '';
-            if (!path.isAbsolute(clean)) {
-                return path.join(workspaceRoot, clean);
-            }
-            return clean;
-        }).filter(Boolean);
+        return paths
+            .map(p => PathResolverService.resolvePath(p, workspaceRoot))
+            .filter(info => Boolean(info.rawPath))
+            .map(info => info.resolvedPath);
     }
 
     private makeSinglePathAbsolute(p: string, workspaceRoot: string): string {
-        let clean = (p || '').replace(/^['"]|['"]$/g, '').trim();
-        if (!clean) return workspaceRoot;
-        if (!path.isAbsolute(clean)) {
-            return path.join(workspaceRoot, clean);
-        }
-        return clean;
+        const info = PathResolverService.resolvePath(p, workspaceRoot);
+        return info.rawPath ? info.resolvedPath : workspaceRoot;
     }
 
     private computeConfigMd5(formData: any, absoluteSources: string[], baseDestDir: string, baseFilename: string): string {
@@ -112,7 +105,12 @@ export class ExportOrchestratorService {
         return crypto.createHash('md5').update(JSON.stringify(normalizedConfig)).digest('hex');
     }
 
-    private async resolveIndexedExportSubdir(baseDestDir: string, configMd5: string, overrideExisting: boolean): Promise<string> {
+    private async resolveIndexedExportSubdir(
+        baseDestDir: string,
+        configMd5: string,
+        overrideExisting: boolean,
+        workspaceRoot: string
+    ): Promise<string> {
         await fs.promises.mkdir(baseDestDir, { recursive: true });
         const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
         const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
@@ -132,11 +130,19 @@ export class ExportOrchestratorService {
         }
 
         if (overrideExisting && existingMatchDir) {
-            const existingFiles = await fs.promises.readdir(existingMatchDir);
-            for (const f of existingFiles) {
-                await fs.promises.rm(path.join(existingMatchDir, f), { recursive: true, force: true });
+            // MANDATORY GUARDRAIL: Removal is ONLY allowed inside current workspace AND when .git exists
+            const validation = PathResolverService.validateSafeRemoval(existingMatchDir, workspaceRoot);
+            if (!validation.allowed) {
+                vscode.window.showWarningMessage(
+                    `🛑 Override deletion blocked: ${validation.reason} Creating a new indexed export folder instead.`
+                );
+            } else {
+                const existingFiles = await fs.promises.readdir(existingMatchDir);
+                for (const f of existingFiles) {
+                    await fs.promises.rm(path.join(existingMatchDir, f), { recursive: true, force: true });
+                }
+                return existingMatchDir;
             }
-            return existingMatchDir;
         }
 
         const nextPrefix = String(maxIndex + 1).padStart(3, '0');
@@ -183,7 +189,7 @@ export class ExportOrchestratorService {
         const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
         const effectiveDestDir = formData.stdoutMode
             ? baseDestDirectory
-            : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport);
+            : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport, workspaceRoot);
 
         const runtimeTransmittedData = {
             ...formData,

@@ -386,10 +386,10 @@ export class ImportTab {
                                 <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy import command to clipboard">
                                     <span class="codicon codicon-copy"></span>
                                 </vscode-button>
-                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download standalone import bundle (.zip) containing files-importer.py and runnable run-import.sh">
+                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download complete standalone import bundle (.zip) with files-importer.py, run-import.sh, and all exported configuration files">
                                     <span class="codicon codicon-cloud-download"></span>
                                 </vscode-button>
-                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Export standalone files-importer.py and run-import.sh as extracted files to a selected folder">
+                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy complete standalone import bundle (files-importer.py, run-import.sh, and all exported configuration files) to a selected folder">
                                     <span class="codicon codicon-folder-library"></span>
                                 </vscode-button>
                             </div>
@@ -452,12 +452,20 @@ export class ImportTab {
 
         document.getElementById('btn-import-download-cmd-zip')?.addEventListener('click', () => {
             const rawCommand = document.getElementById('import-terminal-cmd')?.innerText || '';
-            bridge.postMessage('exportStandaloneImportBundle', { mode: 'zip', rawCommand });
+            bridge.postMessage('exportStandaloneImportBundle', {
+                mode: 'zip',
+                rawCommand,
+                reportPath: payload.reportPath || this.selectedReportPath
+            });
         });
 
         document.getElementById('btn-import-export-cmd-folder')?.addEventListener('click', () => {
             const rawCommand = document.getElementById('import-terminal-cmd')?.innerText || '';
-            bridge.postMessage('exportStandaloneImportBundle', { mode: 'folder', rawCommand });
+            bridge.postMessage('exportStandaloneImportBundle', {
+                mode: 'folder',
+                rawCommand,
+                reportPath: payload.reportPath || this.selectedReportPath
+            });
         });
 
         document.getElementById('btn-import-copy-logs')?.addEventListener('click', () => {
