@@ -10,58 +10,63 @@ This guide is written specifically to be **beginner-friendly**. Even if this is 
 Before writing any code, make sure your computer has the following tools installed:
 * **Visual Studio Code**: The editor itself (version 1.80.0 or higher).
 * **Node.js & npm**: Needed to install dependencies and compile TypeScript. (Download from [nodejs.org](https://nodejs.org/)).
-* **Python 3.8+**: The engine that powers the fast file extraction.
+* **Python 3.8+**: The engine that powers fast file extraction, minification, and anonymization.
 * **Git**: To download the code and share your changes.
 
 ---
 
 ## 🏗️ 2. Local Setup (Getting the code running)
 
-To safely make changes without affecting the main project immediately, you need to create a local copy on your machine.
-
 ### Step-by-Step Installation
-1. **Fork the Repository**: Go to the project's GitHub page and click the **Fork** button in the top right corner. This creates a copy of the project under your own GitHub account.
-2. **Clone your Fork**: Open your computer's terminal and download your copy:
+1. **Fork the Repository**: Go to the project's GitHub page and click the **Fork** button in the top right corner.
+2. **Clone your Fork**:
    ```bash
    git clone https://github.com/YOUR-USERNAME/vscode-files-exporter.git
    cd vscode-files-exporter
    ```
-3. **Install Dependencies**: Tell `npm` to download all the necessary background packages:
+3. **Install Dependencies**:
    ```bash
    npm install
    ```
-4. **Compile the Code**: Translate the TypeScript files into JavaScript so VS Code can read them:
+4. **Compile the Code**:
    ```bash
    npm run compile
    ```
 
 ### How to Test the Extension Locally
-You don't need to install your modified extension to test it! VS Code has a brilliant testing mode:
 1. Open the `vscode-files-exporter` folder in VS Code.
-2. Press **`F5`** on your keyboard (or go to the top menu: `Run` -> `Start Debugging`).
-3. A **new** VS Code window will pop up. This is the **Extension Development Host**. It acts like a sandbox where your modified version of the extension is temporarily installed.
-4. In this new window, open any coding project, press `Cmd+Shift+P` (Mac) or `Ctrl+Shift+P` (Windows), type **Files Exporter: Open UI**, and see your changes live!
+2. Press **`F5`** on your keyboard (or go to `Run` -> `Start Debugging`).
+3. A **new** VS Code window (**Extension Development Host**) will open.
+4. Open any project, press `Cmd+Shift+P` (Mac) or `Ctrl+Shift+P` (Windows), type **Files Exporter: Open UI**, and test your changes live!
+
+### Running the Python Engine Test Suites
+The Python exporter engine includes two automated test suites (`files_exporter_test.py` for core CLI/formats and `files_exporter_ai_context_test.py` for AI context, `.gitignore`, minification, edge cases, and performance benchmarks). Run them with:
+```bash
+./scripts/tests/run-tests.sh
+```
+Add `--keep-results` to preserve generated test workspaces for inspection.
 
 ---
 
 ## 🗺️ 3. Project Structure (Where things live)
-To avoid getting lost, here is a quick map of the project. We use a "Decoupled Architecture" (see `architecture.md` for details).
+We use a decoupled three-layer architecture (see `architecture.md` for details):
 
-* 🖥️ **User Interface (Frontend)**: Look inside `src/webview/`.
-  * `webview.html`: The visual layout (buttons, text boxes).
-  * `main.js`: The Javascript that makes the buttons do things.
-  * `components/`: Smaller pieces of the UI (like `report-tab.js` or `tree-view-tab.js`).
-* 🧠 **VS Code Logic (Backend)**: Look inside `src/`.
-  * `extension.ts`: The main starting point of the plugin.
-  * `handlers/message.router.ts`: The post office that passes messages between the UI and the computer.
-* ⚙️ **The File Scanner (Python Engine)**: Look inside `scripts/`.
-  * `files-exporter.py`: The heavy-lifter that actually reads your hard drive and generates the exported text files.
+* 🖥️ **User Interface (Frontend)**: `src/webview/`
+  * `webview.html`: Visual layout (Export & Import tabs, Workspace Toggles, Anonymization table, Terminal bundle actions).
+  * `main.js`: Bootstraps tabs and wires the VS Code IPC message listener.
+  * `components/`: Modular tab components (`report-tab.js`, `tree-view-tab.js`, `import-tab.js`, `files-tab.js`, `terminal-tab.js`, `help-tab.js`).
+  * `js/core/` & `js/services/`: State management, UI controller, validation, history, and `anonymization-manager.js`.
+* 🧠 **VS Code Logic (Backend)**: `src/`
+  * `extension.ts`: Main entry point of the extension.
+  * `handlers/message.router.ts`: Routes webview messages, lazy-loaded import trees, workspace toggles, icon Base64 resolution, and standalone bundle generation.
+  * `services/export-orchestrator.service.ts`: Computes `00X_<MD5>` folders, checks override status, spawns Python, and enriches `report.json`.
+* ⚙️ **The File Scanner (Python Engine)**: `scripts/`
+  * `files-exporter.py`: Streaming exporter, pre-compiled regex minifier, reversible anonymizer, and transparent large-file splitter.
+  * `tests/`: Automated Python test suites and runner (`run-tests.sh`).
 
 ---
 
 ## 🔄 4. The Git Contribution Workflow
-
-To keep the project organized, we use a standard Open Source workflow called "Feature Branching".
 
 ```mermaid
 sequenceDiagram
@@ -71,8 +76,8 @@ sequenceDiagram
     participant Main as Main Official Repo
 
     You->>Local: git checkout -b feature/my-new-tab
-    Note over Local: Write code & test with F5
-    You->>Local: git commit -m "Added a new token tab"
+    Note over Local: Write code, run tests & test with F5
+    You->>Local: git commit -m "feat: add new feature"
     You->>Fork: git push origin feature/my-new-tab
     Fork->>Main: Open Pull Request (PR)
     Note over Main: Maintainer Reviews Code
@@ -86,27 +91,25 @@ sequenceDiagram
    # OR if fixing a bug:
    git checkout -b fix/your-bug-name
    ```
-2. **Make your changes**: Write your code. *Tip: If you are altering the UI, use the AI Prompt workflow described in `scenario.md`!*
-3. **Commit your changes**: Save your work with a clear, descriptive message.
+2. **Make your changes**: Write your code and verify with `npm run compile` and `./scripts/tests/run-tests.sh`.
+3. **Commit your changes**:
    ```bash
    git add .
-   git commit -m "feat: added tokens estimation tab to webview"
+   git commit -m "feat: describe your change"
    ```
-4. **Push to your Fork**: Send your branch up to your GitHub account.
+4. **Push to your Fork**:
    ```bash
    git push origin feature/your-feature-name
    ```
-5. **Open a Pull Request (PR)**: Go to the main official repository on GitHub. You will see a green button saying "Compare & pull request". Click it, explain what you added, and submit!
+5. **Open a Pull Request (PR)** on GitHub explaining what you added and how you tested it.
 
 ---
 
 ## 🧑‍⚖️ 5. Coding Guidelines & Rules
-To ensure the project remains high-quality and easy to read for everyone, please adhere to these rules:
-
-1. **SOLID Principles**: Keep things separated. If you add a new UI Tab, create a new file in `src/webview/components/` (e.g., `my-new-tab.js`). Do not dump thousands of lines of code into `main.js`.
-2. **No UI Freezes**: Never read massive files or folders directly inside the TypeScript/JavaScript backend. Always pass heavy file-reading tasks to the Python engine (`files-exporter.py`).
-3. **Design System**: When adding buttons or text boxes to `webview.html`, use the official Microsoft `<vscode-button>` and `<vscode-text-field>` tags. Do not use hardcoded colors (like `#FFFFFF`); always use CSS variables (like `var(--vscode-editor-background)`).
-    * cf [https://microsoft.github.io/vscode-codicons/dist/codicon.html](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
-4. **AI-Assisted Coding**: We highly encourage using LLMs (like Gemini, ChatGPT, Claude) to write your PRs! Just make sure to use the **Files Exporter** itself to generate the context you feed to the AI (as outlined in `scenario.md`).
+1. **SOLID Principles**: Keep concerns separated. Add new UI tabs or services as dedicated files under `src/webview/components/` or `src/webview/js/services/`.
+2. **No UI Freezes**: Offload heavy scanning, minification, and serialization to `scripts/files-exporter.py`, and use lazy loading for large tree views in the Import tab.
+3. **Design System**: Use official Microsoft `<vscode-button>`, `<vscode-text-field>`, and CSS theme variables (`var(--vscode-editor-background)`, `var(--vscode-font-family)`).
+   * Reference: [VS Code Codicons](https://microsoft.github.io/vscode-codicons/dist/codicon.html)
+4. **AI-Assisted Coding**: We encourage using LLMs to assist with PRs—use **Files Exporter** itself (with `--minify` and `--use-gitignore`) to build clean context payloads (see `scenario.md`).
 
 Thank you for helping us build an amazing tool for the developer community! 🚀

@@ -1,90 +1,93 @@
 # 📖 Extension Interface User Guide for Beginners
 
-Welcome to the Files Exporter interface! This reference guide explains every button, setting, and dashboard tab so you can start preparing context packages for AI development like a pro.
+Welcome to the **Files Exporter** interface! This reference guide explains every tab, button, and setting so you can prepare AI-ready context packages and manage reusable workspace archives effortlessly.
 
 <img src="assets/vscode-explorer-menuitems.png" alt="Interface access Overview" style="width: 80%; border: 1px solid var(--vscode-panel-border); border-radius: 4px; margin: 10px 0;">
 
-## 🎛️ The Main Control Cockpit
+---
 
-### 1. Configuration History Profiles (Top Row)
+## 🗂️ Top-Level Navigation: Export, Import & Workspace Toggles
 
-Think of this section as your "Saved Configuration Slots." Once you create perfect filters, you can save them here.
-
-* **Dropdown Registry**: Select a saved profile. Choosing `< Default Configuration >` clears your screen and restores your default system settings.
-* **Lock/Unlock Button (`codicon-unlock` / `codicon-lock`)**: Locks your profile settings. When locked, you cannot accidentally overwrite your complex regular expressions or filter rules.
-* **Pencil Button (`codicon-edit`)**: Opens a prompt box to give your active configuration profile a clear name (e.g., "Export React Code Only").
-* **Duplicate Button (`codicon-files`)**: Copies your current settings into a fresh profile slot so you can experiment with variations.
-* **Trash Button (`codicon-trash`)**: Permanently purges profiles. Offers "Soft" deletion (moves them to a `.del` backup file) or "Hard" deletion (absolute erase).
-
-### 2. Path & Source File Selectors
-
-* **Source Paths Textbox (`pathList`)**: Type or paste the folders or files you want to combine. You can separate paths using newlines, commas, or semicolons. If you type a path that does not exist on your computer, the textbox instantly flashes in a red color to warn you.
-* **Active Tabs File Inserter (`codicon-go-to-file`)**: Click this to automatically read the paths of all code files you currently have open in your active VS Code tabs.
-* **Git Sync Delta Button (`codicon-git-compare`)**: Automatically checks which files have changed between your computer and the remote repository, adding only those modified files to the list. Great for asking an AI: *"Can you review my recent code changes?"*
-
-### 3. File Restrictions & Regex Filtering
-
-* **Max File (KB)**: Any file larger than this number is ignored. This keeps huge database files or video files from bloating your output.
-* **Include Paths / Exclude Paths Textareas**: Advanced filters using Regular Expressions (Regex). For example, typing `.*/node_modules/.*` inside Exclude Paths tells the engine to skip heavy dependency folders entirely.
-* **Include Exts / Exclude Exts Textareas**: Filter by file type. Want only Python? Type `.*\.py$` inside Include Exts. Want to ignore compiled files? Type `.*\.pyc$` in Exclude Exts.
-
-### 4. Serialization Options
-
-* **Output Format**: Choose the structure of your output file. **YAML** is highly recommended for ChatGPT/Gemini because AI models read its layout efficiently. **XML** is ideal for Google NotebookLM.
-* **Max Chunk (KB)**: Set this to `500` to automatically split a large export into multiple files of 500KB each. Set to `0` to keep everything in one single file.
-* **Split by Ext**: Check this if you want different file types saved in separate files.
-* **Tree view**: It generate a file storing only the folder structure of exported files, used by the tab `Tree View` to display more efficiently exported files.
-* **Copy to clip**: Automatically copies generated export files directly to your OS clipboard after each successful export run.
-* **Log Console**: Toggles streaming log outputs directly into the extension webview terminal view interface.
-* **Log File**: Enables saving a physical log tracking tracing file inside your configured destination folder.
+At the very top of the panel you will find:
+* **📤 Export Tab**: The main configuration cockpit and execution dashboard.
+* **📥 Import Tab**: Browse, inspect, and extract previously exported reports.
+* **🔄 Workspace Toggle Buttons (Top-Right)**: Quick toggle buttons for any exported config that has **Enable toggled config in workspace** checked. Hovering shows the config name and live **workspace correspondence %**; clicking either unarchives the config's folder/file structure into your current workspace (`< 80%` match) or removes it (`>= 80%` match).
 
 ---
 
-## 📊 Understanding the Analytics & Tabs (Bottom Layout)
+## 🎛️ Export Tab — Main Control Cockpit
 
-Once you click **🚀 RUN EXPORT**, the results panels activate at the bottom of the screen.
+### 1. Configuration History Profiles
+* **Scope Toggle (`🏠` / `🌐`)**: Switch between profiles for the current repository or all repositories.
+* **Dropdown Registry**: Select a saved profile or `< Default Configuration >`.
+* **Lock/Unlock (`codicon-unlock` / `codicon-lock`)**: Protect a profile from accidental overwrites.
+* **Reset / Rename / Duplicate / Add / Open / Reveal / Clear**: Full lifecycle management for saved profiles.
+
+### 2. Source Paths
+* **Source Paths Textbox (`pathList`)**: Enter folders or files (separated by newlines, commas, or semicolons). Non-existent paths highlight in red.
+* **Quick Inserters**: Add all open editor tabs (`codicon-go-to-file`), add modified files since last Git commit (`codicon-git-compare`), extract file paths from crash logs/stack traces (`codicon-bug`), open the path at the cursor line (`codicon-link-external`), or clear all paths.
+
+### 3. Filters & Scope Constraints
+* **Max File (KB)**: Files larger than this limit are skipped.
+* **Include / Exclude Paths & Extensions**: Regex filters with Sort, Group by Category, Explode, Clear, and Predefined Menu helpers.
+* **🛡️ `.gitignore` Panel**: Appears automatically (read-only) when **Use .gitignore** is checked, showing the active patterns discovered up to the git/workspace root.
+* **🧪 Filters Simulator**: Tests any sample path directly against the Python backend engine (`✅` / `❌` / `⏳`).
+
+### 4. Destination Directory
+* **Home / Workspace Toggle (`codicon-home` / `codicon-folder-library`)**: One-click switch between your workspace export folder and `USER_HOME/.exported-files/save`.
+* **Destination Field & Actions**: Copy latest exported files to clipboard, open in OS Finder/Explorer, or clean the directory. Exports are automatically organized into indexed `00X_<MD5>` subfolders.
+* **Base Filename & Icon**: Customize the file prefix and assign an optional **Icon** (emoji, `https://` URL, or local `file://` path). Non-emoji URLs show a live `32×32` max preview inside the field (or `❌` if invalid).
+* **Enable toggled config in workspace**: Registers this config as a quick toggle button next to the top tabs.
+* **Override existing**: Overwrites an existing matching `00X_<MD5>` folder instead of creating a new index. When a match exists, **RUN EXPORT** turns **orange-yellow** with an override icon and warning tooltip.
+* **Timestamp in filename**: Toggle whether timestamps appear in generated filenames (timestamps are always kept inside `report.json`).
+
+### 5. Output Formatting & Rules
+Organized into five cards:
+* **📦 Format & Chunking**: Choose `YAML`, `JSON`, `XML`, `TOML`, `TXT`, or `Markdown (MD)`, set **Max Chunk (KB)** (oversized individual files are transparently split into ordered parts), and toggle **Split by extension** / **Tree View**.
+* **🔒 Anonymization**: Add, edit, or remove regex replacement rules (Pattern, Token prefix, optional comma-separated Extensions). Saves reversible mappings to `*-anonymization-map.json` and marks affected files with `anonymized: true`.
+* **🧹 Content & Filtering**: Toggle **Use .gitignore**, **Minify Content** (fast pre-compiled regex comment & whitespace stripping for Java, JS/TS, Python, YAML, TOML, XML, JSON, SQL), and **Line Numbers**.
+* **📋 Output & Logging**: Toggle **Copy to clip**, **Log Console**, **Log File**, and **Stdout Mode** (`--stdout`).
+* **🧠 AI Context & Manifests**: Toggle **ASCII Tree** and configure optional **Header Text** and **Instruction File** exported to a dedicated `-ai-context.md`.
+
+---
+
+## 📊 Export Results Dashboard (Bottom Tabs)
 
 ### 1. REPORT Tab
-
-Displays metrics for every file extension discovered. It shows exactly how many files were safely exported, how many were rejected (too large), and how many were excluded by filters. It also includes an interactive, responsive pie chart visualizing the file composition.
+* **💰 Cost Estimation** (collapsed by default): Displays estimated input tokens and projected costs across Gemini, GPT, and Claude models.
+* **📊 Export Report & Tree View Split-Pane**: Horizontally resizable table (multi-column Shift-click sorting) paired with the interactive 3-state Tree View.
+  * **Tree View Controls**: Toggle between Folder Hierarchy and Extension Mode, search (with regex), Expand/Collapse All, and exclude items using the `🚫` button placed right after each checkbox.
+* **🥧 Distribution (Pie Chart)**: Visual breakdown of exported files by extension.
 
 ### 2. FILES Tab
-
-Lists the exact files generated on your computer. You can click any file line item to open it in your VS Code editor, or click the folder icon (📂) to reveal it directly in Windows Explorer or macOS Finder.
+Lists generated export chunks, logs, and reports (displaying your custom report icon if configured), with regex filename and content filtering.
 
 ### 3. TERMINAL Tab
+* **⚙️ Bash command run by the tool**: Displays the exact CLI command with three actions:
+  * **Copy** (`codicon-copy`): Copy the command to clipboard.
+  * **Download Standalone ZIP** (`codicon-cloud-download`): Packages `files-exporter.py` + portable `run-export.sh` into a `.zip` archive in a folder of your choice (defaults to workspace root).
+  * **Export Standalone Folder** (`codicon-folder-library`): Copies the same portable scripts directly as extracted files to a chosen folder.
+* **🐍 Python script Logs**: Live execution trace with Copy and Clear buttons.
 
-Shows the raw background process logs.
+---
 
-* **Command Bar**: Automatically prints the exact shell terminal command built from your visual settings. Click the copy button (`codicon-copy`) to run this headless command in an external shell pipeline or server.
-* **Shell Console**: Emulates a real IDE terminal window, displaying timestamps, process metrics tables, system diagnostics, and background tracing details.
+## 📥 Import Tab — Inspect & Extract Reports
 
-### 📊 The Report & Tree View Split-Pane
-To maximize screen real estate and adhere to SOLID UX principles, the **Export Report** and the **Tree View** are unified within the `REPORT` tab.
-* **Interactive Split-Pane:** You can horizontally resize the boundary between the statistical table and the file tree to fit your reading preferences.
-* **Multi-Sort Table:** Shift-click the table headers (Extension, Exported, Size Rejected, Excluded) to perform multi-column sorting.
+1. **Export Reports Path**: Defaults to your workspace export folder; click the **Home / Workspace** toggle button to switch to `USER_HOME/.exported-files/save` (highlighted in blue).
+2. **Export Reports List**: Displays all `*-report.json` files (including `00X_<MD5>` subfolders) ordered **most recent first**, showing each report's custom icon.
+3. **Report Detail Pane**:
+   * **Extraction Actions**: Click **📥 Extract to Workspace** to restore files relatively into the current workspace, or **📂 Extract to Folder...** to pick any destination folder. Split file parts are automatically reassembled.
+   * **KPIs & Sources**: View file/chunk/token/rejected/excluded counts and inspect original sources in a read-only resizable textarea.
+   * **Collapsible Sections (collapsed by default)**:
+     * **🌲 Exported Tree View**: Lazy-loaded by folder (50 items per page) with a toggle for **Grouped by Extension** mode.
+     * **📂 Generated Export Files**: Click to open or reveal chunks.
+     * **📈 Metrics by Extension**: Per-extension breakdown including estimated tokens.
 
-### 🪾 Tree View Explorer Interactions
-The Tree View provides powerful shortcuts to manipulate your source files directly from the extension:
-* **Folder Name Click:** Expands the folder and simultaneously selects/reveals it natively inside your VS Code Explorer sidebar.
-* **📂 Folder Icon:** Opens your operating system's native file explorer (Finder/Windows Explorer) directly at that folder's location.
-* **🚫 Exclude Icon (Standard Mode):** Injects a relative path regex into the `Exclude Paths` filter.
-* **🚫 Exclude Icon (Extension Mode):**
-  * **Root Node Click:** Automatically excludes *all* sub-extensions currently present in the tree.
-  * **Subfolder Click:** Excludes that specific extension group.
-  * **Leaf (File) Click:** Excludes only that specific file path.
-* **Collapse All:** Cleans up the view but intelligently keeps the Root Node expanded so you never lose your entry point.
+---
 
-### 🖱️ Explorer Context Menu
-Right-clicking files/folders in the VS Code Explorer provides quick access to the tool:
-* **Files Exporter - 01 --> 🎛️ Open UI:** Launches the interface.
-* **Files Exporter - 02 --> ➕ Sources Paths:** Appends selected files to the Source Paths list.
-* **Files Exporter - 03 --> 🚫 Exclude paths:** Automatically generates and adds exclusion regex patterns for the selected items. *(Note: To keep your context menu clean, this option is only visible when the Files Exporter UI tab is actively open).*
-* **Files Exporter - 04 --> 📥 Export selected paths:** Triggers a "Headless" background export.
-* **Files Exporter - 05 --> 📋 Copy selected files:** Recursively harvests all absolute paths within your selection to copy them to the clipboard. Automatically prompts a safety warning popup if payload exceeds 50 files or 5MB.
-  * **Clipboard Behavior:** Upon success, the actual *generated output files* (chunks) are copied directly to your OS clipboard, ready to be pasted into your LLM.
-  * **Notifications:** You will receive a rich notification with the export metrics and a button to quickly copy the source paths if needed.
-
-### 🧪 Filter Simulator & Conflict Management
-* **Python Engine Simulator:** The `Filters Simulator` input field tests your text directly against the underlying Python backend engine to guarantee 1:1 parity with the actual export execution. (A ⏳ emoji indicates the backend is processing the evaluation).
-* **Extension Conflict Management:** If you attempt to add an extension to `Exclude Exts` that already exists in `Include Exts` (or vice-versa), a conflict resolution modal will appear. You can choose to **Move** the extension (automatically removing it from the opposing list) or **Add Anyway**.
+## 🖱️ Explorer Context Menu
+Right-click files or folders in the VS Code Explorer:
+* **🎛️ Open UI / ➕ Sources Paths**: Launch the tool or append paths.
+* **🚫 Exclude paths**: Injects regex exclusions *(visible only when the UI is open)*.
+* **📥 Export selected paths**: Silent headless export with automatic clipboard staging.
+* **📋 Copy selected files**: Recursively copies absolute file paths (with a safety guardrail at 50+ files or 5MB+).

@@ -368,10 +368,19 @@ export class ExportOrchestratorService {
                 reportData.results.generated_files.reports = [path.join(destDir, reportFileName)];
                 reportData.results.generated_files.logs = fs.existsSync(path.join(destDir, `${prefix}.log`)) ? [path.join(destDir, `${prefix}.log`)] : [];
 
-                const treeFileName = `${prefix}-tree.json`;
-                const treePath = path.join(destDir, treeFileName);
-                if (fs.existsSync(treePath)) {
-                    reportData.results.tree_manifest = JSON.parse(fs.readFileSync(treePath, 'utf8'));
+                // Load exported-tree.json (fallback to legacy -tree.json)
+                const exportedTreePath = path.join(destDir, `${prefix}-exported-tree.json`);
+                const legacyTreePath = path.join(destDir, `${prefix}-tree.json`);
+                if (fs.existsSync(exportedTreePath)) {
+                    reportData.results.tree_manifest = JSON.parse(fs.readFileSync(exportedTreePath, 'utf8'));
+                } else if (fs.existsSync(legacyTreePath)) {
+                    reportData.results.tree_manifest = JSON.parse(fs.readFileSync(legacyTreePath, 'utf8'));
+                }
+
+                // Load excluded-tree.json
+                const excludedTreePath = path.join(destDir, `${prefix}-excluded-tree.json`);
+                if (fs.existsSync(excludedTreePath)) {
+                    reportData.results.excluded_tree_manifest = JSON.parse(fs.readFileSync(excludedTreePath, 'utf8'));
                 }
 
                 const exportedFilesList = (reportData.results.generated_files.exports || []).filter((filePath: string) => fs.existsSync(filePath));
@@ -419,6 +428,7 @@ export class ExportOrchestratorService {
                         results: { ...reportData.results }
                     };
                     delete persistedReport.results.tree_manifest;
+                    delete persistedReport.results.excluded_tree_manifest;
                     fs.writeFileSync(reportPath, JSON.stringify(persistedReport, null, 4), 'utf8');
                 } catch (writeErr) {
                     console.error('Failed to persist enriched report metadata:', writeErr);
@@ -464,17 +474,8 @@ export class ExportOrchestratorService {
         if (payload.incExts) args.push('--inc-ext', cleanFilters(payload.incExts));
         if (payload.excExts) args.push('--exc-ext', cleanFilters(payload.excExts));
 
-        console.info('\n[Orchestrator Backend] 🔄 Preparing to spawn Python Simulator...');
-        console.info(`[Orchestrator Backend] 📜 Script Path: ${script}`);
-        console.info(`[Orchestrator Backend] ⚙️ Arguments:`, args);
-
         try {
-            const { code, stdout, stderr } = await this.processRunner.executePython(script, args, () => {}, () => {});
-
-            console.info(`[Orchestrator Backend] ✅ Python process finished with Exit Code: ${code}`);
-            if (stdout) console.info(`[Orchestrator Backend] 💬 stdout: \n${stdout.trim()}`);
-            if (stderr) console.info(`[Orchestrator Backend] 🚨 stderr: \n${stderr.trim()}`);
-
+            const { code } = await this.processRunner.executePython(script, args, () => {}, () => {});
             this.webviewPanel.webview.postMessage({ command: 'simulateFiltersResult', code });
         } catch (err: any) {
             console.error(`[Orchestrator Backend] 💥 Python process CRASHED:`, err);

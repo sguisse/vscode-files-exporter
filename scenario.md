@@ -14,12 +14,12 @@ sequenceDiagram
 
     Note over You, UI: Phase 1: Context Harvesting
     You->>UI: Input path elements targeting /src/webview modules
-    You->>UI: Select YAML output format & deactivate 'Split by Ext'
+    You->>UI: Select YAML output format, enable Minify & Use .gitignore
     You->>UI: Click on "RUN EXPORT"
     UI->>Py: Launch process with compiled CLI arguments
-    Py->>FS: Crawl directory and filter out binary assets
-    FS-->>Py: Return pristine raw text code data streams
-    Py->>FS: Save output payload package (export-TIMESTAMP.yaml)
+    Py->>FS: Crawl directory, filter & minify source files
+    FS-->>Py: Return clean token-optimized text streams
+    Py->>FS: Save output payload package (00X_MD5/export-TIMESTAMP.yaml)
     FS-->>You: Integrated context file becomes available on disk
 
     Note over You, AI: Phase 2: Prompt Injection
@@ -47,10 +47,14 @@ First, we must gather the exact code components responsible for the extension's 
    * `src/webview/webview.html` (Controls the UI structure)
    * `src/webview/main.js` (Manages background messages and event bindings)
    * `src/webview/components/report-tab.js` (Provides a blueprint showing the AI how tabs are coded)
-3. In the **Output Format** dropdown, select `YAML`. YAML provides an indented layout that AI models read efficiently.
-4. **Deactivate** the `Split by Ext` checkbox. This ensures that all three files are combined into one single, easy-to-read document.
-5. Click the **🚀 RUN EXPORT** button.
-6. Navigate to the **FILES** tab panel at the bottom of the screen, find your generated `export-xxxxx.yaml` file, and click the folder icon (📂) to locate it on your machine.
+3. In **Output Formatting & Rules**:
+   * Select `YAML` in **Output Format** (indented layout that AI models read efficiently).
+   * **Deactivate** `Split by extension` so all three files are combined into one document.
+   * *(Recommended)* Enable **Use .gitignore** and **Minify Content** to strip comments and blank lines, significantly reducing LLM token usage.
+   * *(Optional)* Add **Anonymization** rules if your files contain internal hostnames or secrets you want masked before sharing with an external LLM.
+4. Click the **🚀 RUN EXPORT** button.
+5. Navigate to the **FILES** tab (or the **📥 Import** tab), locate your generated `export-xxxxx.yaml` file inside its `00X_<MD5>` subfolder, and click the folder icon (📂) to reveal it on your machine.
+6. *(Bonus)* If you want to reproduce this exact export later from a terminal or CI pipeline without VS Code, open the **TERMINAL** tab and click **Download ZIP** (`codicon-cloud-download`) to export a self-contained bundle.
 
 ---
 
@@ -75,56 +79,48 @@ Create a completely separate class component module named `tokens-tab.js` inside
 
 #### 🐍 Sample python script for restoring backticks (to be included at the end of the generated patch.sh)
 
-If the AI model correctly follows the instructions, it will include a Python script at the end of the generated `patch.sh` that looks like this. <br/>
-This script is crucial for restoring the original Markdown backticks in all modified files, ensuring that code blocks render correctly in your documentation and UI.<br/>
-If the output script is corrupted, provide this script as sample to the AI in a follow-up prompt to ensure it is included correctly.
-
 ```python
 # ───────────────────────────────────────────────────────────────────────────────────────────────────
 # Last Step : EXECUTING CROSS-PLATFORM PYTHON CONVERSION (RESTORING LITERAL CODE BLOCKS)
 # ───────────────────────────────────────────────────────────────────────────────────────────────────
-# This atomic block translates placeholder tokens back into pure markdown backtick wrappers
-# bypassing all platform discrepancies between macOS (BSD) and Linux (GNU) sed environments.
-
 python3 -c "
 import os
 
-files_to_fix = ['scripts/user-guide.md', 'README.md', 'user-guide.md', 'architecture.md', 'scenario.md', ...]
+files_to_fix = ['scripts/user-guide.md', 'README.md', 'user-guide.md', 'architecture.md', 'scenario.md']
 
 for target in files_to_fix:
     if os.path.exists(target):
         with open(target, 'r', encoding='utf-8') as f:
             text = f.read()
 
-        text = text.replace('!!!B3_BASH!!!', '```bash')
-        text = text.replace('!!!B3_MARKDOWN!!!', '```markdown')
-        text = text.replace('!!!B3_MERMAID!!!', '```mermaid')
-        text = text.replace('!!!B3_CLOSE!!!', '```')
+        text = text.replace('!!!B3_BASH!!!', '\`\`\`bash')
+        text = text.replace('!!!B3_MARKDOWN!!!', '\`\`\`markdown')
+        text = text.replace('!!!B3_MERMAID!!!', '\`\`\`mermaid')
+        text = text.replace('!!!B3_CLOSE!!!', '\`\`\`')
 
         with open(target, 'w', encoding='utf-8') as f:
             f.write(text)
+"
 ```
 
 ---
 
 ### 📥 3. Running the Integration Patch
 
-1. The AI will reply with a single code block containing a Bash shell script. Copy the contents of that block.
-2. In the root directory of your workspace, create a new file named `patch.sh`.
-3. Paste the copied script into `patch.sh` and save it.
-4. Open your built-in VS Code terminal (Terminal -> New Terminal) and execute the following two commands:
-   `chmod +x patch.sh`
-   `./patch.sh`
-5. Open the Command Palette (`Cmd+Shift+P` on Mac or `Ctrl+Shift+P` on Windows) and run the command: **Developer: Reload Window**.
-6. Open your Files Exporter extension panel. Your brand new **Tokens** tab is now live and working!
+1. Copy the generated Bash script from the AI response into a new file named `patch.sh` at the root of your workspace.
+2. Run it in the VS Code terminal:
+   ```bash
+   chmod +x patch.sh
+   ./patch.sh
+   ```
+3. Open the Command Palette (`Cmd+Shift+P` / `Ctrl+Shift+P`) and run **Developer: Reload Window**.
+4. Open your Files Exporter extension panel to verify your new feature!
 
 ---
 
 ## 🚑 Alternative Troubleshooting Scenarios
 
 ### Scenario A: The AI Output is Truncated or Uses "... Previous Code Here ..."
-
-Sometimes, due to length limits, an AI might take shortcuts and omit parts of the file, which will break your application if you copy-paste it. If this happens, copy, paste, and run the following follow-up prompt:
 
 ```markdown
 **CRITICAL ERROR:** Your previous output script is broken because it contains placeholders like "... previous code remains unchanged ...". This causes syntax errors when running the shell script.
@@ -134,8 +130,6 @@ Regenerate the entire Bash script. You must write out every single line of code 
 ```
 
 ### Scenario B: The New Tab Appears but Breaks the CSS Visual Layout
-
-If the tab is created but the layout alignment, text fields, or boxes look broken or misaligned, use this recovery prompt:
 
 ```markdown
 **VISUAL REGRESSION DETECTED:** The new TOKENS tab was successfully injected, but it broke the visual CSS layout of the surrounding elements or misaligned the native extension headers.
@@ -149,7 +143,6 @@ If the tab is created but the layout alignment, text fields, or boxes look broke
 ### Step 3: Tuning Extensions and Resolving Conflicts
 While reviewing the Tree View, you might notice auto-generated `*.log` or `*.tmp` files creeping into your export context.
 1. Switch the Tree View to **Extension Mode** using the <span class="codicon codicon-file"></span> toggle.
-2. Locate the unwanted extension group (e.g., `log`) and click the 🚫 icon.
+2. Locate the unwanted extension group (e.g., `log`) and click the `🚫` icon (located right after the checkbox).
 3. If that extension was accidentally hardcoded into your `Include Exts` list, the extension will instantly detect the contradiction and prompt you with a **Conflict Warning**.
-4. Click **Move** to safely strip it from the inclusion list and enforce the exclusion, keeping your configuration perfectly valid.
-
+4. Click **Move** to safely strip it from the inclusion list and enforce the exclusion, keeping your configuration valid.

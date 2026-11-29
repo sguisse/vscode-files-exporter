@@ -4,6 +4,7 @@ import { PopupExtensionConflict } from '../js/components/popup-extension-conflic
 export class TreeViewTab {
     constructor() {
         this.containerId = 'view-tree-content';
+        this.excludedContainerId = 'view-excluded-tree-content';
         this.searchId = 'treeSearchInput';
         this.cbRegexpId = 'cbTreeRegexp';
         this.clearSearchId = 'btnTreeClearSearch';
@@ -11,29 +12,82 @@ export class TreeViewTab {
         this.collapseId = 'btnTreeCollapseAll';
         this.toggleId = 'btnTreeToggleMode';
         this.exportBtnId = 'btnTreeExport';
+        this.maxParentLevelId = 'treeMaxParentExclusionLevel';
         this.onFileClick = null;
         this.onFinderClick = null;
         this.actionsBound = false;
-        this.excludeHandlerBound = false;
         this.treeManifest = null;
+        this.excludedTreeManifest = null;
         this.viewMode = 'standard';
+        this.activeSubTab = 'exported';
+    }
+
+    getMaxParentExclusionLevel() {
+        const el = document.getElementById(this.maxParentLevelId);
+        if (!el) return 1;
+        const parsed = parseInt(el.value, 10);
+        if (isNaN(parsed)) return 1;
+        return Math.max(0, Math.min(10, parsed));
+    }
+
+    setMaxParentExclusionLevel(level) {
+        const el = document.getElementById(this.maxParentLevelId);
+        if (!el) return;
+        const clamped = Math.max(0, Math.min(10, parseInt(level, 10) || 1));
+        el.value = String(clamped);
+    }
+
+    escapeRegexSegment(segment) {
+        return String(segment || '').replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+    }
+
+    buildExclusionRegex(rawPath, isFolder) {
+        const cleanPath = String(rawPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+        const root = (this.treeManifest?.absolute_path || '').replace(/\\/g, '/').replace(/\/+$/, '');
+        const rel = (root && cleanPath.startsWith(root))
+            ? cleanPath.slice(root.length).replace(/^\/+/, '')
+            : cleanPath.replace(/^\/+/, '');
+
+        const segments = rel.split('/').filter(Boolean);
+        if (segments.length === 0) return '';
+
+        const maxParents = this.getMaxParentExclusionLevel();
+        // Keep target item + up to maxParents parent segments
+        const keepCount = Math.min(segments.length, maxParents + 1);
+        const selectedSegments = segments.slice(segments.length - keepCount);
+        const escapedPath = selectedSegments.map((s) => this.escapeRegexSegment(s)).join('/');
+
+        return isFolder
+            ? `.*/${escapedPath}(?:/.*)?$`
+            : `.*/${escapedPath}$`;
     }
 
     render(reportResults, onFileClick, onFinderClick) {
         this.onFileClick = onFileClick;
         this.onFinderClick = onFinderClick;
         this.treeManifest = reportResults?.tree_manifest?.root || null;
+        this.excludedTreeManifest = reportResults?.excluded_tree_manifest?.root || null;
 
         const container = document.getElementById(this.containerId);
-        if (!container) return;
-
-        if (!this.treeManifest) {
-            container.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No tree manifest processed. Ensure Tree View setting is enabled.</div>';
-            return;
+        if (container) {
+            if (!this.treeManifest) {
+                container.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No exported tree manifest processed. Ensure Tree View setting is enabled.</div>';
+            } else {
+                const activeNode = this.viewMode === 'extension' ? this.buildExtensionTree(this.treeManifest) : this.treeManifest;
+                container.innerHTML = this.renderTreeHTML(activeNode, true, false);
+            }
         }
 
-        const activeNode = this.viewMode === 'extension' ? this.buildExtensionTree(this.treeManifest) : this.treeManifest;
-        container.innerHTML = this.renderTreeHTML(activeNode, true);
+        const excludedContainer = document.getElementById(this.excludedContainerId);
+        if (excludedContainer) {
+            if (!this.excludedTreeManifest) {
+                excludedContainer.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No excluded paths recorded for this export.</div>';
+            } else {
+                const activeExcluded = this.viewMode === 'extension' ? this.buildExtensionTree(this.excludedTreeManifest) : this.excludedTreeManifest;
+                excludedContainer.innerHTML = this.renderTreeHTML(activeExcluded, true, true);
+            }
+        }
+
         this.attachEvents();
         this.bindExcludeHandlers();
 
@@ -62,18 +116,22 @@ export class TreeViewTab {
         return extRoot;
     }
 
-    renderTreeHTML(node, isRoot = false) {
+    renderTreeHTML(node, isRoot = false, isReadOnlyExcluded = false) {
         if (node.type === 'file') {
             const fullName = node.extension && node.extension !== 'no_ext' ? `${node.name}.${node.extension}` : node.name;
-            const escapedPath = node.absolute_path.replace(/\\/g, '\\\\');
+            const escapedPath = (node.absolute_path || '').replace(/\\/g, '\\\\');
 
             const excludeFileTooltip = this.viewMode === 'extension'
                 ? `Exclude this file : ${fullName}`
                 : `Exclude file path`;
 
+            const controlsHtml = isReadOnlyExcluded
+                ? ''
+                : `<input type="checkbox" class="tree-cb file-cb" data-path="${escapedPath}">
+                   <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFileTooltip}" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
+
             return `<div class="tree-item file-item" data-name="${fullName.toLowerCase()}">
-                        <input type="checkbox" class="tree-cb file-cb" data-path="${escapedPath}">
-                        <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFileTooltip}" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>
+                        ${controlsHtml}
                         <span class="tree-icon">📄</span>
                         <span class="tree-name file-name" style="color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${escapedPath}"
                             data-tooltip="Open file here, in VS Code">${fullName}</span>
@@ -91,7 +149,7 @@ export class TreeViewTab {
                 return a.localeCompare(b);
             });
             for (const key of sortedKeys) {
-                childrenHTML += this.renderTreeHTML(node.children[key]);
+                childrenHTML += this.renderTreeHTML(node.children[key], false, isReadOnlyExcluded);
             }
         }
 
@@ -105,19 +163,19 @@ export class TreeViewTab {
 
         let excludeFolderTooltip = 'Exclude folder path';
         if (isExtensionModeFolder) {
-            if (isRoot) {
-                excludeFolderTooltip = 'Exclude All sub extensions';
-            } else {
-                excludeFolderTooltip = `Exclude this extension : ${node.name}`;
-            }
+            excludeFolderTooltip = isRoot ? 'Exclude All sub extensions' : `Exclude this extension : ${node.name}`;
         }
+
+        const folderControlsHtml = isReadOnlyExcluded
+            ? ''
+            : `<input type="checkbox" class="tree-cb folder-cb">
+               <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFolderTooltip}" data-path="${escapedFolderPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
 
         return `
             <div class="tree-folder ${expandedClass}" data-name="${node.name.toLowerCase()}">
                 <div class="tree-folder-header">
                     <span class="tree-toggle">▶</span>
-                    <input type="checkbox" class="tree-cb folder-cb">
-                    <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFolderTooltip}" data-path="${escapedFolderPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>
+                    ${folderControlsHtml}
                     <span class="tree-icon">📁</span>
                     <span class="tree-name folder-name" data-path="${escapedFolderPath}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="Reveal folder in VS Code Explorer">${node.name}</span>
                     ${finderBtnHTML}
@@ -130,49 +188,52 @@ export class TreeViewTab {
     }
 
     attachEvents() {
-        const container = document.getElementById(this.containerId);
-        if (!container) return;
+        const containers = [
+            document.getElementById(this.containerId),
+            document.getElementById(this.excludedContainerId)
+        ].filter(Boolean);
 
-        container.querySelectorAll('.tree-toggle, .folder-name').forEach(el => {
-            el.addEventListener('click', (e) => {
-                const folder = el.closest('.tree-folder');
-                folder.classList.toggle('expanded');
-                if (el.classList.contains('folder-name')) {
-                    const fp = el.getAttribute('data-path');
-                    if (fp) bridge.postMessage('revealInExplorer', { path: fp });
-                }
+        containers.forEach((container) => {
+            container.querySelectorAll('.tree-toggle, .folder-name').forEach(el => {
+                el.addEventListener('click', () => {
+                    const folder = el.closest('.tree-folder');
+                    folder.classList.toggle('expanded');
+                    if (el.classList.contains('folder-name')) {
+                        const fp = el.getAttribute('data-path');
+                        if (fp) bridge.postMessage('revealInExplorer', { path: fp });
+                    }
+                });
             });
-        });
 
-        container.querySelectorAll('.tree-name.file-name').forEach(item => {
-            item.addEventListener('click', () => {
-                if (this.onFileClick) this.onFileClick(item.getAttribute('data-path'));
+            container.querySelectorAll('.tree-name.file-name').forEach(item => {
+                item.addEventListener('click', () => {
+                    if (this.onFileClick) this.onFileClick(item.getAttribute('data-path'));
+                });
             });
-        });
 
-        container.querySelectorAll('.btn-tree-finder').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (this.onFinderClick) {
-                    const rawPath = btn.getAttribute('data-path');
-                    this.onFinderClick(rawPath);
-                }
+            container.querySelectorAll('.btn-tree-finder').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (this.onFinderClick) {
+                        this.onFinderClick(btn.getAttribute('data-path'));
+                    }
+                });
             });
-        });
 
-        container.querySelectorAll('.tree-cb').forEach(cb => {
-            cb.addEventListener('change', (e) => {
-                const isChecked = e.target.checked;
-                const folder = e.target.closest('.tree-folder');
-                if (folder && e.target.classList.contains('folder-cb')) {
-                    folder.querySelectorAll('.tree-children .tree-cb').forEach(childCb => {
-                        childCb.checked = isChecked;
-                        childCb.indeterminate = false;
-                        childCb.classList.remove('is-indeterminate');
-                    });
-                }
-                e.target.classList.remove('is-indeterminate');
-                this.updateParentCheckboxes(e.target);
+            container.querySelectorAll('.tree-cb').forEach(cb => {
+                cb.addEventListener('change', (e) => {
+                    const isChecked = e.target.checked;
+                    const folder = e.target.closest('.tree-folder');
+                    if (folder && e.target.classList.contains('folder-cb')) {
+                        folder.querySelectorAll('.tree-children .tree-cb').forEach(childCb => {
+                            childCb.checked = isChecked;
+                            childCb.indeterminate = false;
+                            childCb.classList.remove('is-indeterminate');
+                        });
+                    }
+                    e.target.classList.remove('is-indeterminate');
+                    this.updateParentCheckboxes(e.target);
+                });
             });
         });
 
@@ -228,9 +289,14 @@ export class TreeViewTab {
                         ? '<span class="codicon codicon-list-flat"></span>'
                         : '<span class="codicon codicon-file"></span>';
 
-                    if (this.treeManifest) {
-                        this.render({ tree_manifest: { root: this.treeManifest } }, this.onFileClick, this.onFinderClick);
-                    }
+                    this.render(
+                        {
+                            tree_manifest: this.treeManifest ? { root: this.treeManifest } : null,
+                            excluded_tree_manifest: this.excludedTreeManifest ? { root: this.excludedTreeManifest } : null
+                        },
+                        this.onFileClick,
+                        this.onFinderClick
+                    );
                 });
             }
 
@@ -239,6 +305,26 @@ export class TreeViewTab {
                 exportBtn.replaceWith(exportBtn.cloneNode(true));
                 document.getElementById(this.exportBtnId).addEventListener('click', () => this.executeExportSelection());
             }
+
+            const maxLevelEl = document.getElementById(this.maxParentLevelId);
+            if (maxLevelEl) {
+                maxLevelEl.addEventListener('change', () => {
+                    const clamped = this.getMaxParentExclusionLevel();
+                    maxLevelEl.value = String(clamped);
+                    bridge.postMessage('savePluginSettings', {
+                        scope: 'workspace',
+                        updates: { maxParentExclusionLevel: clamped },
+                        silent: true
+                    });
+                });
+            }
+
+            document.getElementById('tab-tree-exported')?.addEventListener('click', () => {
+                this.activeSubTab = 'exported';
+            });
+            document.getElementById('tab-tree-excluded')?.addEventListener('click', () => {
+                this.activeSubTab = 'excluded';
+            });
 
             this.actionsBound = true;
         }
@@ -327,7 +413,8 @@ export class TreeViewTab {
     filterTree() {
         const searchInput = document.getElementById(this.searchId);
         const cbRegexp = document.getElementById(this.cbRegexpId);
-        const container = document.getElementById(this.containerId);
+        const targetId = this.activeSubTab === 'excluded' ? this.excludedContainerId : this.containerId;
+        const container = document.getElementById(targetId);
         if (!container || !searchInput) return;
 
         const query = searchInput.value.trim();
@@ -365,7 +452,8 @@ export class TreeViewTab {
     }
 
     setExpandAll(expand) {
-        const container = document.getElementById(this.containerId);
+        const targetId = this.activeSubTab === 'excluded' ? this.excludedContainerId : this.containerId;
+        const container = document.getElementById(targetId);
         if (!container) return;
 
         container.querySelectorAll('.tree-folder').forEach(folder => {
@@ -387,6 +475,8 @@ export class TreeViewTab {
     clear() {
         const container = document.getElementById(this.containerId);
         if (container) container.innerHTML = '';
+        const excludedContainer = document.getElementById(this.excludedContainerId);
+        if (excludedContainer) excludedContainer.innerHTML = '';
         const searchInput = document.getElementById(this.searchId);
         if (searchInput) searchInput.value = '';
     }
@@ -447,7 +537,7 @@ export class TreeViewTab {
         const readyPatterns = [];
 
         extsToExclude.forEach(ext => {
-            const pattern = ext === 'no_ext' ? '^[^.]+$' : '.*\\.' + ext + '$';
+            const pattern = ext === 'no_ext' ? '^[^.]+$' : '.*\\.' + this.escapeRegexSegment(ext) + '$';
             const isIncluded = incExtsEl.value.split('\n').includes(pattern);
 
             if (isIncluded) {
@@ -506,25 +596,21 @@ export class TreeViewTab {
         const excPathsEl = document.getElementById('excPaths');
         if (!excPathsEl) return;
 
-        const cleanPath = rawPath.replace(/\\/g, '/');
-        const root = this.treeManifest?.absolute_path?.replace(/\\/g, '/') || '';
-        const rel = cleanPath.startsWith(root) ? cleanPath.slice(root.length).replace(/^\/+/, '') : cleanPath;
-
-        let regex;
-        if (isFolder && (rel === '' || !rel)) {
+        let regex = this.buildExclusionRegex(rawPath, isFolder);
+        if (!regex && isFolder) {
             const folderHeader = btn.closest('.tree-folder-header');
-            const folderNameEl = folderHeader ? folderHeader.querySelector('.folder-name') : null;
-            const folderName = folderNameEl ? folderNameEl.innerText.trim() : '';
-            const escapedFolderName = folderName.replace(/[-\^$*+?.()|[\]{}]/g, '\\$&');
-            regex = `.*/${escapedFolderName}/.*`;
-        } else {
-            const escapedRel = rel.replace(/[-\^$*+?.()|[\]{}]/g, '\\$&');
-            regex = isFolder ? `.*/${escapedRel}/.*` : `.*/${escapedRel}$`;
+            const folderName = folderHeader?.querySelector('.folder-name')?.innerText?.trim() || '';
+            if (folderName) {
+                regex = `.*/${this.escapeRegexSegment(folderName)}(?:/.*)?$`;
+            }
         }
+        if (!regex) return;
 
-        if (!excPathsEl.value.includes(regex)) {
+        const existingLines = excPathsEl.value.split('\n').map((l) => l.trim());
+        if (!existingLines.includes(regex)) {
             excPathsEl.value = (excPathsEl.value ? excPathsEl.value + '\n' : '') + regex;
             excPathsEl.dispatchEvent(new Event('input', { bubbles: true }));
+            excPathsEl.dispatchEvent(new Event('change', { bubbles: true }));
             bridge.postMessage('showNotification', {
                 type: 'info',
                 text: `Added relative pattern "${regex}" to Exclude Paths.`

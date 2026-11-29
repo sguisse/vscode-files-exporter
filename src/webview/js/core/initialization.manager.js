@@ -175,6 +175,9 @@ export const InitializationManager = {
                 .map(p => p.trim())
                 .filter(Boolean);
             bridge.postMessage('loadGitignorePatterns', { paths: currentPaths });
+        } else {
+            const giArea = document.getElementById('gitignoreExclusions');
+            if (giArea) giArea.value = '';
         }
     },
 
@@ -254,6 +257,7 @@ export const InitializationManager = {
         window.treeViewTab = tabs.treeViewTab;
         window.terminalTab = tabs.terminalTab;
         window.importTab = tabs.importTab;
+        window.configTab = tabs.configTab;
         window.updateBaseFilenameIconPreview = (val) => this.updateBaseFilenameIconPreview(val);
 
         UIController.injectShadowDomStyles();
@@ -261,6 +265,7 @@ export const InitializationManager = {
 
         if (tabs.helpTab) tabs.helpTab.render();
         if (tabs.importTab) tabs.importTab.init();
+        if (tabs.configTab) tabs.configTab.init();
         AnonymizationManager.init();
 
         const iconInputEl = document.getElementById('baseFilenameIcon');
@@ -276,6 +281,10 @@ export const InitializationManager = {
 
         document.getElementById('tab-main-import')?.addEventListener('click', () => {
             tabs.importTab?.onTabActivated();
+        });
+
+        document.getElementById('tab-main-config')?.addEventListener('click', () => {
+            tabs.configTab?.onTabActivated();
         });
 
         const destToggleBtn = document.getElementById('btn-toggle-dest-scope');
@@ -312,11 +321,11 @@ export const InitializationManager = {
         const allBlocks = [
             'block-history', 'block-sourcepaths', 'block-filters', 'block-destination', 'block-options',
             'costEstimationSection', 'reportTableSection', 'reportGraphSection',
-            'section-exported-files', 'section-logs-block', 'section-reports-block',
+            'section-exported-files', 'section-manifests-block', 'section-logs-block', 'section-reports-block',
             'section-terminal-cmd', 'section-terminal-logs'
         ];
 
-        const collapsedByDefault = ['costEstimationSection'];
+        const collapsedByDefault = ['costEstimationSection', 'reportGraphSection'];
 
         allBlocks.forEach(blockId => {
             const blockEl = document.getElementById(blockId);
@@ -384,6 +393,16 @@ export const InitializationManager = {
         document.getElementById('btn-clear-excPaths')?.addEventListener('click', () => FiltersManager.clearTextArea('excPaths'));
         document.getElementById('btn-clear-incExts')?.addEventListener('click', () => FiltersManager.clearTextArea('incExts'));
         document.getElementById('btn-clear-excExts')?.addEventListener('click', () => FiltersManager.clearTextArea('excExts'));
+
+        document.getElementById('btn-close-gitignore')?.addEventListener('click', () => {
+            const useGitignoreCb = document.getElementById('useGitignore');
+            if (useGitignoreCb) {
+                useGitignoreCb.checked = false;
+            }
+            this.syncGitignoreBoxVisibility();
+            UIController.checkSyncStatus();
+            window.forceGlobalSummariesUpdate();
+        });
 
         document.getElementById('btn-group-incExts')?.addEventListener('click', () => FiltersManager.groupTextAreaExtensions('incExts'));
         document.getElementById('btn-group-excExts')?.addEventListener('click', () => FiltersManager.groupTextAreaExtensions('excExts'));
@@ -638,15 +657,19 @@ export const InitializationManager = {
             case 'overrideStatusResult': UIController.applyOverrideStatus(message); break;
             case 'iconPreviewResolved': this.handleIconPreviewResolved(message); break;
             case 'workspaceTogglesResult': this.renderWorkspaceToggles(message.toggles); break;
+            case 'pluginSettingsResult': tabs.configTab?.renderSettings(message); break;
             case 'gitignorePatternsResult': HandlerManager.handleGitignorePatternsResult(message); break;
             case 'exportReportsListResult': tabs.importTab?.renderReportsList(message); break;
             case 'exportReportDetailResult': tabs.importTab?.renderReportDetail(message); break;
             case 'importTreeChildrenResult': tabs.importTab?.appendTreeChildren(message); break;
+            case 'updateImportCommand': tabs.importTab?.updateImportCommand(message.text); break;
+            case 'importTerminalLog': tabs.importTab?.showAndAppendImportLog(message.text, false); break;
             case 'updatePaths': HandlerManager.handleUpdatePaths(message, tabs); break;
             case 'initSettings':
                 HandlerManager.handleInitSettings(message, tabs, isModifierPressed);
                 this.updateBaseFilenameIconPreview(document.getElementById('baseFilenameIcon')?.value || '');
                 bridge.postMessage('listWorkspaceToggles');
+                bridge.postMessage('loadPluginSettings');
                 setTimeout(() => { if (typeof window.forceGlobalSummariesUpdate === 'function') window.forceGlobalSummariesUpdate(); }, 120);
                 break;
             case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;

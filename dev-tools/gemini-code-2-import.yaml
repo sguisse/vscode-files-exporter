@@ -27,10 +27,13 @@ generation:
                 .terminal-container { display: flex; flex-direction: column; flex-grow: 1; height: 100%; }
                 .chart-container { position: relative; height: 300px; width: 100%; margin-top: 20px; }
                 .selected-row { background-color: var(--vscode-list-activeSelectionBackground) !important; color: var(--vscode-list-activeSelectionForeground) !important; }
+                .import-report-meta { font-size: 11px; color: var(--vscode-descriptionForeground); display: flex; justify-content: space-between; }
+                .import-report-item.selected-row .import-report-meta,
+                .import-report-item.selected-row .import-report-meta span { color: #bae6fd !important; }
                 #terminal-cmd, #terminal-cmd::part(control) { color: #d4d4d4 !important; --text-color: #d4d4d4 !important; --input-text-color: #d4d4d4 !important; }
                 th { cursor: pointer; }
 
-                #exportedFilesList { resize: vertical; overflow: auto; min-height: 80px; max-height: 400px; }
+                #exportedFilesList, #manifestsList { resize: vertical; overflow: auto; min-height: 80px; max-height: 400px; }
                 .field-label { display: inline-block; margin-bottom: 4px; }
                 .field-hint { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 3px; line-height: 1.3; }
 
@@ -70,6 +73,18 @@ generation:
                 .icon-btn, .history-actions-container vscode-button { width: 26px !important; height: 26px !important; min-width: 26px !important; padding: 0px !important; --button-padding-horizontal: 0px !important; --button-padding-vertical: 0px !important; }
 
                 .vertical-divider { width: 1px; height: 18px; background-color: var(--vscode-panel-border); margin: 0 3px; flex-shrink: 0; }
+
+                .tree-spinner-input {
+                    width: 46px;
+                    height: 22px;
+                    background: var(--vscode-input-background);
+                    color: var(--vscode-input-foreground);
+                    border: 1px solid var(--vscode-input-border, #555);
+                    border-radius: 2px;
+                    padding: 0 4px;
+                    font-family: var(--vscode-font-family);
+                    font-size: 11px;
+                }
 
                 .main-tabs-wrapper {
                     position: relative;
@@ -147,6 +162,13 @@ generation:
                     display: flex;
                     flex-direction: column;
                     background: var(--vscode-sideBar-background);
+                }
+                .import-sidebar-toolbar {
+                    padding: 6px 8px;
+                    border-bottom: 1px solid var(--vscode-panel-border);
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
                 }
                 .import-detail-pane {
                     flex: 1;
@@ -241,7 +263,7 @@ generation:
                 .tree-item:hover { background-color: var(--vscode-list-hoverBackground); }
                 .tree-icon { margin-right: 4px; font-size: 12px; }
 
-                #treeSearchInput { max-width: 250px !important; width: 250px !important; }
+                #treeSearchInput { max-width: 220px !important; width: 180px !important; }
 
                 .tree-cb {
                     -webkit-appearance: none;
@@ -329,6 +351,11 @@ generation:
                    padding-top: 0px;
                    max-width: 100%;
                 }
+                #tree-sub-panels {
+                   margin-top: 0px;
+                   min-height: 0px;
+                   border-top: none;
+                }
 
                 .filter-actions-header {
                     display: flex;
@@ -342,7 +369,6 @@ generation:
                     align-items: center;
                 }
 
-                /* Unified classes for collapsible block structures */
                 .collapsible-block-header {
                     font-size: 14px;
                     font-weight: 600;
@@ -383,8 +409,15 @@ generation:
             <div class="main-tabs-wrapper">
                 <div id="workspace-toggles-container"></div>
                 <vscode-panels id="main-mode-panels">
-                    <vscode-panel-tab id="tab-main-export">📤 Export</vscode-panel-tab>
-                    <vscode-panel-tab id="tab-main-import">📥 Import</vscode-panel-tab>
+                    <vscode-panel-tab id="tab-main-export">
+                        <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
+                    </vscode-panel-tab>
+                    <vscode-panel-tab id="tab-main-import">
+                        <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
+                    </vscode-panel-tab>
+                    <vscode-panel-tab id="tab-main-config">
+                        <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
+                    </vscode-panel-tab>
 
                     <vscode-panel-view id="view-main-export">
                         <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
@@ -501,12 +534,14 @@ generation:
                                         <div id="gitignore-exclusions-container" style="display: none; flex: 1; min-width: 0;">
                                             <div class="filter-actions-header">
                                                 <span class="field-label" data-tooltip="Active exclusion rules loaded from .gitignore files in target source roots (read-only).">🛡️ .gitignore</span>
+                                                <div class="filter-btn-group">
+                                                    <vscode-button id="btn-close-gitignore" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Disable Use .gitignore and hide this list"><span class="codicon codicon-close"></span></vscode-button>
+                                                </div>
                                             </div>
                                             <vscode-text-area id="gitignoreExclusions" class="full-width" rows="6" resize="vertical" readonly placeholder="No .gitignore patterns found."></vscode-text-area>
                                         </div>
                                     </div>
 
-                                    <!-- Filter Simulator Text Field -->
                                     <div id="filters-simulator-container" style="display: flex; gap: 5px; width: 100%; margin-top: 6px;">
                                         <span class="field-label" data-tooltip="Test your filter expressions in real-time. Enter a string to see if it matches your include/exclude patterns." style="min-width: 120px; max-width: 120px;">🧪&nbsp;Filters&nbsp;Simulator</span>
                                         <span class="full-width">
@@ -534,7 +569,8 @@ generation:
                                         <vscode-button id="btn-clear-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clean destination directory content"><span class="codicon codicon-trash"></span></vscode-button>
                                     </div>
                                     <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
-                                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Base name used as the prefix for generated files. Leave empty to use workspace folder name.">Base&nbsp;Filename</span>
+                                        <vscode-button id="btn-set-base-filename-workspace" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Set Base Filename to current workspace folder name"><span class="codicon codicon-root-folder"></span></vscode-button>
+                                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Base name used as the prefix for generated files. Defaults to current workspace folder name.">Base&nbsp;Filename</span>
                                         <vscode-text-field id="baseFilename" style="flex: 2; min-width: 140px;" placeholder="export"></vscode-text-field>
                                         <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Optional emoji, image URL, or file:// path used as the report file icon in the Files tab and workspace toggle.">Icon</span>
                                         <div class="icon-input-wrapper">
@@ -721,9 +757,9 @@ generation:
                                                     </div>
                                                     <div id="split-resizer" style="width: 2px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.2s;" onmouseover="this.style.background='var(--vscode-focusBorder)'" onmouseout="this.style.background='var(--vscode-panel-border)'"></div>
                                                     <div id="split-right-tree" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px; border-left: 1px solid var(--vscode-panel-border);">
-                                                        <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap;">
+                                                        <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;">
                                                             <vscode-button id="btnTreeToggleMode" appearance="icon" class="tooltip-bottom icon-btn" data-tooltip="Toggle structure mapping mode"><span class="codicon-list-flat codicon"></span></vscode-button>
-                                                            <vscode-text-field id="treeSearchInput" placeholder="Search files/extensions..." style="flex-grow: 1;"></vscode-text-field>
+                                                            <vscode-text-field id="treeSearchInput" placeholder="Search files/extensions..."></vscode-text-field>
                                                             <vscode-checkbox id="cbTreeRegexp">.*</vscode-checkbox>
                                                             <vscode-button id="btnTreeClearSearch" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-clear-all codicon"></span></vscode-button>
                                                             <div class="vertical-divider"></div>
@@ -731,8 +767,21 @@ generation:
                                                             <vscode-button id="btnTreeCollapseAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-collapse-all codicon"></span></vscode-button>
                                                             <div class="vertical-divider"></div>
                                                             <vscode-button id="btnTreeExport" appearance="icon" class="tooltip-left icon-btn"><span class="codicon codicon-export"></span></vscode-button>
+                                                            <div class="vertical-divider"></div>
+                                                            <span style="font-size: 11px; white-space: nowrap; color: var(--vscode-descriptionForeground);" data-tooltip="Number of parent folder levels included when excluding a path from the tree (0–10).">Max parent exclusion level</span>
+                                                            <input type="number" id="treeMaxParentExclusionLevel" class="tree-spinner-input" min="0" max="10" value="1" />
                                                         </div>
-                                                        <div id="view-tree-content" style="overflow-y: auto; max-height: 500px; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+
+                                                        <vscode-panels id="tree-sub-panels">
+                                                            <vscode-panel-tab id="tab-tree-exported">📂 Exported Files</vscode-panel-tab>
+                                                            <vscode-panel-tab id="tab-tree-excluded">🚫 Excluded Paths</vscode-panel-tab>
+                                                            <vscode-panel-view id="view-tree-exported">
+                                                                <div id="view-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+                                                            </vscode-panel-view>
+                                                            <vscode-panel-view id="view-tree-excluded">
+                                                                <div id="view-excluded-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+                                                            </vscode-panel-view>
+                                                        </vscode-panels>
                                                     </div>
                                                 </div>
                                             </div>
@@ -741,12 +790,12 @@ generation:
                                         <div class="collapsible-block" id="reportGraphSection" style="display: none; margin-bottom: 15px; width: 100%;">
                                             <div class="collapsible-block-header">
                                                 <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-reportGraphSection"></span>
+                                                    <span class="codicon codicon-chevron-right" id="icon-reportGraphSection"></span>
                                                     <span>🥧 Distribution (Pie Chart)</span>
                                                 </div>
                                                 <span class="collapsible-summary-text" id="summary-reportGraphSection"></span>
                                             </div>
-                                            <div class="collapsible-block-content" id="content-reportGraphSection" style="padding-top: 10px;">
+                                            <div class="collapsible-block-content" id="content-reportGraphSection" style="display: none; padding-top: 10px;">
                                                 <div class="chart-container"><canvas id="reportChart"></canvas></div>
                                             </div>
                                         </div>
@@ -755,6 +804,19 @@ generation:
 
                                 <vscode-panel-view id="view-files">
                                     <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
+                                        <div class="collapsible-block" id="section-reports-block" style="width: 100%;">
+                                            <div class="collapsible-block-header">
+                                                <div class="collapsible-title-group">
+                                                    <span class="codicon codicon-chevron-down" id="icon-section-reports-block"></span>
+                                                    <span>📑 Reports</span>
+                                                </div>
+                                                <span class="collapsible-summary-text" id="summary-section-reports-block"></span>
+                                            </div>
+                                            <div class="collapsible-block-content" id="content-section-reports-block">
+                                                <div id="reportsList" class="paths-list" style="max-height: 100px;"></div>
+                                            </div>
+                                        </div>
+
                                         <div class="collapsible-block" id="section-exported-files" style="width: 100%;">
                                             <div class="collapsible-block-header">
                                                 <div class="collapsible-title-group">
@@ -780,6 +842,19 @@ generation:
                                             </div>
                                         </div>
 
+                                        <div class="collapsible-block" id="section-manifests-block" style="width: 100%;">
+                                            <div class="collapsible-block-header">
+                                                <div class="collapsible-title-group">
+                                                    <span class="codicon codicon-chevron-down" id="icon-section-manifests-block"></span>
+                                                    <span>🧠 Manifests &amp; Auxiliary Files (AI Context, Anonymization Map, Trees)</span>
+                                                </div>
+                                                <span class="collapsible-summary-text" id="summary-section-manifests-block"></span>
+                                            </div>
+                                            <div class="collapsible-block-content" id="content-section-manifests-block">
+                                                <div id="manifestsList" class="paths-list"></div>
+                                            </div>
+                                        </div>
+
                                         <div class="collapsible-block" id="section-logs-block" style="width: 100%;">
                                             <div class="collapsible-block-header">
                                                 <div class="collapsible-title-group">
@@ -790,19 +865,6 @@ generation:
                                             </div>
                                             <div class="collapsible-block-content" id="content-section-logs-block">
                                                 <div id="logsList" class="paths-list" style="max-height: 100px;"></div>
-                                            </div>
-                                        </div>
-
-                                        <div class="collapsible-block" id="section-reports-block" style="width: 100%;">
-                                            <div class="collapsible-block-header">
-                                                <div class="collapsible-title-group">
-                                                    <span class="codicon codicon-chevron-down" id="icon-section-reports-block"></span>
-                                                    <span>📑 Reports</span>
-                                                </div>
-                                                <span class="collapsible-summary-text" id="summary-section-reports-block"></span>
-                                            </div>
-                                            <div class="collapsible-block-content" id="content-section-reports-block">
-                                                <div id="reportsList" class="paths-list" style="max-height: 100px;"></div>
                                             </div>
                                         </div>
                                     </div>
@@ -870,7 +932,7 @@ generation:
                         <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
                             <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
                                 <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
-                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap;">💾 Export Reports Path</span>
+                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;"><span class="codicon codicon-folder-library"></span>Export Reports Path</span>
                                 <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
                                 <vscode-button id="btn-import-refresh" appearance="icon" class="icon-btn" title="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
                                 <vscode-button id="btn-import-open-dir" appearance="icon" class="icon-btn" title="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
@@ -878,14 +940,112 @@ generation:
 
                             <div class="import-layout">
                                 <div class="import-sidebar">
-                                    <div style="padding: 8px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3);">
-                                        📑 Export Reports <span id="import-reports-count">(0)</span>
+                                    <div style="padding: 6px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3); display: flex; align-items: center; justify-content: space-between;">
+                                        <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                            <span class="codicon codicon-file-submodule"></span>
+                                            <span>Export Reports <span id="import-reports-count">(0)</span></span>
+                                        </span>
+                                    </div>
+                                    <div class="import-sidebar-toolbar">
+                                        <vscode-text-field id="importReportsSearchInput" class="full-width" placeholder="Search configurations..."></vscode-text-field>
+                                        <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" style="height: 24px; width: 24px;">
+                                            <span class="codicon codicon-arrow-down"></span>
+                                        </vscode-button>
                                     </div>
                                     <div id="import-reports-list" style="flex: 1; overflow-y: auto;"></div>
                                 </div>
                                 <div id="import-report-detail" class="import-detail-pane">
                                     <div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">
-                                        Select an export report on the left to inspect its summary, generated files, and lazy-loaded tree view.
+                                        Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </vscode-panel-view>
+
+                    <vscode-panel-view id="view-main-config">
+                        <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 8px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
+                                <div style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;">
+                                    <span class="codicon codicon-settings-gear"></span>
+                                    <span>Plugin Settings &amp; Configuration</span>
+                                </div>
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <vscode-dropdown id="cfg-saveScope" style="width: 130px;">
+                                        <vscode-option value="workspace">Workspace</vscode-option>
+                                        <vscode-option value="global">Global (User)</vscode-option>
+                                    </vscode-dropdown>
+                                    <vscode-button id="btn-config-save" appearance="primary"><span class="codicon codicon-save" style="margin-right: 4px;"></span>Save Settings</vscode-button>
+                                    <vscode-button id="btn-config-refresh" appearance="icon" class="icon-btn" title="Reload settings"><span class="codicon codicon-refresh"></span></vscode-button>
+                                    <vscode-button id="btn-config-open-vscode" appearance="secondary" title="Open native VS Code Settings">Open in VS Code Settings</vscode-button>
+                                </div>
+                            </div>
+
+                            <div id="config-status-msg" style="font-size: 12px; color: var(--vscode-descriptionForeground); min-height: 16px;"></div>
+
+                            <div class="options-groups-grid">
+                                <div class="options-group-card">
+                                    <div class="options-group-title"><span class="codicon codicon-settings" style="vertical-align: middle; margin-right: 4px;"></span>General &amp; Import Defaults</div>
+                                    <div class="options-fields-row">
+                                        <div>
+                                            <span class="field-label">Default Output Format</span>
+                                            <vscode-dropdown id="cfg-defaultFormat" class="full-width">
+                                                <vscode-option value="yaml">YAML</vscode-option>
+                                                <vscode-option value="json">JSON</vscode-option>
+                                                <vscode-option value="xml">XML</vscode-option>
+                                                <vscode-option value="toml">TOML</vscode-option>
+                                                <vscode-option value="txt">TXT</vscode-option>
+                                                <vscode-option value="md">Markdown (MD)</vscode-option>
+                                            </vscode-dropdown>
+                                        </div>
+                                        <div>
+                                            <span class="field-label">Max File Size (KB)</span>
+                                            <vscode-text-field id="cfg-maxFileSizeKb" class="full-width" value="50"></vscode-text-field>
+                                        </div>
+                                    </div>
+                                    <div class="options-fields-row">
+                                        <div>
+                                            <span class="field-label">Default Import Target Path</span>
+                                            <vscode-text-field id="cfg-defaultImportPath" class="full-width" placeholder="${workspaceFolder}/import"></vscode-text-field>
+                                        </div>
+                                        <div>
+                                            <span class="field-label">Max Parent Exclusion Level (0–10)</span>
+                                            <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="1"></vscode-text-field>
+                                        </div>
+                                    </div>
+                                    <div class="options-fields-row">
+                                        <div>
+                                            <span class="field-label">Tooltip Delay (ms)</span>
+                                            <vscode-text-field id="cfg-tooltipDelay" class="full-width" value="400"></vscode-text-field>
+                                        </div>
+                                        <div>
+                                            <span class="field-label">Clipboard Timeout (ms)</span>
+                                            <vscode-text-field id="cfg-copyFilesToClipboardTimeout" class="full-width" value="10000"></vscode-text-field>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
+                                        <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
+                                    </div>
+                                </div>
+
+                                <div class="options-group-card">
+                                    <div class="options-group-title"><span class="codicon codicon-filter" style="vertical-align: middle; margin-right: 4px;"></span>Default Regex Filters</div>
+                                    <div>
+                                        <span class="field-label">Include Paths Regex</span>
+                                        <vscode-text-area id="cfg-includePathsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                                    </div>
+                                    <div>
+                                        <span class="field-label">Exclude Paths Regex</span>
+                                        <vscode-text-area id="cfg-excludePathsRegex" class="full-width" rows="3" resize="vertical"></vscode-text-area>
+                                    </div>
+                                    <div>
+                                        <span class="field-label">Include Extensions Regex</span>
+                                        <vscode-text-area id="cfg-includeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                                    </div>
+                                    <div>
+                                        <span class="field-label">Exclude Extensions Regex</span>
+                                        <vscode-text-area id="cfg-excludeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
                                     </div>
                                 </div>
                             </div>
@@ -898,5 +1058,714 @@ generation:
             <script type="module" src="main.js"></script>
         </body>
         </html>
+    - filename: "initialization.manager"
+      extension: "js"
+      path: "src/webview/js/core"
+      action: update
+      content: |-
+        import { ErrorFilesModalComponent } from '../components/error-files-modal.component.js';
+        import { bridge } from './vscode.bridge.js';
+        import { state } from './state.manager.js';
+        import { ValidatorService } from '../services/validator.service.js';
+        import { UIController } from './ui.controller.js';
+        import { HistoryManager } from '../services/history-manager.js';
+        import { SourcePathsManager } from '../services/source-paths-manager.js';
+        import { FiltersManager } from '../services/filters-manager.js';
+        import { DestinationManager } from '../services/destination-manager.js';
+        import { ExportManager } from '../services/export-manager.js';
+        import { HandlerManager } from '../services/handler-manager.js';
+        import { BlockSummaryBuilder } from '../services/block-summary-builder.js';
+        import { FiltersSimulator } from '../services/filters-simulator.js';
+        import { AnonymizationManager } from '../services/anonymization-manager.js';
+
+        let isModifierPressed = false;
+
+        export const InitializationManager = {
+            getHomeSaveDir() {
+                const home = (state.osHome || '').replace(/[\\/]+$/, '');
+                const sep = home.includes('\\') ? '\\' : '/';
+                return home ? `${home}${sep}.exported-files${sep}save` : '~/.exported-files/save';
+            },
+
+            getWorkspaceDefaultDestDir() {
+                return state.defaultSettings?.dest || '';
+            },
+
+            renderIconPreviewImage(previewEl, srcUrl) {
+                previewEl.style.display = 'inline-flex';
+                previewEl.innerHTML = '';
+
+                if (!srcUrl) {
+                    previewEl.textContent = '❌';
+                    return;
+                }
+
+                const img = document.createElement('img');
+                img.src = srcUrl;
+                img.alt = 'icon preview';
+                img.style.cssText = 'max-width: 32px; max-height: 32px; object-fit: contain; display: block;';
+                img.onerror = () => {
+                    if (previewEl.contains(img)) {
+                        previewEl.textContent = '❌';
+                    }
+                };
+                previewEl.appendChild(img);
+            },
+
+            updateBaseFilenameIconPreview(rawValue) {
+                const previewEl = document.getElementById('baseFilenameIconPreview');
+                if (!previewEl) return;
+
+                const val = String(rawValue ?? '').trim();
+                const isEmojiOnly = val !== '' && /^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*$/u.test(val);
+
+                if (!val || isEmojiOnly) {
+                    previewEl.style.display = 'none';
+                    previewEl.innerHTML = '';
+                    return;
+                }
+
+                if (/^(https?:\/\/|data:image\/)/i.test(val)) {
+                    this.renderIconPreviewImage(previewEl, val);
+                } else if (/^file:\/\//i.test(val) || val.startsWith('/') || val.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(val)) {
+                    bridge.postMessage('resolveIconPreview', { rawIcon: val });
+                } else {
+                    previewEl.style.display = 'inline-flex';
+                    previewEl.textContent = '❌';
+                }
+            },
+
+            handleIconPreviewResolved(message) {
+                const currentVal = (document.getElementById('baseFilenameIcon')?.value || '').trim();
+                if (currentVal !== String(message.rawIcon || '').trim()) return;
+
+                const previewEl = document.getElementById('baseFilenameIconPreview');
+                if (!previewEl) return;
+
+                this.renderIconPreviewImage(previewEl, message.resolvedSrc || '');
+            },
+
+            updateScopeToggleButton(btn, scope) {
+                if (!btn) return;
+                btn.setAttribute('data-scope', scope);
+                if (scope === 'home') {
+                    btn.innerHTML = '<span class="codicon codicon-folder-library"></span>';
+                    btn.setAttribute('data-tooltip', 'Currently pointing to USER_HOME/.exported-files/save — click to switch to Workspace export folder');
+                } else {
+                    btn.innerHTML = '<span class="codicon codicon-home"></span>';
+                    btn.setAttribute('data-tooltip', 'Currently pointing to Workspace export folder — click to switch to USER_HOME/.exported-files/save');
+                }
+            },
+
+            renderWorkspaceToggles(toggles) {
+                const container = document.getElementById('workspace-toggles-container');
+                if (!container) return;
+                container.innerHTML = '';
+
+                const list = Array.isArray(toggles) ? toggles : [];
+                list.forEach((item) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `workspace-toggle-btn ${item.isActive ? 'active' : ''}`;
+                    const pct = typeof item.correspondencePercent === 'number' ? item.correspondencePercent : 0;
+                    const existing = typeof item.existingFiles === 'number' ? item.existingFiles : 0;
+                    const total = typeof item.totalFiles === 'number' ? item.totalFiles : 0;
+                    const statusText = item.isActive
+                        ? 'Active in workspace (>= 80%) — click to remove files'
+                        : 'Not active in workspace (< 80%) — click to unarchive files';
+                    btn.setAttribute(
+                        'data-tooltip',
+                        `<strong>${item.name}</strong><br/>${statusText}<br/>Workspace match: <strong>${pct}%</strong> (${existing}/${total} files)`
+                    );
+
+                    const rawIcon = (item.icon || '').trim();
+                    if (/^(https?:\/\/|data:image\/)/i.test(rawIcon)) {
+                        const img = document.createElement('img');
+                        img.src = rawIcon;
+                        img.alt = item.name;
+                        img.style.maxWidth = '32px';
+                        img.style.maxHeight = '32px';
+                        img.style.objectFit = 'contain';
+                        btn.appendChild(img);
+                    } else {
+                        btn.textContent = rawIcon || '📦';
+                    }
+
+                    btn.addEventListener('click', () => {
+                        btn.disabled = true;
+                        bridge.postMessage('toggleWorkspaceConfig', {
+                            reportPath: item.reportPath,
+                            enable: !item.isActive
+                        });
+                    });
+
+                    container.appendChild(btn);
+                });
+            },
+
+            refreshBlockSummaryUI(blockId, isCollapsed) {
+                const summaryElement = document.getElementById(`summary-${blockId}`);
+                if (!summaryElement) return;
+
+                if (isCollapsed) {
+                    summaryElement.innerHTML = BlockSummaryBuilder.computeBlockSummary(blockId);
+                    summaryElement.style.display = 'inline-block';
+                } else {
+                    summaryElement.innerHTML = '';
+                    summaryElement.style.display = 'none';
+                }
+            },
+
+            setupFilterSimulator() {
+                const filterSimulatorInput = document.getElementById('filters-simulator-input');
+                filterSimulatorInput.addEventListener('input', (e) => {
+                    FiltersSimulator.updateEmoji(e.target.value);
+                });
+                filterSimulatorInput.addEventListener('blur', (e) => {
+                    FiltersSimulator.updateEmoji(e.target.value);
+                });
+            },
+
+            syncGitignoreBoxVisibility() {
+                const useGitignoreCb = document.getElementById('useGitignore');
+                const container = document.getElementById('gitignore-exclusions-container');
+                if (!useGitignoreCb || !container) return;
+
+                const isEnabled = !!useGitignoreCb.checked;
+                container.style.display = isEnabled ? 'block' : 'none';
+
+                if (isEnabled) {
+                    const currentPaths = (document.getElementById('pathList')?.value || '')
+                        .split(/[\n,;]/)
+                        .map(p => p.trim())
+                        .filter(Boolean);
+                    bridge.postMessage('loadGitignorePatterns', { paths: currentPaths });
+                } else {
+                    const giArea = document.getElementById('gitignoreExclusions');
+                    if (giArea) giArea.value = '';
+                }
+            },
+
+            setupTextAreaSync() {
+                const textAreas = [
+                    document.getElementById('incPaths'),
+                    document.getElementById('incExts'),
+                    document.getElementById('excPaths'),
+                    document.getElementById('excExts'),
+                    document.getElementById('gitignoreExclusions')
+                ].filter(Boolean);
+
+                let isSynchronizing = false;
+
+                const synchronizeHeights = (targetHeight) => {
+                    if (isSynchronizing) return;
+                    isSynchronizing = true;
+
+                    let maxHeight = targetHeight;
+
+                    if (!maxHeight) {
+                        const heights = textAreas.map(ta => {
+                            const inner = ta.shadowRoot?.querySelector('textarea');
+                            return inner ? inner.offsetHeight : ta.offsetHeight;
+                        });
+                        maxHeight = Math.max(...heights);
+                    }
+
+                    textAreas.forEach(ta => {
+                        ta.style.height = `${maxHeight}px`;
+                        const inner = ta.shadowRoot?.querySelector('textarea');
+                        if (inner) {
+                            inner.style.height = '100%';
+                        }
+                    });
+
+                    isSynchronizing = false;
+                };
+
+                if (typeof ResizeObserver !== 'undefined' && textAreas.length > 0) {
+                    const observer = new ResizeObserver((entries) => {
+                        if (isSynchronizing) return;
+
+                        let highest = 0;
+                        for (const entry of entries) {
+                            const height = entry.borderBoxSize?.[0]?.blockSize || entry.target.offsetHeight;
+                            if (height > highest) {
+                                highest = height;
+                            }
+                        }
+
+                        if (highest > 0) {
+                            synchronizeHeights(highest);
+                        }
+                    });
+
+                    textAreas.forEach(ta => {
+                        observer.observe(ta);
+                        const inner = ta.shadowRoot?.querySelector('textarea');
+                        if (inner) {
+                            observer.observe(inner);
+                        } else {
+                            setTimeout(() => {
+                                const dynamicInner = ta.shadowRoot?.querySelector('textarea');
+                                if (dynamicInner) observer.observe(dynamicInner);
+                            }, 100);
+                        }
+                    });
+                }
+
+                setTimeout(() => synchronizeHeights(), 100);
+            },
+
+            init(tabs) {
+                window.reportTab = tabs.reportTab;
+                window.filesTab = tabs.filesTab;
+                window.treeViewTab = tabs.treeViewTab;
+                window.terminalTab = tabs.terminalTab;
+                window.importTab = tabs.importTab;
+                window.configTab = tabs.configTab;
+                window.updateBaseFilenameIconPreview = (val) => this.updateBaseFilenameIconPreview(val);
+
+                UIController.injectShadowDomStyles();
+                UIController.initCursorTooltipTracker();
+
+                if (tabs.helpTab) tabs.helpTab.render();
+                if (tabs.importTab) tabs.importTab.init();
+                if (tabs.configTab) tabs.configTab.init();
+                AnonymizationManager.init();
+
+                const iconInputEl = document.getElementById('baseFilenameIcon');
+                if (iconInputEl) {
+                    iconInputEl.addEventListener('input', (e) => {
+                        this.updateBaseFilenameIconPreview(e.target.value);
+                    });
+                    iconInputEl.addEventListener('change', (e) => {
+                        this.updateBaseFilenameIconPreview(e.target.value);
+                    });
+                    this.updateBaseFilenameIconPreview(iconInputEl.value || '');
+                }
+
+                document.getElementById('tab-main-import')?.addEventListener('click', () => {
+                    tabs.importTab?.onTabActivated();
+                });
+
+                document.getElementById('tab-main-config')?.addEventListener('click', () => {
+                    tabs.configTab?.onTabActivated();
+                });
+
+                const destToggleBtn = document.getElementById('btn-toggle-dest-scope');
+                destToggleBtn?.addEventListener('click', () => {
+                    const destEl = document.getElementById('destDir');
+                    if (!destEl) return;
+                    const homeDir = this.getHomeSaveDir();
+                    const wsDir = this.getWorkspaceDefaultDestDir();
+                    const isCurrentlyHome = destEl.value.trim() === homeDir;
+                    const nextScope = isCurrentlyHome ? 'workspace' : 'home';
+                    destEl.value = nextScope === 'home' ? homeDir : wsDir;
+                    this.updateScopeToggleButton(destToggleBtn, nextScope);
+                    destEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    destEl.dispatchEvent(new Event('change', { bubbles: true }));
+                    ValidatorService.executeFieldValidation('destDir');
+                    UIController.checkSyncStatus();
+                    window.forceGlobalSummariesUpdate();
+                });
+
+                document.getElementById('btn-set-base-filename-workspace')?.addEventListener('click', () => {
+                    const baseEl = document.getElementById('baseFilename');
+                    if (!baseEl) return;
+                    baseEl.value = HistoryManager.getDefaultWorkspaceBaseFilename();
+                    baseEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    baseEl.dispatchEvent(new Event('change', { bubbles: true }));
+                    ValidatorService.executeFieldValidation('baseFilename');
+                    UIController.checkSyncStatus();
+                    window.forceGlobalSummariesUpdate();
+                });
+
+                const importToggleBtn = document.getElementById('btn-import-toggle-dir');
+                importToggleBtn?.addEventListener('click', () => {
+                    const importDirEl = document.getElementById('importDestDir');
+                    if (!importDirEl) return;
+                    const homeDir = this.getHomeSaveDir();
+                    const wsDir = this.getWorkspaceDefaultDestDir();
+                    const isCurrentlyHome = importDirEl.value.trim() === homeDir;
+                    const nextScope = isCurrentlyHome ? 'workspace' : 'home';
+                    const nextDir = nextScope === 'home' ? homeDir : wsDir;
+                    importDirEl.value = nextDir;
+                    this.updateScopeToggleButton(importToggleBtn, nextScope);
+                    tabs.importTab?.requestReportsList(nextDir);
+                });
+
+                const allBlocks = [
+                    'block-history', 'block-sourcepaths', 'block-filters', 'block-destination', 'block-options',
+                    'costEstimationSection', 'reportTableSection', 'reportGraphSection',
+                    'section-exported-files', 'section-manifests-block', 'section-logs-block', 'section-reports-block',
+                    'section-terminal-cmd', 'section-terminal-logs'
+                ];
+
+                const collapsedByDefault = ['costEstimationSection', 'reportGraphSection'];
+
+                allBlocks.forEach(blockId => {
+                    const blockEl = document.getElementById(blockId);
+                    if (!blockEl) return;
+
+                    const header = blockEl.querySelector('.collapsible-block-header');
+                    const content = blockEl.querySelector('.collapsible-block-content');
+                    const icon = document.getElementById(`icon-${blockId}`) || blockEl.querySelector('.collapsible-title-group .codicon');
+
+                    if (header && content && icon) {
+                        const shouldCollapse = collapsedByDefault.includes(blockId);
+                        content.style.display = shouldCollapse ? 'none' : 'block';
+                        icon.className = shouldCollapse ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+                        this.refreshBlockSummaryUI(blockId, shouldCollapse);
+
+                        header.onclick = (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const isClosed = content.style.display === 'none';
+                            content.style.display = isClosed ? 'block' : 'none';
+                            icon.className = isClosed ? 'codicon codicon-chevron-down' : 'codicon codicon-chevron-right';
+                            this.refreshBlockSummaryUI(blockId, !isClosed);
+                        };
+                    }
+                });
+
+                window.forceGlobalSummariesUpdate = () => {
+                    allBlocks.forEach(id => {
+                        const content = document.getElementById(`content-${id}`);
+                        if (content && content.style.display === 'none') {
+                            this.refreshBlockSummaryUI(id, true);
+                        }
+                    });
+                };
+
+                window.addEventListener('keydown', (e) => {
+                    if (e.key === 'Control' || e.key === 'Meta') {
+                        if (!isModifierPressed) {
+                            isModifierPressed = true;
+                            FiltersManager.updateMenuHotkeysLayout(isModifierPressed);
+                        }
+                    }
+                });
+
+                window.addEventListener('keyup', (e) => {
+                    if (e.key === 'Control' || e.key === 'Meta') {
+                        if (isModifierPressed) {
+                            isModifierPressed = false;
+                            FiltersManager.updateMenuHotkeysLayout(isModifierPressed);
+                        }
+                    }
+                });
+
+                document.getElementById('btn-sort-incPaths')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('incPaths'));
+                document.getElementById('btn-sort-excPaths')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('excPaths'));
+                document.getElementById('btn-sort-incExts')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('incExts'));
+                document.getElementById('btn-sort-excExts')?.addEventListener('click', () => FiltersManager.sortTextAreaLines('excExts'));
+
+                document.getElementById('btn-explode-incExts')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('incExts'));
+                document.getElementById('btn-explode-incPaths')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('incPaths'));
+                document.getElementById('btn-explode-excPaths')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('excPaths'));
+                document.getElementById('btn-explode-excExts')?.addEventListener('click', () => FiltersManager.explodeTextAreaRegex('excExts'));
+
+                document.getElementById('btn-clear-incPaths')?.addEventListener('click', () => FiltersManager.clearTextArea('incPaths'));
+                document.getElementById('btn-clear-excPaths')?.addEventListener('click', () => FiltersManager.clearTextArea('excPaths'));
+                document.getElementById('btn-clear-incExts')?.addEventListener('click', () => FiltersManager.clearTextArea('incExts'));
+                document.getElementById('btn-clear-excExts')?.addEventListener('click', () => FiltersManager.clearTextArea('excExts'));
+
+                document.getElementById('btn-close-gitignore')?.addEventListener('click', () => {
+                    const useGitignoreCb = document.getElementById('useGitignore');
+                    if (useGitignoreCb) {
+                        useGitignoreCb.checked = false;
+                    }
+                    this.syncGitignoreBoxVisibility();
+                    UIController.checkSyncStatus();
+                    window.forceGlobalSummariesUpdate();
+                });
+
+                document.getElementById('btn-group-incExts')?.addEventListener('click', () => FiltersManager.groupTextAreaExtensions('incExts'));
+                document.getElementById('btn-group-excExts')?.addEventListener('click', () => FiltersManager.groupTextAreaExtensions('excExts'));
+
+                document.getElementById('btn-predefined-inclusions')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const menu = document.getElementById('predefined-inclusions-menu');
+                    if (menu) {
+                        const isOpening = menu.style.display !== 'block';
+                        if (isOpening) {
+                            FiltersManager.renderPredefinedMenu('predefined-inclusions-menu', 'incExts', 'includeExtsMenuEnabled', isModifierPressed);
+                            menu.style.display = 'block';
+                        } else {
+                            menu.style.display = 'none';
+                        }
+                    }
+                });
+
+                document.getElementById('btn-predefined-exclusions')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const menu = document.getElementById('predefined-exclusions-menu');
+                    if (menu) {
+                        const isOpening = menu.style.display !== 'block';
+                        if (isOpening) {
+                            FiltersManager.renderPredefinedMenu('predefined-exclusions-menu', 'excExts', 'excludeExtsMenuEnabled', isModifierPressed);
+                            menu.style.display = 'block';
+                        } else {
+                            menu.style.display = 'none';
+                        }
+                    }
+                });
+
+                document.addEventListener('click', () => {
+                    const incMenu = document.getElementById('predefined-inclusions-menu');
+                    const excMenu = document.getElementById('predefined-exclusions-menu');
+                    if (incMenu) incMenu.style.display = 'none';
+                    if (excMenu) excMenu.style.display = 'none';
+                });
+
+                document.getElementById('btn-toggle-history-view')?.addEventListener('click', () => {
+                    state.historyViewMode = state.historyViewMode === 'scope-current-repo' ? 'scope-all-repo' : 'scope-current-repo';
+                    HistoryManager.updateHistoryViewToggleButton();
+                    HistoryManager.updateHistoryCombo(state.currentSelectedId);
+                    bridge.postMessage('updateHistoryViewMode', { mode: state.historyViewMode });
+                });
+
+                document.getElementById('historyCombo')?.addEventListener('change', (e) => {
+                    const val = e.target.value;
+                    if (!val || state.isInitializing) return;
+                    state.currentSelectedId = val;
+                    HistoryManager.applyHistorySelection(val);
+                    UIController.syncButtonsState(val);
+                    ValidatorService.clearAllValidationStyles();
+                    UIController.checkSyncStatus();
+                    setTimeout(window.forceGlobalSummariesUpdate, 60);
+                });
+
+                document.getElementById('btn-freeze-history')?.addEventListener('click', () => {
+                    if (state.currentSelectedId && state.currentSelectedId !== 'default') {
+                        const entry = state.historyList.find(h => h.id === state.currentSelectedId);
+                        if (entry) bridge.postMessage('toggleFreezeHistory', { id: state.currentSelectedId, frozen: !entry.frozen });
+                    }
+                });
+
+                document.getElementById('btn-reset-config')?.addEventListener('click', () => {
+                    HistoryManager.resetCurrentConfigFields();
+                    setTimeout(window.forceGlobalSummariesUpdate, 20);
+                });
+
+                document.getElementById('btn-edit-history')?.addEventListener('click', HistoryManager.enterInlineRenameMode);
+
+                document.getElementById('historyRenameInput')?.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        const val = e.target.value.trim();
+                        if (val && state.currentSelectedId && state.currentSelectedId !== 'default') {
+                            bridge.postMessage('editHistoryName', { id: state.currentSelectedId, newName: val });
+                        }
+                        HistoryManager.cancelInlineHistoryRename();
+                    } else if (e.key === 'Escape') {
+                        HistoryManager.cancelInlineHistoryRename();
+                    }
+                });
+
+                document.getElementById('historyRenameInput')?.addEventListener('blur', () => {
+                    setTimeout(() => { HistoryManager.cancelInlineHistoryRename(); }, 180);
+                });
+
+                document.getElementById('btn-duplicate-history')?.addEventListener('click', () => {
+                    const getVal = (id) => document.getElementById(id)?.value || '';
+                    const getCheck = (id) => !!document.getElementById(id)?.checked;
+                    const pathsStr = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p).join(', ');
+
+                    const screenConfig = {
+                        src: pathsStr, dest: getVal('destDir'), base_filename: getVal('baseFilename'),
+                        base_filename_icon: getVal('baseFilenameIcon'),
+                        enableToggledConfigInWorkspace: getCheck('enableToggledConfigInWorkspace'),
+                        format: getVal('format'),
+                        max_file: getVal('maxFile'), max_chunk: getVal('maxChunk'),
+                        groupByExt: getCheck('splitChunkByFileExtension'),
+                        copyGeneratedFilesToClipboard: getCheck('copyGeneratedFilesToClipboard'),
+                        generateTreeView: getCheck('generateTreeView'),
+                        logConsole: getCheck('generateLogConsole'), logFile: getCheck('generateLogFile'),
+                        inc_paths: getVal('incPaths'), exc_paths: getVal('excPaths'),
+                        inc_ext: getVal('incExts'), exc_ext: getVal('excExts'),
+                        useGitignore: getCheck('useGitignore'),
+                        minify: getCheck('minify'),
+                        lineNumbers: getCheck('lineNumbers'),
+                        asciiTree: getCheck('asciiTree'),
+                        headerText: getVal('headerText'),
+                        instructionFile: getVal('instructionFile'),
+                        stdoutMode: getCheck('stdoutMode'),
+                        overrideExistingExport: getCheck('overrideExistingExport'),
+                        includeTimestampInFilename: getCheck('includeTimestampInFilename'),
+                        anonymizeRules: AnonymizationManager.getRules(),
+                        splitFileMaxLines: getVal('splitFileMaxLines'),
+                        splitFileMaxKb: getVal('splitFileMaxKb'),
+                        splitFilePattern: getVal('splitFilePattern')
+                    };
+
+                    let customDisplayName = null;
+                    if (state.currentSelectedId && state.currentSelectedId !== 'default') {
+                        const selectedEntry = state.historyList.find(h => h.id === state.currentSelectedId);
+                        if (selectedEntry) customDisplayName = `${selectedEntry.display} - copy`;
+                    }
+
+                    bridge.postMessage('addNewConfigProfile', { duplicateConfig: screenConfig, customName: customDisplayName });
+                });
+
+                document.getElementById('btn-add-history')?.addEventListener('click', () => bridge.postMessage('addNewConfigProfile'));
+                document.getElementById('btn-open-history-file')?.addEventListener('click', () => bridge.postMessage('openHistoryInVSCode'));
+                document.getElementById('btn-reveal-history-folder')?.addEventListener('click', () => bridge.postMessage('revealHistoryInOS'));
+                document.getElementById('btn-clear-history')?.addEventListener('click', () => bridge.postMessage('clearHistory', { selectedId: state.currentSelectedId }));
+
+                document.getElementById('btn-clear-paths')?.addEventListener('click', () => {
+                    SourcePathsManager.clearPaths();
+                    setTimeout(window.forceGlobalSummariesUpdate, 20);
+                });
+                document.getElementById('btn-add-open-files')?.addEventListener('click', SourcePathsManager.addOpenFiles);
+                document.getElementById('btn-add-git-diff')?.addEventListener('click', SourcePathsManager.addGitDiffFiles);
+                document.getElementById('btn-add-error-files')?.addEventListener('click', () => ErrorFilesModalComponent.render());
+
+                const pathListTextArea = document.getElementById('pathList');
+                if (pathListTextArea) {
+                    const targetTextarea = pathListTextArea.shadowRoot?.querySelector('textarea') || pathListTextArea;
+                    targetTextarea.addEventListener('blur', SourcePathsManager.saveActiveTextareaCursorIndex);
+                    targetTextarea.addEventListener('keyup', SourcePathsManager.saveActiveTextareaCursorIndex);
+                    targetTextarea.addEventListener('click', SourcePathsManager.saveActiveTextareaCursorIndex);
+                }
+
+                document.getElementById('btn-open-cursor-line')?.addEventListener('click', SourcePathsManager.openPathAtCursor);
+                document.getElementById('btn-run')?.addEventListener('click', () => ExportManager.runExport());
+
+                document.getElementById('btn-copy-cmd')?.addEventListener('click', () => tabs.terminalTab?.copyCommand());
+                document.getElementById('btn-download-cmd-zip')?.addEventListener('click', () => {
+                    const rawCommand = document.getElementById('terminal-cmd')?.innerText || '';
+                    bridge.postMessage('exportStandaloneBundle', { mode: 'zip', rawCommand });
+                });
+                document.getElementById('btn-export-cmd-folder')?.addEventListener('click', () => {
+                    const rawCommand = document.getElementById('terminal-cmd')?.innerText || '';
+                    bridge.postMessage('exportStandaloneBundle', { mode: 'folder', rawCommand });
+                });
+                document.getElementById('btn-copy-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term && term.innerText) { navigator.clipboard.writeText(term.innerText).then(() => { bridge.postMessage('showNotification', { type: 'info', text: 'Terminal content successfully copied to clipboard.' }); }); } });
+                document.getElementById('btn-clear-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term) term.innerText = ''; });
+                document.getElementById('btn-copy-latest-files')?.addEventListener('click', DestinationManager.copyLatestExportedFiles);
+                document.getElementById('btn-open-finder-dest')?.addEventListener('click', DestinationManager.openFinder);
+                document.getElementById('btn-clear-dest')?.addEventListener('click', DestinationManager.clearDestDirectory);
+
+                document.getElementById('btn-filter-files')?.addEventListener('click', () => {
+                    if (!state.lastGeneratedFilesPayload) return;
+                    bridge.postMessage('applyFileFilter', {
+                        data: {
+                            fileNameRegex: document.getElementById('filterFileName').value,
+                            fileContentRegex: document.getElementById('filterFileContent').value,
+                            destDir: document.getElementById('destDir').value,
+                            files: state.lastGeneratedFilesPayload.exports || []
+                        }
+                    });
+                });
+
+                document.getElementById('btn-reset-filter')?.addEventListener('click', () => {
+                    if (document.getElementById('filterFileName')) document.getElementById('filterFileName').value = '';
+                    if (document.getElementById('filterFileContent')) document.getElementById('filterFileContent').value = '';
+                    if (state.lastGeneratedFilesPayload && tabs.filesTab) {
+                        tabs.filesTab.render(
+                            state.lastGeneratedFilesPayload,
+                            document.getElementById('destDir').value,
+                            (p) => bridge.postMessage('openFile', {path:p}),
+                            (p) => bridge.postMessage('openFinder', {path:p}),
+                            document.getElementById('splitChunkByFileExtension').checked,
+                            state.totalExportedSourceFiles,
+                            document.getElementById('baseFilenameIcon')?.value || ''
+                        );
+                    }
+                    if (state.lastReportPayload && tabs.treeViewTab) {
+                        tabs.treeViewTab.render(state.lastReportPayload, (p) => bridge.postMessage('openFile',{path:p}), (p) => bridge.postMessage('openFinder',{path:p}));
+                    }
+                });
+
+                document.getElementById('useGitignore')?.addEventListener('change', () => {
+                    this.syncGitignoreBoxVisibility();
+                    UIController.checkSyncStatus();
+                    window.forceGlobalSummariesUpdate();
+                });
+
+                const observedFields = [
+                    'pathList', 'destDir', 'baseFilename', 'baseFilenameIcon', 'enableToggledConfigInWorkspace',
+                    'maxFile', 'maxChunk', 'incPaths', 'excPaths', 'incExts', 'excExts', 'format',
+                    'splitChunkByFileExtension', 'copyGeneratedFilesToClipboard',
+                    'generateTreeView', 'generateLogConsole', 'generateLogFile',
+                    'useGitignore', 'minify', 'lineNumbers', 'asciiTree',
+                    'headerText', 'instructionFile', 'stdoutMode',
+                    'overrideExistingExport', 'includeTimestampInFilename',
+                    'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'
+                ];
+                observedFields.forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) {
+                        el.addEventListener('blur', () => {
+                            ValidatorService.executeFieldValidation(id);
+                            UIController.checkSyncStatus();
+                            window.forceGlobalSummariesUpdate();
+                        });
+                        el.addEventListener('input', () => {
+                            ValidatorService.executeFieldValidation(id);
+                            UIController.checkSyncStatus();
+                            window.forceGlobalSummariesUpdate();
+                        });
+                        el.addEventListener('change', () => {
+                            UIController.checkSyncStatus();
+                            window.forceGlobalSummariesUpdate();
+                        });
+                    }
+                });
+
+                document.getElementById('pathList')?.addEventListener('input', (e) => {
+                    const currentLines = e.target.value.split(/[\n,;]/).map(p => p.trim()).filter(p => p);
+                    bridge.postMessage('syncPaths', { paths: currentLines });
+                    if (document.getElementById('useGitignore')?.checked) {
+                        bridge.postMessage('loadGitignorePatterns', { paths: currentLines });
+                    }
+                });
+
+                this.setupTextAreaSync();
+                this.setupFilterSimulator();
+                bridge.postMessage('webviewReady');
+            },
+
+            handleMessage(message, tabs) {
+                switch (message.command) {
+                    case 'excludeExplorerPathSelection': HandlerManager.handleExcludeExplorerPathSelection(message, tabs); break;
+                    case 'checkPathsResult': HandlerManager.handleCheckPathsResult(message, tabs); break;
+                    case 'overrideStatusResult': UIController.applyOverrideStatus(message); break;
+                    case 'iconPreviewResolved': this.handleIconPreviewResolved(message); break;
+                    case 'workspaceTogglesResult': this.renderWorkspaceToggles(message.toggles); break;
+                    case 'pluginSettingsResult': tabs.configTab?.renderSettings(message); break;
+                    case 'gitignorePatternsResult': HandlerManager.handleGitignorePatternsResult(message); break;
+                    case 'exportReportsListResult': tabs.importTab?.renderReportsList(message); break;
+                    case 'exportReportDetailResult': tabs.importTab?.renderReportDetail(message); break;
+                    case 'importTreeChildrenResult': tabs.importTab?.appendTreeChildren(message); break;
+                    case 'updateImportCommand': tabs.importTab?.updateImportCommand(message.text); break;
+                    case 'importTerminalLog': tabs.importTab?.showAndAppendImportLog(message.text, false); break;
+                    case 'updatePaths': HandlerManager.handleUpdatePaths(message, tabs); break;
+                    case 'initSettings':
+                        HandlerManager.handleInitSettings(message, tabs, isModifierPressed);
+                        this.updateBaseFilenameIconPreview(document.getElementById('baseFilenameIcon')?.value || '');
+                        bridge.postMessage('listWorkspaceToggles');
+                        bridge.postMessage('loadPluginSettings');
+                        setTimeout(() => { if (typeof window.forceGlobalSummariesUpdate === 'function') window.forceGlobalSummariesUpdate(); }, 120);
+                        break;
+                    case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;
+                    case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
+                    case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
+                    case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
+                    case 'updateExportReport':
+                        HandlerManager.handleUpdateExportReport(message, tabs);
+                        bridge.postMessage('listWorkspaceToggles');
+                        break;
+                    case 'filteredFilesResult': HandlerManager.handleFilteredFilesResult(message, tabs); break;
+                    case 'showRichNotification': HandlerManager.handleShowRichNotification(message); break;
+                    case 'analyzeErrorStackResult': if (typeof window.handleErrorAnalysisResponse === 'function') window.handleErrorAnalysisResponse(message.paths); break;
+                    case 'simulateFiltersResult':
+                        import('../services/filters-simulator.js').then(module => {
+                            module.FiltersSimulator.updateEmojiResult(message.code);
+                        });
+                        break;
+                }
+            }
+        };
 commit:
-  message: "style(ui): 🎨 Prevent global horizontal scrolling and swap Output & Logging with Anonymization block"
+  message: "feat(ui): ✨ Add button before Base Filename to force value to current workspace folder name"

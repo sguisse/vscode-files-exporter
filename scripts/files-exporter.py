@@ -28,6 +28,7 @@ INCLUDE_TIMESTAMP_IN_FILENAME = True
 LOG_FILE_HANDLE = None
 GENERATED_FILES = {"exports": [], "logs": [], "reports": [], "manifests": []}
 PROCESSED_MANIFEST = []
+EXCLUDED_MANIFEST = []
 GITIGNORE_RAW_PATTERNS = []
 
 # Anonymization & File-Splitting global state
@@ -66,7 +67,6 @@ HARDCODED_DEFAULTS = {
     'split_file_max_lines': 0,
     'split_file_max_kb': 0.0,
     'split_file_pattern': '',
-    # ─── AI-Readiness Feature Defaults (Disabled by Default) ───
     'header_text': '',
     'instruction_file': '',
     'minify': False,
@@ -74,7 +74,6 @@ HARDCODED_DEFAULTS = {
     'use_gitignore': False,
     'ascii_tree': False,
     'stdout': False,
-    # ──────────────────────────────────────────────────────────
     'inc_paths': '.*',
     'exc_paths': "\n".join([
         ".*/node_modules/.*", ".*/target/.*", ".*/out/.*", ".*/\\.git/.*",
@@ -137,60 +136,14 @@ _JSON_EXTRA_SPACES_RE = re.compile(
     r'|' + _EXTRA_SPACES_CLASS
 )
 
-_C_STYLE_RULE = {
-    "mode": "c_style",
-    "patterns": ("//", "/*...*/"),
-    "support_backticks": False,
-    "strip_extra_spaces": False,
-}
-
-_C_STYLE_BACKTICK_RULE = {
-    "mode": "c_style",
-    "patterns": ("//", "/*...*/"),
-    "support_backticks": True,
-    "strip_extra_spaces": False,
-}
-
-_PYTHON_RULE = {
-    "mode": "hash",
-    "patterns": ("#",),
-    "preserve_strings": PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS,
-    "preserve_docstrings": PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS,
-    "strip_extra_spaces": False,
-}
-
-_HASH_RULE = {
-    "mode": "hash",
-    "patterns": ("#",),
-    "preserve_strings": True,
-    "preserve_docstrings": False,
-    "strip_extra_spaces": False,
-}
-
-_XML_RULE = {
-    "mode": "xml",
-    "patterns": ("<!--...-->",),
-    "strip_extra_spaces": STRIP_EXTRA_SPACES_XML,
-}
-
-_JSON_RULE = {
-    "mode": "json",
-    "patterns": (),
-    "strip_extra_spaces": STRIP_EXTRA_SPACES_JSON,
-}
-
-_JSONC_RULE = {
-    "mode": "c_style",
-    "patterns": ("//", "/*...*/"),
-    "support_backticks": False,
-    "strip_extra_spaces": STRIP_EXTRA_SPACES_JSON,
-}
-
-_SQL_RULE = {
-    "mode": "sql",
-    "patterns": ("--", "/*...*/"),
-    "strip_extra_spaces": False,
-}
+_C_STYLE_RULE = {"mode": "c_style", "patterns": ("//", "/*...*/"), "support_backticks": False, "strip_extra_spaces": False}
+_C_STYLE_BACKTICK_RULE = {"mode": "c_style", "patterns": ("//", "/*...*/"), "support_backticks": True, "strip_extra_spaces": False}
+_PYTHON_RULE = {"mode": "hash", "patterns": ("#",), "preserve_strings": PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS, "preserve_docstrings": PYTHON_PRESERVE_STRINGS_AND_DOCSTRINGS, "strip_extra_spaces": False}
+_HASH_RULE = {"mode": "hash", "patterns": ("#",), "preserve_strings": True, "preserve_docstrings": False, "strip_extra_spaces": False}
+_XML_RULE = {"mode": "xml", "patterns": ("<!--...-->",), "strip_extra_spaces": STRIP_EXTRA_SPACES_XML}
+_JSON_RULE = {"mode": "json", "patterns": (), "strip_extra_spaces": STRIP_EXTRA_SPACES_JSON}
+_JSONC_RULE = {"mode": "c_style", "patterns": ("//", "/*...*/"), "support_backticks": False, "strip_extra_spaces": STRIP_EXTRA_SPACES_JSON}
+_SQL_RULE = {"mode": "sql", "patterns": ("--", "/*...*/"), "strip_extra_spaces": False}
 
 STRIP_PATTERNS_BY_EXTENSION = {
     "java": _C_STYLE_RULE, "kt": _C_STYLE_RULE, "kts": _C_STYLE_RULE, "scala": _C_STYLE_RULE, "groovy": _C_STYLE_RULE,
@@ -256,7 +209,6 @@ def compile_regexes(name, patterns):
 
 
 def compile_anonymize_rules(raw_rules_json):
-    """Parses and compiles anonymization rules from JSON string."""
     if not raw_rules_json or not raw_rules_json.strip():
         return []
     try:
@@ -291,7 +243,6 @@ def compile_anonymize_rules(raw_rules_json):
 
 
 def apply_anonymization(content, ext=""):
-    """Applies matching anonymization regex rules and records reversible token mappings."""
     global ANONYMIZE_RULES, ANONYMIZE_MAP, ANONYMIZE_REVERSE_CACHE, ANONYMIZE_COUNTER
     if not ANONYMIZE_RULES:
         return content, False
@@ -323,7 +274,6 @@ def apply_anonymization(content, ext=""):
 
 
 def split_file_content(content):
-    """Transparently splits a file's content into ordered parts when it exceeds chunk size or explicit rules."""
     parts = [content]
     reasons = []
 
@@ -398,7 +348,6 @@ def format_size(num_bytes):
 
 
 def estimate_tokens(content):
-    """Zero-dependency heuristic estimating LLM token count (~4 chars/token)."""
     return len(content) // 4
 
 
@@ -421,7 +370,6 @@ def is_file_allowed(rel_filepath, filename, filters):
 
 
 def _gitignore_line_to_regex(raw_line):
-    """Translates a single .gitignore glob rule into a compiled path regex matching './rel/path'."""
     line = raw_line.strip()
     if not line or line.startswith('#') or line.startswith('!'):
         return None
@@ -482,7 +430,6 @@ def _gitignore_line_to_regex(raw_line):
 
 
 def get_gitignore_filters(source_dirs):
-    """Walks upward from each target source root to the git/workspace root to parse .gitignore files."""
     global GITIGNORE_RAW_PATTERNS
     patterns = []
     raw_lines = []
@@ -520,7 +467,6 @@ def get_gitignore_filters(source_dirs):
 
 
 def generate_ascii_tree(paths, common_prefix):
-    """Builds a visual ASCII tree representation from processed file paths."""
     tree_dict = {}
     for p in paths:
         rel = os.path.relpath(p, common_prefix)
@@ -778,6 +724,7 @@ class FileScanner:
                     self.c_rej[ext] += 1
                     self.g_rej[ext] += 1
                     self._update_bounds(ext, sz)
+                    EXCLUDED_MANIFEST.append({"path": os.path.abspath(fp), "type": "file", "reason": "size"})
                     return
             except OSError:
                 return
@@ -785,6 +732,7 @@ class FileScanner:
         if not is_file_allowed(rel_fp, file_name, self.filters):
             self.c_exc[ext] += 1
             self.g_exc[ext] += 1
+            EXCLUDED_MANIFEST.append({"path": os.path.abspath(fp), "type": "file", "reason": "filter"})
             return
 
         ext_key = ext if GROUP_BY_EXT else "default"
@@ -847,7 +795,17 @@ class FileScanner:
                     if rel_root == "./.":
                         rel_root = "."
                     if self.filters['exc_paths']:
-                        dirs[:] = [d for d in dirs if not matches_any(f"{rel_root}/{d}", self.filters['exc_paths'])]
+                        kept_dirs = []
+                        for d in dirs:
+                            if matches_any(f"{rel_root}/{d}", self.filters['exc_paths']):
+                                EXCLUDED_MANIFEST.append({
+                                    "path": os.path.abspath(os.path.join(root, d)),
+                                    "type": "directory",
+                                    "reason": "filter",
+                                })
+                            else:
+                                kept_dirs.append(d)
+                        dirs[:] = kept_dirs
                     for file in files:
                         fp = os.path.join(root, file)
                         rel_fp = f"{rel_root}/{file}"
@@ -872,6 +830,52 @@ class FileScanner:
 
 
 # ─── Reporting & Manifest Generation ──────────────────────────────────────────
+
+def _build_tree_structure(entries):
+    """Builds a hierarchical directory/file tree dict from a list of {path, type} dicts."""
+    all_paths = [e["path"] for e in entries]
+    common = os.path.commonpath(all_paths)
+    if os.path.isfile(common):
+        common = os.path.dirname(common)
+
+    root_node = {
+        "name": os.path.basename(common) or common,
+        "type": "directory",
+        "absolute_path": common,
+        "children": {}
+    }
+
+    for entry in entries:
+        p = entry["path"]
+        entry_type = entry.get("type", "file")
+        rel = os.path.relpath(p, common)
+        if rel == ".":
+            continue
+        parts = rel.split(os.sep)
+        current = root_node
+
+        for i, part in enumerate(parts):
+            is_last = (i == len(parts) - 1)
+            if is_last and entry_type == "file":
+                fname, ext_dot = os.path.splitext(part)
+                current["children"][part] = {
+                    "name": fname,
+                    "extension": ext_dot.lstrip('.'),
+                    "type": "file",
+                    "absolute_path": p,
+                }
+            else:
+                if part not in current["children"]:
+                    current["children"][part] = {
+                        "name": part,
+                        "type": "directory",
+                        "absolute_path": os.path.join(current["absolute_path"], part),
+                        "children": {},
+                    }
+                current = current["children"][part]
+
+    return root_node
+
 
 def create_anonymization_map_file():
     global DEST_DIR, TIMESTAMP, ANONYMIZE_MAP, STDOUT_MODE
@@ -900,52 +904,41 @@ def create_anonymization_map_file():
 
 
 def create_tree_manifest():
+    """Generates exported-tree.json describing all exported files."""
     global DEST_DIR, TIMESTAMP, PROCESSED_MANIFEST, STDOUT_MODE
     if STDOUT_MODE or not PROCESSED_MANIFEST:
         return None
     try:
-        common = os.path.commonpath(PROCESSED_MANIFEST)
-        if os.path.isfile(common):
-            common = os.path.dirname(common)
-
-        root_node = {
-            "name": os.path.basename(common) or common,
-            "type": "directory",
-            "absolute_path": common,
-            "children": {}
-        }
-
-        for path in PROCESSED_MANIFEST:
-            rel = os.path.relpath(path, common)
-            if rel == ".":
-                continue
-            parts = rel.split(os.sep)
-            current = root_node
-
-            for i, part in enumerate(parts):
-                if i == len(parts) - 1:
-                    fname, ext_dot = os.path.splitext(part)
-                    current["children"][part] = {
-                        "name": fname, "extension": ext_dot.lstrip('.'),
-                        "type": "file", "absolute_path": path
-                    }
-                else:
-                    if part not in current["children"]:
-                        current["children"][part] = {
-                            "name": part, "type": "directory",
-                            "absolute_path": os.path.join(current["absolute_path"], part), "children": {}
-                        }
-                    current = current["children"][part]
-
-        tree_path = os.path.join(DEST_DIR, f"{_file_prefix()}-tree.json")
+        entries = [{"path": p, "type": "file"} for p in PROCESSED_MANIFEST]
+        root_node = _build_tree_structure(entries)
+        tree_path = os.path.join(DEST_DIR, f"{_file_prefix()}-exported-tree.json")
         with open(tree_path, "w", encoding="utf-8") as f:
             json.dump({"timestamp": TIMESTAMP, "root": root_node}, f, indent=4)
 
         GENERATED_FILES["manifests"].append(tree_path)
-        log(f"Tree manifest generated: {tree_path}", emoji="🌲")
+        log(f"Exported tree manifest generated: {tree_path}", emoji="🌲")
         return tree_path
     except Exception as e:
-        log(f"Tree manifest safely bypassed: {str(e)}", emoji="⚠️")
+        log(f"Exported tree manifest safely bypassed: {str(e)}", emoji="⚠️")
+        return None
+
+
+def create_excluded_tree_manifest():
+    """Generates excluded-tree.json describing all excluded files and pruned folders."""
+    global DEST_DIR, TIMESTAMP, EXCLUDED_MANIFEST, STDOUT_MODE
+    if STDOUT_MODE or not EXCLUDED_MANIFEST:
+        return None
+    try:
+        root_node = _build_tree_structure(EXCLUDED_MANIFEST)
+        tree_path = os.path.join(DEST_DIR, f"{_file_prefix()}-excluded-tree.json")
+        with open(tree_path, "w", encoding="utf-8") as f:
+            json.dump({"timestamp": TIMESTAMP, "root": root_node}, f, indent=4)
+
+        GENERATED_FILES["manifests"].append(tree_path)
+        log(f"Excluded tree manifest generated: {tree_path}", emoji="🚫")
+        return tree_path
+    except Exception as e:
+        log(f"Excluded tree manifest safely bypassed: {str(e)}", emoji="⚠️")
         return None
 
 
@@ -1211,6 +1204,7 @@ def execute_standard_export(filters):
     print_terminal_report(folders_cnt, ext_cnts, rej_cnts, g_bnd, exc_cnts, tokens_counts, chunks)
 
     tree_path = create_tree_manifest() if GENERATE_TREE_VIEW else None
+    excluded_tree_path = create_excluded_tree_manifest() if GENERATE_TREE_VIEW else None
     ai_context_path = create_ai_context_manifest()
     anon_map_path = create_anonymization_map_file()
 
@@ -1287,6 +1281,13 @@ def execute_standard_export(filters):
         except Exception:
             pass
 
+    if excluded_tree_path:
+        try:
+            with open(excluded_tree_path, "r", encoding="utf-8") as f:
+                results_data["excluded_tree_manifest"] = json.load(f)
+        except Exception:
+            pass
+
     if ai_context_path:
         results_data["ai_context_manifest_path"] = ai_context_path
 
@@ -1305,6 +1306,7 @@ def main():
     global MAX_OUTPUT_SIZE_BYTES, GROUP_BY_EXT, GENERATE_LOG_CONSOLE, GENERATE_LOG_FILE
     global GENERATE_TREE_VIEW, TIMESTAMP, LOG_FILE_HANDLE, BASE_FILENAME
     global INCLUDE_TIMESTAMP_IN_FILENAME, GITIGNORE_RAW_PATTERNS
+    global PROCESSED_MANIFEST, EXCLUDED_MANIFEST
     global ANONYMIZE_RULES, ANONYMIZE_MAP, ANONYMIZE_REVERSE_CACHE, ANONYMIZE_COUNTER, ANONYMIZED_FILES_COUNT
     global SPLIT_FILE_MAX_LINES, SPLIT_FILE_MAX_BYTES, SPLIT_FILE_PATTERN, SPLIT_FILES_REPORT
     global HEADER_TEXT, INSTRUCTION_TEXT, MINIFY_CONTENT, INJECT_LINE_NUMBERS
@@ -1319,6 +1321,8 @@ def main():
     STDOUT_MODE = args.stdout or args.dest == "-"
     INCLUDE_TIMESTAMP_IN_FILENAME = not args.no_timestamp
     GITIGNORE_RAW_PATTERNS = []
+    PROCESSED_MANIFEST = []
+    EXCLUDED_MANIFEST = []
 
     ANONYMIZE_RULES = compile_anonymize_rules(args.anonymize_rules)
     ANONYMIZE_MAP = {}

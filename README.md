@@ -1,45 +1,90 @@
 # 📁 Files Exporter - VS Code Extension
 
 ## ✨ What is Files Exporter?
-Welcome! **Files Exporter** is an extension built for developers who want to share their project contexts with Artificial Intelligence models (like Google Gemini, Claude, or ChatGPT) or perform deep code reviews.
+**Files Exporter** is a VS Code extension built for developers who want to share structured project contexts with AI models (such as Google Gemini, Claude, or ChatGPT), archive reusable workspace configurations, or perform deep code reviews.
 
-When you ask an AI to help you adapt your architecture or write new features, the AI needs to understand how your existing files connect. Copying and pasting dozens of files manually takes hours and leads to mistakes. This extension automates the entire process: it crawls your directories, ignores useless junk files (like images, logs, or dependencies), and compresses your complete codebase into a single well-structured text file that you can drag and drop into an AI chat!
+Instead of manually copying and pasting files, Files Exporter crawls your directories, applies regex and `.gitignore` filters, optionally minifies and anonymizes content, and packages your codebase into clean, chunked, AI-ready outputs.
+
+## Overview
+![main-page](readme.png)
+
+---
 
 ## 🚀 Core Capabilities
-* 📋 **Multi-Format Serialization**: Export code seamlessly into YAML, JSON, XML, TOML, or flat TXT layouts.
-* 📦 **Smart Data Chunking**: Automatically slice giant code outputs into small sequentially numbered files (e.g., exactly 50KB slices) to respect AI token quotas.
-* 🌿 **Upstream Git Diff Ingestion**: Export *only* the files that have changed between your local workstation branch and the remote origin repository.
-* 🌲 **Interactive Manifest Tree View**: Select specific sub-directories or code elements via checkbox lists. Uses a reliable 3-state engine (checked, unchecked, indeterminate).
-* 🔒 **Configuration Profiles Lock**: Lock stable search parameters to protect them from accidental changes during runs.
+
+### 📤 Export & 📥 Import Top-Level Tabs
+* **Export Tab:** Full configuration workspace for source paths, regex & `.gitignore` filters, destination management, formatting, anonymization, and live execution.
+* **Import Tab:** Scans your export directory (with a 1-click toggle between the local workspace export folder and `USER_HOME/.exported-files/save`), lists `*-report.json` files ordered most recent first with custom icons, and lets you inspect reports smartly:
+  * Summary KPIs (Exported Files, Chunks, Estimated Tokens, Size Rejected, Excluded).
+  * Read-only, vertically resizable Sources viewer.
+  * Collapsible **Exported Tree View** (lazy-loaded by folder or grouped by extension), **Generated Export Files**, and **Metrics by Extension**.
+  * **1-Click Extraction:** Extract archived files back into the current workspace (preserving relative folder hierarchy) or into any custom folder via OS dialog, transparently reassembling split file parts.
+
+### 🔄 Workspace Toggled Configs
+* Enable **Enable toggled config in workspace** in the Destination Directory block to register an exported configuration as a quick toggle button next to the top-level **Export / Import** tabs.
+* Displays the configured custom icon (emoji, `https://` image URL, or local `file://` path, max `32×32`) and shows the live **workspace correspondence percentage** in its tooltip.
+* Adapts archived paths relative to the current workspace using `workspace_folder_name` stored in `report.json`:
+  * **Active (`>= 80%` match):** Clicking removes the config's files and cleans up empty folders from the current workspace.
+  * **Inactive (`< 80%` match):** Clicking unarchives and restores the full folder/file structure into the current workspace.
+
+### 💾 Indexed Export Folders (`00X_<MD5>`), Override & Custom Icons
+* **Indexed Subfolders:** Each export is stored in an indexed `00X_<MD5>` subfolder inside the destination directory based on the MD5 hash of the configuration.
+* **Override Existing:** Check **Override existing** to overwrite the matching MD5 subfolder instead of creating a new index. When a matching folder already exists, the **RUN EXPORT** button switches to an orange-yellow gradient with an override icon and warning tooltip.
+* **Timestamp in Filename:** Optionally omit the timestamp from generated filenames (`--no-timestamp`) while always keeping it recorded inside `report.json`.
+* **Home / Workspace Shortcut:** Quickly toggle the destination path between the workspace export folder and `USER_HOME/.exported-files/save`.
+* **Custom Report Icon:** Assign an emoji, `https://` URL, or local `file://` image path with live inline preview (and `❌` indicator if an image URL fails to load).
+
+### 🧹 High-Performance Minification & AI-Readiness Transforms
+* **Multi-Format Serialization:** Export into `YAML`, `JSON`, `XML`, `TOML`, `TXT`, or `Markdown (MD)`.
+* **Fast Comment & Whitespace Minification (`--minify`):** Uses pre-compiled C-engine regexes to strip comments and blank lines across Java, JS/TS (preserving regex and template literals), Python (preserving strings and triple-quoted docstrings), YAML, TOML, XML (preserving `CDATA` and compacting extra spaces), JSON/JSONC (compacting extra spaces), and SQL.
+* **`.gitignore` Awareness (`--use-gitignore`):** Walks upward to the git/workspace root, displays active rules in the Filters panel, and records them under `filters.gitignore` in `report.json`.
+* **AI Context Manifests:** Optionally generate a dedicated `-ai-context.md` containing a custom **Header Text** (`--header-text`), **Instruction File** (`--instruction-file`), and **ASCII Directory Tree** (`--ascii-tree`), plus **Line Numbers** (`--line-numbers`) and **Stdout Mode** (`--stdout`).
+
+### 🔒 Reversible Regex Anonymization
+* Configure regex replacement rules in the **Anonymization** table (Add / Edit / Remove) with a target token prefix and optional comma-separated file extensions (or all extensions if left blank).
+* Marks each exported file with an `anonymized` flag (`true`/`false`) to optimize reverse processing and saves the reversible token mapping in a dedicated `*-anonymization-map.json` file.
+
+### 📦 Smart Chunking & Transparent Large File Splitting
+* Automatically slices exports into numbered chunks (`--max-chunk`) and optionally groups chunks by extension (`--group-ext`).
+* Transparently splits oversized individual files into ordered parts (`part_index` / `total_parts`), lists split files and part counts in `report.json`, and seamlessly reassembles them into single original files on import/extraction.
+
+### 🎒 Portable Standalone Export Bundles
+* From the **Terminal** tab (*Bash command run by the tool*), export a self-contained `files-exporter.py` + `run-export.sh` (using dynamic `${SCRIPT_DIR}` paths) either as a **`.zip` archive** or as **extracted files** to any chosen folder to reproduce exports anywhere outside VS Code.
+
+### ✨ Analysis & Productivity Tools
+* **Unified Split-Pane Analysis:** Export Report table, Cost Estimation table, Pie Chart distribution, and Interactive 3-State Tree View (Folders or Grouped by Extension).
+* **Smart Filter Simulator:** Validates regex rules in real time directly against the Python backend engine.
+* **Intelligent Conflict Resolution:** Detects contradictions between `Include` and `Exclude` extension rules and offers safe resolution.
+* **Upstream Git Diff & Error Stack Ingestion:** Add modified files since the last commit or extract file paths from Java, Python, or Browser stack traces.
+* **Headless Background Exporting:** Trigger silent exports directly from the VS Code Explorer context menu with automatic OS clipboard staging.
+
+---
+
+## 🖱️ Quick Actions (Context Menu)
+Right-click any folder or file in the VS Code Explorer to access quick tools:
+* **🎛️ Open UI / Add from Explorer:** Launch the tool or append paths to your active selection.
+* **🚫 Exclude paths:** Automatically generate and inject regex exclusions *(dynamically hidden when the Files Exporter UI is closed)*.
+* **📥 Export selected paths:** Runs a silent headless export and copies the generated files directly to your clipboard.
+* **📋 Copy selected files:** Recursively discovers and copies all underlying absolute file paths to the OS clipboard (with a safety guardrail at 50+ files or 5MB+).
+
+---
 
 ## 🛠️ Installation Requirements
-To achieve memory safety and avoid freezing your editor interface, Files Exporter offloads the processing workload to Python.
-1. Ensure your **Visual Studio Code** editor is version `^1.80.0` or newer.
-2. Ensure **Python 3.8+** is installed on your operating system and available in your environment path.
+To keep the VS Code UI responsive, Files Exporter offloads scanning, minification, and serialization to Python:
+1. **Visual Studio Code** `^1.80.0` or newer.
+2. **Python 3.8+** available in your system `PATH`.
 3. Install **Files Exporter** from the VS Code Extensions Marketplace.
 
 ## ⚙️ Extension Settings Customization
-Open your editor settings (`settings.json`) and search for `filesExporter` to customize your experience:
-* `filesExporter.defaultFormat`: Change the default format slot (Default: `yaml`).
-* `filesExporter.maxFileSizeKb`: Automatically skip individual files larger than this size limit (Default: `50` KB).
-* `filesExporter.tooltipDelay`: Speed in milliseconds before helpful tooltips pop up on hover.
+Open your editor settings (`settings.json`) and search for `filesExporter`:
+* `filesExporter.defaultFormat`: Default output format (Default: `yaml`).
+* `filesExporter.maxFileSizeKb`: Skip individual files larger than this limit in KB (Default: `50`).
+* `filesExporter.tooltipDelay`: Delay in milliseconds before tooltips appear on hover.
 
 ## 📜 License
 This extension is distributed under the open-source MIT License.
 
-## ✨ Key Features
-* **Unified Split-Pane Analysis:** The Export Report and Source Tree Explorer are seamlessly integrated into a single, horizontally resizable view, allowing you to analyze statistical outputs alongside the physical file structure.
-* **Smart Filter Simulator:** Test your RegEx rules in real-time. The simulator bypasses basic JavaScript evaluation and directly queries the background Python engine to guarantee 100% execution accuracy before you run an export.
-* **Intelligent Conflict Resolution:** Accidental contradictions (e.g., adding an extension to both `Include` and `Exclude` lists) trigger a smart modal allowing you to safely "Move" or resolve the conflict without breaking your configuration.
-* **Headless Background Exporting:** Trigger exports directly from the VS Code Explorer context menu without opening the UI. The engine runs silently in the background and automatically caches the *generated output files* straight into your OS clipboard for instant LLM pasting.
-
-### 🖱️ Quick Actions (Context Menu)
-Right-click any folder or file in the VS Code Explorer to access quick tools:
-* **🎛️ Open UI / Add from Explorer:** Launch the tool or append paths to your active selection.
-* **🚫 Exclude paths:** Automatically generate and inject regex exclusions. *(Note: To keep your IDE clean, this menu item dynamically hides itself when the Files Exporter UI is closed).*
-* **Files Exporter - 04 --> 📥 Export selected paths:** Runs a silent headless export. A rich notification will pop up upon completion, and the generated files are instantly copied to your clipboard.
-* **Files Exporter - 05 --> 📋 Copy selected files:** Performs a deep recursive file discovery walk across chosen folders to stage absolute paths onto your clipboard. Governed by a safety modal guardrail warning triggering at 50+ files or 5MB+ size constraints.
-* **📋 Copy selected files:** Sweeps through your selections recursively to harvest all underlying absolute paths and copy them directly to the OS clipboard cache. Features a safety warning popup if you exceed 50 files or 5MB to ensure optimal performance.
+---
 
 ## 📎 Appendix
 

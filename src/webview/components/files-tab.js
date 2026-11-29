@@ -2,54 +2,50 @@ export class FilesTab {
     buildIconHtml(iconSpec, fallback = '📄') {
         const raw = (iconSpec || '').trim();
         if (!raw) return fallback;
-        if (/^https?:\/\//i.test(raw) || raw.startsWith('data:image/')) {
+        if (/^(https?:\/\/|data:image\/)/i.test(raw)) {
             const safeUrl = raw.replace(/"/g, '&quot;');
-            return `<img src="${safeUrl}" alt="report icon" style="width: 14px; height: 14px; object-fit: contain; vertical-align: middle;" />`;
+            return `<img src="${safeUrl}" alt="report icon" style="max-width: 18px; max-height: 18px; object-fit: contain; vertical-align: middle;" />`;
         }
         const safeText = raw.replace(/</g, '&lt;').replace(/>/g, '&gt;');
         return `<span>${safeText}</span>`;
     }
 
-    // ✨ Appended totalSourceFiles and reportIcon as optional input parameters
     render(files, destDir, onFileClick, onFinderClick, isSplitActive, totalSourceFiles = 0, reportIcon = '') {
         const lists = {
             'exports': document.getElementById('exportedFilesList'),
             'logs': document.getElementById('logsList'),
-            'reports': document.getElementById('reportsList')
+            'reports': document.getElementById('reportsList'),
+            'manifests': document.getElementById('manifestsList')
         };
 
         const cleanDestDir = (destDir || '').replace(/[\\/]$/, '');
         const sep = cleanDestDir.includes('\\') ? '\\' : '/';
 
-        let exportItems = files['exports'] || [];
-
-        // ✨ Dynamically update the section header title metric text
+        const exportItems = files['exports'] || [];
         const titleEl = document.getElementById('exportedFilesTitle');
         if (titleEl) {
             titleEl.textContent = `📂 Exported Files (${exportItems.length} / ${totalSourceFiles})`;
         }
 
-        // Stable thematic VS Code color palette
         const colorPalette = [
-            'var(--vscode-textLink-foreground)',       // Blue
-            'var(--vscode-charts-orange)',             // Orange
-            'var(--vscode-charts-purple)',             // Purple
-            'var(--vscode-charts-green)',              // Green
-            'var(--vscode-charts-blue)'                // Light Blue
+            'var(--vscode-textLink-foreground)',
+            'var(--vscode-charts-orange)',
+            'var(--vscode-charts-purple)',
+            'var(--vscode-charts-green)',
+            'var(--vscode-charts-blue)'
         ];
 
         for (const key in lists) {
             const listEl = lists[key];
             if (!listEl) continue;
 
-            let fileItems = files[key] || [];
+            const fileItems = [...(files[key] || [])];
 
             if (fileItems.length === 0) {
                 listEl.innerHTML = '<div style="padding: 6px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No files generated</div>';
                 continue;
             }
 
-            // Alphabetical sorting by filename
             fileItems.sort((a, b) => {
                 const nameA = a.split(/[\\/]/).pop() || '';
                 const nameB = b.split(/[\\/]/).pop() || '';
@@ -61,7 +57,8 @@ export class FilesTab {
 
             listEl.innerHTML = fileItems.map(item => {
                 const fileName = item.split(/[\\/]/).pop() || '';
-                const fullPath = `${cleanDestDir}${sep}${fileName}`;
+                const isAbsolute = /^([a-zA-Z]:[\\/]|\/)/.test(item);
+                const fullPath = isAbsolute ? item : `${cleanDestDir}${sep}${fileName}`;
                 const escapedPath = fullPath.replace(/\\/g, '\\\\');
 
                 const match = fileName.match(/.+-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_(.+)_\d+\.\w+$/);
@@ -78,7 +75,15 @@ export class FilesTab {
                     ? colorPalette[currentPaletteIndex]
                     : 'var(--vscode-textLink-foreground)';
 
-                const itemIcon = key === 'reports' ? this.buildIconHtml(reportIcon, '📄') : '📄';
+                let itemIcon = '📄';
+                if (key === 'reports') {
+                    itemIcon = this.buildIconHtml(reportIcon, '📄');
+                } else if (key === 'manifests') {
+                    if (fileName.endsWith('-anonymization-map.json')) itemIcon = '🔒';
+                    else if (fileName.endsWith('-ai-context.md')) itemIcon = '🧠';
+                    else if (fileName.endsWith('-excluded-tree.json')) itemIcon = '🚫';
+                    else if (fileName.endsWith('-exported-tree.json') || fileName.endsWith('-tree.json')) itemIcon = '🌲';
+                }
 
                 return `
                     <div style="padding: 2px 6px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--vscode-panel-border);" class="file-item-row">
@@ -93,15 +98,14 @@ export class FilesTab {
                 `;
             }).join('');
 
-            // Event re-wiring
             listEl.querySelectorAll('.file-link-item').forEach(item => {
                 item.addEventListener('click', () => {
                     const pathToOpen = item.getAttribute('data-path');
                     if (pathToOpen) onFileClick(pathToOpen);
                 });
                 const span = item.querySelector('span');
-                item.addEventListener('mouseenter', () => { if(span) span.style.textDecoration = 'underline'; });
-                item.addEventListener('mouseleave', () => { if(span) span.style.textDecoration = 'none'; });
+                item.addEventListener('mouseenter', () => { if (span) span.style.textDecoration = 'underline'; });
+                item.addEventListener('mouseleave', () => { if (span) span.style.textDecoration = 'none'; });
             });
 
             listEl.querySelectorAll('.btn-reveal-finder').forEach(btn => {
@@ -115,11 +119,10 @@ export class FilesTab {
     }
 
     clear() {
-        ['exportedFilesList', 'logsList', 'reportsList'].forEach(id => {
+        ['exportedFilesList', 'logsList', 'reportsList', 'manifestsList'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.innerHTML = '';
         });
-        // Reset the title back to its standard static representation text on clear layouts
         const titleEl = document.getElementById('exportedFilesTitle');
         if (titleEl) titleEl.textContent = '📂 Exported Files';
     }

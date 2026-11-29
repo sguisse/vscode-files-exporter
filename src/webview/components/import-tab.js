@@ -8,14 +8,18 @@ export class ImportTab {
         this.hasLoadedOnce = false;
         this.pageSize = 50;
         this.treeViewMode = 'standard';
+        this.currentImportCommand = '';
+        this.reports = [];
+        this.sortDir = 'desc';
+        this.searchQuery = '';
     }
 
-    buildIconHtml(iconSpec, fallback = '📑') {
+    buildIconHtml(iconSpec, fallback = '<span class="codicon codicon-file-code"></span>') {
         const raw = (iconSpec || '').trim();
         if (!raw) return fallback;
-        if (/^https?:\/\//i.test(raw) || raw.startsWith('data:image/')) {
+        if (/^(https?:\/\/|data:image\/)/i.test(raw)) {
             const safeUrl = raw.replace(/"/g, '&quot;');
-            return `<img src="${safeUrl}" alt="report icon" style="width: 14px; height: 14px; object-fit: contain; vertical-align: middle;" />`;
+            return `<img src="${safeUrl}" alt="report icon" style="max-width: 20px; max-height: 20px; object-fit: contain; vertical-align: middle;" />`;
         }
         return `<span>${this.escapeHtml(raw)}</span>`;
     }
@@ -33,6 +37,8 @@ export class ImportTab {
     init() {
         const refreshBtn = document.getElementById('btn-import-refresh');
         const openDirBtn = document.getElementById('btn-import-open-dir');
+        const sortBtn = document.getElementById('btn-import-sort-reports');
+        const searchInput = document.getElementById('importReportsSearchInput');
         const dirInput = document.getElementById('importDestDir');
 
         refreshBtn?.addEventListener('click', () => {
@@ -44,6 +50,26 @@ export class ImportTab {
             if (target) {
                 bridge.postMessage('openFinder', { path: target });
             }
+        });
+
+        searchInput?.addEventListener('input', (e) => {
+            this.searchQuery = (e.target.value || '').trim().toLowerCase();
+            this.renderSortedReportsItems();
+        });
+
+        sortBtn?.addEventListener('click', () => {
+            this.sortDir = this.sortDir === 'desc' ? 'asc' : 'desc';
+            sortBtn.setAttribute('data-dir', this.sortDir);
+            sortBtn.innerHTML = this.sortDir === 'desc'
+                ? '<span class="codicon codicon-arrow-down"></span>'
+                : '<span class="codicon codicon-arrow-up"></span>';
+            sortBtn.setAttribute(
+                'data-tooltip',
+                this.sortDir === 'desc'
+                    ? 'Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)'
+                    : 'Sort by timestamp: Oldest first (ASC) — click for Newest first (DESC)'
+            );
+            this.renderSortedReportsItems();
         });
 
         dirInput?.addEventListener('input', () => {
@@ -76,6 +102,7 @@ export class ImportTab {
     renderReportsList(payload) {
         this.hasLoadedOnce = true;
         this.currentDir = payload.destDir || '';
+        this.reports = Array.isArray(payload.reports) ? [...payload.reports] : [];
 
         const dirInput = document.getElementById('importDestDir');
         if (dirInput && !dirInput.value.trim() && this.currentDir) {
@@ -83,31 +110,63 @@ export class ImportTab {
         }
         this.syncHomeFieldHighlight(dirInput?.value || this.currentDir);
 
-        const countBadge = document.getElementById('import-reports-count');
-        const reports = Array.isArray(payload.reports) ? payload.reports : [];
-        if (countBadge) {
-            countBadge.textContent = `(${reports.length})`;
-        }
+        this.renderSortedReportsItems();
+    }
 
+    renderSortedReportsItems() {
         const listEl = document.getElementById('import-reports-list');
+        const countBadge = document.getElementById('import-reports-count');
         if (!listEl) return;
 
-        if (reports.length === 0) {
+        if (this.reports.length === 0) {
+            if (countBadge) countBadge.textContent = '(0)';
             listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No <code>*-report.json</code> files found in:<br/><code>${this.escapeHtml(this.currentDir || '(unknown)')}</code></div>`;
             return;
         }
 
-        listEl.innerHTML = reports.map((r) => {
+        const keywords = this.searchQuery ? this.searchQuery.split(/\s+/).filter(Boolean) : [];
+        const filtered = keywords.length === 0
+            ? [...this.reports]
+            : this.reports.filter((r) => {
+                const haystack = `${r.fileName || ''} ${r.modifiedAt || ''}`.toLowerCase();
+                return keywords.every((kw) => haystack.includes(kw));
+            });
+
+        if (countBadge) {
+            countBadge.textContent = keywords.length > 0
+                ? `(${filtered.length}/${this.reports.length})`
+                : `(${this.reports.length})`;
+        }
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No configurations match "<strong>${this.escapeHtml(this.searchQuery)}</strong>".</div>`;
+            return;
+        }
+
+        const dirMult = this.sortDir === 'asc' ? 1 : -1;
+        const sorted = filtered.sort((a, b) => {
+            const timeA = Number(a.mtimeMs || 0);
+            const timeB = Number(b.mtimeMs || 0);
+            if (timeA !== timeB) {
+                return dirMult * (timeA - timeB);
+            }
+            if (a.tsKey && b.tsKey && a.tsKey !== b.tsKey) {
+                return dirMult * a.tsKey.localeCompare(b.tsKey);
+            }
+            return dirMult * a.fileName.localeCompare(b.fileName);
+        });
+
+        listEl.innerHTML = sorted.map((r) => {
             const isSelected = r.filePath === this.selectedReportPath;
             const sizeKb = (r.sizeBytes / 1024).toFixed(1);
-            const iconHtml = this.buildIconHtml(r.reportIcon, '📑');
+            const iconHtml = this.buildIconHtml(r.reportIcon, '<span class="codicon codicon-file-code"></span>');
             return `
                 <div class="import-report-item ${isSelected ? 'selected-row' : ''}"
                      data-path="${this.escapeAttr(r.filePath)}"
                      style="padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
-                    <div style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 5px;">${iconHtml}<span>${this.escapeHtml(r.fileName)}</span></div>
-                    <div style="font-size: 11px; color: var(--vscode-descriptionForeground); display: flex; justify-content: space-between;">
-                        <span>🕒 ${this.escapeHtml(r.modifiedAt)}</span>
+                    <div style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${this.escapeHtml(r.fileName)}</span></div>
+                    <div class="import-report-meta">
+                        <span><span class="codicon codicon-history" style="font-size: 11px; vertical-align: middle;"></span> ${this.escapeHtml(r.modifiedAt)}</span>
                         <span>${sizeKb} KB</span>
                     </div>
                 </div>
@@ -134,6 +193,30 @@ export class ImportTab {
         bridge.postMessage('loadExportReport', { reportPath, pageSize: this.pageSize, viewMode: this.treeViewMode });
     }
 
+    updateImportCommand(cmdText) {
+        this.currentImportCommand = cmdText || '';
+        const cmdEl = document.getElementById('import-terminal-cmd');
+        if (cmdEl) {
+            cmdEl.textContent = this.currentImportCommand;
+        }
+    }
+
+    showAndAppendImportLog(text, reset = false) {
+        const logBlock = document.getElementById('import-block-python-logs');
+        const logContent = document.getElementById('import-content-python-logs');
+        const logIcon = document.getElementById('import-icon-python-logs');
+        const logTerminal = document.getElementById('import-terminal-logs');
+
+        if (logBlock) logBlock.style.display = 'block';
+        if (logContent) logContent.style.display = 'block';
+        if (logIcon) logIcon.className = 'codicon codicon-chevron-down';
+        if (logTerminal) {
+            if (reset) logTerminal.textContent = '';
+            logTerminal.textContent += text;
+            logTerminal.scrollTop = logTerminal.scrollHeight;
+        }
+    }
+
     renderReportDetail(payload) {
         const detailEl = document.getElementById('import-report-detail');
         if (!detailEl) return;
@@ -144,6 +227,7 @@ export class ImportTab {
         }
 
         this.treeViewMode = payload.viewMode === 'extension' ? 'extension' : 'standard';
+        this.currentImportCommand = payload.importCommand || '';
 
         const report = payload.report || {};
         const config = report.configuration || {};
@@ -181,8 +265,8 @@ export class ImportTab {
             const name = fp.split(/[\\/]/).pop() || fp;
             return `
                 <div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; border-bottom: 1px solid var(--vscode-panel-border);">
-                    <span class="import-open-file" data-path="${this.escapeAttr(fp)}" style="color: var(--vscode-textLink-foreground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 11px;">📄 ${this.escapeHtml(name)}</span>
-                    <vscode-button appearance="icon" class="import-reveal-file" data-path="${this.escapeAttr(fp)}" style="height: 20px; width: 20px;" title="Reveal in OS Explorer">📂</vscode-button>
+                    <span class="import-open-file" data-path="${this.escapeAttr(fp)}" style="color: var(--vscode-textLink-foreground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 11px;"><span class="codicon codicon-file" style="vertical-align: middle; margin-right: 4px;"></span>${this.escapeHtml(name)}</span>
+                    <vscode-button appearance="icon" class="import-reveal-file" data-path="${this.escapeAttr(fp)}" style="height: 20px; width: 20px;" title="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
                 </div>
             `;
         }).join('') || '<div style="padding: 6px; font-style: italic; color: var(--vscode-descriptionForeground);">No export chunks listed.</div>';
@@ -205,13 +289,16 @@ export class ImportTab {
             <div style="display: flex; flex-direction: column; gap: 12px; padding: 10px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
                     <div>
-                        <div style="font-size: 14px; font-weight: 600;">📊 ${this.escapeHtml(payload.fileName || 'Export Report')}</div>
+                        <div style="font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
+                            <span class="codicon codicon-graph"></span>
+                            <span>${this.escapeHtml(payload.fileName || 'Export Report')}</span>
+                        </div>
                         <div style="font-size: 11px; color: var(--vscode-descriptionForeground);">Timestamp: ${this.escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
                     </div>
                     <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                        <vscode-button id="btn-import-extract-workspace" appearance="primary" title="Extract exported files relatively into the current workspace">📥 Extract to Workspace</vscode-button>
-                        <vscode-button id="btn-import-extract-folder" appearance="secondary" title="Choose a destination folder to extract exported files">📂 Extract to Folder...</vscode-button>
-                        <vscode-button id="btn-import-open-raw" appearance="secondary">Open JSON</vscode-button>
+                        <vscode-button id="btn-import-extract-workspace" appearance="primary" title="Extract exported files relatively into the current workspace"><span class="codicon codicon-desktop-download" style="margin-right: 4px;"></span>Extract to Workspace</vscode-button>
+                        <vscode-button id="btn-import-extract-folder" appearance="secondary" title="Choose a destination folder to extract exported files"><span class="codicon codicon-folder-opened" style="margin-right: 4px;"></span>Extract to Folder...</vscode-button>
+                        <vscode-button id="btn-import-open-raw" appearance="secondary"><span class="codicon codicon-json" style="margin-right: 4px;"></span>Open JSON</vscode-button>
                         <vscode-button id="btn-import-reveal-raw" appearance="icon" title="Reveal report in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>
                 </div>
@@ -238,7 +325,8 @@ export class ImportTab {
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-right"></span>
-                            <span>🌲 Exported Tree View (Lazy Loaded by Folder)</span>
+                            <span class="codicon codicon-list-tree"></span>
+                            <span>Exported Tree View (Lazy Loaded by Folder)</span>
                         </div>
                     </div>
                     <div class="collapsible-block-content" style="display: none;">
@@ -250,7 +338,8 @@ export class ImportTab {
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-right"></span>
-                            <span>📂 Generated Export Files (${(generated.exports || []).length})</span>
+                            <span class="codicon codicon-files"></span>
+                            <span>Generated Export Files (${(generated.exports || []).length})</span>
                         </div>
                     </div>
                     <div class="collapsible-block-content" style="display: none;">
@@ -262,7 +351,8 @@ export class ImportTab {
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-right"></span>
-                            <span>📈 Metrics by Extension</span>
+                            <span class="codicon codicon-graph-line"></span>
+                            <span>Metrics by Extension</span>
                         </div>
                     </div>
                     <div class="collapsible-block-content" style="display: none;">
@@ -280,6 +370,55 @@ export class ImportTab {
                         </table>
                     </div>
                 </div>
+
+                <div class="collapsible-block import-collapsible" id="import-block-cmd">
+                    <div class="collapsible-block-header">
+                        <div class="collapsible-title-group">
+                            <span class="codicon codicon-chevron-right"></span>
+                            <span class="codicon codicon-terminal"></span>
+                            <span>Bash command run by the tool</span>
+                        </div>
+                    </div>
+                    <div class="collapsible-block-content" style="display: none; padding-top: 5px;">
+                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                            <div class="terminal" id="import-terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                                <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy import command to clipboard">
+                                    <span class="codicon codicon-copy"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download standalone import bundle (.zip) containing files-importer.py and runnable run-import.sh">
+                                    <span class="codicon codicon-cloud-download"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Export standalone files-importer.py and run-import.sh as extracted files to a selected folder">
+                                    <span class="codicon codicon-folder-library"></span>
+                                </vscode-button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="collapsible-block import-collapsible" id="import-block-python-logs" style="display: none;">
+                    <div class="collapsible-block-header">
+                        <div class="collapsible-title-group">
+                            <span class="codicon codicon-chevron-down" id="import-icon-python-logs"></span>
+                            <span class="codicon codicon-output"></span>
+                            <span>Python script Logs</span>
+                        </div>
+                    </div>
+                    <div class="collapsible-block-content" id="import-content-python-logs" style="display: block; padding-top: 5px;">
+                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                            <div class="terminal" id="import-terminal-logs" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 120px; height: 180px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                                <vscode-button id="btn-import-copy-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy Python import logs to clipboard">
+                                    <span class="codicon codicon-copy"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-import-clear-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear Python import logs">
+                                    <span class="codicon codicon-trash"></span>
+                                </vscode-button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         `;
 
@@ -287,6 +426,8 @@ export class ImportTab {
         if (sourcesTextarea) {
             sourcesTextarea.value = sourcesText;
         }
+
+        this.updateImportCommand(this.currentImportCommand);
 
         detailEl.querySelectorAll('.import-collapsible').forEach((block) => {
             const header = block.querySelector('.collapsible-block-header');
@@ -300,13 +441,48 @@ export class ImportTab {
             });
         });
 
+        document.getElementById('btn-import-copy-cmd')?.addEventListener('click', () => {
+            const cmdEl = document.getElementById('import-terminal-cmd');
+            if (cmdEl && cmdEl.innerText) {
+                navigator.clipboard.writeText(cmdEl.innerText).then(() => {
+                    bridge.postMessage('showNotification', { type: 'info', text: 'Import command copied to clipboard.' });
+                });
+            }
+        });
+
+        document.getElementById('btn-import-download-cmd-zip')?.addEventListener('click', () => {
+            const rawCommand = document.getElementById('import-terminal-cmd')?.innerText || '';
+            bridge.postMessage('exportStandaloneImportBundle', { mode: 'zip', rawCommand });
+        });
+
+        document.getElementById('btn-import-export-cmd-folder')?.addEventListener('click', () => {
+            const rawCommand = document.getElementById('import-terminal-cmd')?.innerText || '';
+            bridge.postMessage('exportStandaloneImportBundle', { mode: 'folder', rawCommand });
+        });
+
+        document.getElementById('btn-import-copy-logs')?.addEventListener('click', () => {
+            const logEl = document.getElementById('import-terminal-logs');
+            if (logEl && logEl.innerText) {
+                navigator.clipboard.writeText(logEl.innerText).then(() => {
+                    bridge.postMessage('showNotification', { type: 'info', text: 'Import logs copied to clipboard.' });
+                });
+            }
+        });
+
+        document.getElementById('btn-import-clear-logs')?.addEventListener('click', () => {
+            const logEl = document.getElementById('import-terminal-logs');
+            if (logEl) logEl.textContent = '';
+        });
+
         document.getElementById('btn-import-extract-workspace')?.addEventListener('click', () => {
             if (payload.reportPath) {
+                this.showAndAppendImportLog('⏳ Starting extraction to current workspace...\n', true);
                 bridge.postMessage('extractExportReport', { reportPath: payload.reportPath, mode: 'workspace' });
             }
         });
         document.getElementById('btn-import-extract-folder')?.addEventListener('click', () => {
             if (payload.reportPath) {
+                this.showAndAppendImportLog('⏳ Selecting destination folder and starting extraction...\n', true);
                 bridge.postMessage('extractExportReport', { reportPath: payload.reportPath, mode: 'custom' });
             }
         });

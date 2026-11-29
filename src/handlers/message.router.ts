@@ -41,6 +41,11 @@ export class MessageRouter {
             case 'exportStandaloneBundle': await this.handleExportStandaloneBundle(message); break;
             case 'listWorkspaceToggles': await this.handleListWorkspaceToggles(); break;
             case 'toggleWorkspaceConfig': await this.handleToggleWorkspaceConfig(message); break;
+            case 'loadPluginSettings': await this.handleLoadPluginSettings(false); break;
+            case 'savePluginSettings': await this.handleSavePluginSettings(message); break;
+            case 'openExtensionSettings':
+                await vscode.commands.executeCommand('workbench.action.openSettings', 'filesExporter');
+                break;
             case 'loadGitignorePatterns': await this.handleLoadGitignorePatterns(message); break;
             case 'listExportReports': await this.handleListExportReports(message); break;
             case 'loadExportReport': await this.handleLoadExportReport(message); break;
@@ -124,10 +129,100 @@ export class MessageRouter {
         }
     }
 
-    /**
-     * Resolves local file:// URLs or filesystem paths to Base64 data URIs so they can
-     * be safely rendered inside the VS Code Webview without CSP/localResourceRoots blocks.
-     */
+    private getImporterScriptPath(): string {
+        const exporterPath = this.orchestrator.getPythonScriptPath();
+        return path.join(path.dirname(exporterPath), 'files-importer.py');
+    }
+
+    private buildImportDisplayCommand(reportPath: string, targetDir: string): string {
+        const importerPath = this.getImporterScriptPath();
+        return `python3 '${importerPath}' --mode 'extract' --report '${reportPath}' --target-dir '${targetDir}'`;
+    }
+
+    private async runPythonImporter(
+        mode: 'extract' | 'list-targets' | 'status' | 'remove',
+        reportPath: string,
+        targetDir: string,
+        reverseAnonymize: boolean = false,
+        streamLogsToImportTab: boolean = false
+    ): Promise<any> {
+        const importerPath = this.getImporterScriptPath();
+        if (!fs.existsSync(importerPath)) {
+            throw new Error(`Python importer script not found at: ${importerPath}`);
+        }
+
+        const args = ['--mode', mode, '--report', reportPath, '--target-dir', targetDir];
+        if (reverseAnonymize) {
+            args.push('--reverse-anonymize');
+        }
+
+        const { code, stdout, stderr } = await this.processRunner.executePython(
+            importerPath,
+            args,
+            (out) => {
+                if (streamLogsToImportTab) {
+                    this.panel.webview.postMessage({ command: 'importTerminalLog', text: out });
+                }
+            },
+            (err) => {
+                if (streamLogsToImportTab) {
+                    this.panel.webview.postMessage({ command: 'importTerminalLog', text: `ERROR: ${err}` });
+                }
+            }
+        );
+
+        if (code !== 0) {
+            let errMsg = stderr?.trim() || `files-importer.py exited with code ${code}`;
+            try {
+                const parsedErr = JSON.parse(errMsg);
+                if (parsedErr?.error) errMsg = parsedErr.error;
+            } catch {
+                // keep raw stderr
+            }
+            throw new Error(errMsg);
+        }
+
+        return JSON.parse((stdout || '{}').trim() || '{}');
+    }
+
+    private async handleLoadPluginSettings(saved: boolean) {
+        const cfg = this.configService.getConfiguration();
+        const settings = {
+            defaultFormat: cfg.get<string>('defaultFormat', 'yaml'),
+            maxFileSizeKb: cfg.get<number>('maxFileSizeKb', 50),
+            tooltipDelay: cfg.get<number>('tooltipDelay', 400),
+            defaultImportPath: cfg.get<string>('defaultImportPath', '${workspaceFolder}/import'),
+            maxParentExclusionLevel: cfg.get<number>('maxParentExclusionLevel', 1),
+            historyYamlPath: cfg.get<string>('historyYamlPath', ''),
+            copyFilesToClipboardTimeout: cfg.get<number>('copyFilesToClipboardTimeout', 10000),
+            includePathsRegex: cfg.get<string>('includePathsRegex', '.*'),
+            excludePathsRegex: cfg.get<string>('excludePathsRegex', ''),
+            includeExtensionsRegex: cfg.get<string>('includeExtensionsRegex', ''),
+            excludeExtensionsRegex: cfg.get<string>('excludeExtensionsRegex', '')
+        };
+        this.panel.webview.postMessage({ command: 'pluginSettingsResult', settings, saved });
+    }
+
+    private async handleSavePluginSettings(message: any) {
+        const updates = message.updates || {};
+        const target = message.scope === 'global'
+            ? vscode.ConfigurationTarget.Global
+            : vscode.ConfigurationTarget.Workspace;
+        const cfg = this.configService.getConfiguration();
+
+        try {
+            for (const [key, value] of Object.entries(updates)) {
+                await cfg.update(key, value, target);
+            }
+            if (!message.silent) {
+                vscode.window.showInformationMessage('✅ Files Exporter settings saved.');
+            }
+            await this.handleLoadPluginSettings(!message.silent);
+        } catch (err: any) {
+            vscode.window.showErrorMessage(`Failed to save settings: ${err.message}`);
+        }
+    }
+
     private resolveIconSource(rawIcon: string): string {
         const trimmed = String(rawIcon || '').trim();
         if (!trimmed) return '';
@@ -147,7 +242,6 @@ export class MessageRouter {
         } else if (path.isAbsolute(trimmed)) {
             localPath = trimmed;
         } else {
-            // Likely an emoji or plain text symbol
             return trimmed;
         }
 
@@ -311,55 +405,6 @@ export class MessageRouter {
         }
     }
 
-    private resolveEntryRelativeDir(entryFolder: string, workspaceFolderName: string, normalizedSources: string[]): string {
-        if (!entryFolder) return '';
-
-        if (workspaceFolderName) {
-            const segments = entryFolder.replace(/\\/g, '/').split('/').filter(Boolean);
-            let matchIdx = -1;
-            for (let i = segments.length - 1; i >= 0; i--) {
-                if (segments[i] === workspaceFolderName) {
-                    matchIdx = i;
-                    break;
-                }
-            }
-            if (matchIdx !== -1) {
-                const relSegments = segments.slice(matchIdx + 1);
-                return relSegments.length > 0 ? path.join(...relSegments) : '';
-            }
-        }
-
-        const resolvedFolder = path.resolve(entryFolder);
-        const matchedRoot = normalizedSources.find((src) => resolvedFolder === src || resolvedFolder.startsWith(src + path.sep));
-        if (matchedRoot) {
-            return path.relative(matchedRoot, resolvedFolder);
-        }
-
-        return path.basename(resolvedFolder);
-    }
-
-    private collectTargetPathsForReport(reportPath: string, wsPath: string): string[] {
-        const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-        const exportFiles: string[] = report?.results?.generated_files?.exports || [];
-        const sourceDirs: string[] = report?.configuration?.source_dirs || [];
-        const workspaceFolderName: string = String(report?.configuration?.workspace_folder_name || '').trim();
-        const normalizedSources = sourceDirs.map((s) => path.resolve(s));
-        const outPaths = new Set<string>();
-
-        for (const archivePath of exportFiles) {
-            if (!fs.existsSync(archivePath)) continue;
-            const entries = this.parseExportedArchiveEntries(archivePath);
-            for (const entry of entries) {
-                const fullName = entry.extension ? `${entry.filename}.${entry.extension}` : entry.filename;
-                if (!fullName) continue;
-
-                const relDir = this.resolveEntryRelativeDir(entry.folder, workspaceFolderName, normalizedSources);
-                outPaths.add(path.join(wsPath, relDir, fullName));
-            }
-        }
-        return Array.from(outPaths);
-    }
-
     private async handleListWorkspaceToggles() {
         const wsPath = this.configService.getWorkspaceRootPath();
         const homeSaveDir = path.join(os.homedir(), '.exported-files', 'save');
@@ -409,24 +454,20 @@ export class MessageRouter {
                 const existing = byKey.get(dedupeKey);
                 if (existing && existing.mtimeMs >= stat.mtimeMs) continue;
 
-                const targetPaths = this.collectTargetPathsForReport(reportPath, wsPath);
-                const totalFiles = targetPaths.length;
-                const existingFiles = targetPaths.filter((p) => fs.existsSync(p)).length;
-                const correspondencePercent = totalFiles > 0 ? Math.round((existingFiles / totalFiles) * 100) : 0;
-                const isActive = totalFiles > 0 && correspondencePercent >= 80;
+                const statusRes = await this.runPythonImporter('status', reportPath, wsPath);
 
                 byKey.set(dedupeKey, {
                     reportPath,
                     name,
                     icon,
-                    isActive,
-                    correspondencePercent,
-                    existingFiles,
-                    totalFiles,
+                    isActive: Boolean(statusRes.is_active),
+                    correspondencePercent: Number(statusRes.correspondence_percent || 0),
+                    existingFiles: Number(statusRes.existing_files || 0),
+                    totalFiles: Number(statusRes.total_files || 0),
                     mtimeMs: stat.mtimeMs
                 });
             } catch {
-                // Skip malformed reports
+                // Skip malformed or unreadable reports
             }
         }
 
@@ -447,41 +488,11 @@ export class MessageRouter {
 
         try {
             if (enable) {
-                await this.extractReportFilesToTarget(reportPath, wsPath);
+                const res = await this.runPythonImporter('extract', reportPath, wsPath);
+                vscode.window.showInformationMessage(`✅ Extracted ${res.extracted_count ?? 0} file(s) into ${wsPath}`);
             } else {
-                const targetPaths = this.collectTargetPathsForReport(reportPath, wsPath);
-                const touchedDirs = new Set<string>();
-                let removedCount = 0;
-
-                for (const targetFile of targetPaths) {
-                    const resolved = path.resolve(targetFile);
-                    if (!resolved.startsWith(wsPath + path.sep)) continue;
-                    if (fs.existsSync(resolved)) {
-                        await fs.promises.rm(resolved, { force: true });
-                        removedCount++;
-                        touchedDirs.add(path.dirname(resolved));
-                    }
-                }
-
-                const sortedDirs = Array.from(touchedDirs).sort((a, b) => b.length - a.length);
-                for (const dir of sortedDirs) {
-                    let curr = dir;
-                    while (curr.startsWith(wsPath + path.sep) && curr !== wsPath) {
-                        try {
-                            const remaining = await fs.promises.readdir(curr);
-                            if (remaining.length === 0) {
-                                await fs.promises.rmdir(curr);
-                                curr = path.dirname(curr);
-                            } else {
-                                break;
-                            }
-                        } catch {
-                            break;
-                        }
-                    }
-                }
-
-                vscode.window.showInformationMessage(`🗑️ Removed ${removedCount} file(s) from workspace.`);
+                const res = await this.runPythonImporter('remove', reportPath, wsPath);
+                vscode.window.showInformationMessage(`🗑️ Removed ${res.removed_count ?? 0} file(s) from workspace.`);
             }
         } catch (err: any) {
             vscode.window.showErrorMessage(`Toggle workspace config failed: ${err.message}`);
@@ -661,10 +672,12 @@ export class MessageRouter {
 
             let treeRoot = parsed?.results?.tree_manifest?.root || null;
             if (!treeRoot) {
-                const companionTreePath = reportPath.replace(/-report\.json$/, '-tree.json');
-                if (fs.existsSync(companionTreePath)) {
+                const exportedTreePath = reportPath.replace(/-report\.json$/, '-exported-tree.json');
+                const legacyTreePath = reportPath.replace(/-report\.json$/, '-tree.json');
+                const targetTreePath = fs.existsSync(exportedTreePath) ? exportedTreePath : legacyTreePath;
+                if (fs.existsSync(targetTreePath)) {
                     try {
-                        const treeRaw = fs.readFileSync(companionTreePath, 'utf8');
+                        const treeRaw = fs.readFileSync(targetTreePath, 'utf8');
                         treeRoot = JSON.parse(treeRaw)?.root || null;
                     } catch {
                         treeRoot = null;
@@ -718,6 +731,9 @@ export class MessageRouter {
                 };
             }
 
+            const wsPath = this.configService.getWorkspaceRootPath();
+            const importCommand = this.buildImportDisplayCommand(reportPath, wsPath);
+
             this.panel.webview.postMessage({
                 command: 'exportReportDetailResult',
                 reportPath,
@@ -725,7 +741,8 @@ export class MessageRouter {
                 report: lightReport,
                 hasTree: Boolean(treeRoot),
                 viewMode,
-                rootNode
+                rootNode,
+                importCommand
             });
         } catch (err: any) {
             this.panel.webview.postMessage({
@@ -779,142 +796,15 @@ export class MessageRouter {
         });
     }
 
-    private parseExportedArchiveEntries(filePath: string): Array<{ filename: string; extension: string; folder: string; content: string; partIndex: number }> {
-        const ext = path.extname(filePath).toLowerCase();
-        const raw = fs.readFileSync(filePath, 'utf8');
-        const entries: Array<{ filename: string; extension: string; folder: string; content: string; partIndex: number }> = [];
-
-        if (ext === '.json') {
-            const parsed = JSON.parse(raw);
-            const files = Array.isArray(parsed?.files) ? parsed.files : [];
-            for (const f of files) {
-                entries.push({
-                    filename: String(f.filename || ''),
-                    extension: String(f.extension || ''),
-                    folder: String(f.path || ''),
-                    content: String(f.content ?? ''),
-                    partIndex: Number(f.part_index || 1)
-                });
-            }
-        } else if (ext === '.xml') {
-            const fileRegex = /<file>([\s\S]*?)<\/file>/g;
-            let match: RegExpExecArray | null;
-            while ((match = fileRegex.exec(raw)) !== null) {
-                const block = match[1];
-                const fname = (block.match(/<filename>([\s\S]*?)<\/filename>/) || [])[1]?.trim() || '';
-                const fext = (block.match(/<extension>([\s\S]*?)<\/extension>/) || [])[1]?.trim() || '';
-                const fpath = (block.match(/<path>([\s\S]*?)<\/path>/) || [])[1]?.trim() || '';
-                const pIdx = Number((block.match(/<part_index>(\d+)<\/part_index>/) || [])[1] || 1);
-                const cdata = (block.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/) || [])[1] || '';
-                entries.push({
-                    filename: fname,
-                    extension: fext,
-                    folder: fpath,
-                    content: cdata.replace(/\]\]\]\]><!\[CDATA\[>/g, ']]>'),
-                    partIndex: pIdx
-                });
-            }
-        } else if (ext === '.yaml' || ext === '.yml') {
-            const lines = raw.split(/\r?\n/);
-            let current: { filename: string; extension: string; folder: string; partIndex: number; contentLines: string[] } | null = null;
-            let inContent = false;
-            const flush = () => {
-                if (current) {
-                    entries.push({
-                        filename: current.filename,
-                        extension: current.extension,
-                        folder: current.folder,
-                        content: current.contentLines.join('\n'),
-                        partIndex: current.partIndex
-                    });
-                    current = null;
-                }
-            };
-            const unquote = (v: string) => {
-                const t = v.trim();
-                if (t.startsWith('"') && t.endsWith('"')) {
-                    try { return JSON.parse(t); } catch { return t.slice(1, -1); }
-                }
-                return t;
-            };
-            for (const line of lines) {
-                if (line.startsWith('  - filename:')) {
-                    flush();
-                    inContent = false;
-                    current = { filename: unquote(line.slice('  - filename:'.length)), extension: '', folder: '', partIndex: 1, contentLines: [] };
-                } else if (current && !inContent && line.startsWith('    extension:')) {
-                    current.extension = unquote(line.slice('    extension:'.length));
-                } else if (current && !inContent && line.startsWith('    path:')) {
-                    current.folder = unquote(line.slice('    path:'.length));
-                } else if (current && !inContent && line.startsWith('    part_index:')) {
-                    current.partIndex = Number(line.slice('    part_index:'.length).trim()) || 1;
-                } else if (current && !inContent && line.startsWith('    content:')) {
-                    inContent = true;
-                } else if (current && inContent) {
-                    if (line.startsWith('      ')) {
-                        current.contentLines.push(line.slice(6));
-                    } else if (line === '') {
-                        current.contentLines.push('');
-                    }
-                }
-            }
-            flush();
-        }
-
-        return entries;
-    }
-
-    private async extractReportFilesToTarget(reportPath: string, targetBaseDir: string): Promise<number> {
-        const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
-        const exportFiles: string[] = report?.results?.generated_files?.exports || [];
-        const sourceDirs: string[] = report?.configuration?.source_dirs || [];
-        const workspaceFolderName: string = String(report?.configuration?.workspace_folder_name || '').trim();
-
-        if (exportFiles.length === 0) {
-            vscode.window.showWarningMessage('No exported archive files found in this report.');
-            return 0;
-        }
-
-        const normalizedSources = sourceDirs.map((s) => path.resolve(s));
-        const reassembled = new Map<string, Array<{ partIndex: number; content: string }>>();
-
-        for (const archivePath of exportFiles) {
-            if (!fs.existsSync(archivePath)) continue;
-            const entries = this.parseExportedArchiveEntries(archivePath);
-
-            for (const entry of entries) {
-                const fullName = entry.extension ? `${entry.filename}.${entry.extension}` : entry.filename;
-                if (!fullName) continue;
-
-                const relDir = this.resolveEntryRelativeDir(entry.folder, workspaceFolderName, normalizedSources);
-                const outPath = path.join(targetBaseDir, relDir, fullName);
-                if (!reassembled.has(outPath)) {
-                    reassembled.set(outPath, []);
-                }
-                reassembled.get(outPath)!.push({ partIndex: entry.partIndex, content: entry.content });
-            }
-        }
-
-        let extractedCount = 0;
-        for (const [outPath, parts] of reassembled.entries()) {
-            parts.sort((a, b) => a.partIndex - b.partIndex);
-            const fullContent = parts.map((p) => p.content).join('');
-            await fs.promises.mkdir(path.dirname(outPath), { recursive: true });
-            await fs.promises.writeFile(outPath, fullContent, 'utf8');
-            extractedCount++;
-        }
-
-        vscode.window.showInformationMessage(`✅ Extracted ${extractedCount} file(s) into ${targetBaseDir}`);
-        return extractedCount;
-    }
-
     private async handleExtractExportReport(message: any) {
         const reportPath: string = message.reportPath || '';
         const mode: 'workspace' | 'custom' = message.mode === 'custom' ? 'custom' : 'workspace';
         const wsPath = this.configService.getWorkspaceRootPath();
 
         if (!reportPath || !fs.existsSync(reportPath)) {
-            vscode.window.showErrorMessage(`Cannot extract: report not found at ${reportPath}`);
+            const msg = `Cannot extract: report not found at ${reportPath}`;
+            this.panel.webview.postMessage({ command: 'importTerminalLog', text: `❌ ${msg}\n` });
+            vscode.window.showErrorMessage(msg);
             return;
         }
 
@@ -928,14 +818,25 @@ export class MessageRouter {
                 openLabel: 'Extract Here'
             });
             if (!picked || picked.length === 0) {
+                this.panel.webview.postMessage({ command: 'importTerminalLog', text: '🚫 Extraction cancelled by user.\n' });
                 return;
             }
             targetBaseDir = picked[0].fsPath;
         }
 
+        const cmdText = this.buildImportDisplayCommand(reportPath, targetBaseDir);
+        this.panel.webview.postMessage({ command: 'updateImportCommand', text: cmdText });
+        this.panel.webview.postMessage({ command: 'importTerminalLog', text: `$ ${cmdText}\n` });
+
         try {
-            await this.extractReportFilesToTarget(reportPath, targetBaseDir);
+            const res = await this.runPythonImporter('extract', reportPath, targetBaseDir, false, true);
+            this.panel.webview.postMessage({
+                command: 'importTerminalLog',
+                text: `\n✅ Extracted ${res.extracted_count ?? 0} file(s) into ${targetBaseDir}\n`
+            });
+            vscode.window.showInformationMessage(`✅ Extracted ${res.extracted_count ?? 0} file(s) into ${targetBaseDir}`);
         } catch (err: any) {
+            this.panel.webview.postMessage({ command: 'importTerminalLog', text: `\n❌ Extraction failed: ${err.message}\n` });
             vscode.window.showErrorMessage(`Extraction failed: ${err.message}`);
         }
     }
