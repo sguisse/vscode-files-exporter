@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 # ─── Dynamic Script Locator ───────────────────────────────────────────────────
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -46,7 +47,7 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         cmd = [sys.executable, IMPORTER_SCRIPT] + list(args)
         return subprocess.run(cmd, capture_output=True, text=True)
 
-    def _create_sample_report(self, files_spec, workspace_name="current_workspace"):
+    def _create_sample_report(self, files_spec, workspace_name="current_workspace", enable_toggle=False):
         archive_path = os.path.join(self.archive_dir, "export_01.json")
         with open(archive_path, "w", encoding="utf-8") as f:
             json.dump({"files": files_spec}, f)
@@ -58,6 +59,7 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
                     "configuration": {
                         "source_dirs": [f"/orig/{workspace_name}"],
                         "workspace_folder_name": workspace_name,
+                        "enable_toggled_config_in_workspace": enable_toggle,
                     },
                     "results": {"generated_files": {"exports": [archive_path]}},
                 },
@@ -254,6 +256,60 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         res_ok = subprocess.run(["bash", sh_path], capture_output=True, text=True)
         self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
         self.assertFalse(os.path.exists(target_file))
+
+    def test_708_remove_blocked_without_toggle_flag_when_required(self):
+        """Guardrail BLOCK: Removal with --require-toggle-flag is blocked when enable_toggled_config_in_workspace is false."""
+        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
+        report = self._create_sample_report(
+            [{"filename": "cfg", "extension": "yaml", "path": "/orig/current_workspace/config", "content": "a: 1\n"}],
+            enable_toggle=False,
+        )
+        self._run_importer("--mode", "extract", "--report", report, "--target-dir", self.workspace_dir)
+        target_file = os.path.join(self.workspace_dir, "config", "cfg.yaml")
+        self.assertTrue(os.path.exists(target_file))
+
+        rem_res = self._run_importer(
+            "--mode", "remove",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--workspace-root", self.workspace_dir,
+            "--require-git",
+            "--require-toggle-flag",
+        )
+        self.assertEqual(rem_res.returncode, 3)
+        err = json.loads(rem_res.stderr)
+        self.assertIn("enable_toggled_config_in_workspace", err["error"])
+        self.assertTrue(os.path.exists(target_file))
+
+    def test_709_remove_creates_pre_removal_recovery_snapshot_and_git_hint(self):
+        """Guardrail PASS: Removal with --backup-before-remove creates a recovery ZIP snapshot and returns git_restore_hint."""
+        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
+        report = self._create_sample_report(
+            [{"filename": "toggle_me", "extension": "ts", "path": "/orig/current_workspace/src", "content": "export const ok = true;\n"}],
+            enable_toggle=True,
+        )
+        self._run_importer("--mode", "extract", "--report", report, "--target-dir", self.workspace_dir)
+        target_file = os.path.join(self.workspace_dir, "src", "toggle_me.ts")
+        self.assertTrue(os.path.exists(target_file))
+
+        rem_res = self._run_importer(
+            "--mode", "remove",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--workspace-root", self.workspace_dir,
+            "--require-git",
+            "--require-toggle-flag",
+            "--backup-before-remove",
+        )
+        self.assertEqual(rem_res.returncode, 0, rem_res.stderr)
+        payload = json.loads(rem_res.stdout)
+        self.assertEqual(payload["removed_count"], 1)
+        self.assertFalse(os.path.exists(target_file))
+        self.assertEqual(payload["git_restore_hint"], "git checkout -- .")
+        snapshot_path = payload["recovery_snapshot"]
+        self.assertTrue(snapshot_path and os.path.isfile(snapshot_path))
+        with zipfile.ZipFile(snapshot_path, "r") as zf:
+            self.assertIn(os.path.join("src", "toggle_me.ts"), zf.namelist())
 
 
 if __name__ == "__main__":

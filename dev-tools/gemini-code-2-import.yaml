@@ -1,450 +1,1474 @@
 generation:
   files:
-    - filename: "removal_guardrail_ts_test"
-      extension: "py"
-      path: "scripts/tests"
-      action: create
-      content: |-
-        #!/usr/bin/env python3
-        import json
-        import os
-        import re
-        import shutil
-        import subprocess
-        import sys
-        import tempfile
-        import unittest
-
-        CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-        REPO_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, "..", ".."))
-
-
-        class TestRemovalGuardrailTypeScriptAndAudit(unittest.TestCase):
-            """Verifies the mandatory workspace + .git removal guardrail across TypeScript services
-            (PathResolverService, FileSystemService, ExportOrchestratorService, MessageRouter)
-            and performs a static audit of all removal call sites in src/.
-            """
-
-            @classmethod
-            def setUpClass(cls):
-                cls.compile_dir = tempfile.mkdtemp(prefix="vfe-ts-guardrail-")
-                cls.ts_compiled = False
-                tsc_bin = os.path.join(REPO_ROOT, "node_modules", ".bin", "tsc")
-                if os.name == "nt":
-                    tsc_bin += ".cmd"
-
-                path_resolver_ts = os.path.join(REPO_ROOT, "src", "services", "path-resolver.service.ts")
-                fs_service_ts = os.path.join(REPO_ROOT, "src", "services", "file-system.service.ts")
-
-                if os.path.exists(tsc_bin) and os.path.exists(path_resolver_ts) and os.path.exists(fs_service_ts):
-                    res = subprocess.run(
-                        [
-                            tsc_bin,
-                            path_resolver_ts,
-                            fs_service_ts,
-                            "--module", "commonjs",
-                            "--target", "es2020",
-                            "--moduleResolution", "node",
-                            "--esModuleInterop",
-                            "--skipLibCheck",
-                            "--outDir", cls.compile_dir,
-                        ],
-                        cwd=REPO_ROOT,
-                        capture_output=True,
-                        text=True,
-                    )
-                    cls.ts_compiled = res.returncode == 0
-
-            @classmethod
-            def tearDownClass(cls):
-                shutil.rmtree(cls.compile_dir, ignore_errors=True)
-
-            def setUp(self):
-                self.test_dir = tempfile.mkdtemp(prefix="vfe-ts-ws-")
-                self.workspace_dir = os.path.join(self.test_dir, "workspace")
-                self.external_dir = os.path.join(self.test_dir, "external")
-                os.makedirs(self.workspace_dir, exist_ok=True)
-                os.makedirs(self.external_dir, exist_ok=True)
-
-            def tearDown(self):
-                shutil.rmtree(self.test_dir, ignore_errors=True)
-
-            def _run_node(self, js_code):
-                if not self.ts_compiled:
-                    self.skipTest("TypeScript compiler (node_modules/.bin/tsc) not available in this environment")
-                res = subprocess.run(
-                    ["node", "-e", js_code],
-                    cwd=self.compile_dir,
-                    capture_output=True,
-                    text=True,
-                )
-                return res
-
-            def test_710_path_resolver_relative_and_absolute_classification(self):
-                """PathResolverService: classifies relative paths as internal and external absolute paths as external."""
-                ws = self.workspace_dir
-                ext = self.external_dir
-                js = f"""
-        const {{ PathResolverService }} = require('./path-resolver.service.js');
-        const ws = {json.dumps(ws)};
-        const ext = {json.dumps(ext)};
-        const r1 = PathResolverService.resolvePath('./some/path', ws);
-        const r2 = PathResolverService.resolvePath('some/other/path', ws);
-        const r3 = PathResolverService.resolvePath(ext, ws);
-        const r4 = PathResolverService.resolvePath(ws + '/nested/file.ts', ws);
-        console.log(JSON.stringify({{ r1, r2, r3, r4 }}));
-        """
-                res = self._run_node(js)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                data = json.loads(res.stdout)
-                self.assertTrue(data["r1"]["isInsideWorkspace"])
-                self.assertFalse(data["r1"]["isExternal"])
-                self.assertTrue(data["r2"]["isInsideWorkspace"])
-                self.assertFalse(data["r2"]["isExternal"])
-                self.assertFalse(data["r3"]["isInsideWorkspace"])
-                self.assertTrue(data["r3"]["isExternal"])
-                self.assertTrue(data["r4"]["isInsideWorkspace"])
-                self.assertFalse(data["r4"]["isExternal"])
-
-            def test_711_validate_safe_removal_requires_workspace_and_git(self):
-                """PathResolverService.validateSafeRemoval: allows ONLY inside workspace WITH .git."""
-                ws = self.workspace_dir
-                ext = self.external_dir
-                os.makedirs(os.path.join(ext, ".git"), exist_ok=True)
-
-                js = f"""
-        const fs = require('fs');
-        const path = require('path');
-        const {{ PathResolverService }} = require('./path-resolver.service.js');
-        const ws = {json.dumps(ws)};
-        const ext = {json.dumps(ext)};
-
-        const noGitInside = PathResolverService.validateSafeRemoval(path.join(ws, 'sub'), ws);
-        const externalWithGit = PathResolverService.validateSafeRemoval(ext, ws);
-
-        fs.mkdirSync(path.join(ws, '.git'), {{ recursive: true }});
-        const gitInside = PathResolverService.validateSafeRemoval(path.join(ws, 'sub'), ws);
-        const gitExternal = PathResolverService.validateSafeRemoval(ext, ws);
-
-        console.log(JSON.stringify({{ noGitInside, externalWithGit, gitInside, gitExternal }}));
-        """
-                res = self._run_node(js)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                data = json.loads(res.stdout)
-                self.assertFalse(data["noGitInside"]["allowed"])
-                self.assertIn(".git", data["noGitInside"]["reason"])
-                self.assertFalse(data["externalWithGit"]["allowed"])
-                self.assertIn("outside the current workspace", data["externalWithGit"]["reason"])
-                self.assertTrue(data["gitInside"]["allowed"])
-                self.assertFalse(data["gitExternal"]["allowed"])
-
-            def test_712_file_system_service_clear_directory_guardrail(self):
-                """FileSystemService.clearDirectory: blocks external paths and non-Git workspaces; allows Git workspace."""
-                ws = self.workspace_dir
-                ext = self.external_dir
-                ws_sub = os.path.join(ws, "exported")
-                os.makedirs(ws_sub, exist_ok=True)
-                ws_file = os.path.join(ws_sub, "a.yaml")
-                ext_file = os.path.join(ext, "b.yaml")
-                with open(ws_file, "w", encoding="utf-8") as f:
-                    f.write("data")
-                with open(ext_file, "w", encoding="utf-8") as f:
-                    f.write("external")
-
-                js = f"""
-        const fs = require('fs');
-        const path = require('path');
-        const {{ FileSystemService }} = require('./file-system.service.js');
-        (async () => {{
-            const svc = new FileSystemService();
-            const ws = {json.dumps(ws)};
-            const wsSub = {json.dumps(ws_sub)};
-            const ext = {json.dumps(ext)};
-            const results = {{}};
-
-            try {{
-                await svc.clearDirectory(wsSub, ws);
-                results.noGitBlocked = false;
-            }} catch (e) {{
-                results.noGitBlocked = true;
-            }}
-
-            fs.mkdirSync(path.join(ws, '.git'), {{ recursive: true }});
-            try {{
-                await svc.clearDirectory(ext, ws);
-                results.externalBlocked = false;
-            }} catch (e) {{
-                results.externalBlocked = true;
-            }}
-
-            await svc.clearDirectory(wsSub, ws);
-            results.gitInsideCleared = !fs.existsSync(path.join(wsSub, 'a.yaml'));
-            results.extStillExists = fs.existsSync(path.join(ext, 'b.yaml'));
-            console.log(JSON.stringify(results));
-        }})();
-        """
-                res = self._run_node(js)
-                self.assertEqual(res.returncode, 0, res.stderr)
-                data = json.loads(res.stdout)
-                self.assertTrue(data["noGitBlocked"])
-                self.assertTrue(data["externalBlocked"])
-                self.assertTrue(data["gitInsideCleared"])
-                self.assertTrue(data["extStillExists"])
-
-            def test_713_static_audit_all_ts_removal_sites_use_guardrail(self):
-                """Static Audit: verifies MessageRouter, ExportOrchestratorService, and FileSystemService enforce PathResolverService.validateSafeRemoval."""
-                files_to_check = [
-                    os.path.join(REPO_ROOT, "src", "handlers", "message.router.ts"),
-                    os.path.join(REPO_ROOT, "src", "services", "export-orchestrator.service.ts"),
-                    os.path.join(REPO_ROOT, "src", "services", "file-system.service.ts"),
-                ]
-                for fp in files_to_check:
-                    self.assertTrue(os.path.exists(fp), f"Missing expected service file: {fp}")
-                    with open(fp, "r", encoding="utf-8") as f:
-                        content = f.read()
-                    self.assertIn(
-                        "PathResolverService.validateSafeRemoval",
-                        content,
-                        f"{os.path.basename(fp)} must enforce PathResolverService.validateSafeRemoval",
-                    )
-
-            def test_714_static_audit_message_router_passes_require_git_on_remove(self):
-                """Static Audit: verifies MessageRouter passes requireGit=true when invoking files-importer.py in remove mode."""
-                router_path = os.path.join(REPO_ROOT, "src", "handlers", "message.router.ts")
-                with open(router_path, "r", encoding="utf-8") as f:
-                    content = f.read()
-                self.assertRegex(
-                    content,
-                    r"runPythonImporter\s*\(\s*'remove'[^)]*true\s*\)",
-                    "MessageRouter must pass requireGit=true to runPythonImporter('remove', ...)",
-                )
-
-
-        if __name__ == "__main__":
-            unittest.main(verbosity=2)
-    - filename: "run-tests"
-      extension: "sh"
-      path: "scripts/tests"
+    - filename: "message.router"
+      extension: "ts"
+      path: "src/handlers"
       action: update
       content: |-
-        #!/usr/bin/env bash
+        import { HistoryCommandHandler } from './history.handler';
+        import { ExportHandler } from './export.handler';
+        import * as vscode from 'vscode';
+        import * as fs from 'fs';
+        import * as os from 'os';
+        import * as path from 'path';
+        import { execFile } from 'child_process';
+        import { HistoryService } from '../services/history.service';
+        import { ConfigService } from '../services/config.service';
+        import { ExportOrchestratorService } from '../services/export-orchestrator.service';
+        import { ExtensionState } from '../interfaces/export.interface';
+        import { ProcessRunnerService } from '../services/process-runner.service';
+        import { GitService } from '../services/git.service';
+        import { FileSystemService } from '../services/file-system.service';
+        import { PathResolverService } from '../services/path-resolver.service';
 
-        # Enable error stopping
-        set -e
+        export class MessageRouter {
+            private exportHandler!: ExportHandler;
+            private historyCommandHandler!: HistoryCommandHandler;
+            private gitService = new GitService();
+            private fileSystemService = new FileSystemService();
+            private cachedImportTreeRoot: any = null;
+            private cachedImportExtTreeRoot: any = null;
 
-        # ==============================================================================
-        # Helper to get the absolute path to the directory where this script lives
-        # ==============================================================================
-        SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-        ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-        TEST_WORKSPACE_DIR="${SCRIPT_DIR}/tests_workspace"
+            constructor(
+                private panel: vscode.WebviewPanel,
+                private historyService: HistoryService,
+                private configService: ConfigService,
+                private orchestrator: ExportOrchestratorService,
+                private state: ExtensionState,
+                private processRunner: ProcessRunnerService
+            ) {
+                this.exportHandler = new ExportHandler(this.panel, this.orchestrator, this.historyService, this.configService);
+                this.historyCommandHandler = new HistoryCommandHandler(this.panel, this.historyService, this.configService);
+            }
 
-        # ==============================================================================
-        # Terminal Colors
-        # ==============================================================================
-        GREEN='\033[0;32m'
-        CYAN='\033[0;36m'
-        YELLOW='\033[1;33m'
-        RED='\033[0;31m'
-        NC='\033[0m' # No Color
+            public async handleMessage(message: any) {
+                switch (message.command) {
+                    case 'checkPaths': await this.handleCheckPaths(message); break;
+                    case 'checkOverrideStatus': await this.handleCheckOverrideStatus(message); break;
+                    case 'resolveIconPreview': await this.handleResolveIconPreview(message); break;
+                    case 'exportStandaloneBundle': await this.handleExportStandaloneBundle(message); break;
+                    case 'exportStandaloneImportBundle': await this.handleExportStandaloneImportBundle(message); break;
+                    case 'listWorkspaceToggles': await this.handleListWorkspaceToggles(); break;
+                    case 'toggleWorkspaceConfig': await this.handleToggleWorkspaceConfig(message); break;
+                    case 'loadPluginSettings': await this.handleLoadPluginSettings(false); break;
+                    case 'savePluginSettings': await this.handleSavePluginSettings(message); break;
+                    case 'openExtensionSettings':
+                        await vscode.commands.executeCommand('workbench.action.openSettings', 'filesExporter');
+                        break;
+                    case 'loadGitignorePatterns': await this.handleLoadGitignorePatterns(message); break;
+                    case 'listExportReports': await this.handleListExportReports(message); break;
+                    case 'loadExportReport': await this.handleLoadExportReport(message); break;
+                    case 'loadImportTreeChildren': await this.handleLoadImportTreeChildren(message); break;
+                    case 'extractExportReport': await this.handleExtractExportReport(message); break;
+                    case 'syncPaths': this.state.selectedPaths = message.paths || []; break;
+                    case 'updateHistoryViewMode':
+                        const activeRepo = this.configService.getRepoName();
+                        await this.historyService.setHistoryViewMode(message.mode, activeRepo);
+                        break;
+                    case 'runExport': await this.exportHandler.handleRunExport(message); break;
+                    case 'killExport': this.exportHandler.handleKillExport(); break;
+                    case 'openPathAtCursor':
+                        await this.handleOpenPathAtCursor(message);
+                        break;
+                    case 'duplicateHistory': await this.historyCommandHandler.handleDuplicateHistory(message); break;
+                    case 'addNewConfigProfile': await this.historyCommandHandler.handleAddNewConfigProfile(message); break;
+                    case 'toggleFreezeHistory':
+                        if (message.id) {
+                            const modifiedHistory = await this.historyService.toggleFreeze(message.id, message.frozen);
+                            this.panel.webview.postMessage({ command: 'updateHistory', history: modifiedHistory, selectedId: message.id, skipFieldSync: true });
+                        }
+                        break;
+                    case 'openHistoryInVSCode': await this.handleOpenHistoryInVSCode(); break;
+                    case 'revealHistoryInOS': await this.handleRevealHistory(); break;
+                    case 'applyFileFilter': await this.handleApplyFileFilter(message); break;
+                    case 'editHistoryName': await this.handleEditHistoryName(message); break;
+                    case 'clearHistory': await this.handleClearHistory(message); break;
+                    case 'clearPaths': this.state.selectedPaths = []; break;
+                    case 'addOpenFiles': await this.handleAddOpenFiles(message); break;
+                    case 'addGitDiffFiles': await this.handleAddGitDiffFiles(message); break;
+                    case 'copyLatestExportedFiles': await this.handleCopyLatestExportedFiles(message); break;
+                    case 'clearDestDirectory': await this.handleClearDestDirectory(message); break;
+                    case 'openFile':
+                        try {
+                            const doc = await vscode.workspace.openTextDocument(message.path);
+                            await vscode.window.showTextDocument(doc);
+                        } catch (err: any) { vscode.window.showErrorMessage(`Opening failed: ${err.message}`); }
+                        break;
+                    case 'openFinder':
+                        if (message.path) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(message.path));
+                        break;
+                    case 'openBrowserTab':
+                        if (message.openInVSCode === false) {
+                            try {
+                                await vscode.env.openExternal(vscode.Uri.parse(message.url));
+                            } catch (err: any) {
+                                vscode.window.showErrorMessage(`Failed to launch external user browser session: ${err.message}`);
+                            }
+                        } else {
+                            await this.handleOpenBrowserTab(message.url);
+                        }
+                        break;
+                    case 'showNotification':
+                        if (message.type === 'info') vscode.window.showInformationMessage(message.text);
+                        else if (message.type === 'error') vscode.window.showErrorMessage(message.text);
+                        else if (message.type === 'warn') vscode.window.showWarningMessage(message.text);
+                        break;
+                    case 'richNotificationCallback':
+                        if (message.actionCommand === 'open_report_file' && message.data?.path) {
+                            vscode.workspace.openTextDocument(message.data.path).then(
+                                doc => vscode.window.showTextDocument(doc, vscode.ViewColumn.Active),
+                                err => vscode.window.showErrorMessage(`Failed to open report file: ${err.message}`)
+                            );
+                        }
+                        break;
+                    case 'simulateFilters':
+                        await this.orchestrator.simulateFilters(message);
+                        break;
+                    case 'revealInExplorer':
+                        if (message.path) {
+                            await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(message.path));
+                        }
+                        break;
+                    case 'analyzeErrorStack':
+                        await this.handleAnalyzeErrorStack(message);
+                        break;
+                    case 'killErrorAnalysis':
+                            this.handleKillErrorAnalysis();
+                            break;
+                }
+            }
 
-        # ==============================================================================
-        # Argument Parsing
-        # ==============================================================================
-        KEEP_RESULTS=0
-        FORWARD_ARGS=()
+            private getImporterScriptPath(): string {
+                const exporterPath = this.orchestrator.getPythonScriptPath();
+                return path.join(path.dirname(exporterPath), 'files-importer.py');
+            }
 
-        for arg in "$@"; do
-            if [[ "$arg" == "--keep-results" ]]; then
-                KEEP_RESULTS=1
-            else
-                FORWARD_ARGS+=("$arg")
-            fi
-        done
+            private buildImportDisplayCommand(reportPath: string, targetDir: string): string {
+                const importerPath = this.getImporterScriptPath();
+                return `python3 '${importerPath}' --mode 'extract' --report '${reportPath}' --target-dir '${targetDir}'`;
+            }
 
-        # ==============================================================================
-        # Execution
-        # ==============================================================================
-        echo -e "${CYAN}======================================================================${NC}"
-        echo -e "${CYAN}🚀 LAUNCHING FILES-EXPORTER TEST SUITE${NC}"
-        echo -e "${CYAN}======================================================================${NC}"
-        echo -e "${YELLOW}Root Directory:${NC} ${ROOT_DIR}"
-        echo -e "${YELLOW}Python Version:${NC} $(python3 --version 2>&1 || python --version 2>&1)"
+            private async runPythonImporter(
+                mode: 'extract' | 'list-targets' | 'status' | 'remove',
+                reportPath: string,
+                targetDir: string,
+                reverseAnonymize: boolean = false,
+                streamLogsToImportTab: boolean = false,
+                requireGit: boolean = false,
+                workspaceRoot: string = '',
+                requireToggleFlag: boolean = false,
+                backupBeforeRemove: boolean = false
+            ): Promise<any> {
+                const importerPath = this.getImporterScriptPath();
+                if (!fs.existsSync(importerPath)) {
+                    throw new Error(`Python importer script not found at: ${importerPath}`);
+                }
 
-        if [[ $KEEP_RESULTS -eq 1 ]]; then
-            export KEEP_TEST_WORKSPACE="1"
-            export TEST_WORKSPACE_DIR="${SCRIPT_DIR}/tests_workspace"
-            echo -e "${YELLOW}Keep Results:${NC}   ACTIVE"
-            echo -e "${YELLOW}Workspace Dir:${NC}  ${TEST_WORKSPACE_DIR}"
+                const args = ['--mode', mode, '--report', reportPath, '--target-dir', targetDir];
+                if (reverseAnonymize) {
+                    args.push('--reverse-anonymize');
+                }
+                if (requireGit) {
+                    args.push('--require-git');
+                }
+                if (workspaceRoot) {
+                    args.push('--workspace-root', workspaceRoot);
+                }
+                if (requireToggleFlag) {
+                    args.push('--require-toggle-flag');
+                }
+                if (backupBeforeRemove) {
+                    args.push('--backup-before-remove');
+                }
 
-            # Clean previous test results if they exist
-            rm -rf "${TEST_WORKSPACE_DIR}"
-            mkdir -p "${TEST_WORKSPACE_DIR}"
-        fi
+                const { code, stdout, stderr } = await this.processRunner.executePython(
+                    importerPath,
+                    args,
+                    (out) => {
+                        if (streamLogsToImportTab) {
+                            this.panel.webview.postMessage({ command: 'importTerminalLog', text: out });
+                        }
+                    },
+                    (err) => {
+                        if (streamLogsToImportTab) {
+                            this.panel.webview.postMessage({ command: 'importTerminalLog', text: `ERROR: ${err}` });
+                        }
+                    }
+                );
 
-        echo -e "${CYAN}----------------------------------------------------------------------${NC}\n"
+                if (code !== 0) {
+                    let errMsg = stderr?.trim() || `files-importer.py exited with code ${code}`;
+                    try {
+                        const parsedErr = JSON.parse(errMsg);
+                        if (parsedErr?.error) errMsg = parsedErr.error;
+                    } catch {
+                        // keep raw stderr
+                    }
+                    throw new Error(errMsg);
+                }
 
-        # Check if python3 is available, fallback to python
-        PYTHON_CMD="python3"
-        if ! command -v $PYTHON_CMD &> /dev/null; then
-            PYTHON_CMD="python"
-            if ! command -v $PYTHON_CMD &> /dev/null; then
-                echo -e "${RED}❌ ERROR: Python 3 could not be found. Please install Python 3.${NC}"
-                exit 1
-            fi
-        fi
+                return JSON.parse((stdout || '{}').trim() || '{}');
+            }
 
-        # ==============================================================================
-        # Test Suites
-        # ==============================================================================
-        TEST_FILE_1="${SCRIPT_DIR}/files_exporter_test.py"
-        TEST_FILE_2="${SCRIPT_DIR}/files_exporter_ai_context_test.py"
-        TEST_FILE_3="${SCRIPT_DIR}/files_importer_test.py"
-        TEST_FILE_4="${SCRIPT_DIR}/removal_guardrail_python_test.py"
-        TEST_FILE_5="${SCRIPT_DIR}/removal_guardrail_ts_test.py"
+            private async handleLoadPluginSettings(saved: boolean) {
+                const cfg = this.configService.getConfiguration();
+                const settings = {
+                    defaultFormat: cfg.get<string>('defaultFormat', 'yaml'),
+                    maxFileSizeKb: cfg.get<number>('maxFileSizeKb', 50),
+                    tooltipDelay: cfg.get<number>('tooltipDelay', 400),
+                    defaultImportPath: cfg.get<string>('defaultImportPath', '${workspaceFolder}/import'),
+                    maxParentExclusionLevel: cfg.get<number>('maxParentExclusionLevel', 0),
+                    historyYamlPath: cfg.get<string>('historyYamlPath', ''),
+                    copyFilesToClipboardTimeout: cfg.get<number>('copyFilesToClipboardTimeout', 10000),
+                    includePathsRegex: cfg.get<string>('includePathsRegex', '.*'),
+                    excludePathsRegex: cfg.get<string>('excludePathsRegex', ''),
+                    includeExtensionsRegex: cfg.get<string>('includeExtensionsRegex', ''),
+                    excludeExtensionsRegex: cfg.get<string>('excludeExtensionsRegex', ''),
+                    toggledConfigSearchPaths: cfg.get<string[]>(
+                        'toggledConfigSearchPaths',
+                        this.configService.getDefaultToggledConfigSearchPaths()
+                    )
+                };
+                this.panel.webview.postMessage({ command: 'pluginSettingsResult', settings, saved });
+            }
 
-        for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5"; do
-            if [[ ! -f "$tf" ]]; then
-                echo -e "${RED}❌ ERROR: Cannot find test file at ${tf}${NC}"
-                exit 1
-            fi
-        done
+            private async handleSavePluginSettings(message: any) {
+                const updates = message.updates || {};
+                const target = message.scope === 'global'
+                    ? vscode.ConfigurationTarget.Global
+                    : vscode.ConfigurationTarget.Workspace;
+                const cfg = this.configService.getConfiguration();
 
-        STAT_FILES=()
-        STAT_OK=()
-        STAT_KO=()
-        STAT_TOTAL=()
-        YAML_TMP="$(mktemp)"
+                try {
+                    for (const [key, value] of Object.entries(updates)) {
+                        await cfg.update(key, value, target);
+                    }
+                    if (!message.silent) {
+                        vscode.window.showInformationMessage('✅ Files Exporter settings saved.');
+                    }
+                    await this.handleLoadPluginSettings(!message.silent);
+                    if ('toggledConfigSearchPaths' in updates || 'targetWorkspaceFolderName' in updates) {
+                        await this.handleListWorkspaceToggles();
+                    }
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Failed to save settings: ${err.message}`);
+                }
+            }
 
-        colorize_results() {
-            local line
-            while IFS= read -r line || [[ -n "$line" ]]; do
-                case "$line" in
-                    ok)
-                        printf "${GREEN}✅ ok${NC}\n" ;;
-                    ERROR|FAIL)
-                        printf "${RED}❌ %s${NC}\n" "$line" ;;
-                    *" ... ok")
-                        printf "%s ... ${GREEN}✅ ok${NC}\n" "${line% ... ok}" ;;
-                    *" ... ERROR")
-                        printf "%s ... ${RED}❌ ERROR${NC}\n" "${line% ... ERROR}" ;;
-                    *" ... FAIL")
-                        printf "%s ... ${RED}❌ FAIL${NC}\n" "${line% ... FAIL}" ;;
-                    *)
-                        printf '%s\n' "$line" ;;
-                esac
-            done
+            private resolveIconSource(rawIcon: string): string {
+                const trimmed = String(rawIcon || '').trim();
+                if (!trimmed) return '';
+                if (/^(https?:\/\/|data:image\/)/i.test(trimmed)) {
+                    return trimmed;
+                }
+
+                let localPath = '';
+                if (/^file:\/\//i.test(trimmed)) {
+                    try {
+                        localPath = vscode.Uri.parse(trimmed).fsPath;
+                    } catch {
+                        localPath = decodeURIComponent(trimmed.replace(/^file:\/\//i, ''));
+                    }
+                } else if (trimmed.startsWith('~/')) {
+                    localPath = path.join(os.homedir(), trimmed.slice(2));
+                } else if (path.isAbsolute(trimmed)) {
+                    localPath = trimmed;
+                } else {
+                    return trimmed;
+                }
+
+                try {
+                    if (!fs.existsSync(localPath) || !fs.statSync(localPath).isFile()) {
+                        return '';
+                    }
+                    const ext = path.extname(localPath).toLowerCase();
+                    const mimeMap: Record<string, string> = {
+                        '.png': 'image/png',
+                        '.jpg': 'image/jpeg',
+                        '.jpeg': 'image/jpeg',
+                        '.gif': 'image/gif',
+                        '.svg': 'image/svg+xml',
+                        '.webp': 'image/webp',
+                        '.ico': 'image/x-icon',
+                        '.bmp': 'image/bmp'
+                    };
+                    const mime = mimeMap[ext] || 'image/png';
+                    const b64 = fs.readFileSync(localPath).toString('base64');
+                    return `data:${mime};base64,${b64}`;
+                } catch {
+                    return '';
+                }
+            }
+
+            private async handleResolveIconPreview(message: any) {
+                const rawIcon = String(message.rawIcon || '');
+                const resolvedSrc = this.resolveIconSource(rawIcon);
+                this.panel.webview.postMessage({
+                    command: 'iconPreviewResolved',
+                    rawIcon,
+                    resolvedSrc
+                });
+            }
+
+            private buildPortableRunScript(rawCommand: string, scriptFileName: string, scriptFullPath?: string): string {
+                const targetScriptPath = scriptFullPath || this.orchestrator.getPythonScriptPath();
+                const escapedScript = targetScriptPath.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+                let adapted = rawCommand.replace(
+                    new RegExp(`(['"]?)${escapedScript}\\1`),
+                    `"\${SCRIPT_DIR}/${scriptFileName}"`
+                );
+
+                if (!adapted.includes(`\${SCRIPT_DIR}/${scriptFileName}`)) {
+                    const escapedFileName = scriptFileName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+                    adapted = adapted.replace(
+                        new RegExp(`(['"]?)[^'"\\s]*${escapedFileName}\\1`),
+                        `"\${SCRIPT_DIR}/${scriptFileName}"`
+                    );
+                }
+
+                return [
+                    '#!/usr/bin/env bash',
+                    'set -euo pipefail',
+                    '',
+                    'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+                    '',
+                    adapted.trim(),
+                    ''
+                ].join('\n');
+            }
+
+            private collectExportConfigBundleFiles(reportPath: string): Array<{ name: string; sourcePath: string }> {
+                const collected = new Map<string, string>();
+                if (!reportPath || !fs.existsSync(reportPath)) {
+                    return [];
+                }
+
+                const reportDir = path.dirname(path.resolve(reportPath));
+                const addFile = (candidatePath: string) => {
+                    if (!candidatePath) return;
+                    let resolved = path.isAbsolute(candidatePath)
+                        ? candidatePath
+                        : path.join(reportDir, candidatePath);
+                    if (!fs.existsSync(resolved)) {
+                        const fallback = path.join(reportDir, path.basename(candidatePath));
+                        if (fs.existsSync(fallback)) {
+                            resolved = fallback;
+                        } else {
+                            return;
+                        }
+                    }
+                    try {
+                        if (fs.statSync(resolved).isFile()) {
+                            collected.set(path.basename(resolved), resolved);
+                        }
+                    } catch {
+                        // ignore unreadable entries
+                    }
+                };
+
+                addFile(reportPath);
+
+                try {
+                    const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+                    const gen = parsed?.results?.generated_files || {};
+                    for (const group of ['exports', 'manifests', 'logs', 'reports']) {
+                        const items = gen[group];
+                        if (Array.isArray(items)) {
+                            items.forEach((fp: string) => addFile(fp));
+                        }
+                    }
+                    if (parsed?.results?.anonymization_map_path) {
+                        addFile(parsed.results.anonymization_map_path);
+                    }
+                    if (parsed?.results?.ai_context_manifest_path) {
+                        addFile(parsed.results.ai_context_manifest_path);
+                    }
+                } catch {
+                    // keep at least reportPath
+                }
+
+                return Array.from(collected.entries()).map(([name, sourcePath]) => ({ name, sourcePath }));
+            }
+
+            private buildPortableImporterPython(scriptPath: string, unarchiveTargetDir: string): string {
+                const rawPy = fs.readFileSync(scriptPath, 'utf8');
+                const escapedTarget = JSON.stringify(unarchiveTargetDir);
+                return rawPy.replace(
+                    /^DEFAULT_TARGET_DIR\s*=\s*.*$/m,
+                    `DEFAULT_TARGET_DIR = ${escapedTarget}`
+                );
+            }
+
+            private buildPortableImportRunScript(scriptFileName: string, reportFileName: string, unarchiveTargetDir: string): string {
+                return [
+                    '#!/usr/bin/env bash',
+                    'set -euo pipefail',
+                    '',
+                    'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+                    `TARGET_DIR="\${1:-${unarchiveTargetDir}}"`,
+                    '',
+                    `python3 "\${SCRIPT_DIR}/${scriptFileName}" --mode extract --report "\${SCRIPT_DIR}/${reportFileName}" --target-dir "\${TARGET_DIR}"`,
+                    ''
+                ].join('\n');
+            }
+
+            private async createZipArchiveWithPython(zipPath: string, files: Array<{ name: string; sourcePath: string; executable?: boolean }>): Promise<void> {
+                const pyCode = [
+                    'import json, sys, zipfile',
+                    'zip_path = sys.argv[1]',
+                    'entries = json.loads(sys.argv[2])',
+                    'with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:',
+                    '    for item in entries:',
+                    '        with open(item["sourcePath"], "rb") as f:',
+                    '            data = f.read()',
+                    '        info = zipfile.ZipInfo(item["name"])',
+                    '        info.compress_type = zipfile.ZIP_DEFLATED',
+                    '        perms = 0o755 if item.get("executable") else 0o644',
+                    '        info.external_attr = perms << 16',
+                    '        zf.writestr(info, data)'
+                ].join('\n');
+
+                const pythonCmd = process.platform === 'win32' ? 'python' : 'python3';
+                await new Promise<void>((resolve, reject) => {
+                    execFile(pythonCmd, ['-c', pyCode, zipPath, JSON.stringify(files)], (err, _stdout, stderr) => {
+                        if (err) {
+                            reject(new Error(stderr?.trim() || err.message));
+                        } else {
+                            resolve();
+                        }
+                    });
+                });
+            }
+
+            private async handleExportStandaloneBundle(message: any) {
+                const rawCommand: string = (message.rawCommand || '').trim();
+                const mode: 'zip' | 'folder' = message.mode === 'folder' ? 'folder' : 'zip';
+
+                if (!rawCommand) {
+                    vscode.window.showWarningMessage('No export command available yet. Run an export first.');
+                    return;
+                }
+
+                const scriptPath = this.orchestrator.getPythonScriptPath();
+                if (!scriptPath || !fs.existsSync(scriptPath)) {
+                    vscode.window.showErrorMessage(`Python exporter script not found at: ${scriptPath}`);
+                    return;
+                }
+
+                const wsPath = this.configService.getWorkspaceRootPath();
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: true,
+                    canSelectFiles: false,
+                    canSelectMany: false,
+                    defaultUri: vscode.Uri.file(wsPath),
+                    openLabel: mode === 'zip' ? 'Save Bundle ZIP Here' : 'Export Bundle Files Here'
+                });
+
+                if (!picked || picked.length === 0) {
+                    return;
+                }
+
+                const targetDir = picked[0].fsPath;
+                const scriptFileName = path.basename(scriptPath);
+                const shFileName = 'run-export.sh';
+                const shContent = this.buildPortableRunScript(rawCommand, scriptFileName, scriptPath);
+
+                try {
+                    if (mode === 'folder') {
+                        await fs.promises.mkdir(targetDir, { recursive: true });
+                        const destScriptPath = path.join(targetDir, scriptFileName);
+                        const destShPath = path.join(targetDir, shFileName);
+
+                        await fs.promises.copyFile(scriptPath, destScriptPath);
+                        await fs.promises.writeFile(destShPath, shContent, { encoding: 'utf8', mode: 0o755 });
+                        try {
+                            await fs.promises.chmod(destShPath, 0o755);
+                        } catch {
+                            // Ignore chmod errors on Windows
+                        }
+
+                        vscode.window.showInformationMessage(`✅ Exported standalone scripts (${scriptFileName}, ${shFileName}) to ${targetDir}`);
+                    } else {
+                        const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'fe-bundle-'));
+                        const tmpShPath = path.join(tmpDir, shFileName);
+                        await fs.promises.writeFile(tmpShPath, shContent, 'utf8');
+
+                        const now = new Date();
+                        const pad = (n: number) => n.toString().padStart(2, '0');
+                        const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+                        const zipFilePath = path.join(targetDir, `files-exporter-bundle-${ts}.zip`);
+
+                        try {
+                            await this.createZipArchiveWithPython(zipFilePath, [
+                                { name: scriptFileName, sourcePath: scriptPath, executable: true },
+                                { name: shFileName, sourcePath: tmpShPath, executable: true }
+                            ]);
+                        } finally {
+                            await fs.promises.rm(tmpDir, { recursive: true, force: true });
+                        }
+
+                        vscode.window.showInformationMessage(`✅ Standalone bundle saved: ${zipFilePath}`);
+                    }
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Failed to create standalone bundle: ${err.message}`);
+                }
+            }
+
+            private async handleExportStandaloneImportBundle(message: any) {
+                const rawCommand: string = (message.rawCommand || '').trim();
+                const reportPath: string = (message.reportPath || '').trim();
+                const mode: 'zip' | 'folder' = message.mode === 'folder' ? 'folder' : 'zip';
+
+                if (!rawCommand && !reportPath) {
+                    vscode.window.showWarningMessage('No import configuration selected yet. Select an export report first.');
+                    return;
+                }
+
+                const scriptPath = this.getImporterScriptPath();
+                if (!scriptPath || !fs.existsSync(scriptPath)) {
+                    vscode.window.showErrorMessage(`Python importer script not found at: ${scriptPath}`);
+                    return;
+                }
+
+                const wsPath = this.configService.getWorkspaceRootPath();
+                const picked = await vscode.window.showOpenDialog({
+                    canSelectFolders: true,
+                    canSelectFiles: false,
+                    canSelectMany: false,
+                    defaultUri: vscode.Uri.file(wsPath),
+                    openLabel: mode === 'zip' ? 'Save Complete Import Bundle ZIP Here' : 'Copy Complete Import Bundle Here'
+                });
+
+                if (!picked || picked.length === 0) {
+                    return;
+                }
+
+                const targetDir = picked[0].fsPath;
+                const scriptFileName = path.basename(scriptPath);
+                const shFileName = 'run-import.sh';
+                const reportFileName = reportPath ? path.basename(reportPath) : 'export-report.json';
+                const configFiles = this.collectExportConfigBundleFiles(reportPath);
+
+                // Populate DEFAULT_TARGET_DIR in the standalone copy only (keep textarea command untouched)
+                const adaptedPyContent = this.buildPortableImporterPython(scriptPath, wsPath);
+                const shContent = this.buildPortableImportRunScript(scriptFileName, reportFileName, wsPath);
+
+                try {
+                    if (mode === 'folder') {
+                        await fs.promises.mkdir(targetDir, { recursive: true });
+                        const destScriptPath = path.join(targetDir, scriptFileName);
+                        const destShPath = path.join(targetDir, shFileName);
+
+                        await fs.promises.writeFile(destScriptPath, adaptedPyContent, { encoding: 'utf8', mode: 0o755 });
+                        await fs.promises.writeFile(destShPath, shContent, { encoding: 'utf8', mode: 0o755 });
+                        try {
+                            await fs.promises.chmod(destScriptPath, 0o755);
+                            await fs.promises.chmod(destShPath, 0o755);
+                        } catch {
+                            // Ignore chmod errors on Windows
+                        }
+
+                        for (const item of configFiles) {
+                            await fs.promises.copyFile(item.sourcePath, path.join(targetDir, item.name));
+                        }
+
+                        vscode.window.showInformationMessage(
+                            `✅ Copied complete import bundle (${configFiles.length + 2} file(s)) to ${targetDir}`
+                        );
+                    } else {
+                        const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'fi-bundle-'));
+                        const tmpPyPath = path.join(tmpDir, scriptFileName);
+                        const tmpShPath = path.join(tmpDir, shFileName);
+                        await fs.promises.writeFile(tmpPyPath, adaptedPyContent, 'utf8');
+                        await fs.promises.writeFile(tmpShPath, shContent, 'utf8');
+
+                        const now = new Date();
+                        const pad = (n: number) => n.toString().padStart(2, '0');
+                        const ts = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+                        const zipFilePath = path.join(targetDir, `files-importer-bundle-${ts}.zip`);
+
+                        const zipEntries: Array<{ name: string; sourcePath: string; executable?: boolean }> = [
+                            { name: scriptFileName, sourcePath: tmpPyPath, executable: true },
+                            { name: shFileName, sourcePath: tmpShPath, executable: true },
+                            ...configFiles.map((item) => ({ name: item.name, sourcePath: item.sourcePath, executable: false }))
+                        ];
+
+                        try {
+                            await this.createZipArchiveWithPython(zipFilePath, zipEntries);
+                        } finally {
+                            await fs.promises.rm(tmpDir, { recursive: true, force: true });
+                        }
+
+                        vscode.window.showInformationMessage(
+                            `✅ Complete standalone import bundle (${zipEntries.length} file(s)) saved: ${zipFilePath}`
+                        );
+                    }
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Failed to create standalone import bundle: ${err.message}`);
+                }
+            }
+
+            private async handleListWorkspaceToggles() {
+                const wsPath = this.configService.getWorkspaceRootPath();
+                const scanRoots = this.configService.getToggledConfigSearchPaths();
+
+                const reportFiles: string[] = [];
+                const scanDir = (dirPath: string, depth: number) => {
+                    if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) return;
+                    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+                    for (const entry of entries) {
+                        const full = path.join(dirPath, entry.name);
+                        if (entry.isFile() && entry.name.endsWith('-report.json')) {
+                            reportFiles.push(full);
+                        } else if (entry.isDirectory() && depth < 1) {
+                            scanDir(full, depth + 1);
+                        }
+                    }
+                };
+
+                for (const root of scanRoots) {
+                    try { scanDir(root, 0); } catch {}
+                }
+
+                const byKey = new Map<string, {
+                    reportPath: string;
+                    name: string;
+                    icon: string;
+                    isActive: boolean;
+                    correspondencePercent: number;
+                    existingFiles: number;
+                    totalFiles: number;
+                    mtimeMs: number;
+                }>();
+
+                for (const reportPath of reportFiles) {
+                    try {
+                        const parsed = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+                        if (!parsed?.configuration?.enable_toggled_config_in_workspace) continue;
+
+                        const stat = fs.statSync(reportPath);
+                        const name = parsed.configuration.base_filename || path.basename(reportPath, '-report.json');
+                        const rawIcon = String(parsed.configuration.base_filename_icon || parsed.results?.reportIcon || '').trim();
+                        const icon = this.resolveIconSource(rawIcon);
+                        const dedupeKey = parsed.configuration.config_md5 || name;
+
+                        const existing = byKey.get(dedupeKey);
+                        if (existing && existing.mtimeMs >= stat.mtimeMs) continue;
+
+                        const statusRes = await this.runPythonImporter('status', reportPath, wsPath);
+
+                        byKey.set(dedupeKey, {
+                            reportPath,
+                            name,
+                            icon,
+                            isActive: Boolean(statusRes.is_active),
+                            correspondencePercent: Number(statusRes.correspondence_percent || 0),
+                            existingFiles: Number(statusRes.existing_files || 0),
+                            totalFiles: Number(statusRes.total_files || 0),
+                            mtimeMs: stat.mtimeMs
+                        });
+                    } catch {
+                        // Skip malformed or unreadable reports
+                    }
+                }
+
+                const toggles = Array.from(byKey.values()).sort((a, b) => a.name.localeCompare(b.name));
+                this.panel.webview.postMessage({ command: 'workspaceTogglesResult', toggles });
+            }
+
+            private async handleToggleWorkspaceConfig(message: any) {
+                const reportPath: string = message.reportPath || '';
+                const enable: boolean = Boolean(message.enable);
+                const wsPath = path.resolve(this.configService.getWorkspaceRootPath());
+
+                if (!reportPath || !fs.existsSync(reportPath)) {
+                    vscode.window.showErrorMessage(`Toggled config report not found: ${reportPath}`);
+                    await this.handleListWorkspaceToggles();
+                    return;
+                }
+
+                try {
+                    if (enable) {
+                        const res = await this.runPythonImporter('extract', reportPath, wsPath);
+                        vscode.window.showInformationMessage(`✅ Extracted ${res.extracted_count ?? 0} file(s) into ${wsPath}`);
+                    } else {
+                        // MANDATORY GUARDRAIL: Removal is ONLY allowed inside current workspace AND when .git exists
+                        const validation = PathResolverService.validateSafeRemoval(wsPath, wsPath);
+                        if (!validation.allowed) {
+                            vscode.window.showWarningMessage(`🛑 ${validation.reason}`);
+                            await this.handleListWorkspaceToggles();
+                            return;
+                        }
+
+                        const res = await this.runPythonImporter('remove', reportPath, wsPath, false, false, true, wsPath, true, true);
+                        const snapshotInfo = res.recovery_snapshot ? ` Snapshot: ${path.basename(res.recovery_snapshot)}.` : '';
+                        const gitHint = res.git_restore_hint ? ` Restore via Git: ${res.git_restore_hint}` : '';
+                        vscode.window.showInformationMessage(`🗑️ Removed ${res.removed_count ?? 0} file(s) from workspace.${snapshotInfo}${gitHint}`);
+                    }
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Toggle workspace config failed: ${err.message}`);
+                }
+
+                await this.handleListWorkspaceToggles();
+            }
+
+            private async handleCheckOverrideStatus(message: any) {
+                try {
+                    const result = await this.orchestrator.checkOverrideTarget(message.data || {});
+                    this.panel.webview.postMessage({
+                        command: 'overrideStatusResult',
+                        exists: result.exists,
+                        folderName: result.folderName,
+                        configMd5: result.configMd5
+                    });
+                } catch {
+                    this.panel.webview.postMessage({
+                        command: 'overrideStatusResult',
+                        exists: false,
+                        folderName: null,
+                        configMd5: ''
+                    });
+                }
+            }
+
+            private extractTimestampKey(fileName: string): string {
+                const match = fileName.match(/(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})/);
+                return match ? match[1] : '';
+            }
+
+            private readReportIcon(reportFilePath: string): string {
+                try {
+                    const raw = fs.readFileSync(reportFilePath, 'utf8');
+                    const parsed = JSON.parse(raw);
+                    const rawIcon = String(parsed?.configuration?.base_filename_icon || parsed?.results?.reportIcon || '').trim();
+                    return this.resolveIconSource(rawIcon);
+                } catch {
+                    return '';
+                }
+            }
+
+            private async handleListExportReports(message: any) {
+                const wsPath = this.configService.getWorkspaceRootPath();
+                const rawDir = (message.destDir || '').trim() || this.configService.getDefaultExportDirPath();
+                const targetDir = PathResolverService.resolvePath(rawDir, wsPath).resolvedPath;
+
+                const reports: Array<{ fileName: string; filePath: string; sizeBytes: number; modifiedAt: string; mtimeMs: number; tsKey: string; reportIcon: string }> = [];
+
+                const scanDirectoryForReports = (dirPath: string, prefixLabel: string) => {
+                    if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) return;
+                    const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+                    for (const entry of entries) {
+                        const fullPath = path.join(dirPath, entry.name);
+                        if (entry.isFile() && entry.name.endsWith('-report.json')) {
+                            try {
+                                const stat = fs.statSync(fullPath);
+                                const displayName = prefixLabel ? `${prefixLabel}/${entry.name}` : entry.name;
+                                reports.push({
+                                    fileName: displayName,
+                                    filePath: fullPath,
+                                    sizeBytes: stat.size,
+                                    modifiedAt: stat.mtime.toISOString().replace('T', ' ').substring(0, 19),
+                                    mtimeMs: stat.mtimeMs,
+                                    tsKey: this.extractTimestampKey(entry.name),
+                                    reportIcon: this.readReportIcon(fullPath)
+                                });
+                            } catch {
+                                // Skip unreadable entries
+                            }
+                        } else if (entry.isDirectory() && !prefixLabel) {
+                            scanDirectoryForReports(fullPath, entry.name);
+                        }
+                    }
+                };
+
+                try {
+                    scanDirectoryForReports(targetDir, '');
+                    reports.sort((a, b) => {
+                        if (a.tsKey && b.tsKey && a.tsKey !== b.tsKey) {
+                            return b.tsKey.localeCompare(a.tsKey);
+                        }
+                        return b.mtimeMs - a.mtimeMs || b.fileName.localeCompare(a.fileName);
+                    });
+                } catch (err) {
+                    console.error('Failed to list export reports:', err);
+                }
+
+                this.panel.webview.postMessage({
+                    command: 'exportReportsListResult',
+                    destDir: targetDir,
+                    reports
+                });
+            }
+
+            private buildExtensionTreeRoot(rootNode: any): any {
+                const extRoot: any = {
+                    name: 'Workspace grouped by Extension',
+                    type: 'directory',
+                    absolute_path: rootNode?.absolute_path || '',
+                    children: {}
+                };
+
+                const traverse = (node: any) => {
+                    if (!node) return;
+                    if (node.type === 'file') {
+                        const ext = node.extension || 'no_ext';
+                        if (!extRoot.children[ext]) {
+                            extRoot.children[ext] = { name: ext, type: 'directory', absolute_path: '', children: {} };
+                        }
+                        const fullName = ext === 'no_ext' ? node.name : `${node.name}.${ext}`;
+                        const uniqueKey = extRoot.children[ext].children[fullName]
+                            ? `${fullName} (${node.absolute_path || ''})`
+                            : fullName;
+                        extRoot.children[ext].children[uniqueKey] = node;
+                    } else if (node.children) {
+                        Object.values(node.children).forEach(traverse);
+                    }
+                };
+                traverse(rootNode);
+                return extRoot;
+            }
+
+            private buildShallowTreeChildren(node: any, parentPath: string[], offset: number, limit: number) {
+                const childrenMap = node?.children || {};
+                const sortedKeys = Object.keys(childrenMap).sort((a, b) => {
+                    const childA = childrenMap[a];
+                    const childB = childrenMap[b];
+                    if (childA.type === 'directory' && childB.type !== 'directory') return -1;
+                    if (childA.type !== 'directory' && childB.type === 'directory') return 1;
+                    return a.localeCompare(b);
+                });
+
+                const totalCount = sortedKeys.length;
+                const sliceKeys = sortedKeys.slice(offset, offset + limit);
+                const children = sliceKeys.map((key) => {
+                    const child = childrenMap[key];
+                    const childCount = child.type === 'directory' && child.children ? Object.keys(child.children).length : 0;
+                    return {
+                        name: child.name || key,
+                        type: child.type || 'file',
+                        extension: child.extension || '',
+                        absolute_path: child.absolute_path || '',
+                        nodePath: [...parentPath, key],
+                        childCount
+                    };
+                });
+
+                return {
+                    children,
+                    totalCount,
+                    hasMore: offset + sliceKeys.length < totalCount
+                };
+            }
+
+            private async handleLoadExportReport(message: any) {
+                const reportPath: string = message.reportPath || '';
+                const pageSize: number = Number(message.pageSize) || 50;
+                const viewMode: 'standard' | 'extension' = message.viewMode === 'extension' ? 'extension' : 'standard';
+                this.cachedImportTreeRoot = null;
+                this.cachedImportExtTreeRoot = null;
+
+                if (!reportPath || !fs.existsSync(reportPath)) {
+                    this.panel.webview.postMessage({
+                        command: 'exportReportDetailResult',
+                        error: `Report file not found: ${reportPath}`
+                    });
+                    return;
+                }
+
+                try {
+                    const raw = fs.readFileSync(reportPath, 'utf8');
+                    const parsed = JSON.parse(raw);
+
+                    let treeRoot = parsed?.results?.tree_manifest?.root || null;
+                    if (!treeRoot) {
+                        const exportedTreePath = reportPath.replace(/-report\.json$/, '-exported-tree.json');
+                        const legacyTreePath = reportPath.replace(/-report\.json$/, '-tree.json');
+                        const targetTreePath = fs.existsSync(exportedTreePath) ? exportedTreePath : legacyTreePath;
+                        if (fs.existsSync(targetTreePath)) {
+                            try {
+                                const treeRaw = fs.readFileSync(targetTreePath, 'utf8');
+                                treeRoot = JSON.parse(treeRaw)?.root || null;
+                            } catch {
+                                treeRoot = null;
+                            }
+                        }
+                    }
+
+                    if (parsed.results) {
+                        if (!parsed.results.summary) parsed.results.summary = {};
+                        let tokens = Number(parsed.results.summary.total_estimated_tokens || parsed.results.estimatedInputTokens || 0);
+                        if (tokens === 0 && parsed.results.metrics_per_extension) {
+                            tokens = Object.values(parsed.results.metrics_per_extension).reduce(
+                                (acc: number, m: any) => acc + Number(m?.estimated_tokens || 0),
+                                0
+                            );
+                        }
+                        if (tokens === 0 && Array.isArray(parsed.results.generated_files?.exports)) {
+                            for (const fp of parsed.results.generated_files.exports) {
+                                if (typeof fp === 'string' && fs.existsSync(fp)) {
+                                    try {
+                                        const txt = fs.readFileSync(fp, 'utf8');
+                                        tokens += Math.round(txt.length / 4);
+                                    } catch {
+                                        // ignore
+                                    }
+                                }
+                            }
+                        }
+                        parsed.results.summary.total_estimated_tokens = tokens;
+                    }
+
+                    this.cachedImportTreeRoot = treeRoot;
+                    this.cachedImportExtTreeRoot = treeRoot ? this.buildExtensionTreeRoot(treeRoot) : null;
+
+                    const lightReport = {
+                        ...parsed,
+                        results: parsed.results ? { ...parsed.results } : {}
+                    };
+                    if (lightReport.results && lightReport.results.tree_manifest) {
+                        delete lightReport.results.tree_manifest;
+                    }
+
+                    const activeRoot = viewMode === 'extension' ? this.cachedImportExtTreeRoot : this.cachedImportTreeRoot;
+                    let rootNode = null;
+                    if (activeRoot) {
+                        const rootSlice = this.buildShallowTreeChildren(activeRoot, [], 0, pageSize);
+                        rootNode = {
+                            name: activeRoot.name || 'Workspace',
+                            absolute_path: activeRoot.absolute_path || '',
+                            ...rootSlice
+                        };
+                    }
+
+                    const wsPath = this.configService.getWorkspaceRootPath();
+                    const importCommand = this.buildImportDisplayCommand(reportPath, wsPath);
+
+                    this.panel.webview.postMessage({
+                        command: 'exportReportDetailResult',
+                        reportPath,
+                        fileName: path.basename(reportPath),
+                        report: lightReport,
+                        hasTree: Boolean(treeRoot),
+                        viewMode,
+                        rootNode,
+                        importCommand
+                    });
+                } catch (err: any) {
+                    this.panel.webview.postMessage({
+                        command: 'exportReportDetailResult',
+                        error: `Failed to parse report: ${err.message}`
+                    });
+                }
+            }
+
+            private async handleLoadImportTreeChildren(message: any) {
+                const nodePath: string[] = Array.isArray(message.nodePath) ? message.nodePath : [];
+                const offset: number = Number(message.offset) || 0;
+                const limit: number = Number(message.limit) || 50;
+                const viewMode: 'standard' | 'extension' = message.viewMode === 'extension' ? 'extension' : 'standard';
+
+                const activeRoot = viewMode === 'extension' ? this.cachedImportExtTreeRoot : this.cachedImportTreeRoot;
+
+                if (!activeRoot) {
+                    this.panel.webview.postMessage({
+                        command: 'importTreeChildrenResult',
+                        nodePath,
+                        viewMode,
+                        children: [],
+                        totalCount: 0,
+                        offset,
+                        hasMore: false
+                    });
+                    return;
+                }
+
+                let current = activeRoot;
+                for (const key of nodePath) {
+                    if (!current || !current.children || !current.children[key]) {
+                        current = null;
+                        break;
+                    }
+                    current = current.children[key];
+                }
+
+                const slice = current
+                    ? this.buildShallowTreeChildren(current, nodePath, offset, limit)
+                    : { children: [], totalCount: 0, hasMore: false };
+
+                this.panel.webview.postMessage({
+                    command: 'importTreeChildrenResult',
+                    nodePath,
+                    viewMode,
+                    rootName: activeRoot.name || 'Workspace',
+                    offset,
+                    ...slice
+                });
+            }
+
+            private async handleExtractExportReport(message: any) {
+                const reportPath: string = message.reportPath || '';
+                const mode: 'workspace' | 'custom' = message.mode === 'custom' ? 'custom' : 'workspace';
+                const wsPath = this.configService.getWorkspaceRootPath();
+
+                if (!reportPath || !fs.existsSync(reportPath)) {
+                    const msg = `Cannot extract: report not found at ${reportPath}`;
+                    this.panel.webview.postMessage({ command: 'importTerminalLog', text: `❌ ${msg}\n` });
+                    vscode.window.showErrorMessage(msg);
+                    return;
+                }
+
+                let targetBaseDir = wsPath;
+                if (mode === 'custom') {
+                    const picked = await vscode.window.showOpenDialog({
+                        canSelectFolders: true,
+                        canSelectFiles: false,
+                        canSelectMany: false,
+                        defaultUri: vscode.Uri.file(wsPath),
+                        openLabel: 'Extract Here'
+                    });
+                    if (!picked || picked.length === 0) {
+                        this.panel.webview.postMessage({ command: 'importTerminalLog', text: '🚫 Extraction cancelled by user.\n' });
+                        return;
+                    }
+                    targetBaseDir = picked[0].fsPath;
+                }
+
+                const cmdText = this.buildImportDisplayCommand(reportPath, targetBaseDir);
+                this.panel.webview.postMessage({ command: 'updateImportCommand', text: cmdText });
+                this.panel.webview.postMessage({ command: 'importTerminalLog', text: `$ ${cmdText}\n` });
+
+                try {
+                    const res = await this.runPythonImporter('extract', reportPath, targetBaseDir, false, true);
+                    this.panel.webview.postMessage({
+                        command: 'importTerminalLog',
+                        text: `\n✅ Extracted ${res.extracted_count ?? 0} file(s) into ${targetBaseDir}\n`
+                    });
+                    vscode.window.showInformationMessage(`✅ Extracted ${res.extracted_count ?? 0} file(s) into ${targetBaseDir}`);
+                } catch (err: any) {
+                    this.panel.webview.postMessage({ command: 'importTerminalLog', text: `\n❌ Extraction failed: ${err.message}\n` });
+                    vscode.window.showErrorMessage(`Extraction failed: ${err.message}`);
+                }
+            }
+
+            private async handleLoadGitignorePatterns(message: any) {
+                try {
+                    const wsPath = this.configService.getWorkspaceRootPath();
+                    const rawPaths: string[] = Array.isArray(message.paths) && message.paths.length > 0
+                        ? message.paths
+                        : [wsPath];
+
+                    const seenGitignoreFiles = new Set<string>();
+                    const patterns: string[] = [];
+                    const seenPatterns = new Set<string>();
+
+                    const collectFromGitignoreFile = (giPath: string) => {
+                        const resolvedGiPath = path.resolve(giPath);
+                        if (seenGitignoreFiles.has(resolvedGiPath) || !fs.existsSync(resolvedGiPath)) {
+                            return;
+                        }
+                        seenGitignoreFiles.add(resolvedGiPath);
+                        try {
+                            const content = fs.readFileSync(resolvedGiPath, 'utf8');
+                            for (const rawLine of content.split(/\r?\n/)) {
+                                const line = rawLine.trim();
+                                if (!line || line.startsWith('#') || line.startsWith('!')) continue;
+                                if (!seenPatterns.has(line)) {
+                                    seenPatterns.add(line);
+                                    patterns.push(line);
+                                }
+                            }
+                        } catch (readErr) {
+                            console.error(`Failed to read .gitignore file at ${resolvedGiPath}:`, readErr);
+                        }
+                    };
+
+                    const normalizedWsRoot = path.resolve(wsPath);
+
+                    for (const rawPath of rawPaths) {
+                        const resolvedInfo = PathResolverService.resolvePath(rawPath, normalizedWsRoot);
+                        if (!resolvedInfo.rawPath) continue;
+                        const clean = resolvedInfo.resolvedPath;
+
+                        let currentDir = clean;
+                        try {
+                            if (fs.existsSync(clean) && !fs.statSync(clean).isDirectory()) {
+                                currentDir = path.dirname(clean);
+                            } else if (!fs.existsSync(clean)) {
+                                currentDir = path.dirname(clean);
+                            }
+                        } catch {
+                            continue;
+                        }
+
+                        while (currentDir) {
+                            collectFromGitignoreFile(path.join(currentDir, '.gitignore'));
+
+                            const hasGitDir = fs.existsSync(path.join(currentDir, '.git'));
+                            if (hasGitDir || currentDir === normalizedWsRoot) {
+                                break;
+                            }
+
+                            const parentDir = path.dirname(currentDir);
+                            if (parentDir === currentDir) {
+                                break;
+                            }
+                            currentDir = parentDir;
+                        }
+                    }
+
+                    collectFromGitignoreFile(path.join(normalizedWsRoot, '.gitignore'));
+
+                    this.panel.webview.postMessage({ command: 'gitignorePatternsResult', patterns });
+                } catch (err) {
+                    console.error('Failed to load .gitignore patterns:', err);
+                    this.panel.webview.postMessage({ command: 'gitignorePatternsResult', patterns: [] });
+                }
+            }
+
+            private async handleOpenHistoryInVSCode() {
+                try {
+                    const historyPath = this.configService.getHistoryFilePath();
+                    if (fs.existsSync(historyPath)) {
+                        const doc = await vscode.workspace.openTextDocument(historyPath);
+                        await vscode.window.showTextDocument(doc);
+                    } else {
+                        vscode.window.showWarningMessage("History log file does not exist yet.");
+                    }
+                } catch (err: any) { vscode.window.showErrorMessage(`Unable to open history file: ${err.message}`); }
+            }
+
+            private async handleRevealHistory() {
+                try {
+                    const historyPath = this.configService.getHistoryFilePath();
+                    if (fs.existsSync(historyPath)) {
+                        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(historyPath));
+                    } else {
+                        const parentDir = path.dirname(historyPath);
+                        await fs.promises.mkdir(parentDir, { recursive: true });
+                        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(parentDir));
+                    }
+                } catch (err: any) { vscode.window.showErrorMessage(`Unable to open targeted file location: ${err.message}`); }
+            }
+
+            private handleKillErrorAnalysis() {
+                let currentDir = __dirname;
+                let scriptPath = '';
+                while (currentDir !== path.dirname(currentDir)) {
+                    const testPath = path.join(currentDir, 'scripts', 'error-parser.py');
+                    if (fs.existsSync(testPath)) { scriptPath = testPath; break; }
+                    currentDir = path.dirname(currentDir);
+                }
+                if (scriptPath) {
+                    const killed = this.processRunner.killActivePythonScript(scriptPath);
+                    if (killed) {
+                        this.panel.webview.postMessage({ command: 'analyzeErrorStackResult', paths: [] });
+                        this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🛑 Error log scanning process killed manually via interface selection parameters.\n` });
+                        vscode.window.showWarningMessage("Error Analysis Process Terminated Successfully.");
+                    }
+                }
+            }
+
+            private async handleAnalyzeErrorStack(message: any) {
+                const { stackType, content, includeOutWorkspace } = message;
+                const wsPath = this.configService.getWorkspaceRootPath();
+
+                this.panel.webview.postMessage({ command: 'terminalLog', text: `\n⏳ [Backend Analysis] Starting extraction for stack type: ${stackType} (Include out workspace: ${includeOutWorkspace ? 'Yes' : 'No'})\n` });
+
+                let currentDir = __dirname;
+                let scriptPath = '';
+                while (currentDir !== path.dirname(currentDir)) {
+                    const testPath = path.join(currentDir, 'scripts', 'error-parser.py');
+                    if (fs.existsSync(testPath)) { scriptPath = testPath; break; }
+                    currentDir = path.dirname(currentDir);
+                }
+
+                let paths: string[] = [];
+                try {
+                    const logCallback = (err: string) => {
+                        this.panel.webview.postMessage({ command: 'terminalLog', text: `\x1b[94m${err}\x1b[0m` });
+                    };
+
+                    if (stackType === 'Java') {
+                        const { JavaErrorIdentifierService } = require('../services/error-identifiers/java-error-identifier.service');
+                        paths = await new JavaErrorIdentifierService(this.processRunner, scriptPath).searchFiles(content, wsPath, logCallback, includeOutWorkspace);
+                    } else if (stackType === 'Browser console') {
+                        const { BrowserErrorIdentifierService } = require('../services/error-identifiers/browser-error-identifier.service');
+                        paths = await new BrowserErrorIdentifierService(this.processRunner, scriptPath).searchFiles(content, wsPath, logCallback, includeOutWorkspace);
+                    } else if (stackType === 'python') {
+                        const { PythonErrorIdentifierService } = require('../services/error-identifiers/python-error-identifier.service');
+                        paths = await new PythonErrorIdentifierService(this.processRunner, scriptPath).searchFiles(content, wsPath, logCallback, includeOutWorkspace);
+                    }
+
+                    this.panel.webview.postMessage({ command: 'terminalLog', text: `✨ [Backend Analysis] Service completed. Found ${paths.length} matching file path(s).\n` });
+                } catch (e: any) {
+                    this.panel.webview.postMessage({ command: 'terminalLog', text: `\x1b[91m❌ [Backend Analysis] Error: ${e.message}\x1b[0m\n` });
+                }
+                this.panel.webview.postMessage({ command: 'analyzeErrorStackResult', paths });
+            }
+
+            private async handleOpenPathAtCursor(message: any) {
+                const { path: rawPath, lineNum } = message;
+
+                if (!rawPath || !rawPath.trim()) {
+                    vscode.window.showErrorMessage(`No path defined on line n° ${lineNum}`);
+                    return;
+                }
+
+                const wsPath = this.configService.getWorkspaceRootPath();
+                const resolvedInfo = PathResolverService.resolvePath(rawPath, wsPath);
+                if (!resolvedInfo.rawPath) return;
+                const cleanPath = resolvedInfo.resolvedPath;
+
+                if (!fs.existsSync(cleanPath)) {
+                    vscode.window.showWarningMessage(`The path '${rawPath}' at line n° ${lineNum} does not exist`);
+                    return;
+                }
+
+                try {
+                    const pathStat = fs.statSync(cleanPath);
+                    if (pathStat.isDirectory()) {
+                        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(cleanPath));
+                    } else {
+                        const targetDoc = await vscode.workspace.openTextDocument(cleanPath);
+                        await vscode.window.showTextDocument(targetDoc);
+                    }
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Failed to resolve workspace item: ${err.message}`);
+                }
+            }
+
+            private async handleOpenBrowserTab(url: string) {
+                try {
+                    const labelTarget = url.includes('gemini') ? 'Gemini' : 'NotebookLM';
+                    let foundTab: vscode.Tab | undefined;
+                    let targetGroup: vscode.TabGroup | undefined;
+
+                    for (const group of vscode.window.tabGroups.all) {
+                        for (const tab of group.tabs) {
+                            const inputUrl = (tab.input as any)?.uri?.toString() || '';
+                            if (tab.label === labelTarget || inputUrl.includes(url) || tab.label.toLowerCase().includes(labelTarget.toLowerCase())) {
+                                foundTab = tab;
+                                targetGroup = group;
+                                break;
+                            }
+                        }
+                        if (foundTab) { break; }
+                    }
+
+                    let finalColumn = vscode.ViewColumn.Two;
+
+                    if (foundTab && targetGroup) {
+                        if (targetGroup.viewColumn !== undefined) {
+                            finalColumn = targetGroup.viewColumn;
+                        }
+
+                        if (targetGroup.viewColumn === vscode.ViewColumn.One) {
+                            await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
+                        } else if (targetGroup.viewColumn === vscode.ViewColumn.Two) {
+                            await vscode.commands.executeCommand('workbench.action.focusSecondEditorGroup');
+                        } else if (targetGroup.viewColumn === vscode.ViewColumn.Three) {
+                            await vscode.commands.executeCommand('workbench.action.focusThirdEditorGroup');
+                        }
+
+                        const index = targetGroup.tabs.indexOf(foundTab);
+                        if (index !== -1) {
+                            await vscode.commands.executeCommand('workbench.action.openEditorAtIndex', index);
+                        }
+                    }
+
+                    await vscode.commands.executeCommand('simpleBrowser.show', url, {
+                        viewColumn: finalColumn,
+                        preserveFocus: false
+                    });
+
+                    if (this.configService.shouldPinBrowserTab()) {
+                        await vscode.commands.executeCommand('workbench.action.pinEditor');
+                    }
+
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Unable to manage integrated browser tab: ${err.message}`);
+                }
+            }
+
+            private async handleCheckPaths(message: any) {
+                try {
+                    const wsPath = this.configService.getWorkspaceRootPath();
+                    const invalidPaths = this.fileSystemService.getInvalidPaths(message.paths || [], wsPath);
+                    this.panel.webview.postMessage({ command: 'checkPathsResult', invalidPaths });
+                } catch (e) { console.error(e); }
+            }
+
+            private async handleAddOpenFiles(message: any) {
+                const existingPaths: string[] = message.currentPaths || [];
+                const openFiles: string[] = [...existingPaths];
+                vscode.window.tabGroups.all.forEach(group => {
+                    group.tabs.forEach(tab => {
+                        if (tab.input instanceof vscode.TabInputText) {
+                            const fsPath = tab.input.uri.fsPath;
+                            if (!openFiles.includes(fsPath)) openFiles.push(fsPath);
+                        }
+                    });
+                });
+                this.state.selectedPaths = openFiles;
+                this.panel.webview.postMessage({ command: 'updatePaths', paths: this.state.selectedPaths });
+            }
+
+            private async handleAddGitDiffFiles(message: any) {
+                const existingPaths: string[] = message.currentPaths || [];
+                const wsPath = this.configService.getWorkspaceRootPath();
+
+                const result = await this.gitService.getLocalModifiedFilesFromLastCommit(wsPath);
+
+                if (!result.success) {
+                    this.panel.webview.postMessage({ command: 'terminalLog', text: `\x1b[93m${result.message}\x1b[0m\n` });
+                    return;
+                }
+
+                if (result.files.length === 0 && result.message) {
+                    this.panel.webview.postMessage({ command: 'terminalLog', text: `\n✨ [Git Diff Sync]: ${result.message}\n` });
+                    return;
+                }
+
+                const gitFiles = [...existingPaths];
+                let additionsCount = 0;
+
+                result.files.forEach((fullPath: string) => {
+                    if (!gitFiles.includes(fullPath)) {
+                        gitFiles.push(fullPath);
+                        additionsCount++;
+                    }
+                });
+
+                this.state.selectedPaths = gitFiles;
+                this.panel.webview.postMessage({ command: 'updatePaths', paths: this.state.selectedPaths });
+                this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🌿 [Git Diff Sync Complete]: Injected ${additionsCount} remote delta file(s) into Source Manifest layout.\n` });
+            }
+
+            private async handleCopyLatestExportedFiles(message: any) {
+                try {
+                    const destDir = message.path;
+                    if (!destDir || !fs.existsSync(destDir)) {
+                        vscode.window.showWarningMessage("⚠️ No files to copy, do an export before !");
+                        return;
+                    }
+
+                    const files = fs.readdirSync(destDir);
+                    let maxTimestamp = '';
+                    const fileTimestamps: { file: string, timestamp: string }[] = [];
+
+                    for (const file of files) {
+                        if (file.endsWith('.log') || file.endsWith('-report.json') || file.endsWith('-tree.json')) continue;
+                        const match = file.match(/^.+-(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?:_|-)/);
+                        if (match) {
+                            const ts = match[1];
+                            fileTimestamps.push({ file, timestamp: ts });
+                            if (ts > maxTimestamp) maxTimestamp = ts;
+                        }
+                    }
+
+                    const latestFiles = fileTimestamps.filter(f => f.timestamp === maxTimestamp).map(f => path.join(destDir, f.file));
+
+                    if (latestFiles.length === 0) {
+                        vscode.window.showWarningMessage("⚠️ No files to copy, do an export before !");
+                        return;
+                    }
+
+                    const timeoutMs = this.configService.getConfiguration().get<number>('copyFilesToClipboardTimeout') ?? 10000;
+
+                    const pyOut = await this.processRunner.copyFilesToClipboard(latestFiles, timeoutMs);
+                    if (pyOut) this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🐍 [Python Clipboard]:\n${pyOut}\n` });
+                    this.panel.webview.postMessage({ command: 'terminalLog', text: `\n📋 Copied and verified ${latestFiles.length} file(s) to OS clipboard.\n` });
+                    vscode.window.showInformationMessage(`Copied and verified ${latestFiles.length} file(s) to clipboard.`);
+                } catch (err: any) {
+                    vscode.window.showErrorMessage(`Failed to copy files: ${err.message}`);
+                }
+            }
+
+            private async handleClearDestDirectory(message: any) {
+                try {
+                    const wsPath = this.configService.getWorkspaceRootPath();
+                    const rawDestDir = message.path;
+                    if (!rawDestDir) {
+                        vscode.window.showWarningMessage('Destination directory does not exist or is empty.');
+                        return;
+                    }
+
+                    // MANDATORY GUARDRAIL: Removal is ONLY allowed inside current workspace AND when .git exists
+                    const validation = PathResolverService.validateSafeRemoval(rawDestDir, wsPath);
+                    if (!validation.allowed) {
+                        vscode.window.showWarningMessage(`🛑 ${validation.reason}`);
+                        return;
+                    }
+
+                    const destDir = validation.resolvedTargetPath!;
+                    if (!this.fileSystemService.exists(destDir)) {
+                        vscode.window.showWarningMessage('Destination directory does not exist or is empty.');
+                        return;
+                    }
+
+                    const choice = await vscode.window.showWarningMessage(
+                        `Are you sure you want to permanently delete all contents inside: ${destDir}?`,
+                        { modal: true }, 'Clean Directory'
+                    );
+                    if (choice === 'Clean Directory') {
+                        await this.fileSystemService.clearDirectory(destDir, wsPath);
+                        vscode.window.showInformationMessage('Destination directory content successfully cleaned.');
+                        this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🧹 Destination directory cleared: ${destDir}\n` });
+                    }
+                } catch (err: any) { vscode.window.showErrorMessage(`Failed to clean destination directory: ${err.message}`); }
+            }
+
+            private async handleApplyFileFilter(message: any) {
+                try {
+                    const { fileNameRegex, fileContentRegex, destDir, files } = message.data;
+                    let filteredList = [...files];
+                    if (fileNameRegex && fileNameRegex.trim()) {
+                        const nameReg = new RegExp(fileNameRegex.trim());
+                        filteredList = filteredList.filter((fileItem: string) => nameReg.test(fileItem.split(/[\\/]/).pop() || ''));
+                    }
+                    if (fileContentRegex && fileContentRegex.trim() && filteredList.length > 0) {
+                        const contentReg = new RegExp(fileContentRegex.trim());
+                        const cleanDestDir = (destDir || '').replace(/[\\/]$/, '');
+                        const sep = cleanDestDir.includes('\\') ? '\\' : '/';
+                        const validContentFiles: string[] = [];
+                        for (const fileItem of filteredList) {
+                            const baseName = fileItem.split(/[\\/]/).pop() || '';
+                            const fullPath = path.isAbsolute(fileItem) ? fileItem : `${cleanDestDir}${sep}${baseName}`;
+                            if (fs.existsSync(fullPath)) {
+                                const content = fs.readFileSync(fullPath, 'utf8');
+                                if (contentReg.test(content)) validContentFiles.push(fileItem);
+                            }
+                        }
+                        filteredList = validContentFiles;
+                    }
+                    this.panel.webview.postMessage({ command: 'filteredFilesResult', files: filteredList });
+                } catch (err: any) { this.panel.webview.postMessage({ command: 'terminalLog', text: `Filter Error: ${err.message}\n` }); }
+            }
+
+            private async handleEditHistoryName(message: any) {
+                if (message.newName && message.newName.trim()) {
+                    const newHistory = await this.historyService.updateEntryDisplay(message.id, message.newName.trim());
+                    this.panel.webview.postMessage({ command: 'updateHistory', history: newHistory, selectedId: message.id });
+                }
+            }
+
+            private async handleClearHistory(message: any) {
+                const activeId = message.selectedId;
+                const options: string[] = [];
+                if (activeId && activeId !== 'default') options.push("Remove Selected Item (Hard)", "Remove Selected Item (Soft .del)");
+                options.push("Clear All History (Hard)", "Clear All History (Soft .del)");
+                const choice = await vscode.window.showWarningMessage("History logs removal workspace management console.", { modal: true }, ...options);
+                if (!choice) return;
+                if (choice.includes("Selected Item")) {
+                    if (choice.includes("Soft .del")) await this.historyService.softClearHistory();
+                    const finalHist = await this.historyService.removeEntry(activeId);
+                    this.panel.webview.postMessage({ command: 'updateHistory', history: finalHist, selectedId: 'default' });
+                } else {
+                    if (choice.includes("Soft .del")) await this.historyService.softClearHistory();
+                    await this.historyService.clearHistory();
+                    this.panel.webview.postMessage({ command: 'updateHistory', history: [], selectedId: 'default' });
+                }
+            }
         }
-
-        run_suite() {
-            local label="$1"
-            local test_file="$2"
-            local out_file
-            out_file="$(mktemp)"
-
-            echo -e "Executing ${label}: ${GREEN}${PYTHON_CMD} $(basename "${test_file}") ${FORWARD_ARGS[*]}${NC}\n"
-            set +e
-            $PYTHON_CMD "${test_file}" "${FORWARD_ARGS[@]}" 2>&1 | tee "${out_file}" | colorize_results
-            local status=${PIPESTATUS[0]}
-            set -e
-
-            local total ko summary names fail_names test_name result
-            total=$(sed -n 's/^Ran \([0-9][0-9]*\) test.* in .*/\1/p' "${out_file}" | tail -n 1)
-            summary=$(grep -E '^FAILED \(' "${out_file}" | tail -n 1)
-            names=$(sed -n 's/^\(test_[A-Za-z0-9_]*\) (.*/\1/p' "${out_file}")
-            fail_names=$(sed -En 's/^(ERROR|FAIL): (test_[A-Za-z0-9_]*) \(.*/\1 \2/p' "${out_file}")
-            ko=0
-            if [[ -n "$summary" ]]; then
-                ko=$(echo "$summary" | grep -oE '[0-9]+' | awk '{s+=$1} END{print s+0}')
-            fi
-            if [[ -z "$total" ]]; then
-                total=0
-            fi
-            if [[ $status -ne 0 && $ko -eq 0 ]]; then
-                ko=1
-            fi
-
-            {
-                echo "  - file: $(basename "${test_file}")"
-                echo "    total: ${total}"
-                echo "    ok: $((total - ko))"
-                echo "    ko: ${ko}"
-                echo "    tests:"
-                while IFS= read -r test_name; do
-                    [[ -z "${test_name}" ]] && continue
-                    result="✅"
-                    if grep -q "^ERROR ${test_name}$" <<< "${fail_names}"; then result="❌"; fi
-                    if grep -q "^FAIL ${test_name}$" <<< "${fail_names}"; then result="❌"; fi
-                    echo "      - name: ${test_name}"
-                    echo "        result: \"${result}\""
-                done <<< "${names}"
-            } >> "${YAML_TMP}"
-
-            rm -f "${out_file}"
-
-            STAT_FILES+=("$(basename "${test_file}")")
-            STAT_OK+=("$((total - ko))")
-            STAT_KO+=("${ko}")
-            STAT_TOTAL+=("${total}")
-
-            if [[ $ko -eq 0 ]]; then
-                echo -e "\n${GREEN}✔ ${label} Passed${NC}\n"
-            else
-                echo -e "\n${RED}✖ ${label} Failed (${ko} KO)${NC}\n"
-            fi
-        }
-
-        run_suite "Suite 1" "${TEST_FILE_1}"
-        run_suite "Suite 2 (AI Context & Transforms)" "${TEST_FILE_2}"
-        run_suite "Suite 3 (Files Importer)" "${TEST_FILE_3}"
-        run_suite "Suite 4 (Removal Guardrail - Python & Shell)" "${TEST_FILE_4}"
-        run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE_5}"
-
-        GRAND_KO=0
-        for ko in "${STAT_KO[@]}"; do
-            GRAND_KO=$((GRAND_KO + ko))
-        done
-
-        echo -e "\n${CYAN}======================================================================${NC}"
-        if [[ $GRAND_KO -eq 0 ]]; then
-            echo -e "${GREEN}✅ ALL TEST SUITES COMPLETED SUCCESSFULLY!${NC}"
-        else
-            echo -e "${RED}❌ TEST SUITES FINISHED WITH FAILURES${NC}"
-        fi
-        if [[ $KEEP_RESULTS -eq 1 ]]; then
-            echo -e "${YELLOW}📁 Test workspaces have been preserved in:${NC}"
-            echo -e "${CYAN}   ${TEST_WORKSPACE_DIR}${NC}"
-        fi
-        echo -e "${CYAN}======================================================================${NC}"
-        echo -e "${CYAN}📊 TEST STATS BY FILE (OK / KO / Total)${NC}"
-        printf "%-45s %6s %6s %6s\n" "File" "OK" "KO" "Total"
-        GRAND_OK=0
-        GRAND_TOTAL=0
-        for i in "${!STAT_FILES[@]}"; do
-            printf "%-45s %6s %6s %6s\n" "${STAT_FILES[$i]}" "${STAT_OK[$i]}" "${STAT_KO[$i]}" "${STAT_TOTAL[$i]}"
-            GRAND_OK=$((GRAND_OK + STAT_OK[i]))
-            GRAND_TOTAL=$((GRAND_TOTAL + STAT_TOTAL[i]))
-        done
-        printf "%-45s %6s %6s %6s\n" "TOTAL" "${GRAND_OK}" "${GRAND_KO}" "${GRAND_TOTAL}"
-        echo -e "${CYAN}======================================================================${NC}"
-
-        mkdir -p "${TEST_WORKSPACE_DIR}"
-        YAML_FILE="${TEST_WORKSPACE_DIR}/test-results.yaml"
-        {
-            echo "generated_at: \"$(date '+%Y-%m-%dT%H:%M:%S%z')\""
-            echo "overall:"
-            echo "  total: ${GRAND_TOTAL}"
-            echo "  ok: ${GRAND_OK}"
-            echo "  ko: ${GRAND_KO}"
-            echo "files:"
-            cat "${YAML_TMP}"
-        } > "${YAML_FILE}"
-        rm -f "${YAML_TMP}"
-        echo -e "📝 Test results YAML: ${CYAN}${YAML_FILE}${NC}"
-
-        if [[ $GRAND_KO -eq 0 ]]; then
-            exit 0
-        fi
-        exit 1
 commit:
-  message: "test(security): ✅ add TypeScript & static audit removal guardrail suite and wire Suites 4 & 5 into run-tests.sh"
+  message: "fix(router): 🐛 Restore exact original MessageRouter signatures and keep guardrail/snapshot wiring"

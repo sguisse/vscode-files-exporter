@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import datetime
 import json
 import os
 import re
@@ -285,6 +286,23 @@ def validate_safe_removal(target_dir, workspace_root="", require_git=False):
     return resolved_target, boundary_root
 
 
+def _create_pre_removal_backup(files_to_remove, target_root, report_path):
+    """Creates a lightweight ZIP recovery snapshot of files about to be removed."""
+    if not files_to_remove:
+        return ""
+    report_dir = os.path.dirname(os.path.abspath(report_path))
+    backups_dir = os.path.join(report_dir, ".recovery-snapshots")
+    os.makedirs(backups_dir, exist_ok=True)
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_zip = os.path.join(backups_dir, f"pre-remove-{ts}.zip")
+    with zipfile.ZipFile(backup_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in files_to_remove:
+            if os.path.isfile(file_path):
+                arcname = os.path.relpath(file_path, target_root)
+                zf.write(file_path, arcname=arcname)
+    return backup_zip
+
+
 def resolve_entry_relative_dir(entry_folder, workspace_folder_name, normalized_sources):
     """Resolves an archived folder path relative to the target workspace root."""
     if not entry_folder:
@@ -451,11 +469,12 @@ def execute_list_targets(report_path, target_dir):
 
 
 def execute_status(report_path, target_dir):
-    _, reassembled, _ = load_report_and_reassemble(report_path, target_dir, reverse_anonymize=False)
+    report, reassembled, _ = load_report_and_reassemble(report_path, target_dir, reverse_anonymize=False)
     files = sorted(reassembled.keys())
     total = len(files)
     existing = sum(1 for p in files if os.path.exists(p))
     pct = round((existing / total) * 100) if total > 0 else 0
+    toggle_enabled = bool((report.get("configuration") or {}).get("enable_toggled_config_in_workspace", False))
     return {
         "status": "ok",
         "target_dir": os.path.abspath(target_dir),
@@ -463,18 +482,30 @@ def execute_status(report_path, target_dir):
         "existing_files": existing,
         "correspondence_percent": pct,
         "is_active": total > 0 and pct >= 80,
+        "enable_toggled_config_in_workspace": toggle_enabled,
     }
 
 
-def execute_remove(report_path, target_dir, require_git=False, workspace_root=""):
+def execute_remove(
+    report_path,
+    target_dir,
+    require_git=False,
+    workspace_root="",
+    require_toggle_flag=False,
+    backup_before_remove=False,
+):
     target_root, boundary_root = validate_safe_removal(
         target_dir, workspace_root=workspace_root, require_git=require_git
     )
 
-    _, reassembled, _ = load_report_and_reassemble(report_path, target_root, reverse_anonymize=False)
-    removed_files = []
-    touched_dirs = set()
+    report, reassembled, _ = load_report_and_reassemble(report_path, target_root, reverse_anonymize=False)
+    toggle_enabled = bool((report.get("configuration") or {}).get("enable_toggled_config_in_workspace", False))
+    if require_toggle_flag and not toggle_enabled:
+        raise PermissionError(
+            'Removal blocked: report configuration does not have "enable_toggled_config_in_workspace" enabled.'
+        )
 
+    candidates_to_remove = []
     for out_path in sorted(reassembled.keys()):
         resolved = os.path.abspath(out_path)
         if not resolved.startswith(target_root + os.sep):
@@ -485,6 +516,16 @@ def execute_remove(report_path, target_dir, require_git=False, workspace_root=""
             # Refuse to follow or remove symlinks pointing outside the workspace boundary
             if not _is_path_within(os.path.realpath(resolved), boundary_root):
                 continue
+        if os.path.exists(resolved):
+            candidates_to_remove.append(resolved)
+
+    recovery_snapshot = ""
+    if backup_before_remove and candidates_to_remove:
+        recovery_snapshot = _create_pre_removal_backup(candidates_to_remove, target_root, report_path)
+
+    removed_files = []
+    touched_dirs = set()
+    for resolved in candidates_to_remove:
         if os.path.exists(resolved):
             os.remove(resolved)
             removed_files.append(resolved)
@@ -506,12 +547,17 @@ def execute_remove(report_path, target_dir, require_git=False, workspace_root=""
             except OSError:
                 break
 
+    has_git = os.path.exists(os.path.join(boundary_root, ".git"))
+    git_restore_hint = "git checkout -- ." if has_git else ""
+
     return {
         "status": "ok",
         "target_dir": target_root,
         "removed_count": len(removed_files),
         "removed_dirs": removed_dirs,
         "files": removed_files,
+        "recovery_snapshot": recovery_snapshot,
+        "git_restore_hint": git_restore_hint,
     }
 
 
@@ -546,6 +592,18 @@ def parse_arguments():
         action="store_true",
         default=False,
         help="Require a .git directory in the workspace before allowing file removal.",
+    )
+    parser.add_argument(
+        "--require-toggle-flag",
+        action="store_true",
+        default=False,
+        help="Require enable_toggled_config_in_workspace=true in the report before allowing removal.",
+    )
+    parser.add_argument(
+        "--backup-before-remove",
+        action="store_true",
+        default=False,
+        help="Create a pre-removal recovery ZIP snapshot next to the report before deleting files.",
     )
     return parser.parse_args()
 
@@ -582,6 +640,8 @@ def main():
                 target_dir,
                 require_git=args.require_git,
                 workspace_root=args.workspace_root,
+                require_toggle_flag=args.require_toggle_flag,
+                backup_before_remove=args.backup_before_remove,
             )
         else:
             print(json.dumps({"status": "error", "error": f"Unknown mode: {args.mode}"}), file=sys.stderr)

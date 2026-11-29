@@ -147,7 +147,10 @@ export class MessageRouter {
         targetDir: string,
         reverseAnonymize: boolean = false,
         streamLogsToImportTab: boolean = false,
-        requireGit: boolean = false
+        requireGit: boolean = false,
+        workspaceRoot: string = '',
+        requireToggleFlag: boolean = false,
+        backupBeforeRemove: boolean = false
     ): Promise<any> {
         const importerPath = this.getImporterScriptPath();
         if (!fs.existsSync(importerPath)) {
@@ -160,6 +163,15 @@ export class MessageRouter {
         }
         if (requireGit) {
             args.push('--require-git');
+        }
+        if (workspaceRoot) {
+            args.push('--workspace-root', workspaceRoot);
+        }
+        if (requireToggleFlag) {
+            args.push('--require-toggle-flag');
+        }
+        if (backupBeforeRemove) {
+            args.push('--backup-before-remove');
         }
 
         const { code, stdout, stderr } = await this.processRunner.executePython(
@@ -681,8 +693,10 @@ export class MessageRouter {
                     return;
                 }
 
-                const res = await this.runPythonImporter('remove', reportPath, wsPath, false, false, true);
-                vscode.window.showInformationMessage(`🗑️ Removed ${res.removed_count ?? 0} file(s) from workspace.`);
+                const res = await this.runPythonImporter('remove', reportPath, wsPath, false, false, true, wsPath, true, true);
+                const snapshotInfo = res.recovery_snapshot ? ` Snapshot: ${path.basename(res.recovery_snapshot)}.` : '';
+                const gitHint = res.git_restore_hint ? ` Restore via Git: ${res.git_restore_hint}` : '';
+                vscode.window.showInformationMessage(`🗑️ Removed ${res.removed_count ?? 0} file(s) from workspace.${snapshotInfo}${gitHint}`);
             }
         } catch (err: any) {
             vscode.window.showErrorMessage(`Toggle workspace config failed: ${err.message}`);
@@ -1390,7 +1404,7 @@ export class MessageRouter {
                 { modal: true }, 'Clean Directory'
             );
             if (choice === 'Clean Directory') {
-                await this.fileSystemService.clearDirectory(destDir);
+                await this.fileSystemService.clearDirectory(destDir, wsPath);
                 vscode.window.showInformationMessage('Destination directory content successfully cleaned.');
                 this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🧹 Destination directory cleared: ${destDir}\n` });
             }

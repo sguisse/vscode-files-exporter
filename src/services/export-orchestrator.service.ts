@@ -5,10 +5,12 @@ import * as crypto from 'crypto';
 import { ConfigService } from './config.service';
 import { ProcessRunnerService } from './process-runner.service';
 import { PathResolverService } from './path-resolver.service';
+import { FileSystemService } from './file-system.service';
 
 export class ExportOrchestratorService {
     private isExportRunning = false;
     private isCancelled = false;
+    private fileSystemService = new FileSystemService();
 
     constructor(
         private readonly context: vscode.ExtensionContext,
@@ -137,10 +139,7 @@ export class ExportOrchestratorService {
                     `🛑 Override deletion blocked: ${validation.reason} Creating a new indexed export folder instead.`
                 );
             } else {
-                const existingFiles = await fs.promises.readdir(existingMatchDir);
-                for (const f of existingFiles) {
-                    await fs.promises.rm(path.join(existingMatchDir, f), { recursive: true, force: true });
-                }
+                await this.fileSystemService.clearDirectory(existingMatchDir, workspaceRoot);
                 return existingMatchDir;
             }
         }
@@ -268,6 +267,7 @@ export class ExportOrchestratorService {
     private buildArgs(formData: any, sources: string): string[] {
         const args: string[] = ['--src', sources, '--dest', formData.destDir, '--base-filename', formData.baseFilename || 'export', '--format', formData.format];
         if (formData.includeTimestampInFilename === false) args.push('--no-timestamp');
+        if (formData.enableToggledConfigInWorkspace) args.push('--enable-toggled-config-in-workspace');
         if (formData.mode) args.push('--mode', formData.mode);
         if (formData.maxFile) args.push('--max-file', formData.maxFile.toString());
         if (formData.maxChunk) args.push('--max-chunk', formData.maxChunk.toString());
@@ -307,6 +307,7 @@ export class ExportOrchestratorService {
     private buildDisplayArgs(formData: any, sources: string): string[] {
         const args: string[] = ['--src', `'${sources}'`, '--dest', `'${formData.destDir}'`, '--base-filename', `'${formData.baseFilename || 'export'}'`, '--format', `'${formData.format}'`];
         if (formData.includeTimestampInFilename === false) args.push('--no-timestamp');
+        if (formData.enableToggledConfigInWorkspace) args.push('--enable-toggled-config-in-workspace');
         if (formData.mode) args.push('--mode', `'${formData.mode}'`);
         if (formData.maxFile) args.push('--max-file', `'${formData.maxFile}'`);
         if (formData.maxChunk) args.push('--max-chunk', `'${formData.maxChunk}'`);

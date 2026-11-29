@@ -1,0 +1,10 @@
+# Exclude sensitive assets, local exports, and recovery snapshots from IDE AI indexing
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+.exported-files/
+.recovery-snapshots/
+*-anonymization-map.json

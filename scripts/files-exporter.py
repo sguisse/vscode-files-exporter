@@ -51,6 +51,7 @@ INJECT_LINE_NUMBERS = False
 USE_GITIGNORE = False
 GENERATE_ASCII_TREE = False
 STDOUT_MODE = False
+ENABLE_TOGGLED_CONFIG_IN_WORKSPACE = False
 
 HARDCODED_DEFAULTS = {
     'src': [os.getcwd()],
@@ -63,6 +64,7 @@ HARDCODED_DEFAULTS = {
     'group_ext': False,
     'tree_view': False,
     'no_timestamp': False,
+    'enable_toggled_config_in_workspace': False,
     'anonymize_rules': '',
     'split_file_max_lines': 0,
     'split_file_max_kb': 0.0,
@@ -1151,6 +1153,7 @@ def parse_arguments():
     parser.add_argument("--dest", default=HARDCODED_DEFAULTS['dest'])
     parser.add_argument("--base-filename", default="export")
     parser.add_argument("--no-timestamp", action="store_true", default=HARDCODED_DEFAULTS['no_timestamp'], help="Omit timestamp from generated filenames while keeping it in report metadata")
+    parser.add_argument("--enable-toggled-config-in-workspace", action="store_true", default=HARDCODED_DEFAULTS['enable_toggled_config_in_workspace'], help="Mark this export as removable/reintegrable via workspace toggle controls")
     parser.add_argument("--format", default=HARDCODED_DEFAULTS['format'], help="yaml, json, toml, xml, txt, md, markdown")
     parser.add_argument("--max-file", type=float, default=HARDCODED_DEFAULTS['max_file'])
     parser.add_argument("--max-chunk", type=float, default=HARDCODED_DEFAULTS['max_chunk'])
@@ -1230,6 +1233,7 @@ def execute_standard_export(filters):
         "dest_dir": DEST_DIR,
         "base_filename": BASE_FILENAME,
         "include_timestamp_in_filename": INCLUDE_TIMESTAMP_IN_FILENAME,
+        "enable_toggled_config_in_workspace": ENABLE_TOGGLED_CONFIG_IN_WORKSPACE,
         "format": OUTPUT_FORMAT,
         "max_file_size_kb": MAX_SIZE_BYTES / 1024,
         "max_output_size_kb": MAX_OUTPUT_SIZE_BYTES / 1024,
@@ -1318,7 +1322,7 @@ def main():
     global ANONYMIZE_RULES, ANONYMIZE_MAP, ANONYMIZE_REVERSE_CACHE, ANONYMIZE_COUNTER, ANONYMIZED_FILES_COUNT
     global SPLIT_FILE_MAX_LINES, SPLIT_FILE_MAX_BYTES, SPLIT_FILE_PATTERN, SPLIT_FILES_REPORT
     global HEADER_TEXT, INSTRUCTION_TEXT, MINIFY_CONTENT, INJECT_LINE_NUMBERS
-    global USE_GITIGNORE, GENERATE_ASCII_TREE, STDOUT_MODE
+    global USE_GITIGNORE, GENERATE_ASCII_TREE, STDOUT_MODE, ENABLE_TOGGLED_CONFIG_IN_WORKSPACE
 
     args = parse_arguments()
 
@@ -1328,6 +1332,7 @@ def main():
 
     STDOUT_MODE = args.stdout or args.dest == "-"
     INCLUDE_TIMESTAMP_IN_FILENAME = not args.no_timestamp
+    ENABLE_TOGGLED_CONFIG_IN_WORKSPACE = bool(args.enable_toggled_config_in_workspace)
     GITIGNORE_RAW_PATTERNS = []
     PROCESSED_MANIFEST = []
     EXCLUDED_MANIFEST = []
