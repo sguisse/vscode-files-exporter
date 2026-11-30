@@ -28,36 +28,56 @@
         "commands": [
             {
                 "command": "files-exporter.openTool",
-                "title": "Files Exporter - 01 --> 🎛️ Open UI",
+                "title": "Files - 01 - Manager  --> 🎛️ Open UI",
                 "icon": "$(export)"
             },
             {
                 "command": "files-exporter.addFromExplorer",
-                "title": "Files Exporter - 02 --> ➕ Sources Paths"
+                "title": "Files - 02 - Exporter --> ➕ Sources Paths"
             },
             {
                 "command": "files-exporter.ExcludeFromExplorer",
-                "title": "Files Exporter - 03 --> 🚫 Exclude paths"
+                "title": "Files - 03 - Exporter --> 🚫 Exclude paths"
             },
             {
                 "command": "files-exporter.exportSelectedPaths",
-                "title": "Files Exporter - 04 --> 📥 Export selected paths",
+                "title": "Files - 04 - Exporter --> 📥 Export selected paths",
                 "icon": "$(export)"
             },
             {
                 "command": "files-exporter.copySelectedFilesToClipboard",
-                "title": "Files Exporter - 05 --> 📋 Copy selected files",
+                "title": "Files - 05 - Exporter --> 📋 Copy selected files",
                 "icon": "$(copy)"
             },
             {
+                "command": "files-exporter.separator-01",
+                "title": "Files - 06 - -------------------------------------"
+            },
+            {
                 "command": "files-exporter.saveTargetImportPath",
-                "title": "File Importer - 01 --> 💾 Save target Import path",
+                "title": "Files - 07 - Importer --> 💾 Save target Import path",
                 "icon": "$(folder-library)"
             },
             {
                 "command": "files-exporter.importConfiguration",
-                "title": "File Importer - 02 --> 📥 Import configuration",
+                "title": "Files - 08 - Importer --> 📥 Import configuration",
                 "icon": "$(cloud-download)"
+            },
+            {
+                "command": "files-exporter.separator-02",
+                "title": "Files - 09 - -------------------------------------"
+            },
+            {
+                "command": "files-exporter.copyRelativePathToClipboard",
+                "title": "Files - 10 - Clone --> 📋 Copy relative path"
+            },
+            {
+                "command": "files-exporter.compareSelected",
+                "title": "Files - 11 - Clone --> ⚖️ Compare selected"
+            },
+            {
+                "command": "files-exporter.separator-03",
+                "title": "Files - 12 - -------------------------------------"
             }
         ],
         "menus": {
@@ -90,14 +110,35 @@
                     "group": "navigation@0"
                 },
                 {
+                    "command": "files-exporter.separator-01",
+                    "group": "navigation@0"
+                },
+                {
                     "command": "files-exporter.saveTargetImportPath",
-                    "group": "navigation@1",
+                    "group": "navigation@0",
                     "when": "explorerResourceIsFolder"
                 },
                 {
                     "command": "files-exporter.importConfiguration",
-                    "group": "navigation@1",
+                    "group": "navigation@0",
                     "when": "explorerResourceIsFolder || resourceExtname == .zip"
+                },
+                {
+                    "command": "files-exporter.separator-02",
+                    "group": "navigation@0"
+                },
+                {
+                    "command": "files-exporter.copyRelativePathToClipboard",
+                    "group": "navigation@0"
+                },
+                {
+                    "command": "files-exporter.compareSelected",
+                    "group": "navigation@0",
+                    "when": "listDoubleSelection"
+                },
+                {
+                    "command": "files-exporter.separator-03",
+                    "group": "navigation@0"
                 }
             ]
         },

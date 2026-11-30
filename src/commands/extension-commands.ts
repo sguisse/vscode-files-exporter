@@ -8,6 +8,7 @@ import { ConfigService } from '../services/config.service';
 import { ProcessRunnerService } from '../services/process-runner.service';
 import { RichNotificationService } from '../services/rich-notification.service';
 import { ContextMenuImporterHandler } from '../handlers/context-menu-importer.handler';
+import { ExplorerNativeActionsHandler } from '../handlers/explorer-native-actions.handler';
 
 export function registerCommands(
     context: vscode.ExtensionContext,
@@ -40,6 +41,15 @@ export function registerCommands(
         contextMenuImporter.handleImportConfiguration(uri)
     );
 
+    // Explorer Context menu entries delegating to native VS Code services
+    const nativeActions = new ExplorerNativeActionsHandler();
+    const copyRelativePathCmd = vscode.commands.registerCommand('files-exporter.copyRelativePathToClipboard', (uri?: vscode.Uri) =>
+        nativeActions.handleCopyRelativePath(uri)
+    );
+    const compareSelectedCmd = vscode.commands.registerCommand('files-exporter.compareSelected', (uri?: vscode.Uri, selectedUris?: vscode.Uri[]) =>
+        nativeActions.handleCompareSelected(uri, selectedUris)
+    );
+
     context.subscriptions.push(
         openCmd,
         addCmd,
@@ -47,7 +57,9 @@ export function registerCommands(
         exportPathsCmd,
         copyFilesCmd,
         saveTargetImportPathCmd,
-        importConfigurationCmd
+        importConfigurationCmd,
+        copyRelativePathCmd,
+        compareSelectedCmd
     );
 }
 
