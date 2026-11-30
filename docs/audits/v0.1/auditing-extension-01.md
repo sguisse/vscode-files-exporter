@@ -2,7 +2,7 @@
 ## 🎯 Target System: `vscode-files-exporter` (v1.3.0)
 
 - **Audit Identifier:** `AUDIT-VFE-2026-Q4-01`
-- **Methodology:** BMAD v6.12 (`bmad-agent-auditor` L0-L6 Orchestration + `bmad-party-mode` Deliberation) & Decathlon AI Augmented SDLC (Track 2 Production-Grade Compliance, SIG Maturity Matrix `Y2026_Q1`, `PILLAR_AI`, RGAA / Vitamin Play Accessibility Contracts)
+- **Methodology:** BMAD v6.12 (`bmad-agent-auditor` L0-L6 Orchestration + `bmad-party-mode` Deliberation) & Custom AI Augmented SDLC (Track 2 Production-Grade Compliance, SIG Maturity Matrix `Y2026_Q1`, `PILLAR_AI`, RGAA / Vitamin Play Accessibility Contracts)
 - **Auditor Posture:** Principal Staff Quality, Security & VS Code Extension Architect (Zero-Concession Review)
 - **Sprint Readiness Gate Verdict:** **CONCERNS (Conditional Block — P0 Wiring & Safety Defects Must Be Remediated Before Next Release)**
 
@@ -21,20 +21,20 @@
 
 ### 1.2 Global Readiness Scorecard
 
-| Audit Pillar (Decathlon SIG & BMAD v6.12) | Score | Gate Status | Primary Blocker / Observation |
+| Audit Pillar (Custom SIG & BMAD v6.12) | Score | Gate Status | Primary Blocker / Observation |
 | :--- | :---: | :---: | :--- |
 | **1. Functional Coherence & Command Wiring** | 5.5 / 10 | **FAIL** | 2 of 7 commands declared in `package.json` (`saveTargetImportPath`, `importConfiguration`) are dead code — never registered in `extension-commands.ts`. |
 | **2. Workspace Toggle & Git Safety Invariants** | 6.8 / 10 | **CONCERNS** | External path & `.git` checks pass, **but** toggle-off deletes dirty/untracked files without `git status` verification, and `TXT`/`MD` formats silently corrupt toggle state (`0 files`). |
 | **3. Security & Supply-Chain Hardening (AppSec)** | 5.8 / 10 | **FAIL** | Webview CSP enables `'unsafe-eval'` + `'unsafe-inline'`; `zipfile.extractall()` vulnerable to Zip-Slip; `innerHTML` DOM XSS vectors on unescaped filenames/paths. |
 | **4. Extension Host & Worker Performance** | 6.2 / 10 | **CONCERNS** | Synchronous `fs.readFileSync`/`statSync` in `MessageRouter`, sequential N-process Python spawning on toggle refresh, `ProcessRunner` Map key collision. |
 | **5. UX, Accessibility (WCAG / RGAA) & Ergonomics** | 5.9 / 10 | **CONCERNS** | `@vscode/webview-ui-toolkit` is deprecated/archived; hardcoded dark/light hex colors break themes; custom `<div>` modals lack focus traps and `role="dialog"`. |
-| **6. BMAD v6.12 & Decathlon SDLC Alignment** | 6.5 / 10 | **CONCERNS** | Good `<!-- bmad:context -->` block in `AGENTS.md`, but missing `_specs/` (`DESIGN.md`, `EXPERIENCE.md`, `SPEC.md`), `.copilotignore`, LM Tools, and OTel spans. |
+| **6. BMAD v6.12 & Custom SDLC Alignment** | 6.5 / 10 | **CONCERNS** | Good `<!-- bmad:context -->` block in `AGENTS.md`, but missing `_specs/` (`DESIGN.md`, `EXPERIENCE.md`, `SPEC.md`), `.copilotignore`, LM Tools, and OTel spans. |
 
 ---
 
 ## 📊 2. Mandatory Annexe 1 — Codebase File Analysis Ledger
 
-Per Decathlon `bmad-audit-orchestrator` Phase 13 requirements, all **1,366 XML `<file>` nodes** inside `vscode-files-exporter-2026-11-29_16-40-34_01.xml` were parsed programmatically via Python prior to architectural evaluation:
+Per Custom `bmad-audit-orchestrator` Phase 13 requirements, all **1,366 XML `<file>` nodes** inside `vscode-files-exporter-2026-11-29_16-40-34_01.xml` were parsed programmatically via Python prior to architectural evaluation:
 - **Total XML Archive Entries:** `1,366`
 - **Unique File Paths Identified:** `1,357` (`9` root files were duplicated twice inside the archive: `package.json`, `webpack.config.js`, `eslint.config.mjs`, `AGENTS.md`, `architecture.md`, `contributor.md`, `faq.md`, `scenario.md`, `user-guide.md` — itself evidence of an exporter deduplication bug audited in Finding `F-08`).
 - **Core Production, Test Suite & Documentation Files Deeply Audited:** `89`
@@ -137,7 +137,7 @@ Per Decathlon `bmad-audit-orchestrator` Phase 13 requirements, all **1,366 XML `
 
 ## 🤝 4. BMAD Party Mode Multi-Agent Deliberation (`bmad-party-mode`)
 
-To ensure holistic alignment across Product, Architecture, Engineering, UX, Security, and SRE/Quality, a collaborative **BMAD Party Mode** roundtable was convened using the official BMAD v6.12 + Decathlon Digital agent roster.
+To ensure holistic alignment across Product, Architecture, Engineering, UX, Security, and SRE/Quality, a collaborative **BMAD Party Mode** roundtable was convened using the official BMAD v6.12 + Custom Digital agent roster.
 
 ### 4.1 Roundtable Transcript & Cross-Role Challenge
 
@@ -147,20 +147,20 @@ To ensure holistic alignment across Product, Architecture, Engineering, UX, Secu
 > **💻 Amelia (Senior Developer — `bmad-agent-dev`):**
 > "Let's talk code truth vs intent. Two Explorer commands (`saveTargetImportPath` and `importConfiguration`) are literally unwired in `extension-commands.ts`, `package.json` has Markdown `[url](url)` syntax inside JSON strings, `pricing-gpt-service.js` multiplies tokens by `0.0005` per token ($500/1M tokens!), and `FileScanner` in `files-exporter.py` doesn't deduplicate `os.path.realpath(fp)`, which is why 9 root files were duplicated in our own XML export! Also, keeping 32 raw JS files in `src/webview/` while the host is strict TypeScript creates constant schema drift (like the 3 missing `splitFile*` DOM inputs)."
 
-> **🎨 Sally (UX Designer — `bmad-agent-ux` + Decathlon Vitamin Play / RGAA Gate):**
-> "From a Decathlon UX & RGAA 4.1 / WCAG 2.1 AA standpoint, three things jump out immediately:
+> **🎨 Sally (UX Designer — `bmad-agent-ux` + Custom Vitamin Play / RGAA Gate):**
+> "From a Custom UX & RGAA 4.1 / WCAG 2.1 AA standpoint, three things jump out immediately:
 > 1. `@vscode/webview-ui-toolkit` was officially deprecated and archived by Microsoft in 2024/2025. Building new features on dead Web Components is technical debt.
 > 2. Look at the visual noise in Export Tab: 5 collapsible macro-blocks, 30+ controls visible simultaneously, hardcoded colors (`#fff9c4` pastel yellow warning with inherited light-theme/dark-theme foreground clashing, `#f0f0f0` table footer in dark mode, `#1e1e1e` terminal in light mode), and custom `<div>` modals (`modal.component.js`, `popup-extension-conflict.js`) lacking `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, and `Tab` focus trapping.
 > 3. For the **Workspace Toggles**, an `80%` silent threshold with a tiny 34x34px icon hidden in the top-right corner of the Webview isn't discoverable enough! Developers need a **VS Code Status Bar indicator** or **Activity Bar TreeView** showing active/inactive kits right in the editor without opening the heavy Webview, plus a **Dry-Run Diff Preview** before removing or overwriting workspace files."
 
-> **🛡️ AppSec Champion (Decathlon Security Matrix & STRIDE Threat Modeler):**
+> **🛡️ AppSec Champion (Custom Security Matrix & STRIDE Threat Modeler):**
 > "I am placing a **hard P0 block** on three vectors:
 > 1. `webview.html` CSP has `'unsafe-inline'` and `'unsafe-eval'` alongside multiple unescaped `innerHTML` sinks (`tree-view-tab.js`, `files-tab.js`, `ui.controller.js` tooltip). If a developer exports an untrusted third-party repo containing a malicious filename, it executes JS inside the Webview bridge.
 > 2. `files-importer.py` calls `zf.extractall(tmp_dir)` without path traversal sanitization (Zip-Slip).
-> 3. `WindowsClipboardService` interpolates filenames into PowerShell double-quoted strings without escaping `$`, enabling command execution via crafted filenames. Also, anonymization rules currently require manual regex writing — we should ship built-in **Decathlon Secret Guardrails** (FedID tokens, Vault tokens, GCP/AWS keys, GitHub PATs, JWTs) enabled by default, and ensure `.exported-files/` is added to `.copilotignore` / `.aiexclude` (`#2-AI00-SECU-EXCLUD04`) so raw exports and `*-anonymization-map.json` aren't re-indexed by AI agents!"
+> 3. `WindowsClipboardService` interpolates filenames into PowerShell double-quoted strings without escaping `$`, enabling command execution via crafted filenames. Also, anonymization rules currently require manual regex writing — we should ship built-in **Custom Secret Guardrails** (FedID tokens, Vault tokens, GCP/AWS keys, GitHub PATs, JWTs) enabled by default, and ensure `.exported-files/` is added to `.copilotignore` / `.aiexclude` (`#2-AI00-SECU-EXCLUD04`) so raw exports and `*-anonymization-map.json` aren't re-indexed by AI agents!"
 
 > **📋 John & Sofia (Product Manager & Product Owner — `bmad-agent-pm` / `bmad-agent-po`):**
-> "Look at the user's core vision: *portable manifest archives + safe, intuitive removable/reintegrable workspace kits backed by Git*. That's a killer feature for Decathlon AI Augmented SDLC! Imagine toggling BMAD custom skill packs, benchmark fixtures, or heavy architecture docs in and out of a repo cleanly. To make that enterprise-grade, we must prevent users from enabling workspace toggles on non-reintegrable formats (`txt`, `md`), protect dirty Git files before toggle-off/extract, and provide a 1-click **Restore Snapshot** action."
+> "Look at the user's core vision: *portable manifest archives + safe, intuitive removable/reintegrable workspace kits backed by Git*. That's a killer feature for Custom AI Augmented SDLC! Imagine toggling BMAD custom skill packs, benchmark fixtures, or heavy architecture docs in and out of a repo cleanly. To make that enterprise-grade, we must prevent users from enabling workspace toggles on non-reintegrable formats (`txt`, `md`), protect dirty Git files before toggle-off/extract, and provide a 1-click **Restore Snapshot** action."
 
 > **🧪 Morgan & Adversarial Critic (QA / SRE Lead — `bmad-agent-qa`):**
 > "The Python test suite (`run-tests.sh` — 5 suites) is genuinely impressive in breadth, **except** that `scripts/tests/tests_workspace/` (1,265 fixture files!) was left on disk and exported straight into the XML context bundle, burning ~70% of the archive file count on synthetic noise! Meanwhile, TypeScript Mocha tests (`src/test/extension.test.ts`) only test 5 unit cases on `PathResolverService` and `FileSystemService` — zero integration tests for `registerCommands` (which would have caught the 2 unwired importer commands immediately), zero DOM/Playwright accessibility scans (`web-accessibility-verification`), and zero CI GitHub Actions workflow in `.github/workflows/`."
@@ -175,22 +175,22 @@ To ensure holistic alignment across Product, Architecture, Engineering, UX, Secu
 
 ---
 
-## 🧠 5. Brainstorming: BMAD Framework x Decathlon SDLC Integration & Evolution
+## 🧠 5. Brainstorming: BMAD Framework x Custom SDLC Integration & Evolution
 
-Using `bmad-brainstorming` and `bmad-architecture` principles, here is how `vscode-files-exporter` can evolve from a standalone utility into a **first-class deterministic context & kit engine** inside the **BMAD v6.12 + Decathlon AI Augmented SDLC** ecosystem:
+Using `bmad-brainstorming` and `bmad-architecture` principles, here is how `vscode-files-exporter` can evolve from a standalone utility into a **first-class deterministic context & kit engine** inside the **BMAD v6.12 + Custom AI Augmented SDLC** ecosystem:
 
 ### 5.1 New Deterministic SDLC Phases & Workflow Hooks
 1. **Phase 0 — Brownfield Context Intake (`bmad-context-pack`):**
    - Before running `bmad-project-context` or `bmad-agent-auditor`, `vscode-files-exporter` generates a **Deterministic Brownfield Pack** (`YAML` + `*-ai-context.md` + `*-exported-tree.json`) pre-configured to exclude `tests_workspace/`, `node_modules/`, `dist/`, `.git/`, and secrets (`#2-AI00-SECU-EXCLUD04`), guaranteeing reproducible token budgets (`900-1600` tokens for micro-specs, capped chunks for L0-L6 full-repo audits).
 2. **Phase 3.5 — Ephemeral Workspace Kit Injection (Toggle-Driven SDLC Scaffolding):**
-   - Leverage the **Removable/Reintegrable Toggle (`enable_toggled_config_in_workspace`)** as a **BMAD Module Mount System**! Teams store reusable Decathlon kits in `~/.exported-files/save` (e.g., `dkt-vitamin-play-a11y-kit`, `dkt-spring-3s-observability-kit`, `bmad-audit-matrices-q4`). Developers toggle a kit **ON** during Solutioning/Audit so local Copilot agents read the references locally, then toggle it **OFF** before `git push` so zero foreign boilerplate pollutes the production repository!
+   - Leverage the **Removable/Reintegrable Toggle (`enable_toggled_config_in_workspace`)** as a **BMAD Module Mount System**! Teams store reusable Custom kits in `~/.exported-files/save` (e.g., `dkt-vitamin-play-a11y-kit`, `dkt-spring-3s-observability-kit`, `bmad-audit-matrices-q4`). Developers toggle a kit **ON** during Solutioning/Audit so local Copilot agents read the references locally, then toggle it **OFF** before `git push` so zero foreign boilerplate pollutes the production repository!
 3. **Phase 4 — Closed-Loop Manifest Application (`bmad-build` <-> `apply-generation-manifest`):**
    - Pair `Files Exporter` (Outbound Context Serialization) with a native **Manifest Applier** inside the `Import` tab (Inbound LLM Patch Application): validate incoming YAML `generation.files` manifests against `PathResolverService` guardrails, open multi-file VS Code Diff editors (`vscode.diff`), run `npm run compile` / `run-tests.sh`, and stage conventional commits automatically.
 
-### 5.2 Copilot Native Integration & Decathlon Platform Synergies
-- **VS Code Language Model Tools (`contributes.languageModelTools`):** Expose `filesExporter_packContext` and `filesExporter_simulateFilters` as native VS Code LM tools (whitelisted cleanly to avoid MCP token drain per Decathlon Copilot guidelines) so `@workspace` or BMAD agents (`Winston`, `Amelia`, `Morgan`) can request token-budgeted, anonymized slice exports autonomously without shell scripting.
-- **`.copilotignore` & `.aiexclude` Auto-Governance:** Extend `ConfigService.ensureTargetFolderInGitignore()` to also maintain `.copilotignore` and `.aiexclude` entries for `.exported-files/` and `*-anonymization-map.json`, satisfying Decathlon `PILLAR_AI` control `#2-AI00-SECU-EXCLUD04` automatically.
-- **Decathlon OpenTelemetry (OTel) Compliance:** Emit privacy-safe OTel metadata spans (export duration, file count, estimated token savings from `--minify`, anonymization hit count — zero file content) aligned with `github.copilot.chat.otel.*` telemetry standards.
+### 5.2 Copilot Native Integration & Custom Platform Synergies
+- **VS Code Language Model Tools (`contributes.languageModelTools`):** Expose `filesExporter_packContext` and `filesExporter_simulateFilters` as native VS Code LM tools (whitelisted cleanly to avoid MCP token drain per Custom Copilot guidelines) so `@workspace` or BMAD agents (`Winston`, `Amelia`, `Morgan`) can request token-budgeted, anonymized slice exports autonomously without shell scripting.
+- **`.copilotignore` & `.aiexclude` Auto-Governance:** Extend `ConfigService.ensureTargetFolderInGitignore()` to also maintain `.copilotignore` and `.aiexclude` entries for `.exported-files/` and `*-anonymization-map.json`, satisfying Custom `PILLAR_AI` control `#2-AI00-SECU-EXCLUD04` automatically.
+- **Custom OpenTelemetry (OTel) Compliance:** Emit privacy-safe OTel metadata spans (export duration, file count, estimated token savings from `--minify`, anonymization hit count — zero file content) aligned with `github.copilot.chat.otel.*` telemetry standards.
 - **BMAD Peer Spine Contracts (`_specs/`):** Author `_specs/planning-artifacts/DESIGN.md` (Google Labs / Vitamin Play tokens) and `EXPERIENCE.md` (keyboard flows, screen-reader live regions, confirmation gates) plus `_specs/SPEC.md` so all future extension changes run through `bmad-sprint-planning -> bmad-build -> bmad-code-review`.
 
 ---
@@ -221,7 +221,7 @@ As a Principal VS Code Extension Architect & Senior UX Designer, here are **20 c
 - **Solution:** Validate every `ZipInfo.filename` via `_is_path_within(os.path.join(tmp_dir, member.filename), tmp_dir)` and reject symlinks before extraction. In `WindowsClipboardService`, pass the JSON file list over `stdin` (`$input | ConvertFrom-Json`) exactly like `copy-files-to-clipboard.py` does, removing string interpolation completely.
 - **Impact:** Remediates two high-severity OS file-overwrite and command-injection vulnerabilities.
 
-#### 5. Built-In Decathlon Secret Detection Presets & Vault-Safe Anonymization Map Storage
+#### 5. Built-In Custom Secret Detection Presets & Vault-Safe Anonymization Map Storage
 - **Problem:** Users must manually author regexes in the Anonymization table, and `*-anonymization-map.json` (containing plaintext secrets) is saved right next to the exported chunks inside the export folder (and bundled into standalone import ZIPs!).
 - **Solution:** Ship a 1-click **"Standard Secret Guardrail Pack"** (AWS/GCP keys, GitHub PATs, JWTs, Private Keys, Bearer/FedID tokens, `.env` passwords), store `*-anonymization-map.json` in VS Code `SecretStorage` or a `0600` permissioned local vault outside portable ZIP bundles by default, and auto-populate `.copilotignore` / `.aiexclude`.
 - **Impact:** Prevents accidental secret leakage to external LLMs (Gemini, ChatGPT, NotebookLM) and portable ZIP shares.
@@ -279,10 +279,10 @@ As a Principal VS Code Extension Architect & Senior UX Designer, here are **20 c
 - **Solution:** Migrate to `@vscode-elements/elements` (the community-maintained successor) or lightweight native semantic HTML styled exclusively with `--vscode-*` CSS custom properties (`--vscode-inputValidation-warningBackground`, `--vscode-inputValidation-errorBackground`, `--vscode-editorWidget-background`, `--vscode-terminal-background`).
 - **Impact:** Future-proofs the frontend stack and guarantees seamless Light / Dark / High-Contrast theme fidelity.
 
-#### 15. WCAG 2.1 AA / Decathlon RGAA 4.1 Accessibility Remediation
+#### 15. WCAG 2.1 AA / Custom RGAA 4.1 Accessibility Remediation
 - **Problem:** Custom modals (`modal.component.js`, `error-files-modal.component.js`, `popup-extension-conflict.js`) use plain `<div>` backdrops with no `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, or `Tab` focus trap; icon-only buttons (`🚫`, `📂`, `🏠`) lack `aria-label`; custom hover `[data-tooltip]` never triggers on keyboard `:focus-visible`; and state indicators rely solely on color/emoji.
 - **Solution:** Convert all modals to native `<dialog>` elements (providing built-in focus trapping, `Escape` handling, and `aria-modal`), add explicit `aria-label` and `aria-pressed` (on `.workspace-toggle-btn`) attributes, trigger tooltips on both `mouseenter` and `focusin`, and add `aria-live="polite"` regions for export/import progress announcements.
-- **Impact:** Brings the extension to full RGAA 4.1 / WCAG 2.1 AA compliance per Decathlon accessibility standards.
+- **Impact:** Brings the extension to full RGAA 4.1 / WCAG 2.1 AA compliance per Custom accessibility standards.
 
 ---
 
@@ -300,8 +300,8 @@ As a Principal VS Code Extension Architect & Senior UX Designer, here are **20 c
 
 #### 18. Native Copilot Chat Participant / Language Model Tools (`vscode.lm`)
 - **Problem:** Exporting context for GitHub Copilot or BMAD agents requires manual UI clicks and clipboard copy-pasting, while `help-tab.js` teaches outdated Bash `EOF` patching scripts.
-- **Solution:** Register VS Code Language Model Tools (`filesExporter_exportBundle`, `filesExporter_toggleKit`) via `vscode.lm.registerTool` so Copilot Agent Mode and Decathlon BMAD skills can invoke deterministic filtered exports directly, and update `help-tab.js` to document the modern YAML `apply-generation-manifest` workflow alongside BMAD v6.12 context practices.
-- **Impact:** Embeds `Files Exporter` natively into Decathlon's Copilot-centric AI Augmented SDLC.
+- **Solution:** Register VS Code Language Model Tools (`filesExporter_exportBundle`, `filesExporter_toggleKit`) via `vscode.lm.registerTool` so Copilot Agent Mode and Custom BMAD skills can invoke deterministic filtered exports directly, and update `help-tab.js` to document the modern YAML `apply-generation-manifest` workflow alongside BMAD v6.12 context practices.
+- **Impact:** Embeds `Files Exporter` natively into Custom's Copilot-centric AI Augmented SDLC.
 
 #### 19. Decouple Ephemeral Test Workspaces from Repo Tree & Add Automated CI Gates
 - **Problem:** Running `run-tests.sh --keep-results` leaves 1,265 fixture files inside `scripts/tests/tests_workspace/`, polluting exports and IDE search; no `.github/workflows/ci.yml` exists; TypeScript unit tests cover only 5 cases; `GitService` fails on renamed files in `git status --porcelain`.
@@ -311,7 +311,7 @@ As a Principal VS Code Extension Architect & Senior UX Designer, here are **20 c
 #### 20. Shareable Team Export Profiles (`.vscode/files-exporter.profiles.json`)
 - **Problem:** All configuration profiles live inside a machine-local file (`~/files-exporter/.files-exporter-history.yaml` — which actually stores **JSON** despite its `.yaml` extension!), making it impossible for engineering teams to version-control standardized export profiles alongside their repository.
 - **Solution:** Support workspace-committed team profiles in `.vscode/files-exporter.profiles.json` (with portable `${workspaceFolder}` relative paths) merged seamlessly with personal user history (fixing the misleading `.yaml` extension to `.json` with automatic backward-compatible migration).
-- **Impact:** Enables zero-setup team onboarding ("Agents & Context as Code") across Decathlon squads.
+- **Impact:** Enables zero-setup team onboarding ("Agents & Context as Code") across Custom squads.
 
 ---
 

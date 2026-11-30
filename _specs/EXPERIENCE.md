@@ -11,7 +11,7 @@
 - **Dirty Git Working Tree:** Removal or extraction targeting modified/untracked files halts with exit code `4` unless explicitly confirmed with `--force` (which stages a pre-remove/pre-overwrite ZIP snapshot first).
 - **Non-Structured Format Toggle:** `txt` and `md` exports cannot be toggled/reintegrated and are rejected by `--require-toggle-flag`.
 
-## 3. Accessibility Requirements (WCAG 2.1 AA & Decathlon RGAA 4.1)
+## 3. Accessibility Requirements (WCAG 2.1 AA & Custom RGAA 4.1)
 - **Keyboard Navigation:** Every interactive control (buttons, checkboxes, tabs, tree items, modals) must be reachable via `Tab` / `Shift+Tab` and activatable via `Enter` / `Space`.
 - **Modal Dialogs:** All modals must use native `<dialog>` elements (`showModal()`) with `aria-labelledby`, automatic focus trapping, `Escape` dismissal, and focus restoration to the triggering element on close.
 - **Icon-Only Controls:** Every icon-only button must declare an explicit `aria-label`.
