@@ -30,7 +30,7 @@ export class TerminalTab {
     splitCommandToMultiLine(cmdStr) {
         // Regex to match flags, arguments with arguments, or quoted strings accurately
         const regex = /'[^']*'|"[^"]*"|[^\s"']+/g;
-        const tokens = cmdStr.match(regex);
+        const tokens = cmdStr.match(regex)?.map(token => token.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
 
         if (!tokens) return '';
 

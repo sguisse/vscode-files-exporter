@@ -26,6 +26,7 @@ export interface ExportConfig {
     minify?: boolean;
     lineNumbers?: boolean;
     asciiTree?: boolean;
+    compressContent?: boolean;
     headerText?: string;
     instructionFile?: string;
     stdoutMode?: boolean;

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as crypto from 'crypto';
 import { ConfigService } from '../services/config.service';
 import { HistoryService } from '../services/history.service';
 import { ProcessRunnerService } from '../services/process-runner.service';
@@ -117,7 +118,7 @@ export class ExporterWebviewPanel {
 
         const workspacePath = this.configService.getWorkspaceRootPath();
         const extensionConfig = this.configService.getConfiguration();
-        const tooltipDelay = extensionConfig.get<number>('tooltipDelay') || 400;
+        const tooltipDelay = extensionConfig.get<number>('tooltipDelay') ?? 400;
 
         const defaultSettings = {
             src: workspacePath,
@@ -138,6 +139,7 @@ export class ExporterWebviewPanel {
             minify: false,
             lineNumbers: false,
             asciiTree: false,
+            compressContent: false,
             headerText: '',
             instructionFile: '',
             stdoutMode: false
@@ -197,12 +199,14 @@ export class ExporterWebviewPanel {
 
     private getHtmlContent(): string {
         const htmlPath = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview', 'webview.html');
-        let html = fs.readFileSync(htmlPath.fsPath, 'utf8');
+        const html = fs.readFileSync(htmlPath.fsPath, 'utf8');
         const baseUri = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'));
         const cspSource = this._panel!.webview.cspSource;
+        const nonce = crypto.randomBytes(16).toString('base64');
         return html
             .replace('<head>', `<head>\n        <base href="${baseUri}/">`)
-            .replace(/\{\{cspSource\}\}/g, cspSource);
+            .replace(/\{\{cspSource\}\}/g, cspSource)
+            .replace(/\{\{nonce\}\}/g, nonce);
     }
 
     public async exportSelectedPaths(paths: string[]) {
@@ -230,6 +234,7 @@ export class ExporterWebviewPanel {
             minify: false,
             lineNumbers: false,
             asciiTree: false,
+            compressContent: false,
             headerText: '',
             instructionFile: '',
             stdoutMode: false

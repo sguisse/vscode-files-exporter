@@ -1,15 +1,62 @@
 import { state } from './state.manager.js';
 import { bridge } from './vscode.bridge.js';
+import { sanitizeInlineMarkup } from './dom-safe.js';
 import { ValidatorService } from '../services/validator.service.js';
 import { AnonymizationManager } from '../services/anonymization-manager.js';
 
 let overrideCheckTimer = null;
 
 export const UIController = {
+    ensureAriaLiveRegion() {
+        let region = document.getElementById('vfe-aria-live-status');
+        if (!region) {
+            region = document.createElement('div');
+            region.id = 'vfe-aria-live-status';
+            region.setAttribute('role', 'status');
+            region.setAttribute('aria-live', 'polite');
+            region.setAttribute('aria-atomic', 'true');
+            region.style.cssText = 'position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;';
+            document.body.appendChild(region);
+        }
+        return region;
+    },
+
+    announceStatus(message) {
+        const region = this.ensureAriaLiveRegion();
+        region.textContent = '';
+        requestAnimationFrame(() => {
+            region.textContent = String(message || '');
+        });
+    },
+
+    positionTooltipNearElement(targetEl, tooltipEl) {
+        const targetRect = targetEl.getBoundingClientRect();
+        const tipRect = tooltipEl.getBoundingClientRect();
+        let top = targetRect.bottom + 8;
+        if (top + tipRect.height > window.innerHeight - 5) {
+            top = Math.max(5, targetRect.top - tipRect.height - 8);
+        }
+        let left = targetRect.left;
+        if (left + tipRect.width > window.innerWidth - 5) {
+            left = Math.max(5, window.innerWidth - tipRect.width - 8);
+        }
+        tooltipEl.style.top = `${top}px`;
+        tooltipEl.style.left = `${left}px`;
+    },
+
     initCursorTooltipTracker() {
         const tooltipEl = document.getElementById('global-cursor-tooltip');
+        this.ensureAriaLiveRegion();
+
         let tooltipTimeout = null;
         let activeTarget = null;
+
+        const hideTooltip = () => {
+            activeTarget = null;
+            if (tooltipTimeout) clearTimeout(tooltipTimeout);
+            if (tooltipEl) tooltipEl.style.display = 'none';
+        };
+
         document.body.addEventListener('mousemove', (e) => {
             const target = e.target.closest('[data-tooltip]');
             if (target) {
@@ -19,7 +66,7 @@ export const UIController = {
                     if (tooltipEl) tooltipEl.style.display = 'none';
                     tooltipTimeout = setTimeout(() => {
                         if (tooltipEl && activeTarget) {
-                            tooltipEl.innerHTML = activeTarget.getAttribute('data-tooltip');
+                            tooltipEl.innerHTML = sanitizeInlineMarkup(activeTarget.getAttribute('data-tooltip') || '');
                             tooltipEl.style.display = 'block';
                             this.positionTooltipAtCursor(e, tooltipEl);
                         }
@@ -27,13 +74,28 @@ export const UIController = {
                 } else {
                     if (tooltipEl && tooltipEl.style.display === 'block') this.positionTooltipAtCursor(e, tooltipEl);
                 }
-            } else {
-                if (activeTarget) {
-                    activeTarget = null;
-                    if (tooltipTimeout) clearTimeout(tooltipTimeout);
-                    if (tooltipEl) tooltipEl.style.display = 'none';
-                }
+            } else if (activeTarget) {
+                hideTooltip();
             }
+        });
+
+        // WCAG 2.1 AA / RGAA 4.1 keyboard focus tooltip support
+        document.body.addEventListener('focusin', (e) => {
+            const target = e.target?.closest?.('[data-tooltip]');
+            if (!target || !tooltipEl) return;
+            activeTarget = target;
+            if (tooltipTimeout) clearTimeout(tooltipTimeout);
+            tooltipTimeout = setTimeout(() => {
+                if (tooltipEl && activeTarget === target) {
+                    tooltipEl.innerHTML = sanitizeInlineMarkup(target.getAttribute('data-tooltip') || '');
+                    tooltipEl.style.display = 'block';
+                    this.positionTooltipNearElement(target, tooltipEl);
+                }
+            }, Math.min(state.tooltipDelayValue, 300));
+        });
+
+        document.body.addEventListener('focusout', () => {
+            hideTooltip();
         });
     },
 
@@ -83,6 +145,7 @@ export const UIController = {
                     minify: !!document.getElementById('minify')?.checked,
                     lineNumbers: !!document.getElementById('lineNumbers')?.checked,
                     asciiTree: !!document.getElementById('asciiTree')?.checked,
+                    compressContent: !!document.getElementById('compressContent')?.checked,
                     headerText: document.getElementById('headerText')?.value || '',
                     instructionFile: document.getElementById('instructionFile')?.value || '',
                     stdoutMode: !!document.getElementById('stdoutMode')?.checked,
@@ -184,6 +247,7 @@ export const UIController = {
             minify: getCheck('minify'),
             lineNumbers: getCheck('lineNumbers'),
             asciiTree: getCheck('asciiTree'),
+            compressContent: getCheck('compressContent'),
             headerText: getVal('headerText'),
             instructionFile: getVal('instructionFile'),
             stdoutMode: getCheck('stdoutMode'),
@@ -211,6 +275,7 @@ export const UIController = {
             minify: !!currentConfig.minify,
             lineNumbers: !!currentConfig.lineNumbers,
             asciiTree: !!currentConfig.asciiTree,
+            compressContent: !!currentConfig.compressContent,
             headerText: currentConfig.headerText || '',
             instructionFile: currentConfig.instructionFile || '',
             stdoutMode: !!currentConfig.stdoutMode,
@@ -282,31 +347,46 @@ export const UIController = {
         const style = document.createElement('style');
         style.id = 'qa-validation-styles';
         style.innerHTML = `
-            .field-invalid { outline: 2px solid #d32f2f !important; outline-offset: -2px; --input-background: #ffcdd2 !important; --background-color: #ffcdd2 !important; }
-            .field-invalid::part(control), .field-invalid::part(root) { background-color: #ffcdd2 !important; color: #1e1e1e !important; }
-            .combo-warning { border: 2px solid #fbc02d !important; --dropdown-background: #fff9c4 !important; --background-color: #fff9c4 !important; }
-            .combo-warning::part(control), .combo-warning::part(indicator) { background-color: #fff9c4 !important; color: #1e1e1e !important; }
+            .field-invalid {
+                outline: 2px solid var(--vscode-inputValidation-errorBorder, #be1100) !important;
+                outline-offset: -2px;
+                --input-background: var(--vscode-inputValidation-errorBackground) !important;
+                --background-color: var(--vscode-inputValidation-errorBackground) !important;
+            }
+            .field-invalid::part(control), .field-invalid::part(root) {
+                background-color: var(--vscode-inputValidation-errorBackground) !important;
+                color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground)) !important;
+            }
+            .combo-warning {
+                border: 2px solid var(--vscode-inputValidation-warningBorder, #b89500) !important;
+                --dropdown-background: var(--vscode-inputValidation-warningBackground) !important;
+                --background-color: var(--vscode-inputValidation-warningBackground) !important;
+            }
+            .combo-warning::part(control), .combo-warning::part(indicator) {
+                background-color: var(--vscode-inputValidation-warningBackground) !important;
+                color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground)) !important;
+            }
 
             .btn-run-override {
-                background: linear-gradient(135deg, #f59e0b, #ea580c) !important;
-                color: #ffffff !important;
-                border: 1px solid rgba(251, 191, 36, 0.6) !important;
+                background: var(--vscode-inputValidation-warningBackground) !important;
+                color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground)) !important;
+                border: 1px solid var(--vscode-inputValidation-warningBorder, #b89500) !important;
             }
             .btn-run-override:hover {
-                background: linear-gradient(135deg, #fbbf24, #f97316) !important;
+                filter: brightness(1.08);
             }
 
-            /* Rich Notification Toast Styles */
-            .rich-toast { position: fixed; z-index: 9999999; padding: 14px 18px; border-radius: 5px; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.5); opacity: 0; transition: opacity 0.3s ease; display: flex; flex-direction: column; gap: 8px; background: var(--vscode-editorWidget-background, #252526); border: 1px solid var(--vscode-widget-border, #454545); min-width: 320px; max-width: 450px; pointer-events: auto; }
+            /* Rich Notification Toast Styles (VS Code Theme Compliant) */
+            .rich-toast { position: fixed; z-index: 9999999; padding: 14px 18px; border-radius: 5px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); font-family: var(--vscode-font-family); font-size: 13px; box-shadow: 0 4px 16px var(--vscode-widget-shadow, rgba(0,0,0,0.4)); opacity: 0; transition: opacity 0.3s ease; display: flex; flex-direction: column; gap: 8px; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); min-width: 320px; max-width: 450px; pointer-events: auto; }
             .toast-info { border-left: 4px solid var(--vscode-notificationsInfoIcon-foreground, #3794ff); }
-            .toast-success { border-left: 4px solid #28a745; }
+            .toast-success { border-left: 4px solid var(--vscode-testing-iconPassed, #28a745); }
             .toast-warn { border-left: 4px solid var(--vscode-notificationsWarningIcon-foreground, #cca700); }
             .toast-error { border-left: 4px solid var(--vscode-notificationsErrorIcon-foreground, #f14c4c); }
 
-            .toast-header { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--vscode-editorWidget-foreground); }
-            .toast-body { font-size: 12px; line-height: 1.5; color: var(--vscode-descriptionForeground, #cccccc); }
+            .toast-header { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--vscode-editorWidget-foreground, var(--vscode-foreground)); }
+            .toast-body { font-size: 12px; line-height: 1.5; color: var(--vscode-descriptionForeground); }
             .toast-body b { color: var(--vscode-foreground); }
-            .toast-body code { background: var(--vscode-textCodeBlock-background, rgba(0,0,0,0.4)); padding: 2px 5px; border-radius: 3px; font-family: var(--vscode-editor-font-family); word-break: break-all; border: 1px solid var(--vscode-panel-border); }
+            .toast-body code { background: var(--vscode-textCodeBlock-background); padding: 2px 5px; border-radius: 3px; font-family: var(--vscode-editor-font-family); word-break: break-all; border: 1px solid var(--vscode-panel-border); }
             .toast-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
 
             /* Positions */

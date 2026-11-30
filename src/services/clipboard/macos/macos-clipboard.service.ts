@@ -3,9 +3,11 @@ import { spawn } from "child_process";
 export class MacOSClipboardService {
 
     public async copyFilesToClipboard(files: string[], timeoutMs: number = 10000): Promise<string> {
+        if (!files || files.length === 0) {
+            return "TX_EMPTY";
+        }
 
         return new Promise((resolve, reject) => {
-
             const jxa = `
 ObjC.import('AppKit');
 
@@ -28,29 +30,59 @@ $.NSThread.sleepForTimeInterval(0.2);
 
             const child = spawn("osascript", ["-l", "JavaScript", "-"]);
 
+            let settled = false;
             let out = "";
             let err = "";
 
-            child.stdout.on("data", d => out += d.toString());
-            child.stderr.on("data", d => err += d.toString());
+            const timer = setTimeout(() => {
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                try {
+                    child.kill();
+                } catch {
+                    // Ignore kill error on exited process
+                }
+                reject(new Error("clipboard_transaction_timeout"));
+            }, timeoutMs);
 
-            child.on("close", code => {
-                if (code === 0) resolve(out.trim());
-                else reject(new Error(err || "clipboard_macos_failed"));
+            child.stdout.on("data", d => { out += d.toString(); });
+            child.stderr.on("data", d => { err += d.toString(); });
+
+            child.on("error", (spawnErr) => {
+                clearTimeout(timer);
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                reject(spawnErr);
             });
 
-            child.stdin.write(jxa);
-            child.stdin.end();
+            child.on("close", code => {
+                clearTimeout(timer);
+                if (settled) {
+                    return;
+                }
+                settled = true;
+                if (code === 0) {
+                    resolve(out.trim());
+                } else {
+                    reject(new Error(err.trim() || "clipboard_macos_failed"));
+                }
+            });
 
-            setTimeout(() => reject(new Error("clipboard_transaction_timeout")), timeoutMs);
+            child.stdin.on("error", () => {
+                // Handled via close/error lifecycle
+            });
+            child.stdin.write(jxa, "utf8");
+            child.stdin.end();
         });
     }
 
     // OPTIONAL SAFE VERIFY (kept)
     public async verifyClipboard(expected: string[]): Promise<boolean> {
-
         return new Promise(resolve => {
-
             const script = `
 ObjC.import('AppKit');
 
@@ -73,7 +105,11 @@ JSON.stringify(res);
 
             let out = "";
 
-            child.stdout.on("data", d => out += d.toString());
+            child.stdout.on("data", d => { out += d.toString(); });
+
+            child.on("error", () => {
+                resolve(false);
+            });
 
             child.on("close", () => {
                 try {
@@ -84,7 +120,10 @@ JSON.stringify(res);
                 }
             });
 
-            child.stdin.write(script);
+            child.stdin.on("error", () => {
+                resolve(false);
+            });
+            child.stdin.write(script, "utf8");
             child.stdin.end();
         });
     }

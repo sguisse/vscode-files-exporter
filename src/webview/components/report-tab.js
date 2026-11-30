@@ -1,5 +1,6 @@
 import { PricingService } from '../js/services/pricing-service.js';
 import { bridge } from '../js/core/vscode.bridge.js';
+import { escapeHtml } from '../js/core/dom-safe.js';
 import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js';
 
 export class ReportTab {
@@ -129,11 +130,12 @@ export class ReportTab {
             else if (r > 0 && e === 0 && x === 0) rowStyle = "color: #ffc107; background: rgba(255, 193, 7, 0.1);";
             row.setAttribute('style', rowStyle);
 
-            const rejText = r > 0 ? `${r} (<a href="#" class="rej-size-link tooltip-bottom" data-size="${m.size_rejected.min}" data-tooltip="Click to set Max File to ${m.size_rejected.min}" style="color: inherit; text-decoration: underline;">${m.size_rejected.min}</a> / <a href="#" class="rej-size-link tooltip-bottom" data-size="${m.size_rejected.max}" data-tooltip="Click to set Max File to ${m.size_rejected.max}" style="color: inherit; text-decoration: underline;">${m.size_rejected.max}</a>)` : '-';
+            const rejText = r > 0 ? `${r} (<a href="#" class="rej-size-link tooltip-bottom" data-size="${escapeHtml(m.size_rejected.min)}" data-tooltip="Click to set Max File to ${escapeHtml(m.size_rejected.min)}" style="color: inherit; text-decoration: underline;">${escapeHtml(m.size_rejected.min)}</a> / <a href="#" class="rej-size-link tooltip-bottom" data-size="${escapeHtml(m.size_rejected.max)}" data-tooltip="Click to set Max File to ${escapeHtml(m.size_rejected.max)}" style="color: inherit; text-decoration: underline;">${escapeHtml(m.size_rejected.max)}</a>)` : '-';
             const excText = x > 0 ? x : '-';
+            const safeExt = escapeHtml(ext);
 
             row.innerHTML = `<td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">
-                                <a href="#" class="ext-action-link" data-ext="${ext}" data-tooltip="Simple click add extension to &lt;strong&gt;&amp;quot;Include Exts&amp;quot;&lt;/strong&gt;&lt;br\/&gt; Press Cmd/Ctrl + click add extension to &lt;strong&gt;&amp;quot;Exclude Exts&amp;quot;&lt;/strong&gt;" style="color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer;">${ext === 'no_ext' ? 'No Extension' : ext}</a>
+                                <a href="#" class="ext-action-link" data-ext="${safeExt}" data-tooltip="Simple click add extension to &lt;strong&gt;&amp;quot;Include Exts&amp;quot;&lt;/strong&gt;&lt;br/&gt; Press Cmd/Ctrl + click add extension to &lt;strong&gt;&amp;quot;Exclude Exts&amp;quot;&lt;/strong&gt;" style="color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer;">${ext === 'no_ext' ? 'No Extension' : safeExt}</a>
                              </td>
                              <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${e > 0 ? e : '-'}</td>
                              <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${r > 0 && !rowStyle ? 'color: #ffc107;' : ''}">${rejText}</td>
@@ -174,7 +176,7 @@ export class ReportTab {
 
         const s = data.summary;
         if (tfoot && s) {
-            tfoot.innerHTML = `<tr style="background: #f0f0f0; font-weight: bold; color: #333; font-family: inherit; font-size: inherit;">
+            tfoot.innerHTML = `<tr style="background: var(--vscode-sideBar-background); font-weight: bold; color: var(--vscode-foreground); font-family: inherit; font-size: inherit;">
                 <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Total</td>
                 <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">${s.total_exported || '-'}</td>
                 <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #ffc107;">${s.total_size_rejected || '-'}</td>
@@ -295,17 +297,25 @@ export class ReportTab {
         }
 
         if (thCostTokens) {
-            thCostTokens.innerText = `Cost for ${pricingData.estimatedInputTokens.toLocaleString()} tokens`;
+            thCostTokens.innerText = `Input Cost & Context Usage (${pricingData.estimatedInputTokens.toLocaleString()} tokens)`;
         }
 
         if (tbody) {
             tbody.innerHTML = '';
             pricingData.llms.forEach(item => {
+                const pct = item.utilizationPercent ?? 0;
+                let badgeColor = '#4caf50';
+                if (pct >= 90) badgeColor = '#f44336';
+                else if (pct >= 60) badgeColor = '#ffc107';
+
                 const row = document.createElement('tr');
                 row.innerHTML = `
-                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${item.label}</td>
-                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${item.model}</td>
-                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; color: #4caf50;">$${item.price.toFixed(4)}</td>
+                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(item.label)}</td>
+                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(item.model)}</td>
+                    <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                        <span style="color: #4caf50;">$${item.price.toFixed(4)}</span>
+                        <span style="font-size: 10px; padding: 1px 6px; border-radius: 3px; border: 1px solid ${badgeColor}; color: ${badgeColor};" title="Percentage of ${escapeHtml(item.contextWindowLabel)} model context window">${pct}% of ${escapeHtml(item.contextWindowLabel)}</span>
+                    </td>
                 `;
                 tbody.appendChild(row);
             });

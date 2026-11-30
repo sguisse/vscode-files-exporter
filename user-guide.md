@@ -45,7 +45,7 @@ At the very top of the panel you will find:
 Organized into five cards:
 * **📦 Format & Chunking**: Choose `YAML`, `JSON`, `XML`, `TOML`, `TXT`, or `Markdown (MD)`, set **Max Chunk (KB)** (oversized individual files are transparently split into ordered parts), and toggle **Split by extension** / **Tree View**.
 * **🔒 Anonymization**: Add, edit, or remove regex replacement rules (Pattern, Token prefix, optional comma-separated Extensions). Saves reversible mappings to `*-anonymization-map.json` and marks affected files with `anonymized: true`.
-* **🧹 Content & Filtering**: Toggle **Use .gitignore**, **Minify Content** (fast pre-compiled regex comment & whitespace stripping for Java, JS/TS, Python, YAML, TOML, XML, JSON, SQL), and **Line Numbers**.
+* **🧹 Content & Filtering**: Toggle **Use .gitignore**, **Minify Content** (fast pre-compiled regex comment & whitespace stripping for Java, JS/TS, Python, YAML, TOML, XML, JSON, SQL), **Line Numbers**, and **Compress Content** (`--compress`: DEFLATE/ZIP-style compression, base64-encoded, applied last to each content part and only where it shrinks it). Each entry is flagged `compressed: true/false`, and `files-importer.py` restores the original text automatically on extract. Compressed content is for storage or transfer, not LLM context: it does not reduce token usage.
 * **📋 Output & Logging**: Toggle **Copy to clip**, **Log Console**, **Log File**, and **Stdout Mode** (`--stdout`).
 * **🧠 AI Context & Manifests**: Toggle **ASCII Tree** and configure optional **Header Text** and **Instruction File** exported to a dedicated `-ai-context.md`.
 

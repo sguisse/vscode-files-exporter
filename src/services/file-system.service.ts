@@ -18,24 +18,27 @@ export class FileSystemService {
 
     /**
      * Clears all contents inside dirPath.
-     * MANDATORY GUARDRAIL: When workspaceRoot is supplied, removal is strictly blocked
-     * if dirPath is outside the current workspace or if no ".git" directory is present.
+     * MANDATORY GUARDRAIL: workspaceRoot is required; removal is strictly blocked
+     * if workspaceRoot is missing/unsafe, if dirPath is outside the current workspace,
+     * or if no ".git" directory is present.
      */
     public async clearDirectory(dirPath: string, workspaceRoot?: string): Promise<void> {
-        let targetDir = dirPath;
-        if (workspaceRoot) {
-            const validation = PathResolverService.validateSafeRemoval(dirPath, workspaceRoot);
-            if (!validation.allowed) {
-                throw new Error(validation.reason || 'Removal blocked by workspace/.git safety guardrail.');
-            }
-            targetDir = validation.resolvedTargetPath || dirPath;
+        const validation = PathResolverService.validateSafeRemoval(dirPath, workspaceRoot);
+        if (!validation.allowed) {
+            throw new Error(validation.reason || 'Removal blocked by workspace/.git safety guardrail.');
         }
 
-        if (!fs.existsSync(targetDir)) return;
+        const normalizedWorkspace = path.resolve(workspaceRoot!);
+        const targetDir = validation.resolvedTargetPath || path.resolve(dirPath);
+
+        if (!fs.existsSync(targetDir)) {
+            return;
+        }
+
         const files = await fsPromises.readdir(targetDir);
         for (const file of files) {
             const entryPath = path.join(targetDir, file);
-            if (workspaceRoot && !PathResolverService.isPathInsideWorkspace(entryPath, workspaceRoot)) {
+            if (!PathResolverService.isPathInsideWorkspace(entryPath, normalizedWorkspace)) {
                 continue;
             }
             await fsPromises.rm(entryPath, { recursive: true, force: true });
@@ -45,8 +48,18 @@ export class FileSystemService {
     public getInvalidPaths(paths: string[], workspaceRoot: string): string[] {
         const invalidPaths: string[] = [];
         for (const rawPath of paths) {
+            const cleaned = String(rawPath || '').replace(/^['"]|['"]$/g, '').trim();
+            if (!cleaned) {
+                continue;
+            }
+            if (!workspaceRoot && !path.isAbsolute(cleaned) && !cleaned.startsWith('~')) {
+                invalidPaths.push(rawPath);
+                continue;
+            }
             const resolvedInfo = PathResolverService.resolvePath(rawPath, workspaceRoot);
-            if (!resolvedInfo.rawPath) continue;
+            if (!resolvedInfo.rawPath) {
+                continue;
+            }
             if (!fs.existsSync(resolvedInfo.resolvedPath)) {
                 invalidPaths.push(rawPath);
             }

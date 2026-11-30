@@ -1,8 +1,14 @@
 export const PricingGptService = {
     computePrice(estimatedTokens) {
-        return [
-            { label: "OpenAI", model: "GPT-4o", price: Number((estimatedTokens * 0.0005).toFixed(4)) },
-            { label: "OpenAI", model: "GPT-3.5-Turbo", price: Number((estimatedTokens * 0.00005).toFixed(4)) }
+        const models = [
+            { label: 'OpenAI', model: 'GPT-4.1', inputRatePerMillion: 2.00, contextWindow: 1_000_000 },
+            { label: 'OpenAI', model: 'o3', inputRatePerMillion: 2.00, contextWindow: 200_000 }
         ];
+        return models.map((m) => ({
+            label: m.label,
+            model: m.model,
+            contextWindow: m.contextWindow,
+            price: Number(((estimatedTokens / 1_000_000) * m.inputRatePerMillion).toFixed(4))
+        }));
     }
 };

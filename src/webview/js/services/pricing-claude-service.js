@@ -1,8 +1,14 @@
 export const PricingClaudeService = {
     computePrice(estimatedTokens) {
-        return [
-            { label: "Anthropic", model: "Claude 3.5 Sonnet", price: Number((estimatedTokens * 0.0003).toFixed(4)) },
-            { label: "Anthropic", model: "Claude 3 Haiku", price: Number((estimatedTokens * 0.000025).toFixed(4)) }
+        const models = [
+            { label: 'Anthropic', model: 'Claude Sonnet 4.5', inputRatePerMillion: 3.00, contextWindow: 200_000 },
+            { label: 'Anthropic', model: 'Claude Opus 4.5', inputRatePerMillion: 15.00, contextWindow: 200_000 }
         ];
+        return models.map((m) => ({
+            label: m.label,
+            model: m.model,
+            contextWindow: m.contextWindow,
+            price: Number(((estimatedTokens / 1_000_000) * m.inputRatePerMillion).toFixed(4))
+        }));
     }
 };

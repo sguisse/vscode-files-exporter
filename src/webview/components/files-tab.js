@@ -1,13 +1,13 @@
+import { escapeHtml, escapeAttr } from '../js/core/dom-safe.js';
+
 export class FilesTab {
     buildIconHtml(iconSpec, fallback = '📄') {
         const raw = (iconSpec || '').trim();
         if (!raw) return fallback;
         if (/^(https?:\/\/|data:image\/)/i.test(raw)) {
-            const safeUrl = raw.replace(/"/g, '&quot;');
-            return `<img src="${safeUrl}" alt="report icon" style="max-width: 18px; max-height: 18px; object-fit: contain; vertical-align: middle;" />`;
+            return `<img src="${escapeAttr(raw)}" alt="report icon" style="max-width: 18px; max-height: 18px; object-fit: contain; vertical-align: middle;" />`;
         }
-        const safeText = raw.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        return `<span>${safeText}</span>`;
+        return `<span>${escapeHtml(raw)}</span>`;
     }
 
     render(files, destDir, onFileClick, onFinderClick, isSplitActive, totalSourceFiles = 0, reportIcon = '') {
@@ -59,7 +59,8 @@ export class FilesTab {
                 const fileName = item.split(/[\\/]/).pop() || '';
                 const isAbsolute = /^([a-zA-Z]:[\\/]|\/)/.test(item);
                 const fullPath = isAbsolute ? item : `${cleanDestDir}${sep}${fileName}`;
-                const escapedPath = fullPath.replace(/\\/g, '\\\\');
+                const safePathAttr = escapeAttr(fullPath);
+                const safeFileName = escapeHtml(fileName);
 
                 const match = fileName.match(/.+-\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_(.+)_\d+\.\w+$/);
                 const currentSemanticType = match ? match[1] : 'unknown';
@@ -89,11 +90,11 @@ export class FilesTab {
                     <div style="padding: 2px 6px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--vscode-panel-border);" class="file-item-row">
                         <div style="cursor: pointer; display: flex; align-items: center; gap: 6px; flex-grow: 1; padding: 4px 0;"
                              class="file-link-item"
-                             data-path="${escapedPath}"
-                             title="${fullPath}">
-                            ${itemIcon} <span style="color: ${displayTextColor}; font-size: 12px; font-family: var(--vscode-editor-font-family); font-weight: 500;">${fileName}</span>
+                             data-path="${safePathAttr}"
+                             title="${safePathAttr}">
+                            ${itemIcon} <span style="color: ${displayTextColor}; font-size: 12px; font-family: var(--vscode-editor-font-family); font-weight: 500;">${safeFileName}</span>
                         </div>
-                        <vscode-button appearance="icon" class="btn-reveal-finder tooltip-right" data-path="${escapedPath}" data-tooltip="Reveal this file in OS Explorer" style="height: 22px; width: 22px; flex-shrink: 0;">📂</vscode-button>
+                        <vscode-button appearance="icon" class="btn-reveal-finder tooltip-right" data-path="${safePathAttr}" data-tooltip="Reveal this file in OS Explorer" style="height: 22px; width: 22px; flex-shrink: 0;">📂</vscode-button>
                     </div>
                 `;
             }).join('');

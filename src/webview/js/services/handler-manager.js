@@ -1,5 +1,6 @@
 import { state } from '../core/state.manager.js';
 import { bridge } from '../core/vscode.bridge.js';
+import { escapeHtml, escapeAttr, sanitizeInlineMarkup } from '../core/dom-safe.js';
 import { ValidatorService } from './validator.service.js';
 import { UIController } from '../core/ui.controller.js';
 import { HistoryManager } from './history-manager.js';
@@ -110,14 +111,10 @@ export const HandlerManager = {
     },
 
     handleUpdatePaths(message, tabs) {
-        console.log("[HandlerManager UI] Intercepted incoming 'updatePaths' synchronization payload from backend:", message.paths);
         state.selectedPaths = message.paths || [];
         const pathListEl = document.getElementById('pathList');
         if (pathListEl) {
             pathListEl.value = state.selectedPaths.join('\n');
-            console.log("[HandlerManager UI] Successfully updated parent macro-container element '#pathList' textarea value layout.");
-        } else {
-            console.error("[HandlerManager UI] CRITICAL HOOK ERROR: Visual container component element '#pathList' was not located in the visible view tree hierarchy!");
         }
         if (document.getElementById('useGitignore')?.checked) {
             bridge.postMessage('loadGitignorePatterns', { paths: state.selectedPaths });
@@ -254,25 +251,30 @@ export const HandlerManager = {
     handleShowRichNotification(message) {
         const { text, type, position, durationMs, header, actions } = message.payload;
 
+        const safeType = ['info', 'success', 'warn', 'error'].includes(type) ? type : 'info';
+        const safePos = ['top-left', 'top-center', 'top-right', 'center', 'bottom-left', 'bottom-center', 'bottom-right'].includes(position)
+            ? position
+            : 'bottom-right';
+
         const toast = document.createElement('div');
-        toast.className = `rich-toast toast-${type} toast-${position}`;
+        toast.className = `rich-toast toast-${safeType} toast-${safePos}`;
 
         let icon = 'ℹ️';
-        if (type === 'success') icon = '✅';
-        if (type === 'warn') icon = '⚠️';
-        if (type === 'error') icon = '❌';
+        if (safeType === 'success') icon = '✅';
+        if (safeType === 'warn') icon = '⚠️';
+        if (safeType === 'error') icon = '❌';
 
         let html = '';
         if (header) {
-            html += `<div class="toast-header"><span>${icon}</span> <span>${header}</span></div>`;
+            html += `<div class="toast-header"><span>${icon}</span> <span>${escapeHtml(header)}</span></div>`;
         }
-        html += `<div class="toast-body">${text}</div>`;
+        html += `<div class="toast-body">${sanitizeInlineMarkup(text)}</div>`;
 
         if (actions && actions.length > 0) {
             html += `<div class="toast-actions">`;
             actions.forEach((act, idx) => {
                 const appearance = act.label === 'Dismiss' ? 'secondary' : 'primary';
-                html += `<vscode-button appearance="${appearance}" data-cmd="${act.command}" data-idx="${idx}">${act.label}</vscode-button>`;
+                html += `<vscode-button appearance="${appearance}" data-cmd="${escapeAttr(act.command)}" data-idx="${idx}">${escapeHtml(act.label)}</vscode-button>`;
             });
             html += `</div>`;
         }

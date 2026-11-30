@@ -19,9 +19,9 @@ export default [{
             format: ["camelCase", "PascalCase"],
         }],
 
-        curly: "warn",
-        eqeqeq: "warn",
-        "no-throw-literal": "warn",
-        semi: "warn",
+        curly: ["error", "multi-line"],
+        eqeqeq: "error",
+        "no-throw-literal": "error",
+        semi: "error",
     },
 }];

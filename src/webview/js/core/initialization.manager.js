@@ -550,6 +550,7 @@ export const InitializationManager = {
                 minify: getCheck('minify'),
                 lineNumbers: getCheck('lineNumbers'),
                 asciiTree: getCheck('asciiTree'),
+                compressContent: getCheck('compressContent'),
                 headerText: getVal('headerText'),
                 instructionFile: getVal('instructionFile'),
                 stdoutMode: getCheck('stdoutMode'),
@@ -651,7 +652,7 @@ export const InitializationManager = {
             'maxFile', 'maxChunk', 'incPaths', 'excPaths', 'incExts', 'excExts', 'format',
             'splitChunkByFileExtension', 'copyGeneratedFilesToClipboard',
             'generateTreeView', 'generateLogConsole', 'generateLogFile',
-            'useGitignore', 'minify', 'lineNumbers', 'asciiTree',
+            'useGitignore', 'minify', 'lineNumbers', 'asciiTree', 'compressContent',
             'headerText', 'instructionFile', 'stdoutMode',
             'overrideExistingExport', 'includeTimestampInFilename',
             'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'

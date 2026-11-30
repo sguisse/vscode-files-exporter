@@ -1,3 +1,6 @@
+import { escapeHtml } from '../core/dom-safe.js';
+import { AnonymizationManager } from './anonymization-manager.js';
+
 export const BlockSummaryBuilder = {
     computeBlockSummary(blockId) {
         const truncate = (str, len = 200) => {
@@ -9,58 +12,41 @@ export const BlockSummaryBuilder = {
             const pieces = [];
             Object.keys(elementsMap).forEach(key => {
                 const rawVal = elementsMap[key];
-                let displayString = `${key}: ${truncate(String(rawVal))}`;
-                pieces.push({ text: displayString, length: displayString.length });
+                const displayString = `${key}: ${truncate(String(rawVal))}`;
+                pieces.push({ key, value: truncate(String(rawVal)), length: displayString.length });
             });
-            // Sort by increasing length (Shorter first)
             pieces.sort((a, b) => a.length - b.length);
 
-            // Reorder to put elements in the exact order specified
             const orderedKeys = ['Max', 'Inc', 'Exc', 'Format', 'Chunk', 'Split', 'Copy2Clip', 'Tree'];
             const orderedPieces = [];
             const remainingPieces = [];
 
             pieces.forEach(piece => {
-                const splitPieceText = piece.text.split(':');
-                const key = splitPieceText[0].trim();
-                let value = '';
-                for (let i = 1; i < splitPieceText.length; i++) {
-                    value = value + ":" + splitPieceText[i];
-                }
-                piece.text = "<strong>" + key + ": </strong>" + value;
-
-                if (orderedKeys.includes(key)) {
-                    orderedPieces.push({ key, piece });
+                const html = `<strong>${escapeHtml(piece.key)}: </strong>${escapeHtml(piece.value)}`;
+                if (orderedKeys.includes(piece.key)) {
+                    orderedPieces.push({ key: piece.key, html });
                 } else {
-                    remainingPieces.push(piece);
+                    remainingPieces.push({ html });
                 }
             });
 
-            // Sort ordered pieces by their position in the orderedKeys array
             orderedPieces.sort((a, b) => orderedKeys.indexOf(a.key) - orderedKeys.indexOf(b.key));
+            const finalPieces = orderedPieces.concat(remainingPieces);
 
-            // Combine ordered pieces with remaining pieces
-            const finalPieces = orderedPieces.map(item => item.piece).concat(remainingPieces);
-
-            return finalPieces.map(p => p.text).join('&nbsp;&nbsp;&nbsp;');
+            return finalPieces.map(p => p.html).join('&nbsp;&nbsp;&nbsp;');
         };
 
         switch (blockId) {
             case 'block-history': {
                 const historyCombo = document.getElementById('historyCombo');
-
-                if (!historyCombo) return;
-
-                // Retrieves the textual label of the selected <vscode-option> tag
+                if (!historyCombo) return '';
                 let displayValue = '';
                 if (historyCombo.options && historyCombo.options.length > 0) {
-                    // Get the selected option directly
                     const selectedOption = historyCombo.options[historyCombo.selectedIndex];
                     if (selectedOption) {
                         displayValue = selectedOption.textContent.trim();
                     }
                 }
-
                 return collectAndFormatValues({ Profile: displayValue });
             }
             case 'block-sourcepaths': {
@@ -104,7 +90,16 @@ export const BlockSummaryBuilder = {
                 if (document.getElementById('minify')?.checked) summaryMap.Minify = true;
                 if (document.getElementById('lineNumbers')?.checked) summaryMap.LineNums = true;
                 if (document.getElementById('asciiTree')?.checked) summaryMap.AsciiTree = true;
+                if (document.getElementById('compressContent')?.checked) summaryMap.Compress = true;
                 if (document.getElementById('stdoutMode')?.checked) summaryMap.Stdout = true;
+
+                const anonRulesCount = AnonymizationManager.getRules().length;
+                if (anonRulesCount > 0) summaryMap.Anon = `${anonRulesCount} rule(s)`;
+
+                const splitLines = Number(document.getElementById('splitFileMaxLines')?.value || 0);
+                const splitKb = Number(document.getElementById('splitFileMaxKb')?.value || 0);
+                if (splitLines > 0) summaryMap.SplitLines = `${splitLines}`;
+                if (splitKb > 0) summaryMap.SplitKB = `${splitKb}KB`;
 
                 return collectAndFormatValues(summaryMap);
             }
@@ -148,7 +143,7 @@ export const BlockSummaryBuilder = {
                 return collectAndFormatValues({ Reports: `${rCount} items` });
             }
             case 'section-terminal-cmd': {
-                const len = (document.getElementById('terminal-cmd')?.value || '').length;
+                const len = (document.getElementById('terminal-cmd')?.innerText || '').length;
                 return collectAndFormatValues({ CmdSize: `${len} chars` });
             }
             case 'section-terminal-logs': {

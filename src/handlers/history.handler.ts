@@ -56,6 +56,7 @@ export class HistoryCommandHandler {
             minify: false,
             lineNumbers: false,
             asciiTree: false,
+            compressContent: false,
             headerText: '',
             instructionFile: '',
             stdoutMode: false

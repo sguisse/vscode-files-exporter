@@ -1,4 +1,5 @@
 import { bridge } from '../js/core/vscode.bridge.js';
+import { escapeHtml, escapeAttr } from '../js/core/dom-safe.js';
 import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js';
 
 const ONE_MB_BYTES = 1024 * 1024;
@@ -104,7 +105,6 @@ export class TreeViewTab {
         if (segments.length === 0) return '';
 
         const maxParents = this.getMaxParentExclusionLevel();
-        // Keep target item + up to maxParents parent segments
         const keepCount = Math.min(segments.length, maxParents + 1);
         const selectedSegments = segments.slice(segments.length - keepCount);
         const escapedPath = selectedSegments.map((s) => this.escapeRegexSegment(s)).join('/');
@@ -175,7 +175,9 @@ export class TreeViewTab {
     renderTreeHTML(node, isRoot = false, isReadOnlyExcluded = false) {
         if (node.type === 'file') {
             const fullName = node.extension && node.extension !== 'no_ext' ? `${node.name}.${node.extension}` : node.name;
-            const escapedPath = (node.absolute_path || '').replace(/\\/g, '\\\\');
+            const safeFullName = escapeHtml(fullName);
+            const safeDataName = escapeAttr(fullName.toLowerCase());
+            const safePathAttr = escapeAttr(node.absolute_path || '');
             const sizeBytes = Number(node.size_bytes) || 0;
             const isSizeRejected = isReadOnlyExcluded && node.reason === 'size';
             const isLargeFile = sizeBytes >= ONE_MB_BYTES;
@@ -183,30 +185,30 @@ export class TreeViewTab {
             let fileColor = 'var(--vscode-textLink-foreground)';
             let sizeColor = 'var(--vscode-descriptionForeground)';
             if (isSizeRejected) {
-                fileColor = '#ffc107';
-                sizeColor = '#ffc107';
+                fileColor = 'var(--vscode-editorWarning-foreground, #ffc107)';
+                sizeColor = 'var(--vscode-editorWarning-foreground, #ffc107)';
             } else if (isLargeFile) {
-                fileColor = '#f44336';
-                sizeColor = '#f44336';
+                fileColor = 'var(--vscode-errorForeground, #f44336)';
+                sizeColor = 'var(--vscode-errorForeground, #f44336)';
             }
 
             const fileSizeLabel = this.formatSize(sizeBytes);
             const excludeFileTooltip = this.viewMode === 'extension'
-                ? `Exclude this file : ${fullName}`
-                : `Exclude file path`;
+                ? escapeAttr(`Exclude this file : ${fullName}`)
+                : 'Exclude file path';
 
             const controlsHtml = isReadOnlyExcluded
                 ? ''
-                : `<input type="checkbox" class="tree-cb file-cb" data-path="${escapedPath}">
-                   <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFileTooltip}" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
+                : `<input type="checkbox" class="tree-cb file-cb" data-path="${safePathAttr}" aria-label="Select ${safeFullName}">
+                   <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" aria-label="${excludeFileTooltip}" data-tooltip="${excludeFileTooltip}" data-path="${safePathAttr}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
 
-            return `<div class="tree-item file-item" data-name="${fullName.toLowerCase()}">
+            return `<div class="tree-item file-item" data-name="${safeDataName}">
                         ${controlsHtml}
                         <span class="tree-icon">📄</span>
-                        <span class="tree-name file-name" style="color: ${fileColor}; cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${escapedPath}"
-                            data-tooltip="${isSizeRejected ? 'Excluded due to max file size limit — click to open in VS Code' : 'Open file here, in VS Code'}">${fullName}</span>
+                        <span class="tree-name file-name" style="color: ${fileColor}; cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${safePathAttr}"
+                            data-tooltip="${isSizeRejected ? 'Excluded due to max file size limit — click to open in VS Code' : 'Open file here, in VS Code'}">${safeFullName}</span>
                         <span class="tree-file-size" style="margin-left: 6px; color: ${sizeColor}; font-size: 11px;">(${fileSizeLabel})</span>
-                        <vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal file in OS Explorer" data-path="${escapedPath}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                        <vscode-button appearance="icon" class="btn-tree-finder tooltip-right" aria-label="Reveal ${safeFullName} in OS Explorer" data-tooltip="Reveal file in OS Explorer" data-path="${safePathAttr}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>`;
         }
 
@@ -239,31 +241,33 @@ export class TreeViewTab {
 
         const expandedClass = isRoot ? 'expanded' : '';
         const isExtensionModeFolder = this.viewMode === 'extension';
-        const escapedFolderPath = (node.absolute_path || '').replace(/\\/g, '\\\\');
+        const safeFolderName = escapeHtml(node.name || '');
+        const safeFolderDataName = escapeAttr((node.name || '').toLowerCase());
+        const safeFolderPathAttr = escapeAttr(node.absolute_path || '');
         const folderStats = this.getFolderStatsRecursively(node);
         const folderStatsHtml = `(<strong>${folderStats.count}</strong> / ${this.formatSize(folderStats.sizeBytes)})`;
 
         const finderBtnHTML = isExtensionModeFolder
             ? ''
-            : `<vscode-button appearance="icon" class="btn-tree-finder tooltip-right" data-tooltip="Reveal folder in OS Explorer" data-path="${escapedFolderPath}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>`;
+            : `<vscode-button appearance="icon" class="btn-tree-finder tooltip-right" aria-label="Reveal folder ${safeFolderName} in OS Explorer" data-tooltip="Reveal folder in OS Explorer" data-path="${safeFolderPathAttr}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>`;
 
         let excludeFolderTooltip = 'Exclude folder path';
         if (isExtensionModeFolder) {
-            excludeFolderTooltip = isRoot ? 'Exclude All sub extensions' : `Exclude this extension : ${node.name}`;
+            excludeFolderTooltip = isRoot ? 'Exclude All sub extensions' : escapeAttr(`Exclude this extension : ${node.name}`);
         }
 
         const folderControlsHtml = isReadOnlyExcluded
             ? ''
-            : `<input type="checkbox" class="tree-cb folder-cb">
-               <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" data-tooltip="${excludeFolderTooltip}" data-path="${escapedFolderPath}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
+            : `<input type="checkbox" class="tree-cb folder-cb" aria-label="Select folder ${safeFolderName}">
+               <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" aria-label="${excludeFolderTooltip}" data-tooltip="${excludeFolderTooltip}" data-path="${safeFolderPathAttr}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
 
         return `
-            <div class="tree-folder ${expandedClass}" data-name="${node.name.toLowerCase()}">
+            <div class="tree-folder ${expandedClass}" data-name="${safeFolderDataName}">
                 <div class="tree-folder-header">
                     <span class="tree-toggle">▶</span>
                     ${folderControlsHtml}
                     <span class="tree-icon">📁</span>
-                    <span class="tree-name folder-name" data-path="${escapedFolderPath}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="Reveal folder in VS Code Explorer">${node.name}</span>
+                    <span class="tree-name folder-name" data-path="${safeFolderPathAttr}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="Reveal folder in VS Code Explorer">${safeFolderName}</span>
                     <span class="tree-folder-stats" style="margin-left: 6px; color: var(--vscode-descriptionForeground); font-size: 11px;">${folderStatsHtml}</span>
                     ${finderBtnHTML}
                 </div>
@@ -489,44 +493,74 @@ export class TreeViewTab {
         const selectedFiles = [];
         container.querySelectorAll('.file-cb').forEach(cb => {
             if (cb.checked) {
-                selectedFiles.push(cb.getAttribute('data-path'));
+                const fp = cb.getAttribute('data-path');
+                if (fp && !selectedFiles.includes(fp)) {
+                    selectedFiles.push(fp);
+                }
             }
         });
 
         if (selectedFiles.length === 0) {
-            bridge.postMessage('showNotification', { type: 'warn', text: 'No files selected for export.' });
+            bridge.postMessage('showNotification', { type: 'warn', text: 'No files selected in Tree View.' });
             return;
         }
 
-        const backdrop = document.createElement('div');
-        backdrop.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.45); z-index: 21000; display: flex; align-items: center; justify-content: center;';
+        const previouslyFocused = document.activeElement;
+        const dialog = document.createElement('dialog');
+        dialog.className = 'vfe-modal';
+        dialog.setAttribute('aria-labelledby', 'tree-capture-modal-title');
+        dialog.style.cssText = 'min-width: 380px; box-sizing: border-box;';
 
-        const modal = document.createElement('div');
-        modal.style.cssText = 'background: var(--vscode-editor-background, #1e1e1e); color: var(--vscode-foreground, #cccccc); padding: 16px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); min-width: 340px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); font-family: var(--vscode-font-family, sans-serif);';
-
-        modal.innerHTML = `
-            <div style="font-weight: 600; margin-bottom: 8px; font-size: 13px; color: #00bcd4;">📤 Capture Selection</div>
-            <div style="font-size: 12px; margin-bottom: 16px; line-height: 1.4;">Ready to process <strong>${selectedFiles.length}</strong> selected file(s) from the manifest. Confirm operation execution?</div>
-            <div style="display: flex; gap: 8px; justify-content: flex-end;">
-                <vscode-button id="btn-export-ok" appearance="primary">OK</vscode-button>
+        dialog.innerHTML = `
+            <div id="tree-capture-modal-title" style="font-weight: 600; margin-bottom: 8px; font-size: 13px; color: var(--vscode-textLink-foreground, #00bcd4);">📤 Capture Tree Selection</div>
+            <div style="font-size: 12px; margin-bottom: 16px; line-height: 1.5;">Apply <strong>${selectedFiles.length}</strong> selected file(s) from the manifest to <strong>Source Paths</strong>:</div>
+            <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
+                <vscode-button id="btn-export-replace" appearance="primary">Replace Source Paths</vscode-button>
+                <vscode-button id="btn-export-append" appearance="secondary">Append to Source Paths</vscode-button>
                 <vscode-button id="btn-export-cancel" appearance="secondary">Cancel</vscode-button>
             </div>
         `;
 
-        backdrop.appendChild(modal);
-        document.body.appendChild(backdrop);
+        document.body.appendChild(dialog);
 
-        const closeModal = () => document.body.removeChild(backdrop);
+        const closeModal = () => {
+            if (dialog.open) dialog.close();
+            if (dialog.parentElement) dialog.parentElement.removeChild(dialog);
+            if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+                previouslyFocused.focus();
+            }
+        };
 
-        document.getElementById('btn-export-cancel')?.addEventListener('click', () => {
-            bridge.postMessage('showNotification', { type: 'warn', text: 'Manifest selection export cancelled.' });
+        const applySelection = (replaceExisting) => {
+            const pathListEl = document.getElementById('pathList');
+            if (pathListEl) {
+                const existing = replaceExisting
+                    ? []
+                    : pathListEl.value.split('\n').map(p => p.trim()).filter(Boolean);
+                const merged = Array.from(new Set([...existing, ...selectedFiles]));
+                pathListEl.value = merged.join('\n');
+                pathListEl.dispatchEvent(new Event('input', { bubbles: true }));
+                pathListEl.dispatchEvent(new Event('change', { bubbles: true }));
+                bridge.postMessage('syncPaths', { paths: merged });
+            }
+            bridge.postMessage('showNotification', {
+                type: 'info',
+                text: replaceExisting
+                    ? `Replaced Source Paths with ${selectedFiles.length} selected file(s).`
+                    : `Appended ${selectedFiles.length} selected file(s) to Source Paths.`
+            });
+            closeModal();
+        };
+
+        dialog.addEventListener('cancel', (e) => {
+            e.preventDefault();
             closeModal();
         });
+        dialog.querySelector('#btn-export-cancel')?.addEventListener('click', closeModal);
+        dialog.querySelector('#btn-export-replace')?.addEventListener('click', () => applySelection(true));
+        dialog.querySelector('#btn-export-append')?.addEventListener('click', () => applySelection(false));
 
-        document.getElementById('btn-export-ok')?.addEventListener('click', () => {
-            bridge.postMessage('showNotification', { type: 'info', text: `Captured ${selectedFiles.length} source elements successfully from tree manifest.` });
-            closeModal();
-        });
+        dialog.showModal();
     }
 
     filterTree() {

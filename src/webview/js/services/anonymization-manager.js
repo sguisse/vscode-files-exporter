@@ -1,13 +1,91 @@
 import { UIController } from '../core/ui.controller.js';
+import { escapeHtml } from '../core/dom-safe.js';
+
+const STANDARD_SECRET_GUARDRAILS = [
+    {
+        pattern: 'AKIA[0-9A-Z]{16}',
+        replacement: 'AWS_ACCESS_KEY',
+        extensions: ''
+    },
+    {
+        pattern: 'AIza[0-9A-Za-z\\-_]{35}',
+        replacement: 'GCP_API_KEY',
+        extensions: ''
+    },
+    {
+        pattern: '(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{36}|github_pat_[A-Za-z0-9_]{22,}',
+        replacement: 'GITHUB_TOKEN',
+        extensions: ''
+    },
+    {
+        pattern: 'eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}',
+        replacement: 'JWT_TOKEN',
+        extensions: ''
+    },
+    {
+        pattern: '-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\\s\\S]*?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----',
+        replacement: 'PRIVATE_KEY',
+        extensions: ''
+    },
+    {
+        pattern: 'Bearer\\s+[A-Za-z0-9\\-._~+/]+=*',
+        replacement: 'BEARER_TOKEN',
+        extensions: ''
+    },
+    {
+        pattern: '(?:password|secret|api_key|client_secret)\\s*[:=]\\s*[\'"]?[^\\s\'"]{8,}[\'"]?',
+        replacement: 'ENV_SECRET',
+        extensions: 'env, properties, yaml, yml, json, toml, ini, cfg'
+    }
+];
 
 export const AnonymizationManager = {
     rules: [],
     editingIndex: -1,
 
     init() {
-        document.getElementById('btn-anon-save')?.addEventListener('click', () => this.saveRuleFromInputs());
-        document.getElementById('btn-anon-cancel')?.addEventListener('click', () => this.resetInputs());
+        const saveBtn = document.getElementById('btn-anon-save');
+        const cancelBtn = document.getElementById('btn-anon-cancel');
+        saveBtn?.addEventListener('click', () => this.saveRuleFromInputs());
+        cancelBtn?.addEventListener('click', () => this.resetInputs());
+
+        // Inject 1-click Standard Secret Guardrails preset button next to Add/Cancel
+        if (saveBtn && saveBtn.parentElement && !document.getElementById('btn-anon-load-presets')) {
+            const presetBtn = document.createElement('vscode-button');
+            presetBtn.id = 'btn-anon-load-presets';
+            presetBtn.setAttribute('appearance', 'secondary');
+            presetBtn.setAttribute('style', 'font-size: 11px; margin-left: auto;');
+            presetBtn.setAttribute(
+                'data-tooltip',
+                'Load standard secret detection regexes (AWS, GCP, GitHub, JWT, Private Keys, Bearer, .env secrets)'
+            );
+            presetBtn.textContent = '🛡️ Load Secret Guardrails';
+            presetBtn.addEventListener('click', () => this.loadStandardSecretGuardrails());
+            saveBtn.parentElement.appendChild(presetBtn);
+        }
+
         this.renderTable();
+    },
+
+    loadStandardSecretGuardrails() {
+        const existingPatterns = new Set(this.rules.map((r) => r.pattern));
+        let added = 0;
+
+        for (const preset of STANDARD_SECRET_GUARDRAILS) {
+            if (!existingPatterns.has(preset.pattern)) {
+                this.rules.push({ ...preset });
+                existingPatterns.add(preset.pattern);
+                added += 1;
+            }
+        }
+
+        if (added > 0) {
+            this.renderTable();
+            UIController.checkSyncStatus();
+            if (typeof window.forceGlobalSummariesUpdate === 'function') {
+                window.forceGlobalSummariesUpdate();
+            }
+        }
     },
 
     getRules() {
@@ -112,14 +190,6 @@ export const AnonymizationManager = {
         if (cancelBtn) cancelBtn.style.display = 'none';
     },
 
-    escapeHtml(str) {
-        return String(str ?? '')
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
-    },
-
     renderTable() {
         const tbody = document.getElementById('anonRulesTableBody');
         if (!tbody) return;
@@ -131,9 +201,9 @@ export const AnonymizationManager = {
 
         tbody.innerHTML = this.rules.map((rule, idx) => `
             <tr>
-                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; word-break: break-all;">${this.escapeHtml(rule.pattern)}</td>
-                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${this.escapeHtml(rule.replacement)}</td>
-                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${this.escapeHtml(rule.extensions || 'All')}</td>
+                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; word-break: break-all;">${escapeHtml(rule.pattern)}</td>
+                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(rule.replacement)}</td>
+                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(rule.extensions || 'All')}</td>
                 <td style="padding: 3px 4px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; white-space: nowrap; text-align: center;">
                     <vscode-button appearance="icon" class="btn-anon-edit" data-idx="${idx}" style="height: 20px; width: 20px;" title="Edit rule"><span class="codicon codicon-edit"></span></vscode-button>
                     <vscode-button appearance="icon" class="btn-anon-delete" data-idx="${idx}" style="height: 20px; width: 20px;" title="Remove rule"><span class="codicon codicon-trash"></span></vscode-button>

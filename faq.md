@@ -41,6 +41,15 @@ In **Output Formatting & Rules -> Anonymization**, you can add, edit, or remove 
 
 ---
 
+## 📦 Can I compress the exported content?
+Yes. Enable **Compress Content** in **Content & Filtering** (CLI: `--compress`, off by default).
+* Each content part is compressed with DEFLATE (the algorithm used by ZIP) and stored base64-encoded, but only when that makes it smaller.
+* Each entry gets a `compressed: true/false` flag, and the report records the setting and saved bytes.
+* `files-importer.py` restores the original text automatically on extract, including before reverse anonymization.
+* Compressed content is not readable by an LLM and does not reduce token usage. Use it to reduce storage or transfer size.
+
+---
+
 ## 📦 What happens if a single file is too big for one chunk?
 The Python engine transparently splits oversized files into ordered parts (`part_index` / `total_parts`) without requiring extra UI configuration. The split files and their part counts are listed in `report.json`, and the **Import** tab's extraction engine automatically reassembles all parts back into a single original file.
 

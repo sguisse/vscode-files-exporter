@@ -99,6 +99,7 @@ export const HistoryManager = {
         setCheck('minify', !!cfg.minify);
         setCheck('lineNumbers', !!cfg.lineNumbers);
         setCheck('asciiTree', !!cfg.asciiTree);
+        setCheck('compressContent', !!cfg.compressContent);
         setVal('headerText', cfg.headerText);
         setVal('instructionFile', cfg.instructionFile);
         setCheck('stdoutMode', !!cfg.stdoutMode);

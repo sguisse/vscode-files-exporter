@@ -3,16 +3,65 @@ import { existsSync } from 'fs';
 import * as path from 'path';
 import { HistoryEntry, ExportConfig } from '../interfaces/export.interface';
 
+const TEAM_PROFILES_REL_PATH = path.join('.vscode', 'files-exporter.profiles.json');
+const TEAM_PROFILE_ID_PREFIX = 'team:';
+
 export class HistoryService {
     constructor(private readonly historyFilePath: string) {}
 
-    public async getFullWrapper(currentRepo?: string): Promise<any> {
+    /**
+     * Loads version-controlled team profiles from `<workspaceRoot>/.vscode/files-exporter.profiles.json`
+     * if present, expanding `${workspaceFolder}` placeholders and marking them frozen by default.
+     */
+    public async loadTeamProfiles(workspaceRoot?: string, currentRepo?: string): Promise<HistoryEntry[]> {
+        if (!workspaceRoot) {
+            return [];
+        }
+        const teamFile = path.join(workspaceRoot, TEAM_PROFILES_REL_PATH);
+        if (!existsSync(teamFile)) {
+            return [];
+        }
+
+        try {
+            const raw = await fs.readFile(teamFile, 'utf8');
+            const parsed = JSON.parse(raw.trim() || '{}');
+            const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.profiles) ? parsed.profiles : []);
+            const expandWs = (val: unknown): string =>
+                typeof val === 'string' ? val.replace(/\$\{workspaceFolder\}/g, workspaceRoot) : '';
+
+            return rawList
+                .filter((item: any) => item && item.config)
+                .map((item: any, idx: number): HistoryEntry => {
+                    const rawId = String(item.id || `profile-${idx + 1}`).trim();
+                    const id = rawId.startsWith(TEAM_PROFILE_ID_PREFIX) ? rawId : `${TEAM_PROFILE_ID_PREFIX}${rawId}`;
+                    const cfg = item.config || {};
+                    return {
+                        id,
+                        repo: currentRepo || path.basename(workspaceRoot),
+                        display: `👥 [Team] ${String(item.display || rawId)}`,
+                        frozen: true,
+                        config: {
+                            ...cfg,
+                            src: expandWs(cfg.src || workspaceRoot),
+                            dest: expandWs(cfg.dest || path.join(workspaceRoot, '.exported-files')),
+                            instructionFile: expandWs(cfg.instructionFile || '')
+                        }
+                    };
+                });
+        } catch {
+            return [];
+        }
+    }
+
+    public async getFullWrapper(currentRepo?: string, workspaceRoot?: string): Promise<any> {
         let parsed: any = {};
         if (existsSync(this.historyFilePath)) {
             try {
                 const fileData = await fs.readFile(this.historyFilePath, 'utf8');
                 parsed = JSON.parse(fileData.trim() || '{}');
-            } catch (e) {}
+            } catch {
+                parsed = {};
+            }
         }
 
         if (!parsed.config) {
@@ -37,18 +86,31 @@ export class HistoryService {
             }
         }
 
+        if (workspaceRoot) {
+            const teamProfiles = await this.loadTeamProfiles(workspaceRoot, currentRepo);
+            if (teamProfiles.length > 0) {
+                const userHistory = parsed.history.filter(
+                    (h: any) => !String(h.id || '').startsWith(TEAM_PROFILE_ID_PREFIX)
+                );
+                parsed.history = [...teamProfiles, ...userHistory];
+            }
+        }
+
         return parsed;
     }
 
     private async writeWrapper(wrapper: any): Promise<void> {
         await fs.mkdir(path.dirname(this.historyFilePath), { recursive: true });
-        wrapper.history = wrapper.history.map((h: any) => ({
-            id: h.id,
-            repo: h.repo || 'unknown',
-            display: h.display,
-            frozen: h.frozen || false,
-            config: h.config
-        }));
+        // Never persist ephemeral team profiles into the user's personal history file
+        wrapper.history = wrapper.history
+            .filter((h: any) => !String(h.id || '').startsWith(TEAM_PROFILE_ID_PREFIX))
+            .map((h: any) => ({
+                id: h.id,
+                repo: h.repo || 'unknown',
+                display: h.display,
+                frozen: h.frozen || false,
+                config: h.config
+            }));
         await fs.writeFile(this.historyFilePath, JSON.stringify(wrapper, null, 2), 'utf8');
     }
 
@@ -76,7 +138,7 @@ export class HistoryService {
         const wrapper = await this.getFullWrapper(repo);
         const uiConfig = this.mapFormDataToConfig(formData);
 
-        if (currentHistoryId && currentHistoryId !== 'default') {
+        if (currentHistoryId && currentHistoryId !== 'default' && !currentHistoryId.startsWith(TEAM_PROFILE_ID_PREFIX)) {
             const existingIndex = wrapper.history.findIndex((h: any) => h.id === currentHistoryId);
             if (existingIndex !== -1 && !wrapper.history[existingIndex].frozen) {
                 wrapper.history[existingIndex].config = uiConfig;
@@ -106,7 +168,7 @@ export class HistoryService {
         const target = wrapper.history.find((h: any) => h.id === id);
         if (!target) return { history: wrapper.history, newId: id };
 
-        const newId = new Date().toISOString() + "-copy";
+        const newId = new Date().toISOString() + '-copy';
         const newEntry: HistoryEntry = {
             id: newId,
             repo: repo,
@@ -220,7 +282,7 @@ export class HistoryService {
             minify: !!formData.minify,
             lineNumbers: !!formData.lineNumbers,
             asciiTree: !!formData.asciiTree,
-            headerText: formData.headerText || '',
+            compressContent: !!formData.compressContent,
             instructionFile: formData.instructionFile || '',
             stdoutMode: !!formData.stdoutMode,
             overrideExistingExport: !!formData.overrideExistingExport,

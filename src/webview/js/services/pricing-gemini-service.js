@@ -1,9 +1,14 @@
 export const PricingGeminiService = {
     computePrice(estimatedTokens) {
-        // Mock implementation based on arbitrary token rates for estimation
-        return [
-            { label: "Gemini", model: "2.5 PRO", price: Number((estimatedTokens * 0.00022).toFixed(4)) },
-            { label: "Gemini", model: "1.5 Flash", price: Number((estimatedTokens * 0.000035).toFixed(4)) }
+        const models = [
+            { label: 'Google', model: 'Gemini 2.5 Pro', inputRatePerMillion: 1.25, contextWindow: 1_000_000 },
+            { label: 'Google', model: 'Gemini 2.5 Flash', inputRatePerMillion: 0.15, contextWindow: 1_000_000 }
         ];
+        return models.map((m) => ({
+            label: m.label,
+            model: m.model,
+            contextWindow: m.contextWindow,
+            price: Number(((estimatedTokens / 1_000_000) * m.inputRatePerMillion).toFixed(4))
+        }));
     }
 };

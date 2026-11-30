@@ -8,7 +8,9 @@ set -e
 # ==============================================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-TEST_WORKSPACE_DIR="${SCRIPT_DIR}/tests_workspace"
+DEFAULT_TMP_ROOT="${TMPDIR:-/tmp}"
+DEFAULT_TMP_ROOT="${DEFAULT_TMP_ROOT%/}"
+TEST_WORKSPACE_DIR="${DEFAULT_TMP_ROOT}/vfe-tests-workspace"
 
 # ==============================================================================
 # Terminal Colors
@@ -23,15 +25,34 @@ NC='\033[0m' # No Color
 # Argument Parsing
 # ==============================================================================
 KEEP_RESULTS=0
+CUSTOM_WORKSPACE_DIR=""
 FORWARD_ARGS=()
 
-for arg in "$@"; do
-    if [[ "$arg" == "--keep-results" ]]; then
-        KEEP_RESULTS=1
-    else
-        FORWARD_ARGS+=("$arg")
-    fi
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --keep-results)
+            KEEP_RESULTS=1
+            shift
+            ;;
+        --keep-results-dir)
+            if [[ -z "${2:-}" ]]; then
+                echo -e "${RED}❌ ERROR: --keep-results-dir requires a directory path.${NC}"
+                exit 1
+            fi
+            KEEP_RESULTS=1
+            CUSTOM_WORKSPACE_DIR="$2"
+            shift 2
+            ;;
+        *)
+            FORWARD_ARGS+=("$1")
+            shift
+            ;;
+    esac
 done
+
+if [[ -n "${CUSTOM_WORKSPACE_DIR}" ]]; then
+    TEST_WORKSPACE_DIR="${CUSTOM_WORKSPACE_DIR}"
+fi
 
 # ==============================================================================
 # Execution
@@ -44,11 +65,10 @@ echo -e "${YELLOW}Python Version:${NC} $(python3 --version 2>&1 || python --vers
 
 if [[ $KEEP_RESULTS -eq 1 ]]; then
     export KEEP_TEST_WORKSPACE="1"
-    export TEST_WORKSPACE_DIR="${SCRIPT_DIR}/tests_workspace"
+    export TEST_WORKSPACE_DIR
     echo -e "${YELLOW}Keep Results:${NC}   ACTIVE"
     echo -e "${YELLOW}Workspace Dir:${NC}  ${TEST_WORKSPACE_DIR}"
 
-    # Clean previous test results if they exist
     rm -rf "${TEST_WORKSPACE_DIR}"
     mkdir -p "${TEST_WORKSPACE_DIR}"
 fi
@@ -73,8 +93,9 @@ TEST_FILE_2="${SCRIPT_DIR}/files_exporter_ai_context_test.py"
 TEST_FILE_3="${SCRIPT_DIR}/files_importer_test.py"
 TEST_FILE_4="${SCRIPT_DIR}/removal_guardrail_python_test.py"
 TEST_FILE_5="${SCRIPT_DIR}/removal_guardrail_ts_test.py"
+TEST_FILE_6="${SCRIPT_DIR}/files_importer_roundtrip_test.py"
 
-for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5"; do
+for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5" "$TEST_FILE_6"; do
     if [[ ! -f "$tf" ]]; then
         echo -e "${RED}❌ ERROR: Cannot find test file at ${tf}${NC}"
         exit 1
@@ -170,6 +191,7 @@ run_suite "Suite 2 (AI Context & Transforms)" "${TEST_FILE_2}"
 run_suite "Suite 3 (Files Importer)" "${TEST_FILE_3}"
 run_suite "Suite 4 (Removal Guardrail - Python & Shell)" "${TEST_FILE_4}"
 run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE_5}"
+run_suite "Suite 6 (Importer Roundtrip & Compression)" "${TEST_FILE_6}"
 
 GRAND_KO=0
 for ko in "${STAT_KO[@]}"; do

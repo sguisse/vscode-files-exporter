@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 import argparse
+import base64
 import json
 import os
 import re
 import sys
+import zlib
 from collections import defaultdict
 from datetime import datetime, timezone
+from xml.sax.saxutils import escape as xml_escape
 
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
@@ -43,6 +46,11 @@ SPLIT_FILE_MAX_BYTES = 0
 SPLIT_FILE_PATTERN = None
 SPLIT_FILES_REPORT = []
 
+# Compression runs last on each final content part; files-importer.py reverses it before reverse-anonymization
+COMPRESS_CONTENT = False
+COMPRESSED_PARTS_COUNT = 0
+COMPRESSION_SAVED_BYTES = 0
+
 # AI-readiness global flags (all disabled by default via HARDCODED_DEFAULTS)
 HEADER_TEXT = ""
 INSTRUCTION_TEXT = ""
@@ -66,6 +74,7 @@ HARDCODED_DEFAULTS = {
     'no_timestamp': False,
     'enable_toggled_config_in_workspace': False,
     'anonymize_rules': '',
+    'compress': False,
     'split_file_max_lines': 0,
     'split_file_max_kb': 0.0,
     'split_file_pattern': '',
@@ -273,6 +282,17 @@ def apply_anonymization(content, ext=""):
         content = rule["regex"].sub(_replace, content)
 
     return content, was_anonymized
+
+
+def compress_content(content):
+    """DEFLATE-compresses (ZIP's algorithm) and base64-encodes content only when that is smaller.
+    Returns (payload, compressed); uncompressed content is returned unchanged so the flag stays accurate.
+    """
+    raw = content.encode("utf-8")
+    encoded = base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
+    if len(encoded) >= len(raw):
+        return content, False
+    return encoded, True
 
 
 def split_file_content(content):
@@ -593,21 +613,22 @@ class StreamExporter:
         elif self.fmt in ['yaml', 'yml']:
             self.out_file.write('files:\n')
 
-    def write_file(self, fname, ext, folder, content, rel_path, anonymized=False, part_index=None, total_parts=None):
+    def write_file(self, fname, ext, folder, content, rel_path, anonymized=False, part_index=None, total_parts=None, compressed=False):
         part_suffix = f" [part {part_index}/{total_parts}]" if (part_index and total_parts and total_parts > 1) else ""
         anon_suffix = " [anonymized]" if anonymized else ""
+        comp_suffix = " [compressed]" if compressed else ""
 
         if self.fmt == 'txt':
-            self.out_file.write(f"{'=' * 162}\n{rel_path}{part_suffix}{anon_suffix}\n--->\n\n{content}\n<---\n\n")
+            self.out_file.write(f"{'=' * 162}\n{rel_path}{part_suffix}{anon_suffix}{comp_suffix}\n--->\n\n{content}\n<---\n\n")
         elif self.fmt in ['md', 'markdown']:
-            self.out_file.write(f"### File: `{rel_path}`{part_suffix}{anon_suffix}\n\n```{ext}\n{content}")
+            self.out_file.write(f"### File: `{rel_path}`{part_suffix}{anon_suffix}{comp_suffix}\n\n```{ext}\n{content}")
             if not content.endswith('\n'):
                 self.out_file.write("\n")
             self.out_file.write("```\n\n")
         elif self.fmt == 'json':
             if not self.first_file:
                 self.out_file.write(',\n')
-            obj = {"filename": fname, "extension": ext, "path": folder, "anonymized": bool(anonymized)}
+            obj = {"filename": fname, "extension": ext, "path": folder, "anonymized": bool(anonymized), "compressed": bool(compressed)}
             if part_index is not None and total_parts is not None and total_parts > 1:
                 obj["part_index"] = part_index
                 obj["total_parts"] = total_parts
@@ -615,9 +636,13 @@ class StreamExporter:
             self.out_file.write("    " + json.dumps(obj).replace('\n', '\n    '))
         elif self.fmt == 'xml':
             safe_content = content.replace(']]>', ']]]]><![CDATA[>')
-            self.out_file.write(f"    <file>\n      <filename>{fname}</filename>\n")
-            self.out_file.write(f"      <extension>{ext}</extension>\n      <path>{folder}</path>\n")
+            safe_fname = xml_escape(fname)
+            safe_ext = xml_escape(ext)
+            safe_folder = xml_escape(folder)
+            self.out_file.write(f"    <file>\n      <filename>{safe_fname}</filename>\n")
+            self.out_file.write(f"      <extension>{safe_ext}</extension>\n      <path>{safe_folder}</path>\n")
             self.out_file.write(f"      <anonymized>{'true' if anonymized else 'false'}</anonymized>\n")
+            self.out_file.write(f"      <compressed>{'true' if compressed else 'false'}</compressed>\n")
             if part_index is not None and total_parts is not None and total_parts > 1:
                 self.out_file.write(f"      <part_index>{part_index}</part_index>\n      <total_parts>{total_parts}</total_parts>\n")
             self.out_file.write(f"      <content><![CDATA[{safe_content}]]></content>\n    </file>\n")
@@ -625,6 +650,7 @@ class StreamExporter:
             self.out_file.write(f"  - filename: {json.dumps(fname)}\n    extension: {json.dumps(ext)}\n")
             self.out_file.write(f"    path: {json.dumps(folder)}\n")
             self.out_file.write(f"    anonymized: {'true' if anonymized else 'false'}\n")
+            self.out_file.write(f"    compressed: {'true' if compressed else 'false'}\n")
             if part_index is not None and total_parts is not None and total_parts > 1:
                 self.out_file.write(f"    part_index: {part_index}\n    total_parts: {total_parts}\n")
             self.out_file.write("    content: |-\n")
@@ -635,6 +661,7 @@ class StreamExporter:
             self.out_file.write(f"[[files]]\nfilename = {json.dumps(fname)}\n")
             self.out_file.write(f"extension = {json.dumps(ext)}\npath = {json.dumps(folder)}\n")
             self.out_file.write(f"anonymized = {'true' if anonymized else 'false'}\n")
+            self.out_file.write(f"compressed = {'true' if compressed else 'false'}\n")
             if part_index is not None and total_parts is not None and total_parts > 1:
                 self.out_file.write(f"part_index = {part_index}\ntotal_parts = {total_parts}\n")
             self.out_file.write(f"content = {json.dumps(content)}\n\n")
@@ -653,6 +680,7 @@ class FileScanner:
     def __init__(self, filters):
         self.filters = filters
         self.exporters = {}
+        self.visited_realpaths = set()
 
         self.g_fold = set()
         self.g_exts = defaultdict(int)
@@ -715,7 +743,12 @@ class FileScanner:
             self.c_exc.clear()
 
     def process_file(self, fp, rel_fp, file_name, abs_f):
-        global ANONYMIZED_FILES_COUNT, SPLIT_FILES_REPORT
+        global ANONYMIZED_FILES_COUNT, SPLIT_FILES_REPORT, COMPRESSED_PARTS_COUNT, COMPRESSION_SAVED_BYTES
+        real_fp = os.path.realpath(fp)
+        if real_fp in self.visited_realpaths:
+            return
+        self.visited_realpaths.add(real_fp)
+
         fname, ext_dot = os.path.splitext(file_name)
         ext = ext_dot.lstrip('.')
 
@@ -763,15 +796,22 @@ class FileScanner:
             for part_idx, part_content in enumerate(parts, start=1):
                 self._check_chunk_rotation(ext_key)
                 total_file_tokens += estimate_tokens(part_content)
+                written_content, is_compressed = part_content, False
+                if COMPRESS_CONTENT:
+                    written_content, is_compressed = compress_content(part_content)
+                    if is_compressed:
+                        COMPRESSED_PARTS_COUNT += 1
+                        COMPRESSION_SAVED_BYTES += len(part_content.encode("utf-8")) - len(written_content)
                 self.exporters[ext_key]['exporter'].write_file(
                     fname,
                     ext,
                     abs_f,
-                    part_content,
+                    written_content,
                     rel_path=rel_fp,
                     anonymized=is_anonymized,
                     part_index=part_idx if total_parts > 1 else None,
                     total_parts=total_parts if total_parts > 1 else None,
+                    compressed=is_compressed,
                 )
 
             self.c_exts[ext] += 1
@@ -1067,6 +1107,7 @@ def print_configuration(inc_paths, exc_paths, inc_ext, exc_ext, mode="standard")
   🔢 Line Numbers  : {'Yes' if INJECT_LINE_NUMBERS else 'No'}
   🛡️  Use Gitignore : {'Yes' if USE_GITIGNORE else 'No'}
   🔒 Anonymize     : {f'{len(ANONYMIZE_RULES)} rule(s)' if ANONYMIZE_RULES else 'No'}
+  📦 Compress      : {'Yes' if COMPRESS_CONTENT else 'No'}
 """
     if mode == "paths-export":
         config_msg += "\n🔍 FILTERS:\n  ⚠️  ALL REGEX FILTERS BYPASSED (paths-export mode)\n"
@@ -1171,6 +1212,7 @@ def parse_arguments():
     parser.add_argument("--split-file-max-lines", type=int, default=HARDCODED_DEFAULTS['split_file_max_lines'], help="Split individual file content into parts exceeding this line count (0 = disabled)")
     parser.add_argument("--split-file-max-kb", type=float, default=HARDCODED_DEFAULTS['split_file_max_kb'], help="Split individual file content into parts exceeding this size in KB (0 = disabled)")
     parser.add_argument("--split-file-pattern", type=str, default=HARDCODED_DEFAULTS['split_file_pattern'], help="Regex pattern to split individual file content on matching lines")
+    parser.add_argument("--compress", action="store_true", default=HARDCODED_DEFAULTS['compress'], help="DEFLATE-compress each exported content part as base64 when smaller (restored by files-importer.py)")
 
     parser.add_argument("--stdout", action="store_true", default=HARDCODED_DEFAULTS['stdout'], help="Pipe exported content directly to stdout")
     parser.add_argument("--header-text", type=str, default=HARDCODED_DEFAULTS['header_text'], help="Custom context header exported to dedicated AI context manifest")
@@ -1246,6 +1288,11 @@ def execute_standard_export(filters):
             "rules_count": len(ANONYMIZE_RULES),
             "map_file": anon_map_path,
         },
+        "compression": {
+            "enabled": COMPRESS_CONTENT,
+            "algorithm": "deflate",
+            "encoding": "base64",
+        },
         "ai_features": {
             "header_text_provided": bool(HEADER_TEXT),
             "instruction_text_provided": bool(INSTRUCTION_TEXT),
@@ -1267,6 +1314,8 @@ def execute_standard_export(filters):
             "total_regex_excluded": sum(exc_cnts.values()),
             "total_estimated_tokens": sum(tokens_counts.values()),
             "total_anonymized_files": ANONYMIZED_FILES_COUNT,
+            "total_compressed_parts": COMPRESSED_PARTS_COUNT,
+            "total_compression_saved_bytes": COMPRESSION_SAVED_BYTES,
             "total_split_files": len(SPLIT_FILES_REPORT),
         },
         "metrics_per_extension": {
@@ -1321,6 +1370,7 @@ def main():
     global PROCESSED_MANIFEST, EXCLUDED_MANIFEST
     global ANONYMIZE_RULES, ANONYMIZE_MAP, ANONYMIZE_REVERSE_CACHE, ANONYMIZE_COUNTER, ANONYMIZED_FILES_COUNT
     global SPLIT_FILE_MAX_LINES, SPLIT_FILE_MAX_BYTES, SPLIT_FILE_PATTERN, SPLIT_FILES_REPORT
+    global COMPRESS_CONTENT, COMPRESSED_PARTS_COUNT, COMPRESSION_SAVED_BYTES
     global HEADER_TEXT, INSTRUCTION_TEXT, MINIFY_CONTENT, INJECT_LINE_NUMBERS
     global USE_GITIGNORE, GENERATE_ASCII_TREE, STDOUT_MODE, ENABLE_TOGGLED_CONFIG_IN_WORKSPACE
 
@@ -1342,6 +1392,10 @@ def main():
     ANONYMIZE_REVERSE_CACHE = {}
     ANONYMIZE_COUNTER = 0
     ANONYMIZED_FILES_COUNT = 0
+
+    COMPRESS_CONTENT = bool(args.compress)
+    COMPRESSED_PARTS_COUNT = 0
+    COMPRESSION_SAVED_BYTES = 0
 
     SPLIT_FILE_MAX_LINES = max(0, int(args.split_file_max_lines or 0))
     SPLIT_FILE_MAX_BYTES = int((args.split_file_max_kb or 0.0) * 1024)

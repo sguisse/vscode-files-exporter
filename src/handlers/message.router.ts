@@ -122,12 +122,28 @@ export class MessageRouter {
                     await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(message.path));
                 }
                 break;
+            case 'revealInWorkspaceOrFinder':
+                if (message.path) await this.handleRevealInWorkspaceOrFinder(message.path);
+                break;
             case 'analyzeErrorStack':
                 await this.handleAnalyzeErrorStack(message);
                 break;
             case 'killErrorAnalysis':
                     this.handleKillErrorAnalysis();
                     break;
+        }
+    }
+
+    private async handleRevealInWorkspaceOrFinder(targetPath: string) {
+        const uri = vscode.Uri.file(targetPath);
+        if (!fs.existsSync(targetPath)) {
+            vscode.window.showErrorMessage(`Path not found: ${targetPath}`);
+            return;
+        }
+        if (vscode.workspace.getWorkspaceFolder(uri)) {
+            await vscode.commands.executeCommand('revealInExplorer', uri);
+        } else {
+            await vscode.commands.executeCommand('revealFileInOS', uri);
         }
     }
 
@@ -740,12 +756,21 @@ export class MessageRouter {
         }
     }
 
+    private readReportCompressed(reportFilePath: string): boolean {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(reportFilePath, 'utf8'));
+            return parsed?.configuration?.compression?.enabled === true;
+        } catch {
+            return false;
+        }
+    }
+
     private async handleListExportReports(message: any) {
         const wsPath = this.configService.getWorkspaceRootPath();
         const rawDir = (message.destDir || '').trim() || this.configService.getDefaultExportDirPath();
         const targetDir = PathResolverService.resolvePath(rawDir, wsPath).resolvedPath;
 
-        const reports: Array<{ fileName: string; filePath: string; sizeBytes: number; modifiedAt: string; mtimeMs: number; tsKey: string; reportIcon: string }> = [];
+        const reports: Array<{ fileName: string; filePath: string; sizeBytes: number; modifiedAt: string; mtimeMs: number; tsKey: string; reportIcon: string; compressed: boolean }> = [];
 
         const scanDirectoryForReports = (dirPath: string, prefixLabel: string) => {
             if (!fs.existsSync(dirPath) || !fs.statSync(dirPath).isDirectory()) return;
@@ -763,7 +788,8 @@ export class MessageRouter {
                             modifiedAt: stat.mtime.toISOString().replace('T', ' ').substring(0, 19),
                             mtimeMs: stat.mtimeMs,
                             tsKey: this.extractTimestampKey(entry.name),
-                            reportIcon: this.readReportIcon(fullPath)
+                            reportIcon: this.readReportIcon(fullPath),
+                            compressed: this.readReportCompressed(fullPath)
                         });
                     } catch {
                         // Skip unreadable entries

@@ -1,0 +1,63 @@
+name: CI — Build, Lint & Guardrail Suites
+
+on:
+  push:
+    branches: ["main", "master", "develop"]
+  pull_request:
+    branches: ["main", "master", "develop"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node.js dependencies
+        run: npm ci
+
+      - name: Compile Extension Bundle (Production Check)
+        run: npm run package
+
+      - name: Verify package.json Command & URL Integrity
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const raw = JSON.stringify(pkg);
+            if (raw.includes("](http")) {
+              throw new Error("Corrupt Markdown link syntax detected inside package.json");
+            }
+            const cmdsTs = fs.readFileSync("src/commands/extension-commands.ts", "utf8");
+            for (const c of pkg.contributes.commands) {
+              if (!cmdsTs.includes(c.command)) {
+                throw new Error("Unregistered command in extension-commands.ts: " + c.command);
+              }
+            }
+            console.log("Verified " + pkg.contributes.commands.length + " commands and clean URLs.");
+          '
+
+      - name: Run Python & TypeScript Guardrail Test Suites
+        shell: bash
+        run: bash scripts/tests/run-tests.sh

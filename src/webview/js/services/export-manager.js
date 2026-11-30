@@ -89,6 +89,7 @@ export const ExportManager = {
                     minify: !!document.getElementById('minify')?.checked,
                     lineNumbers: !!document.getElementById('lineNumbers')?.checked,
                     asciiTree: !!document.getElementById('asciiTree')?.checked,
+                    compressContent: !!document.getElementById('compressContent')?.checked,
                     headerText: document.getElementById('headerText')?.value || '',
                     instructionFile: document.getElementById('instructionFile')?.value || '',
                     stdoutMode: !!document.getElementById('stdoutMode')?.checked,

@@ -12,8 +12,8 @@ export class ConfigService {
         '~/.exported-files/save'
     ];
 
-    public getConfiguration() {
-        return vscode.workspace.getConfiguration(ConfigService.PREFIX);
+    public getConfiguration(scopeUri?: vscode.Uri) {
+        return vscode.workspace.getConfiguration(ConfigService.PREFIX, scopeUri);
     }
 
     public shouldPinWebview(): boolean {
@@ -30,21 +30,69 @@ export class ConfigService {
         return normalized || ConfigService.DEFAULT_TARGET_FOLDER;
     }
 
-    public getDefaultExportDirPath(): string {
-        return path.join(this.getWorkspaceRootPath(), this.getTargetWorkspaceFolderName());
+    /**
+     * Returns true only when at least one real workspace folder is open in VS Code.
+     */
+    public hasOpenWorkspace(): boolean {
+        return Boolean(vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0);
+    }
+
+    /**
+     * Resolves the active workspace folder path in single-root or multi-root workspaces.
+     * Returns undefined when no workspace folder is open (never falls back to os.homedir()).
+     */
+    public getActiveWorkspaceRootPath(resourceUri?: vscode.Uri): string | undefined {
+        const folders = vscode.workspace.workspaceFolders;
+        if (!folders || folders.length === 0) {
+            return undefined;
+        }
+
+        if (resourceUri) {
+            const matched = vscode.workspace.getWorkspaceFolder(resourceUri);
+            if (matched) {
+                return matched.uri.fsPath;
+            }
+        }
+
+        const activeEditorUri = vscode.window.activeTextEditor?.document?.uri;
+        if (activeEditorUri && activeEditorUri.scheme === 'file') {
+            const matchedActive = vscode.workspace.getWorkspaceFolder(activeEditorUri);
+            if (matchedActive) {
+                return matchedActive.uri.fsPath;
+            }
+        }
+
+        return folders[0].uri.fsPath;
+    }
+
+    /**
+     * Returns the active workspace root path when a workspace is open,
+     * or empty string '' when no workspace is open so destructive guardrails
+     * never mistake os.homedir() for an open workspace boundary.
+     */
+    public getWorkspaceRootPath(resourceUri?: vscode.Uri): string {
+        return this.getActiveWorkspaceRootPath(resourceUri) || '';
+    }
+
+    public getDefaultExportDirPath(resourceUri?: vscode.Uri): string {
+        const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
+        if (activeWs) {
+            return path.join(activeWs, this.getTargetWorkspaceFolderName());
+        }
+        return path.join(os.homedir(), ConfigService.DEFAULT_TARGET_FOLDER, 'save');
     }
 
     public getDefaultToggledConfigSearchPaths(): string[] {
         return [...ConfigService.DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS];
     }
 
-    public getToggledConfigSearchPaths(): string[] {
-        const configured = this.getConfiguration().get<string[]>('toggledConfigSearchPaths');
+    public getToggledConfigSearchPaths(resourceUri?: vscode.Uri): string[] {
+        const configured = this.getConfiguration(resourceUri).get<string[]>('toggledConfigSearchPaths');
         const rawPaths = Array.isArray(configured) && configured.length > 0
             ? configured
             : ConfigService.DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS;
 
-        const wsRoot = this.getWorkspaceRootPath();
+        const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
         const targetFolderName = this.getTargetWorkspaceFolderName();
         const homeDir = os.homedir();
 
@@ -55,8 +103,12 @@ export class ConfigService {
                 continue;
             }
 
+            if (!activeWs && trimmed.includes('${workspaceFolder}')) {
+                continue;
+            }
+
             let resolved = trimmed
-                .replace(/\$\{workspaceFolder\}/g, wsRoot)
+                .replace(/\$\{workspaceFolder\}/g, activeWs || '')
                 .replace(/\$\{targetWorkspaceFolderName\}/g, targetFolderName);
 
             if (resolved === '~') {
@@ -66,7 +118,10 @@ export class ConfigService {
             }
 
             if (!path.isAbsolute(resolved)) {
-                resolved = path.resolve(wsRoot, resolved);
+                if (!activeWs) {
+                    continue;
+                }
+                resolved = path.resolve(activeWs, resolved);
             } else {
                 resolved = path.normalize(resolved);
             }
@@ -81,48 +136,71 @@ export class ConfigService {
         return this.getConfiguration().get<boolean>('disableGitignoreAutoUpdate') ?? false;
     }
 
-    public ensureTargetFolderInGitignore(): void {
-        if (this.isGitignoreAutoUpdateDisabled()) {
+    private ensureIgnoreEntries(ignoreFilePath: string, entries: string[]): void {
+        if (!fs.existsSync(ignoreFilePath)) {
             return;
         }
+        try {
+            let content = fs.readFileSync(ignoreFilePath, 'utf8');
+            const existingNormalized = new Set(
+                content
+                    .split(/\r?\n/)
+                    .map((rawLine) => rawLine.trim())
+                    .filter((line) => line && !line.startsWith('#') && !line.startsWith('!'))
+                    .map((line) =>
+                        line
+                            .replace(/^\.\//, '')
+                            .replace(/^\/+/, '')
+                            .replace(/\/+\*{0,2}$/, '')
+                            .replace(/\/+$/, '')
+                    )
+            );
 
-        if (!vscode.workspace.workspaceFolders || vscode.workspace.workspaceFolders.length === 0) {
-            return;
+            const missing = entries.filter((entry) => {
+                const norm = entry.replace(/\/+$/, '');
+                return !existingNormalized.has(norm);
+            });
+
+            if (missing.length > 0) {
+                const needsLeadingNewline = content.length > 0 && !content.endsWith('\n');
+                const block = `${needsLeadingNewline ? '\n' : ''}${missing.join('\n')}\n`;
+                fs.appendFileSync(ignoreFilePath, block, 'utf8');
+            }
+        } catch (err) {
+            console.error(`Failed to verify or update ignore file at ${ignoreFilePath}:`, err);
         }
+    }
 
-        const workspaceRoot = vscode.workspace.workspaceFolders[0].uri.fsPath;
-        const gitignorePath = path.join(workspaceRoot, '.gitignore');
-
-        if (!fs.existsSync(gitignorePath)) {
+    /**
+     * Ensures the target export folder and secret anonymization maps are excluded
+     * from IDE AI indexing (.copilotignore / .aiexclude) when those files exist.
+     */
+    public ensureAiExcludeGovernance(resourceUri?: vscode.Uri): void {
+        const workspaceRoot = this.getActiveWorkspaceRootPath(resourceUri);
+        if (!workspaceRoot) {
             return;
         }
 
         const targetFolderName = this.getTargetWorkspaceFolderName();
-        try {
-            const content = fs.readFileSync(gitignorePath, 'utf8');
-            const lines = content.split(/\r?\n/);
-
-            const alreadyIgnored = lines.some((rawLine) => {
-                const trimmed = rawLine.trim();
-                if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) {
-                    return false;
-                }
-                const normalizedEntry = trimmed
-                    .replace(/^\.\//, '')
-                    .replace(/^\/+/, '')
-                    .replace(/\/+\*{0,2}$/, '')
-                    .replace(/\/+$/, '');
-                return normalizedEntry === targetFolderName;
-            });
-
-            if (!alreadyIgnored) {
-                const needsLeadingNewline = content.length > 0 && !content.endsWith('\n');
-                const entryToAppend = `${needsLeadingNewline ? '\n' : ''}${targetFolderName}/\n`;
-                fs.appendFileSync(gitignorePath, entryToAppend, 'utf8');
-            }
-        } catch (err) {
-            console.error(`Failed to verify or update .gitignore at ${gitignorePath}:`, err);
+        const requiredEntries = [`${targetFolderName}/`, '*-anonymization-map.json'];
+        for (const ignoreName of ['.copilotignore', '.aiexclude']) {
+            this.ensureIgnoreEntries(path.join(workspaceRoot, ignoreName), requiredEntries);
         }
+    }
+
+    public ensureTargetFolderInGitignore(resourceUri?: vscode.Uri): void {
+        if (this.isGitignoreAutoUpdateDisabled()) {
+            return;
+        }
+
+        const workspaceRoot = this.getActiveWorkspaceRootPath(resourceUri);
+        if (!workspaceRoot) {
+            return;
+        }
+
+        const targetFolderName = this.getTargetWorkspaceFolderName();
+        this.ensureIgnoreEntries(path.join(workspaceRoot, '.gitignore'), [`${targetFolderName}/`]);
+        this.ensureAiExcludeGovernance(resourceUri);
     }
 
     public getPythonScriptPath(extensionPath: string): string {
@@ -131,22 +209,18 @@ export class ConfigService {
     }
 
     public getHistoryFilePath(): string {
-        const rawPath = this.getConfiguration().get<string>('historyYamlPath') || '~/.files-exporter-history.yaml';
+        const rawPath = this.getConfiguration().get<string>('historyYamlPath') || '~/files-exporter/.files-exporter-history.yaml';
         if (rawPath.startsWith('~')) {
             return path.join(os.homedir(), rawPath.slice(1));
         }
         return rawPath;
     }
 
-    public getWorkspaceRootPath(): string {
-        if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
-            return vscode.workspace.workspaceFolders[0].uri.fsPath;
+    public getRepoName(resourceUri?: vscode.Uri): string {
+        const wsPath = this.getActiveWorkspaceRootPath(resourceUri);
+        if (!wsPath) {
+            return 'no-workspace';
         }
-        return os.homedir();
-    }
-
-    public getRepoName(): string {
-        const wsPath = this.getWorkspaceRootPath();
         try {
             const gitRoot = execSync('git rev-parse --show-toplevel', { cwd: wsPath, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' }).trim();
             return path.basename(gitRoot);

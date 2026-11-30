@@ -1,4 +1,4 @@
-import { exec } from 'child_process';
+import { exec, execFile } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -10,37 +10,91 @@ export interface GitDiffResult {
 
 export class GitService {
     /**
-     * Gets all local modified files (staged or unstaged) compared to the last commit (HEAD).
+     * Parses NUL-delimited `git status --porcelain -z` output, accurately handling
+     * spaces in filenames and rename/copy entries (XY new\0old\0).
+     */
+    private parsePorcelainZ(stdout: string, wsPath: string): string[] {
+        const tokens = stdout.split('\0');
+        const resolved: string[] = [];
+        let i = 0;
+        while (i < tokens.length) {
+            const token = tokens[i];
+            if (!token) {
+                i += 1;
+                continue;
+            }
+            const statusXY = token.substring(0, 2);
+            const relPath = token.substring(3);
+            if (relPath) {
+                const fullPath = path.isAbsolute(relPath) ? relPath : path.join(wsPath, relPath);
+                if (fs.existsSync(fullPath)) {
+                    resolved.push(fullPath);
+                }
+            }
+            if (statusXY.includes('R') || statusXY.includes('C')) {
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        return Array.from(new Set(resolved));
+    }
+
+    /**
+     * Gets all local modified files (staged, unstaged, or untracked) compared to HEAD.
      */
     public getLocalModifiedFilesFromLastCommit(wsPath: string): Promise<GitDiffResult> {
         return new Promise((resolve) => {
-            // --porcelain ensures stable output format across git versions
-            exec('git status --porcelain', { cwd: wsPath }, (err, stdout) => {
+            if (!wsPath) {
+                resolve({ success: false, files: [], message: '[Git Status Error]: No open workspace folder.' });
+                return;
+            }
+
+            execFile('git', ['status', '--porcelain', '-z'], { cwd: wsPath }, (err, stdout) => {
                 if (err) {
                     resolve({ success: false, files: [], message: `[Git Status Error]: ${err.message}` });
                     return;
                 }
 
-                if (!stdout.trim()) {
+                if (!stdout) {
                     resolve({ success: true, files: [], message: 'No local modifications detected since last commit.' });
                     return;
                 }
 
-                // git status --porcelain outputs: XY path/to/file.ts
-                // We need to strip the status codes (first 3 characters) to get the file path
-                const relativePaths = stdout
-                    .split('\n')
-                    .map(line => line.substring(3).trim())
-                    .filter(line => line);
-
-                // Convert to full string output for parsing uniformity
-                const pathsRawString = relativePaths.join('\n');
-
                 resolve({
                     success: true,
-                    files: this.parseOutput(pathsRawString, wsPath),
+                    files: this.parsePorcelainZ(stdout, wsPath),
                     message: ''
                 });
+            });
+        });
+    }
+
+    /**
+     * Checks whether any of the specified target paths have uncommitted or untracked changes in Git.
+     */
+    public getDirtyFilesForTargets(wsPath: string, targetPaths: string[]): Promise<string[]> {
+        return new Promise((resolve) => {
+            if (!wsPath || !targetPaths || targetPaths.length === 0) {
+                resolve([]);
+                return;
+            }
+            const relPaths = targetPaths
+                .filter(p => fs.existsSync(p))
+                .map(p => path.relative(wsPath, p))
+                .filter(rel => rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+
+            if (relPaths.length === 0) {
+                resolve([]);
+                return;
+            }
+
+            execFile('git', ['status', '--porcelain', '-z', '--', ...relPaths], { cwd: wsPath }, (err, stdout) => {
+                if (err || !stdout) {
+                    resolve([]);
+                    return;
+                }
+                resolve(this.parsePorcelainZ(stdout, wsPath));
             });
         });
     }
@@ -51,9 +105,12 @@ export class GitService {
      */
     public getLocalModifiedFilesFromRemoteBranch(wsPath: string): Promise<GitDiffResult> {
         return new Promise((resolve) => {
-            exec('git fetch', { cwd: wsPath }, (fetchErr) => {
-                // Removing "..HEAD" ensures we diff tracking branch all the way to the working directory
-                // (including uncommitted staged/unstaged changes)
+            if (!wsPath) {
+                resolve({ success: false, files: [], message: '[Git Diff Error]: No open workspace folder.' });
+                return;
+            }
+
+            exec('git fetch', { cwd: wsPath }, () => {
                 const diffCommand = 'git diff $(git merge-base HEAD @{upstream}) --name-only';
 
                 exec(diffCommand, { cwd: wsPath }, (err, stdout) => {

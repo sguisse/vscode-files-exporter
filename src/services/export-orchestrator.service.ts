@@ -7,6 +7,9 @@ import { ProcessRunnerService } from './process-runner.service';
 import { PathResolverService } from './path-resolver.service';
 import { FileSystemService } from './file-system.service';
 
+const EXPORT_TASK_ID = 'export-run';
+const FILTER_SIM_TASK_ID = 'filter-sim';
+
 export class ExportOrchestratorService {
     private isExportRunning = false;
     private isCancelled = false;
@@ -25,8 +28,7 @@ export class ExportOrchestratorService {
 
     public cancelActiveExport(): boolean {
         this.isCancelled = true;
-        const script = this.configService.getPythonScriptPath(this.context.extensionPath);
-        const killedProcess = this.processRunner.killActivePythonScript(script);
+        const killedProcess = this.processRunner.killActiveTask(EXPORT_TASK_ID);
         return killedProcess || this.isExportRunning;
     }
 
@@ -34,7 +36,7 @@ export class ExportOrchestratorService {
         const workspaceRoot = this.configService.getWorkspaceRootPath();
         const absoluteSourcesArray = this.makePathsAbsolute(formData.paths || [], workspaceRoot);
         const baseDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
-        const defaultBaseFilename = path.basename(workspaceRoot) || 'export';
+        const defaultBaseFilename = workspaceRoot ? path.basename(workspaceRoot) : 'export';
         const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
 
         const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
@@ -47,7 +49,9 @@ export class ExportOrchestratorService {
             const entries = await fs.promises.readdir(baseDestDirectory, { withFileTypes: true });
             const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
             for (const entry of entries) {
-                if (!entry.isDirectory()) continue;
+                if (!entry.isDirectory()) {
+                    continue;
+                }
                 const match = entry.name.match(folderPattern);
                 if (match && match[2].toLowerCase() === configMd5.toLowerCase()) {
                     return { exists: true, folderName: entry.name, configMd5 };
@@ -102,7 +106,8 @@ export class ExportOrchestratorService {
             anonymizeRules: Array.isArray(formData.anonymizeRules) ? formData.anonymizeRules : [],
             splitFileMaxLines: String(formData.splitFileMaxLines ?? '0'),
             splitFileMaxKb: String(formData.splitFileMaxKb ?? '0'),
-            splitFilePattern: (formData.splitFilePattern || '').trim()
+            splitFilePattern: (formData.splitFilePattern || '').trim(),
+            ...(formData.compressContent ? { compressContent: true } : {})
         };
         return crypto.createHash('md5').update(JSON.stringify(normalizedConfig)).digest('hex');
     }
@@ -121,11 +126,17 @@ export class ExportOrchestratorService {
         let existingMatchDir: string | null = null;
 
         for (const entry of entries) {
-            if (!entry.isDirectory()) continue;
+            if (!entry.isDirectory()) {
+                continue;
+            }
             const match = entry.name.match(folderPattern);
-            if (!match) continue;
+            if (!match) {
+                continue;
+            }
             const idx = parseInt(match[1], 10);
-            if (idx > maxIndex) maxIndex = idx;
+            if (idx > maxIndex) {
+                maxIndex = idx;
+            }
             if (match[2].toLowerCase() === configMd5.toLowerCase()) {
                 existingMatchDir = path.join(baseDestDir, entry.name);
             }
@@ -152,15 +163,23 @@ export class ExportOrchestratorService {
 
     private async verifyFilesReady(filePaths: string[], retries = 5, delay = 500): Promise<boolean> {
         for (const filePath of filePaths) {
-            if (this.isCancelled) return false;
+            if (this.isCancelled) {
+                return false;
+            }
             for (let i = 0; i < retries; i++) {
-                if (this.isCancelled) return false;
+                if (this.isCancelled) {
+                    return false;
+                }
                 try {
                     await fs.promises.access(filePath, fs.constants.R_OK);
                     const stats = await fs.promises.stat(filePath);
-                    if (stats.size > 0) break;
-                } catch (err) {
-                    if (i === retries - 1) return false;
+                    if (stats.size > 0) {
+                        break;
+                    }
+                } catch {
+                    if (i === retries - 1) {
+                        return false;
+                    }
                     await new Promise(resolve => setTimeout(resolve, delay));
                 }
             }
@@ -178,7 +197,7 @@ export class ExportOrchestratorService {
         const absoluteSourcesArray = this.makePathsAbsolute(formData.paths || [], workspaceRoot);
         const baseDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
         const concatenatedSources = absoluteSourcesArray.join(',');
-        const defaultBaseFilename = path.basename(workspaceRoot) || 'export';
+        const defaultBaseFilename = workspaceRoot ? path.basename(workspaceRoot) : 'export';
         const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
         const baseFilenameIcon = formData.baseFilenameIcon?.trim() || '';
         const enableToggledConfigInWorkspace = !!formData.enableToggledConfigInWorkspace;
@@ -212,7 +231,8 @@ export class ExportOrchestratorService {
             }
 
             const { code, signal, stdout, stderr } = await this.processRunner.executePython(
-                script, execArgs,
+                script,
+                execArgs,
                 (out) => {
                     if (!this.isCancelled) {
                         this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: out });
@@ -222,7 +242,8 @@ export class ExportOrchestratorService {
                     if (!this.isCancelled) {
                         this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\x1b[91mERROR: ${err}\x1b[0m` });
                     }
-                }
+                },
+                EXPORT_TASK_ID
             );
 
             if (this.isCancelled || signal !== null || code === null) {
@@ -257,7 +278,9 @@ export class ExportOrchestratorService {
                 vscode.window.showErrorMessage(`Export engine failed with exit code ${code}${detail}`);
             }
         } catch (e: any) {
-            if (this.isCancelled || (e.message && e.message.includes('Error: kill'))) return;
+            if (this.isCancelled || (e.message && e.message.includes('Error: kill'))) {
+                return;
+            }
             vscode.window.showErrorMessage(`Engine Error : ${e.message}`);
         } finally {
             this.isExportRunning = false;
@@ -282,6 +305,7 @@ export class ExportOrchestratorService {
         if (formData.headerText && formData.headerText.trim()) args.push('--header-text', formData.headerText.trim());
         if (formData.instructionFile && formData.instructionFile.trim()) args.push('--instruction-file', formData.instructionFile.trim());
         if (formData.stdoutMode) args.push('--stdout');
+        if (formData.compressContent) args.push('--compress');
 
         if (Array.isArray(formData.anonymizeRules) && formData.anonymizeRules.length > 0) {
             args.push('--anonymize-rules', JSON.stringify(formData.anonymizeRules));
@@ -322,6 +346,7 @@ export class ExportOrchestratorService {
         if (formData.headerText && formData.headerText.trim()) args.push('--header-text', `'${formData.headerText.trim()}'`);
         if (formData.instructionFile && formData.instructionFile.trim()) args.push('--instruction-file', `'${formData.instructionFile.trim()}'`);
         if (formData.stdoutMode) args.push('--stdout');
+        if (formData.compressContent) args.push('--compress');
 
         if (Array.isArray(formData.anonymizeRules) && formData.anonymizeRules.length > 0) {
             args.push('--anonymize-rules', `'${JSON.stringify(formData.anonymizeRules)}'`);
@@ -375,7 +400,6 @@ export class ExportOrchestratorService {
                 reportData.results.generated_files.reports = [path.join(destDir, reportFileName)];
                 reportData.results.generated_files.logs = fs.existsSync(path.join(destDir, `${prefix}.log`)) ? [path.join(destDir, `${prefix}.log`)] : [];
 
-                // Load exported-tree.json (fallback to legacy -tree.json)
                 const exportedTreePath = path.join(destDir, `${prefix}-exported-tree.json`);
                 const legacyTreePath = path.join(destDir, `${prefix}-tree.json`);
                 if (fs.existsSync(exportedTreePath)) {
@@ -384,7 +408,6 @@ export class ExportOrchestratorService {
                     reportData.results.tree_manifest = JSON.parse(fs.readFileSync(legacyTreePath, 'utf8'));
                 }
 
-                // Load excluded-tree.json
                 const excludedTreePath = path.join(destDir, `${prefix}-excluded-tree.json`);
                 if (fs.existsSync(excludedTreePath)) {
                     reportData.results.excluded_tree_manifest = JSON.parse(fs.readFileSync(excludedTreePath, 'utf8'));
@@ -422,7 +445,10 @@ export class ExportOrchestratorService {
                     }
                 }
                 if (reportData.configuration) {
-                    reportData.configuration.workspace_folder_name = path.basename(this.configService.getWorkspaceRootPath());
+                    const activeWs = this.configService.getWorkspaceRootPath();
+                    if (activeWs) {
+                        reportData.configuration.workspace_folder_name = path.basename(activeWs);
+                    }
                     reportData.configuration.enable_toggled_config_in_workspace = enableToggledConfigInWorkspace;
                     if (configMd5) {
                         reportData.configuration.config_md5 = configMd5;
@@ -469,6 +495,9 @@ export class ExportOrchestratorService {
     public async simulateFilters(payload: any): Promise<void> {
         const script = this.configService.getPythonScriptPath(this.context.extensionPath);
 
+        // Cancel any superseded filter simulation without affecting an active export run
+        this.processRunner.killActiveTask(FILTER_SIM_TASK_ID);
+
         const args: string[] = [
             '--mode', 'filter-check',
             '--paths-to-check', payload.input
@@ -482,7 +511,16 @@ export class ExportOrchestratorService {
         if (payload.excExts) args.push('--exc-ext', cleanFilters(payload.excExts));
 
         try {
-            const { code } = await this.processRunner.executePython(script, args, () => {}, () => {});
+            const { code, signal } = await this.processRunner.executePython(
+                script,
+                args,
+                () => {},
+                () => {},
+                FILTER_SIM_TASK_ID
+            );
+            if (signal !== null) {
+                return;
+            }
             this.webviewPanel.webview.postMessage({ command: 'simulateFiltersResult', code });
         } catch (err: any) {
             console.error(`[Orchestrator Backend] 💥 Python process CRASHED:`, err);

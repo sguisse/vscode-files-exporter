@@ -1,5 +1,8 @@
 import { bridge } from '../js/core/vscode.bridge.js';
 import { state } from '../js/core/state.manager.js';
+import { TerminalTab } from './terminal-tab.js';
+
+const commandFormatter = new TerminalTab();
 
 export class ImportTab {
     constructor() {
@@ -159,12 +162,12 @@ export class ImportTab {
         listEl.innerHTML = sorted.map((r) => {
             const isSelected = r.filePath === this.selectedReportPath;
             const sizeKb = (r.sizeBytes / 1024).toFixed(1);
-            const iconHtml = this.buildIconHtml(r.reportIcon, '<span class="codicon codicon-file-code"></span>');
+            const iconHtml = this.buildIconHtml(r.reportIcon, r.compressed ? '<span class="codicon codicon-file-zip"></span>' : '<span class="codicon codicon-file-code"></span>');
             return `
                 <div class="import-report-item ${isSelected ? 'selected-row' : ''}"
                      data-path="${this.escapeAttr(r.filePath)}"
                      style="padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
-                    <div style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${this.escapeHtml(r.fileName)}</span></div>
+                    <div class="${r.compressed ? 'import-report-compressed' : ''}" style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${this.escapeHtml(r.fileName)}</span></div>
                     <div class="import-report-meta">
                         <span><span class="codicon codicon-history" style="font-size: 11px; vertical-align: middle;"></span> ${this.escapeHtml(r.modifiedAt)}</span>
                         <span>${sizeKb} KB</span>
@@ -197,7 +200,7 @@ export class ImportTab {
         this.currentImportCommand = cmdText || '';
         const cmdEl = document.getElementById('import-terminal-cmd');
         if (cmdEl) {
-            cmdEl.textContent = this.currentImportCommand;
+            cmdEl.innerHTML = commandFormatter.splitCommandToMultiLine(this.currentImportCommand);
         }
     }
 
@@ -291,7 +294,7 @@ export class ImportTab {
                     <div>
                         <div style="font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
                             <span class="codicon codicon-graph"></span>
-                            <span>${this.escapeHtml(payload.fileName || 'Export Report')}</span>
+                            <span class="import-reveal-report" data-path="${this.escapeAttr(payload.reportPath || '')}" style="cursor: pointer;" title="Select this file in the workspace Explorer (or reveal in Finder if outside the workspace)">${this.escapeHtml(payload.fileName || 'Export Report')}</span>
                         </div>
                         <div style="font-size: 11px; color: var(--vscode-descriptionForeground);">Timestamp: ${this.escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
                     </div>
@@ -316,7 +319,9 @@ export class ImportTab {
                         <div style="font-weight: 600; margin-bottom: 4px;">Sources:</div>
                         <vscode-text-area id="import-sources-textarea" class="full-width" rows="3" resize="vertical" readonly></vscode-text-area>
                     </div>
-                    <div><strong>Destination:</strong> <code>${this.escapeHtml(config.dest_dir || '-')}</code></div>
+                    <div style="display: flex; align-items: center; gap: 4px;"><strong>Destination:</strong> <code>${this.escapeHtml(config.dest_dir || '-')}</code>
+                        <vscode-button appearance="icon" class="import-reveal-dest" data-path="${this.escapeAttr(config.dest_dir || '')}" style="height: 20px; width: 20px;" title="Select this folder in the workspace Explorer (or reveal in Finder if outside the workspace)"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                    </div>
                     <div><strong>Limits:</strong> Max File: ${config.max_file_size_kb ?? '-'} KB • Max Chunk: ${config.max_output_size_kb ? config.max_output_size_kb + ' KB' : 'Unlimited'}</div>
                     ${activeAiFlags ? `<div style="margin-top: 2px;"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
                 </div>
@@ -527,6 +532,12 @@ export class ImportTab {
             el.addEventListener('click', () => {
                 const fp = el.getAttribute('data-path');
                 if (fp) bridge.postMessage('openFile', { path: fp });
+            });
+        });
+        detailEl.querySelectorAll('.import-reveal-report, .import-reveal-dest').forEach((el) => {
+            el.addEventListener('click', () => {
+                const fp = el.getAttribute('data-path');
+                if (fp) bridge.postMessage('revealInWorkspaceOrFinder', { path: fp });
             });
         });
         detailEl.querySelectorAll('.import-reveal-file').forEach((btn) => {

@@ -21,6 +21,46 @@ export interface RemovalValidationResult {
  * export and import operations.
  */
 export class PathResolverService {
+    private static safeRealpath(targetPath: string): string {
+        try {
+            return fs.realpathSync(targetPath);
+        } catch {
+            return path.resolve(targetPath);
+        }
+    }
+
+    /**
+     * Returns true if candidatePath represents the bare OS user home root
+     * or filesystem root ('/' or 'C:\'), which must never be treated as a
+     * valid workspace root for destructive file removal.
+     */
+    public static isUnsafeWorkspaceBoundary(workspaceRoot: string): boolean {
+        const trimmed = String(workspaceRoot || '').trim();
+        if (!trimmed) {
+            return true;
+        }
+
+        const resolvedWs = PathResolverService.safeRealpath(trimmed);
+        const parsed = path.parse(resolvedWs);
+        if (resolvedWs === parsed.root) {
+            return true;
+        }
+
+        const homeDir = os.homedir();
+        if (homeDir) {
+            const resolvedHome = PathResolverService.safeRealpath(homeDir);
+            if (process.platform === 'win32') {
+                if (resolvedWs.toLowerCase() === resolvedHome.toLowerCase()) {
+                    return true;
+                }
+            } else if (resolvedWs === resolvedHome) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * Normalizes a raw user-entered path against the current workspace root:
      * - "./some/path" or "some/other/path" -> resolved relative to workspaceRoot (internal)
@@ -28,15 +68,16 @@ export class PathResolverService {
      */
     public static resolvePath(rawPath: string, workspaceRoot: string): ResolvedPathInfo {
         const cleaned = String(rawPath || '').replace(/^['"]|['"]$/g, '').trim();
-        const normalizedWorkspace = path.resolve(workspaceRoot);
+        const hasValidWorkspace = Boolean(workspaceRoot && workspaceRoot.trim());
+        const normalizedWorkspace = hasValidWorkspace ? path.resolve(workspaceRoot) : '';
 
         if (!cleaned) {
             return {
                 rawPath: cleaned,
                 resolvedPath: normalizedWorkspace,
                 isAbsoluteInput: false,
-                isInsideWorkspace: true,
-                isExternal: false
+                isInsideWorkspace: hasValidWorkspace,
+                isExternal: !hasValidWorkspace
             };
         }
 
@@ -48,11 +89,23 @@ export class PathResolverService {
         }
 
         const isAbsoluteInput = path.isAbsolute(expanded);
+        if (!isAbsoluteInput && !hasValidWorkspace) {
+            return {
+                rawPath: cleaned,
+                resolvedPath: path.resolve(os.homedir(), expanded),
+                isAbsoluteInput: false,
+                isInsideWorkspace: false,
+                isExternal: true
+            };
+        }
+
         const resolvedPath = isAbsoluteInput
             ? path.resolve(expanded)
             : path.resolve(normalizedWorkspace, expanded);
 
-        const isInsideWorkspace = PathResolverService.isPathInsideWorkspace(resolvedPath, normalizedWorkspace);
+        const isInsideWorkspace = hasValidWorkspace
+            ? PathResolverService.isPathInsideWorkspace(resolvedPath, normalizedWorkspace)
+            : false;
 
         return {
             rawPath: cleaned,
@@ -67,7 +120,7 @@ export class PathResolverService {
      * Returns true if targetPath is equal to or strictly inside workspaceRoot.
      */
     public static isPathInsideWorkspace(targetPath: string, workspaceRoot: string): boolean {
-        if (!targetPath || !workspaceRoot) {
+        if (!targetPath || !workspaceRoot || !workspaceRoot.trim()) {
             return false;
         }
         const resolvedTarget = path.resolve(targetPath);
@@ -81,7 +134,7 @@ export class PathResolverService {
      * exists at the root of the current workspace.
      */
     public static hasGitDirectory(workspaceRoot: string): boolean {
-        if (!workspaceRoot) {
+        if (!workspaceRoot || !workspaceRoot.trim()) {
             return false;
         }
         const gitPath = path.join(path.resolve(workspaceRoot), '.git');
@@ -91,11 +144,35 @@ export class PathResolverService {
     /**
      * MANDATORY GUARDRAIL:
      * Removal of files or folders is ONLY permitted:
-     * 1. Inside the current workspace (never in external paths)
-     * 2. When a ".git" directory is present in the current workspace
+     * 1. When an explicit, non-root, non-homedir workspace folder is open
+     * 2. Strictly inside the current workspace (never in external paths)
+     * 3. When a ".git" directory/file is present in the current workspace
      */
-    public static validateSafeRemoval(targetPath: string, workspaceRoot: string): RemovalValidationResult {
-        const normalizedWorkspace = path.resolve(workspaceRoot);
+    public static validateSafeRemoval(targetPath: string, workspaceRoot?: string): RemovalValidationResult {
+        const rawWs = String(workspaceRoot || '').trim();
+        if (!rawWs) {
+            return {
+                allowed: false,
+                reason: 'Removal blocked: no open workspace folder detected in VS Code. Destructive removal is strictly forbidden without an active workspace.'
+            };
+        }
+
+        if (PathResolverService.isUnsafeWorkspaceBoundary(rawWs)) {
+            return {
+                allowed: false,
+                resolvedTargetPath: targetPath ? path.resolve(targetPath) : undefined,
+                reason: `Removal blocked: "${path.resolve(rawWs)}" is the OS home or filesystem root directory and cannot be used as a mutable workspace boundary.`
+            };
+        }
+
+        if (!targetPath || !String(targetPath).trim()) {
+            return {
+                allowed: false,
+                reason: 'Removal blocked: target path is empty.'
+            };
+        }
+
+        const normalizedWorkspace = path.resolve(rawWs);
         const info = PathResolverService.resolvePath(targetPath, normalizedWorkspace);
 
         if (info.isExternal || !info.isInsideWorkspace) {

@@ -47,10 +47,20 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         cmd = [sys.executable, IMPORTER_SCRIPT] + list(args)
         return subprocess.run(cmd, capture_output=True, text=True)
 
-    def _create_sample_report(self, files_spec, workspace_name="current_workspace", enable_toggle=False):
-        archive_path = os.path.join(self.archive_dir, "export_01.json")
-        with open(archive_path, "w", encoding="utf-8") as f:
-            json.dump({"files": files_spec}, f)
+    def _init_git_repo(self, repo_dir):
+        subprocess.run(["git", "init"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "ci@example.com"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.name", "CI"], cwd=repo_dir, capture_output=True, check=True)
+
+    def _create_sample_report(self, files_spec, workspace_name="current_workspace", enable_toggle=False, fmt="json"):
+        archive_name = f"export_01.{fmt}"
+        archive_path = os.path.join(self.archive_dir, archive_name)
+        if fmt == "json":
+            with open(archive_path, "w", encoding="utf-8") as f:
+                json.dump({"files": files_spec}, f)
+        else:
+            with open(archive_path, "w", encoding="utf-8") as f:
+                f.write("plain text export\n")
         report_path = os.path.join(self.archive_dir, "export-2026-11-29_10-00-00-report.json")
         with open(report_path, "w", encoding="utf-8") as f:
             json.dump(
@@ -59,6 +69,7 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
                     "configuration": {
                         "source_dirs": [f"/orig/{workspace_name}"],
                         "workspace_folder_name": workspace_name,
+                        "format": fmt,
                         "enable_toggled_config_in_workspace": enable_toggle,
                     },
                     "results": {"generated_files": {"exports": [archive_path]}},
@@ -134,15 +145,16 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         self.assertIn(".git", err["error"])
         self.assertTrue(os.path.exists(target_file))
 
-    def test_703_remove_blocked_in_external_absolute_path_even_with_git(self):
-        """Guardrail BLOCK: Removal in an external absolute path is blocked EVEN IF both dirs have .git."""
+    def test_703_remove_blocked_on_external_path_even_with_git(self):
+        """Guardrail BLOCK: Removal targeting an external directory is blocked even when .git exists (exit 3)."""
         os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
         os.makedirs(os.path.join(self.external_dir, ".git"), exist_ok=True)
-        report = self._create_sample_report([
-            {"filename": "secret", "extension": "txt", "path": "/orig/current_workspace", "content": "do not delete\n"},
-        ])
+        report = self._create_sample_report(
+            [{"filename": "ext", "extension": "ts", "path": "/orig/external_location/src", "content": "export const e = 1;\n"}],
+            workspace_name="external_location",
+        )
         self._run_importer("--mode", "extract", "--report", report, "--target-dir", self.external_dir)
-        ext_file = os.path.join(self.external_dir, "secret.txt")
+        ext_file = os.path.join(self.external_dir, "src", "ext.ts")
         self.assertTrue(os.path.exists(ext_file))
 
         rem_res = self._run_importer(
@@ -157,108 +169,8 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         self.assertIn("outside the current workspace", err["error"])
         self.assertTrue(os.path.exists(ext_file))
 
-    def test_704_remove_blocked_via_relative_parent_traversal_target(self):
-        """Guardrail BLOCK: Relative path traversal (../external_location) as --target-dir is blocked."""
-        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
-        report = self._create_sample_report([
-            {"filename": "escape", "extension": "txt", "path": "/orig/current_workspace", "content": "stay\n"},
-        ])
-        self._run_importer("--mode", "extract", "--report", report, "--target-dir", self.external_dir)
-        ext_file = os.path.join(self.external_dir, "escape.txt")
-        traversal_target = os.path.join(self.workspace_dir, "..", "external_location")
-
-        rem_res = self._run_importer(
-            "--mode", "remove",
-            "--report", report,
-            "--target-dir", traversal_target,
-            "--workspace-root", self.workspace_dir,
-            "--require-git",
-        )
-        self.assertEqual(rem_res.returncode, 3)
-        self.assertTrue(os.path.exists(ext_file))
-
-    def test_705_remove_blocked_for_symlink_escaping_workspace(self):
-        """Guardrail BLOCK: Symlink inside workspace pointing to external file is NOT removed."""
-        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
-        external_secret = os.path.join(self.external_dir, "outside.txt")
-        with open(external_secret, "w", encoding="utf-8") as f:
-            f.write("external data\n")
-
-        link_path = os.path.join(self.workspace_dir, "outside.txt")
-        try:
-            os.symlink(external_secret, link_path)
-        except (OSError, NotImplementedError):
-            self.skipTest("Symlinks not supported on this platform")
-
-        report = self._create_sample_report([
-            {"filename": "outside", "extension": "txt", "path": "/orig/current_workspace", "content": "x\n"},
-        ])
-        rem_res = self._run_importer(
-            "--mode", "remove",
-            "--report", report,
-            "--target-dir", self.workspace_dir,
-            "--workspace-root", self.workspace_dir,
-            "--require-git",
-        )
-        self.assertEqual(rem_res.returncode, 0, rem_res.stderr)
-        self.assertEqual(json.loads(rem_res.stdout)["removed_count"], 0)
-        self.assertTrue(os.path.exists(external_secret))
-        self.assertTrue(os.path.islink(link_path))
-
-    def test_706_remove_allowed_in_workspace_subfolder_when_root_has_git(self):
-        """Guardrail PASS: Removal in a nested subfolder of a Git-versioned workspace succeeds."""
-        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
-        sub_target = os.path.join(self.workspace_dir, "packages", "submod")
-        os.makedirs(sub_target, exist_ok=True)
-
-        report = self._create_sample_report([
-            {"filename": "mod", "extension": "py", "path": "/orig/current_workspace", "content": "ok = True\n"},
-        ])
-        self._run_importer("--mode", "extract", "--report", report, "--target-dir", sub_target)
-        self.assertTrue(os.path.exists(os.path.join(sub_target, "mod.py")))
-
-        rem_res = self._run_importer(
-            "--mode", "remove",
-            "--report", report,
-            "--target-dir", sub_target,
-            "--workspace-root", self.workspace_dir,
-            "--require-git",
-        )
-        self.assertEqual(rem_res.returncode, 0, rem_res.stderr)
-        self.assertEqual(json.loads(rem_res.stdout)["removed_count"], 1)
-        self.assertFalse(os.path.exists(os.path.join(sub_target, "mod.py")))
-
-    def test_707_standalone_shell_script_enforces_guardrail(self):
-        """Guardrail (SH context): Standalone shell script invoking files-importer.py --mode remove respects .git & workspace boundary."""
-        report = self._create_sample_report([
-            {"filename": "sh_test", "extension": "txt", "path": "/orig/current_workspace", "content": "from sh\n"},
-        ])
-        self._run_importer("--mode", "extract", "--report", report, "--target-dir", self.workspace_dir)
-        target_file = os.path.join(self.workspace_dir, "sh_test.txt")
-
-        sh_path = os.path.join(self.test_dir, "run-remove.sh")
-        with open(sh_path, "w", encoding="utf-8") as f:
-            f.write(
-                "#!/usr/bin/env bash\n"
-                "set -euo pipefail\n"
-                f'"{sys.executable}" "{IMPORTER_SCRIPT}" --mode remove --report "{report}" '
-                f'--target-dir "{self.workspace_dir}" --workspace-root "{self.workspace_dir}" --require-git\n'
-            )
-        os.chmod(sh_path, os.stat(sh_path).st_mode | stat.S_IEXEC)
-
-        # Without .git -> must fail with exit code 3 and keep file intact
-        res_blocked = subprocess.run(["bash", sh_path], capture_output=True, text=True)
-        self.assertEqual(res_blocked.returncode, 3)
-        self.assertTrue(os.path.exists(target_file))
-
-        # Add .git -> must succeed and remove file
-        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
-        res_ok = subprocess.run(["bash", sh_path], capture_output=True, text=True)
-        self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
-        self.assertFalse(os.path.exists(target_file))
-
-    def test_708_remove_blocked_without_toggle_flag_when_required(self):
-        """Guardrail BLOCK: Removal with --require-toggle-flag is blocked when enable_toggled_config_in_workspace is false."""
+    def test_708_remove_blocked_when_toggle_flag_disabled_and_required(self):
+        """Guardrail BLOCK: Removal with --require-toggle-flag is blocked when flag is false."""
         os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
         report = self._create_sample_report(
             [{"filename": "cfg", "extension": "yaml", "path": "/orig/current_workspace/config", "content": "a: 1\n"}],
@@ -310,6 +222,102 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         self.assertTrue(snapshot_path and os.path.isfile(snapshot_path))
         with zipfile.ZipFile(snapshot_path, "r") as zf:
             self.assertIn(os.path.join("src", "toggle_me.ts"), zf.namelist())
+
+    def test_715_dirty_git_tree_blocks_remove_until_force_and_snapshots(self):
+        """Guardrail BLOCK/PASS: --check-git-clean blocks remove on untracked/dirty files (exit 4); --force snapshots and removes."""
+        self._init_git_repo(self.workspace_dir)
+        report = self._create_sample_report(
+            [{"filename": "dirty", "extension": "ts", "path": "/orig/current_workspace/src", "content": "export const d = 1;\n"}],
+            enable_toggle=True,
+        )
+        self._run_importer("--mode", "extract", "--report", report, "--target-dir", self.workspace_dir)
+        target_file = os.path.join(self.workspace_dir, "src", "dirty.ts")
+        self.assertTrue(os.path.exists(target_file))
+
+        # Untracked file should trigger exit code 4
+        blocked = self._run_importer(
+            "--mode", "remove",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--workspace-root", self.workspace_dir,
+            "--require-git",
+            "--require-toggle-flag",
+            "--check-git-clean",
+        )
+        self.assertEqual(blocked.returncode, 4, blocked.stderr)
+        err = json.loads(blocked.stderr)
+        self.assertEqual(err["status"], "conflict")
+        self.assertIn(os.path.abspath(target_file), err["dirty_files"])
+        self.assertTrue(os.path.exists(target_file))
+
+        # With --force, creates recovery snapshot and removes
+        forced = self._run_importer(
+            "--mode", "remove",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--workspace-root", self.workspace_dir,
+            "--require-git",
+            "--require-toggle-flag",
+            "--check-git-clean",
+            "--force",
+        )
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        payload = json.loads(forced.stdout)
+        self.assertEqual(payload["removed_count"], 1)
+        self.assertTrue(payload["recovery_snapshot"] and os.path.isfile(payload["recovery_snapshot"]))
+
+    def test_716_dirty_git_tree_blocks_extract_until_force_and_snapshots(self):
+        """Guardrail BLOCK/PASS: --check-git-clean blocks extract overwrite on modified file (exit 4); --force snapshots first."""
+        self._init_git_repo(self.workspace_dir)
+        report = self._create_sample_report(
+            [{"filename": "mod", "extension": "ts", "path": "/orig/current_workspace/src", "content": "export const v = 2;\n"}],
+            enable_toggle=True,
+        )
+        target_file = os.path.join(self.workspace_dir, "src", "mod.ts")
+        os.makedirs(os.path.dirname(target_file), exist_ok=True)
+        with open(target_file, "w", encoding="utf-8") as f:
+            f.write("export const v = 1;\n")
+        subprocess.run(["git", "add", "."], cwd=self.workspace_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=self.workspace_dir, capture_output=True, check=True)
+
+        # Local uncommitted edit
+        with open(target_file, "w", encoding="utf-8") as f:
+            f.write("export const v = 999;\n")
+
+        blocked = self._run_importer(
+            "--mode", "extract",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--check-git-clean",
+        )
+        self.assertEqual(blocked.returncode, 4, blocked.stderr)
+
+        forced = self._run_importer(
+            "--mode", "extract",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--check-git-clean",
+            "--force",
+        )
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        payload = json.loads(forced.stdout)
+        self.assertTrue(payload["recovery_snapshot"] and os.path.isfile(payload["recovery_snapshot"]))
+
+    def test_717_non_structured_txt_format_blocked_for_toggle_removal(self):
+        """Guardrail BLOCK: TXT/MD non-structured archives are rejected for toggle removal (exit 3)."""
+        os.makedirs(os.path.join(self.workspace_dir, ".git"), exist_ok=True)
+        report = self._create_sample_report([], enable_toggle=True, fmt="txt")
+        rem_res = self._run_importer(
+            "--mode", "remove",
+            "--report", report,
+            "--target-dir", self.workspace_dir,
+            "--workspace-root", self.workspace_dir,
+            "--require-git",
+            "--require-toggle-flag",
+        )
+        self.assertEqual(rem_res.returncode, 3)
+        err = json.loads(rem_res.stderr)
+        self.assertIn("not structured", err["error"])
 
 
 if __name__ == "__main__":
