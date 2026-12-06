@@ -29,3 +29,7 @@ zz-tmp
 .claude
 .ollama
 .graph-rag-explorer
+.agents
+_specs
+_bmad
+docs
