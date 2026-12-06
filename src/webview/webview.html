@@ -15,14 +15,21 @@
     <input type="hidden" id="hiddenPathListCursorIndex" value="0" />
 
     <div class="main-tabs-wrapper">
-        <div id="workspace-toggles-toolbar">
-            <div id="workspace-toggles-container"></div>
-            <div class="vertical-divider"></div>
-            <vscode-button id="btn-refresh-workspace-toggles" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Refresh toggled workspace config icons from configured search paths">
-                <span class="codicon codicon-refresh"></span>
-            </vscode-button>
-        </div>
         <vscode-panels id="main-mode-panels">
+            <div id="workspace-toggles-toolbar" slot="end">
+                <div id="workspace-toggles-container"></div>
+                <div class="vertical-divider"></div>
+                <vscode-button id="btn-refresh-workspace-toggles" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Refresh toggled workspace config icons from configured search paths">
+                    <span class="codicon codicon-refresh"></span>
+                </vscode-button>
+                <div class="vertical-divider"></div>
+                <vscode-button id="btn-collapse-tab-blocks" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Collapse all sections in the current tab" aria-label="Collapse all sections in the current tab">
+                    <span class="codicon codicon-collapse-all"></span>
+                </vscode-button>
+                <vscode-button id="btn-expand-tab-blocks" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Expand all sections in the current tab" aria-label="Expand all sections in the current tab">
+                    <span class="codicon codicon-expand-all"></span>
+                </vscode-button>
+            </div>
             <vscode-panel-tab id="tab-main-export">
                 <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
             </vscode-panel-tab>
@@ -177,8 +184,10 @@
                         <div class="collapsible-block-content" id="content-block-destination">
                             <div style="display: flex; gap: 5px; align-items: center;">
                                 <vscode-button id="btn-toggle-dest-scope" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch destination between Workspace folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
+                                <span class="field-label" style="margin-bottom: 0;">Directory</span>
                                 <vscode-text-field id="destDir" class="full-width" placeholder="/absolute/path/to/output"></vscode-text-field>
                                 <vscode-button id="btn-copy-latest-files" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy last exported files to OS clipboard"><span class="codicon codicon-clippy"></span></vscode-button>
+                                <vscode-button id="btn-reveal-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reveal destination directory in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
                                 <vscode-button id="btn-open-finder-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open destination directory in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
                                 <vscode-button id="btn-clear-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clean destination directory content"><span class="codicon codicon-trash"></span></vscode-button>
                             </div>
@@ -191,9 +200,15 @@
                                     <vscode-text-field id="baseFilenameIcon" class="full-width" placeholder="Emoji, https://, or file:/// path"></vscode-text-field>
                                     <span id="baseFilenameIconPreview"></span>
                                 </div>
-                                <vscode-checkbox id="enableToggledConfigInWorkspace" data-tooltip="Show a quick toggle button next to the top tabs to add/remove this exported config's files in the current workspace.">Enable&nbsp;toggled&nbsp;config&nbsp;in&nbsp;workspace</vscode-checkbox>
+                                <vscode-checkbox id="enableToggledConfigInWorkspace" data-tooltip="Show a quick toggle button next to the top tabs to add/remove this exported config's files in the current workspace.">Toggable&nbsp;config</vscode-checkbox>
                                 <vscode-checkbox id="overrideExistingExport" data-tooltip="Override existing 00X_&lt;MD5&gt; subfolder if an export with the exact same configuration already exists.">Override&nbsp;existing</vscode-checkbox>
                                 <vscode-checkbox id="includeTimestampInFilename" data-tooltip="Include timestamp in generated output filenames (timestamp is always saved inside report.json)." checked>Timestamp&nbsp;in&nbsp;filename</vscode-checkbox>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+                                 <vscode-checkbox id="notebook" data-tooltip="Use notebook-compatible output settings."><img src="{{notebookIcon}}" alt="" style="width: 16px; height: 16px; vertical-align: middle;"> Notebook</vscode-checkbox>
+                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="The Gemini Notebook ID used in url param to open directly the notebook.">Notebook ID</span>
+                                <vscode-text-field id="notebookId" style="flex: 2; min-width: 140px;" placeholder="Notebook ID"></vscode-text-field>
+                                <a id="openNotebook" href="#" style="white-space: nowrap;" data-tooltip="Copy the matching export folder path and open this notebook in your default browser"><img src="assets/brands/gemini-notebook.svg" alt="" style="width: 32px; height: 32px; vertical-align: middle; margin-right: 4px;">Click here to open Gemini Notebook</a>
                             </div>
                         </div>
                     </div>
@@ -373,7 +388,7 @@
                                             <div id="split-resizer"></div>
                                             <div id="split-right-tree" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px; border-left: 1px solid var(--vscode-panel-border);">
                                                 <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;">
-                                                    <vscode-button id="btnTreeToggleMode" appearance="icon" class="tooltip-bottom icon-btn" data-tooltip="Toggle structure mapping mode"><span class="codicon-list-flat codicon"></span></vscode-button>
+                                                    <vscode-button id="btnTreeToggleMode" appearance="icon" class="tooltip-bottom icon-btn" aria-label="Tree view: standard (click to change)" data-tooltip="Tree view: standard (click to change)"><span class="codicon-list-flat codicon"></span></vscode-button>
                                                     <vscode-text-field id="treeSearchInput" placeholder="Search files/extensions..."></vscode-text-field>
                                                     <vscode-checkbox id="cbTreeRegexp">.*</vscode-checkbox>
                                                     <vscode-button id="btnTreeClearSearch" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-clear-all codicon"></span></vscode-button>
@@ -550,9 +565,10 @@
                 <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
                     <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
                         <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
-                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;"><span class="codicon codicon-folder-library"></span>Export Reports Path</span>
+                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">Export Reports Path</span>
                         <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
                         <vscode-button id="btn-import-refresh" appearance="icon" class="icon-btn" title="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
+                        <vscode-button id="btn-import-reveal-dir" appearance="icon" class="icon-btn" title="Reveal folder in VS Code Explorer" aria-label="Reveal folder in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
                         <vscode-button id="btn-import-open-dir" appearance="icon" class="icon-btn" title="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>
 
@@ -644,6 +660,10 @@
                             <div>
                                 <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
                                 <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
+                            </div>
+                            <div>
+                                <span class="field-label">Notebook Base URL</span>
+                                <vscode-text-field id="cfg-notebookBaseUrl" class="full-width" placeholder="https://notebook.google.com/notebook/"></vscode-text-field>
                             </div>
                             <div>
                                 <span class="field-label">Toggled Config Search Paths (one path per line)</span>

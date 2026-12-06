@@ -63,6 +63,7 @@ export class ConfigTab {
         setVal('cfg-defaultImportPath', s.defaultImportPath || '${workspaceFolder}/import');
         setVal('cfg-maxParentExclusionLevel', Number.isNaN(maxParentLevel) ? 0 : maxParentLevel);
         setVal('cfg-historyYamlPath', s.historyYamlPath || '');
+        setVal('cfg-notebookBaseUrl', s.notebookBaseUrl);
         setVal('cfg-copyFilesToClipboardTimeout', s.copyFilesToClipboardTimeout ?? 10000);
         setVal('cfg-includePathsRegex', s.includePathsRegex || '.*');
         setVal('cfg-excludePathsRegex', s.excludePathsRegex || '');
@@ -107,6 +108,7 @@ export class ConfigTab {
             defaultImportPath: getVal('cfg-defaultImportPath') || '${workspaceFolder}/import',
             maxParentExclusionLevel: maxParent,
             historyYamlPath: getVal('cfg-historyYamlPath'),
+            notebookBaseUrl: getVal('cfg-notebookBaseUrl'),
             copyFilesToClipboardTimeout: Number(getVal('cfg-copyFilesToClipboardTimeout')) || 10000,
             includePathsRegex: getVal('cfg-includePathsRegex'),
             excludePathsRegex: getVal('cfg-excludePathsRegex'),

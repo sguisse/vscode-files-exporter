@@ -31,6 +31,8 @@ export interface ExportConfig {
     instructionFile?: string;
     stdoutMode?: boolean;
     overrideExistingExport?: boolean;
+    notebook?: boolean;
+    notebookId?: string;
     includeTimestampInFilename?: boolean;
     anonymizeRules?: AnonymizeRule[];
     splitFileMaxLines?: string;

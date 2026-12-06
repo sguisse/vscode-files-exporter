@@ -15,7 +15,7 @@ export class ExportHandler {
         const repoRun = this.configService.getRepoName();
         const result = await this.historyService.saveHistory(message.data, message.currentHistoryId, repoRun);
         this.panel.webview.postMessage({ command: 'updateHistory', history: result.history, selectedId: result.selectedId, skipFieldSync: true });
-        await this.orchestrator.run(message.data);
+        return this.orchestrator.run(message.data);
     }
 
     public handleKillExport() {

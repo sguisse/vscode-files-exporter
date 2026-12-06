@@ -24,7 +24,7 @@ export class HelpTab {
     <h3 style="margin: 5px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">🛑 Prerequisites</h3>
     <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px;">
         <li><strong>Python 3 (3.8+ recommended, 3.11+ for stdlib <code>tomllib</code>):</strong> Required to execute the local Python export/import engines.</li>
-        <li><strong>Git (<code>.git</code> at workspace root):</strong> Mandatory before any workspace file removal or dynamic kit toggle-off operation.</li>
+        <li><strong>Git (<code>.git</code> at workspace root):</strong> Required for workspace file removal and dynamic kit toggle-off. Replacing an existing export in a non-Git workspace or outside the workspace requires confirmation.</li>
     </ul>
 
     <h3 style="margin: 5px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">➡️ Core Workflows</h3>
@@ -32,7 +32,7 @@ export class HelpTab {
         <li><strong>Source Specification:</strong> Paste multi-line absolute or relative folder/file paths inside <em>Source Paths</em>, or use quick-add buttons (Open Files, Git Diff, Crash Stack Trace).</li>
         <li><strong>Adaptive &amp; Team Profiles:</strong> Personal profiles auto-save on execution (use <span class="codicon codicon-lock"></span>/<span class="codicon codicon-unlock"></span> to freeze). Shared team profiles can be committed in <code>.vscode/files-exporter.profiles.json</code>.</li>
         <li><strong>Secret Guardrails:</strong> Use <strong>🛡️ Load Secret Guardrails</strong> in the Anonymization card to mask AWS, GCP, GitHub, JWT, Private Key, Bearer, and <code>.env</code> secrets before sharing context with external LLMs.</li>
-        <li><strong>Dynamic Workspace Toggles:</strong> Check <em>Enable toggled config in workspace</em> (structured formats: YAML, JSON, XML, TOML) to mount/unmount reusable kits with pre-removal ZIP snapshots and Git dirty-tree protection.</li>
+        <li><strong>Dynamic Workspace Toggles:</strong> Check <em>Toggable config</em> (structured formats: YAML, JSON, XML, TOML) to mount/unmount reusable kits with pre-removal ZIP snapshots and Git dirty-tree protection.</li>
     </ul>
 
     <h3 style="margin: 10px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">🎯 Advanced Filtering Regex Specifications</h3>

@@ -36,7 +36,7 @@
          "openInVSCode": false
       },
       {
-         "icon": "assets/brands/notebookLM.svg",
+         "icon": "assets/brands/gemini-notebook.svg",
          "url": "https://notebooklm.google.com/",
          "tooltip": "Open NotebookLM",
          "height": "45px",

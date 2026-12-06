@@ -3,6 +3,12 @@ import { escapeHtml, escapeAttr } from '../js/core/dom-safe.js';
 import { PopupExtensionConflict } from '../js/components/popup-extension-conflict.js';
 
 const ONE_MB_BYTES = 1024 * 1024;
+const SIZE_GROUPS = [
+    [5 * ONE_MB_BYTES, '>= 5 MB'],
+    [ONE_MB_BYTES, '>= 1 MB'],
+    ...[500, 400, 300, 200, 100, 80, 50, 25, 10].map(kb => [kb * 1024, `>= ${kb} KB`]),
+    [0, '< 10 KB']
+];
 
 export class TreeViewTab {
     constructor() {
@@ -125,7 +131,7 @@ export class TreeViewTab {
             if (!this.treeManifest) {
                 container.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No exported tree manifest processed. Ensure Tree View setting is enabled.</div>';
             } else {
-                const activeNode = this.viewMode === 'extension' ? this.buildExtensionTree(this.treeManifest) : this.treeManifest;
+                const activeNode = this.getViewTree(this.treeManifest);
                 container.innerHTML = this.renderTreeHTML(activeNode, true, false);
             }
         }
@@ -135,7 +141,7 @@ export class TreeViewTab {
             if (!this.excludedTreeManifest) {
                 excludedContainer.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No excluded paths recorded for this export.</div>';
             } else {
-                const activeExcluded = this.viewMode === 'extension' ? this.buildExtensionTree(this.excludedTreeManifest) : this.excludedTreeManifest;
+                const activeExcluded = this.getViewTree(this.excludedTreeManifest);
                 excludedContainer.innerHTML = this.renderTreeHTML(activeExcluded, true, true);
             }
         }
@@ -148,6 +154,38 @@ export class TreeViewTab {
         if (searchInput && searchInput.value.trim() !== '') {
             this.filterTree();
         }
+    }
+
+    getViewTree(rootNode) {
+        if (this.viewMode === 'extension') return this.buildExtensionTree(rootNode);
+        if (this.viewMode === 'size') return this.buildSizeTree(rootNode);
+        return rootNode;
+    }
+
+    buildSizeTree(rootNode) {
+        const root = { name: 'Workspace grouped by Size', type: 'directory', children: {}, synthetic: true };
+        const addToGroup = (node, label, order) => {
+            if (!root.children[label]) {
+                root.children[label] = { name: label, type: 'directory', children: {}, synthetic: true, groupOrder: order };
+            }
+            const name = node.type === 'file' && node.extension && node.extension !== 'no_ext'
+                ? `${node.name}.${node.extension}` : node.name;
+            const children = root.children[label].children;
+            const key = children[name] ? `${name} (${node.absolute_path || ''})` : name;
+            children[key] = node;
+        };
+        const traverse = (node, isRoot = false) => {
+            if (node.type === 'file') {
+                const index = SIZE_GROUPS.findIndex(([minimum]) => Math.max(0, Number(node.size_bytes) || 0) >= minimum);
+                addToGroup(node, SIZE_GROUPS[index][1], index);
+            } else if (node.children && Object.keys(node.children).length > 0) {
+                Object.values(node.children).forEach(child => traverse(child));
+            } else if (!isRoot) {
+                addToGroup(node, 'Folders (size unavailable)', SIZE_GROUPS.length);
+            }
+        };
+        traverse(rootNode, true);
+        return root;
     }
 
     buildExtensionTree(rootNode) {
@@ -218,6 +256,9 @@ export class TreeViewTab {
             const sortedKeys = Object.keys(node.children).sort((a, b) => {
                 const childA = node.children[a];
                 const childB = node.children[b];
+                if (childA.groupOrder !== undefined && childB.groupOrder !== undefined) {
+                    return childA.groupOrder - childB.groupOrder;
+                }
                 if (childA.type === 'directory' && childB.type !== 'directory') return -1;
                 if (childA.type !== 'directory' && childB.type === 'directory') return 1;
 
@@ -241,19 +282,22 @@ export class TreeViewTab {
 
         const expandedClass = isRoot ? 'expanded' : '';
         const isExtensionModeFolder = this.viewMode === 'extension';
+        const isSyntheticFolder = isExtensionModeFolder || !!node.synthetic;
         const safeFolderName = escapeHtml(node.name || '');
         const safeFolderDataName = escapeAttr((node.name || '').toLowerCase());
         const safeFolderPathAttr = escapeAttr(node.absolute_path || '');
         const folderStats = this.getFolderStatsRecursively(node);
         const folderStatsHtml = `(<strong>${folderStats.count}</strong> / ${this.formatSize(folderStats.sizeBytes)})`;
 
-        const finderBtnHTML = isExtensionModeFolder
+        const finderBtnHTML = isSyntheticFolder
             ? ''
             : `<vscode-button appearance="icon" class="btn-tree-finder tooltip-right" aria-label="Reveal folder ${safeFolderName} in OS Explorer" data-tooltip="Reveal folder in OS Explorer" data-path="${safeFolderPathAttr}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>`;
 
         let excludeFolderTooltip = 'Exclude folder path';
         if (isExtensionModeFolder) {
             excludeFolderTooltip = isRoot ? 'Exclude All sub extensions' : escapeAttr(`Exclude this extension : ${node.name}`);
+        } else if (node.synthetic) {
+            excludeFolderTooltip = isRoot ? 'Exclude all files' : 'Exclude files in this size group';
         }
 
         const folderControlsHtml = isReadOnlyExcluded
@@ -267,7 +311,7 @@ export class TreeViewTab {
                     <span class="tree-toggle">▶</span>
                     ${folderControlsHtml}
                     <span class="tree-icon">📁</span>
-                    <span class="tree-name folder-name" data-path="${safeFolderPathAttr}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="Reveal folder in VS Code Explorer">${safeFolderName}</span>
+                    <span class="tree-name folder-name" data-path="${safeFolderPathAttr}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="${isSyntheticFolder ? 'Expand or collapse group' : 'Reveal folder in VS Code Explorer'}">${safeFolderName}</span>
                     <span class="tree-folder-stats" style="margin-left: 6px; color: var(--vscode-descriptionForeground); font-size: 11px;">${folderStatsHtml}</span>
                     ${finderBtnHTML}
                 </div>
@@ -385,11 +429,12 @@ export class TreeViewTab {
                 freshToggleBtn.setAttribute('data-mode', this.viewMode);
 
                 freshToggleBtn.addEventListener('click', () => {
-                    this.viewMode = this.viewMode === 'standard' ? 'extension' : 'standard';
+                    this.viewMode = this.viewMode === 'standard' ? 'extension' : this.viewMode === 'extension' ? 'size' : 'standard';
                     freshToggleBtn.setAttribute('data-mode', this.viewMode);
-                    freshToggleBtn.innerHTML = this.viewMode === 'standard'
-                        ? '<span class="codicon codicon-list-flat"></span>'
-                        : '<span class="codicon codicon-file"></span>';
+                    const icon = this.viewMode === 'standard' ? 'list-flat' : this.viewMode === 'extension' ? 'file' : 'database';
+                    freshToggleBtn.innerHTML = `<span class="codicon codicon-${icon}"></span>`;
+                    freshToggleBtn.setAttribute('data-tooltip', `Tree view: ${this.viewMode} (click to change)`);
+                    freshToggleBtn.setAttribute('aria-label', `Tree view: ${this.viewMode} (click to change)`);
 
                     this.rerenderCurrentTrees();
                 });
@@ -444,9 +489,11 @@ export class TreeViewTab {
 
             document.getElementById('tab-tree-exported')?.addEventListener('click', () => {
                 this.activeSubTab = 'exported';
+                this.filterTree();
             });
             document.getElementById('tab-tree-excluded')?.addEventListener('click', () => {
                 this.activeSubTab = 'excluded';
+                this.filterTree();
             });
 
             this.actionsBound = true;
@@ -574,7 +621,7 @@ export class TreeViewTab {
         const useRegexp = cbRegexp && cbRegexp.checked;
 
         if (!query) {
-            container.querySelectorAll('.tree-folder, .file-item').forEach(el => el.style.display = 'block');
+            container.querySelectorAll('.tree-folder, .file-item').forEach(el => el.style.display = '');
             return;
         }
 
@@ -593,7 +640,7 @@ export class TreeViewTab {
         items.forEach(item => {
             const name = item.getAttribute('data-name');
             if (name && regex.test(name)) {
-                item.style.display = 'block';
+                item.style.display = '';
                 let parent = item.parentElement.closest('.tree-folder');
                 while (parent) {
                     parent.style.display = 'block';
@@ -654,6 +701,20 @@ export class TreeViewTab {
 
                 if (currentModeIsExtension) {
                     this._handleExtensionModeExclude(btn, rawPath, isFolder);
+                } else if (this.viewMode === 'size' && isFolder && !rawPath) {
+                    const excPathsEl = document.getElementById('excPaths');
+                    if (!excPathsEl) return;
+                    const existing = new Set(excPathsEl.value.split('\n').map(line => line.trim()));
+                    const patterns = Array.from(btn.closest('.tree-folder').querySelectorAll('.file-cb'))
+                        .map(cb => this.buildExclusionRegex(cb.getAttribute('data-path'), false))
+                        .filter(pattern => pattern && !existing.has(pattern));
+                    const added = [...new Set(patterns)];
+                    if (added.length) {
+                        excPathsEl.value = [excPathsEl.value, ...added].filter(Boolean).join('\n');
+                        excPathsEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        excPathsEl.dispatchEvent(new Event('change', { bubbles: true }));
+                        bridge.postMessage('showNotification', { type: 'info', text: `Added ${added.length} file pattern(s) to Exclude Paths.` });
+                    }
                 } else {
                     this._handleStandardModeExclude(btn, rawPath, isFolder);
                 }

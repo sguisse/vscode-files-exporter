@@ -45,23 +45,22 @@ export class ExportOrchestratorService {
             return { exists: false, folderName: null, configMd5 };
         }
 
-        try {
-            const entries = await fs.promises.readdir(baseDestDirectory, { withFileTypes: true });
-            const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
-            for (const entry of entries) {
-                if (!entry.isDirectory()) {
-                    continue;
-                }
-                const match = entry.name.match(folderPattern);
-                if (match && match[2].toLowerCase() === configMd5.toLowerCase()) {
-                    return { exists: true, folderName: entry.name, configMd5 };
-                }
+        const entries = await fs.promises.readdir(baseDestDirectory, { withFileTypes: true });
+        const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
+        let folderName: string | null = null;
+        let latestIndex = -1;
+        for (const entry of entries) {
+            if (!entry.isDirectory()) {
+                continue;
             }
-        } catch {
-            // Ignore unreadable destination directory
+            const match = entry.name.match(folderPattern);
+            if (match && match[2].toLowerCase() === configMd5.toLowerCase() && Number(match[1]) > latestIndex) {
+                latestIndex = Number(match[1]);
+                folderName = entry.name;
+            }
         }
 
-        return { exists: false, folderName: null, configMd5 };
+        return { exists: folderName !== null, folderName, configMd5 };
     }
 
     private makePathsAbsolute(paths: string[], workspaceRoot: string): string[] {
@@ -116,13 +115,15 @@ export class ExportOrchestratorService {
         baseDestDir: string,
         configMd5: string,
         overrideExisting: boolean,
-        workspaceRoot: string
-    ): Promise<string> {
+        workspaceRoot: string,
+        countTxtFiles: boolean
+    ): Promise<{ directory: string; previousTxtCount: number } | null> {
         await fs.promises.mkdir(baseDestDir, { recursive: true });
         const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
-        const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
+        const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
 
         let maxIndex = 0;
+        let matchIndex = -1;
         let existingMatchDir: string | null = null;
 
         for (const entry of entries) {
@@ -137,28 +138,72 @@ export class ExportOrchestratorService {
             if (idx > maxIndex) {
                 maxIndex = idx;
             }
-            if (match[2].toLowerCase() === configMd5.toLowerCase()) {
+            if (match[2].toLowerCase() === configMd5.toLowerCase() && idx > matchIndex) {
+                matchIndex = idx;
                 existingMatchDir = path.join(baseDestDir, entry.name);
             }
         }
 
         if (overrideExisting && existingMatchDir) {
-            // MANDATORY GUARDRAIL: Removal is ONLY allowed inside current workspace AND when .git exists
+            const previousTxtCount = countTxtFiles ? await this.countTxtFiles(existingMatchDir) : 0;
             const validation = PathResolverService.validateSafeRemoval(existingMatchDir, workspaceRoot);
+            let allowNonGitWorkspace = false;
             if (!validation.allowed) {
-                vscode.window.showWarningMessage(
-                    `🛑 Override deletion blocked: ${validation.reason} Creating a new indexed export folder instead.`
+                const info = PathResolverService.resolvePath(existingMatchDir, workspaceRoot);
+                if (info.isExternal) {
+                    const workspaceValidation = PathResolverService.validateSafeRemoval(workspaceRoot, workspaceRoot, true);
+                    if (!workspaceValidation.allowed) {
+                        throw new Error(`Override blocked: ${workspaceValidation.reason}`);
+                    }
+                    const folderStat = await fs.promises.lstat(existingMatchDir);
+                    if (!folderStat.isDirectory()) {
+                        throw new Error('Override blocked: export folder is not a directory.');
+                    }
+                    const realPath = await fs.promises.realpath(existingMatchDir);
+                    const choice = await vscode.window.showWarningMessage(
+                        `Warning: this export folder is outside the current workspace ("${workspaceRoot}").`,
+                        { modal: true, detail: `This action will permanently replace all existing contents in folder:\n${realPath}` },
+                        { title: 'Validate' },
+                        { title: 'Cancel', isCloseAffordance: true }
+                    );
+                    if (choice?.title !== 'Validate' || this.isCancelled) {
+                        return null;
+                    }
+                    if (this.configService.getWorkspaceRootPath() !== workspaceRoot) {
+                        throw new Error('Override blocked: the active workspace has changed.');
+                    }
+                    await this.fileSystemService.clearConfirmedExternalExport(existingMatchDir, realPath, folderStat, workspaceRoot);
+                    return { directory: realPath, previousTxtCount };
+                }
+                const withoutGit = PathResolverService.validateSafeRemoval(existingMatchDir, workspaceRoot, true);
+                if (!withoutGit.allowed || PathResolverService.hasGitDirectory(workspaceRoot)) {
+                    throw new Error(`Override blocked: ${validation.reason}`);
+                }
+                const choice = await vscode.window.showWarningMessage(
+                    `Warning: no ".git" directory found in the current workspace ("${workspaceRoot}").`,
+                    { modal: true, detail: `This action will replace the existing contents in folder:\n${existingMatchDir}` },
+                    { title: 'Validate' },
+                    { title: 'Cancel', isCloseAffordance: true }
                 );
-            } else {
-                await this.fileSystemService.clearDirectory(existingMatchDir, workspaceRoot);
-                return existingMatchDir;
+                if (choice?.title !== 'Validate' || this.isCancelled) {
+                    return null;
+                }
+                allowNonGitWorkspace = true;
             }
+            if (this.isCancelled) return null;
+            await this.fileSystemService.clearDirectory(existingMatchDir, workspaceRoot, allowNonGitWorkspace);
+            return { directory: existingMatchDir, previousTxtCount };
         }
 
         const nextPrefix = String(maxIndex + 1).padStart(3, '0');
         const targetSubdir = path.join(baseDestDir, `${nextPrefix}_${configMd5}`);
         await fs.promises.mkdir(targetSubdir, { recursive: true });
-        return targetSubdir;
+        return { directory: targetSubdir, previousTxtCount: 0 };
+    }
+
+    private async countTxtFiles(directory: string): Promise<number> {
+        const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+        return entries.filter(entry => entry.isFile() && path.extname(entry.name).toLowerCase() === '.txt').length;
     }
 
     private async verifyFilesReady(filePaths: string[], retries = 5, delay = 500): Promise<boolean> {
@@ -187,45 +232,50 @@ export class ExportOrchestratorService {
         return !this.isCancelled;
     }
 
-    public async run(formData: any): Promise<void> {
+    public async run(formData: any): Promise<{ previousTxtCount: number; currentTxtCount: number } | void> {
         this.isExportRunning = true;
         this.isCancelled = false;
 
-        const script = this.configService.getPythonScriptPath(this.context.extensionPath);
-        const workspaceRoot = this.configService.getWorkspaceRootPath();
-
-        const absoluteSourcesArray = this.makePathsAbsolute(formData.paths || [], workspaceRoot);
-        const baseDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
-        const concatenatedSources = absoluteSourcesArray.join(',');
-        const defaultBaseFilename = workspaceRoot ? path.basename(workspaceRoot) : 'export';
-        const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
-        const baseFilenameIcon = formData.baseFilenameIcon?.trim() || '';
-        const enableToggledConfigInWorkspace = !!formData.enableToggledConfigInWorkspace;
-        const includeTimestampInFilename = formData.includeTimestampInFilename !== false;
-        const overrideExistingExport = !!formData.overrideExistingExport;
-
-        const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
-        const effectiveDestDir = formData.stdoutMode
-            ? baseDestDirectory
-            : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport, workspaceRoot);
-
-        const runtimeTransmittedData = {
-            ...formData,
-            destDir: effectiveDestDir,
-            baseFilename,
-            baseFilenameIcon,
-            enableToggledConfigInWorkspace,
-            includeTimestampInFilename,
-            configMd5
-        };
-
-        const execArgs = this.buildArgs(runtimeTransmittedData, concatenatedSources);
-        const displayArgs = this.buildDisplayArgs(runtimeTransmittedData, concatenatedSources);
-
-        const fullCommand = `python3 '${script}' ${displayArgs.join(' ')}`;
-        this.webviewPanel.webview.postMessage({ command: 'updateCommand', text: fullCommand });
-
         try {
+            const script = this.configService.getPythonScriptPath(this.context.extensionPath);
+            const workspaceRoot = this.configService.getWorkspaceRootPath();
+
+            const absoluteSourcesArray = this.makePathsAbsolute(formData.paths || [], workspaceRoot);
+            const baseDestDirectory = this.makeSinglePathAbsolute(formData.destDir, workspaceRoot);
+            const concatenatedSources = absoluteSourcesArray.join(',');
+            const defaultBaseFilename = workspaceRoot ? path.basename(workspaceRoot) : 'export';
+            const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
+            const baseFilenameIcon = formData.baseFilenameIcon?.trim() || '';
+            const enableToggledConfigInWorkspace = !!formData.enableToggledConfigInWorkspace;
+            const includeTimestampInFilename = formData.includeTimestampInFilename !== false;
+            const overrideExistingExport = !!formData.overrideExistingExport;
+
+            const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
+            const indexedDir = formData.stdoutMode
+                ? null
+                : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport, workspaceRoot, !!formData.notebook);
+            if (!formData.stdoutMode && indexedDir === null) {
+                this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: '\nExport aborted: override cancelled.\n' });
+                return;
+            }
+            const effectiveDestDir = indexedDir?.directory ?? baseDestDirectory;
+
+            const runtimeTransmittedData = {
+                ...formData,
+                destDir: effectiveDestDir,
+                baseFilename,
+                baseFilenameIcon,
+                enableToggledConfigInWorkspace,
+                includeTimestampInFilename,
+                configMd5
+            };
+
+            const execArgs = this.buildArgs(runtimeTransmittedData, concatenatedSources);
+            const displayArgs = this.buildDisplayArgs(runtimeTransmittedData, concatenatedSources);
+
+            const fullCommand = `python3 '${script}' ${displayArgs.join(' ')}`;
+            this.webviewPanel.webview.postMessage({ command: 'updateCommand', text: fullCommand });
+
             if (this.isCancelled) {
                 return;
             }
@@ -271,6 +321,12 @@ export class ExportOrchestratorService {
                 } else if (!isReady) {
                     this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Clipboard copy failed: Files not ready after generation.\n` });
                 }
+                if (formData.notebook && indexedDir && !this.isCancelled) {
+                    const currentTxtCount = await this.countTxtFiles(effectiveDestDir);
+                    if (currentTxtCount !== indexedDir.previousTxtCount) {
+                        return { previousTxtCount: indexedDir.previousTxtCount, currentTxtCount };
+                    }
+                }
             } else {
                 const lastErrorLine = stderr.trim().split(/\r?\n/).filter(Boolean).pop();
                 const detail = lastErrorLine ? `: ${lastErrorLine}` : '';
@@ -281,9 +337,11 @@ export class ExportOrchestratorService {
             if (this.isCancelled || (e.message && e.message.includes('Error: kill'))) {
                 return;
             }
-            vscode.window.showErrorMessage(`Engine Error : ${e.message}`);
+            this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Export failed: ${e.message}\n` });
+            vscode.window.showErrorMessage(`Export failed: ${e.message}`);
         } finally {
             this.isExportRunning = false;
+            this.webviewPanel.webview.postMessage({ command: 'exportFinished' });
         }
     }
 

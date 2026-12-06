@@ -89,7 +89,7 @@ function handleExcludeFromExplorer(uri: vscode.Uri, selectedUris: vscode.Uri[], 
 async function resolveHeadlessIndexedSubdir(baseDestDir: string, configMd5: string): Promise<string> {
     await fs.promises.mkdir(baseDestDir, { recursive: true });
     const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
-    const folderPattern = /^(\d{3})_([a-f0-9]{32})$/i;
+    const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
 
     let maxIndex = 0;
     for (const entry of entries) {

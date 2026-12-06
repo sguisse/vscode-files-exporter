@@ -1,6 +1,6 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { max-width: 100%; overflow-x: hidden; margin: 0; }
-body { padding: 0px 10px 10px 10px; display: flex; flex-direction: column; gap: 0px; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+body { height: 100vh; padding: 0px 10px 10px 10px; display: flex; flex-direction: column; gap: 0px; overflow: hidden; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
 .grid-2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .full-width { width: 100%; min-width: 0; }
 .paths-list { background: var(--vscode-input-background); padding: 10px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; max-height: 150px; overflow-y: auto; font-family: var(--vscode-editor-font-family); font-size: 12px; color: var(--vscode-input-foreground, var(--vscode-foreground)); }
@@ -81,18 +81,17 @@ th { cursor: pointer; }
 
 .main-tabs-wrapper {
     position: relative;
+    flex: 1;
+    min-height: 0;
     width: 100%;
     max-width: 100%;
-    overflow-x: hidden;
+    overflow: auto;
 }
 #workspace-toggles-toolbar {
-    position: absolute;
-    top: 2px;
-    right: 4px;
     display: flex;
     align-items: center;
     gap: 6px;
-    z-index: 20;
+    padding: 2px 4px;
 }
 #workspace-toggles-container {
     display: flex;
@@ -136,6 +135,19 @@ th { cursor: pointer; }
     border-top: none;
     width: 100%;
     max-width: 100%;
+    overflow: visible;
+}
+#main-mode-panels::part(tablist),
+#main-mode-panels::part(end) {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--vscode-editor-background);
+    align-self: stretch;
+}
+#main-mode-panels::part(tablist) {
+    width: 100%;
+    align-content: end;
 }
 .import-home-dir {
     --input-background: var(--vscode-inputValidation-infoBackground) !important;
@@ -224,7 +236,7 @@ th { cursor: pointer; }
     flex-direction: column;
     gap: 8px;
     min-width: 0;
-    overflow: hidden;
+    overflow: visible;
 }
 .options-group-title {
     font-size: 11px;
@@ -234,6 +246,10 @@ th { cursor: pointer; }
     color: var(--vscode-descriptionForeground);
     border-bottom: 1px solid var(--vscode-panel-border);
     padding-bottom: 4px;
+}
+.options-group-card:focus-within {
+    position: relative;
+    z-index: 1;
 }
 .options-row {
     display: flex;
@@ -416,6 +432,10 @@ vscode-panels {
     overflow: hidden;
     text-overflow: ellipsis;
     max-width: 65%;
+}
+#summary-block-destination {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 .collapsible-block-content {
     margin-bottom: 15px;

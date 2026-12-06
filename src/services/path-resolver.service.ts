@@ -146,9 +146,9 @@ export class PathResolverService {
      * Removal of files or folders is ONLY permitted:
      * 1. When an explicit, non-root, non-homedir workspace folder is open
      * 2. Strictly inside the current workspace (never in external paths)
-     * 3. When a ".git" directory/file is present in the current workspace
+     * 3. When a ".git" directory/file is present, unless explicitly confirmed by the caller
      */
-    public static validateSafeRemoval(targetPath: string, workspaceRoot?: string): RemovalValidationResult {
+    public static validateSafeRemoval(targetPath: string, workspaceRoot?: string, allowNonGitWorkspace = false): RemovalValidationResult {
         const rawWs = String(workspaceRoot || '').trim();
         if (!rawWs) {
             return {
@@ -175,7 +175,10 @@ export class PathResolverService {
         const normalizedWorkspace = path.resolve(rawWs);
         const info = PathResolverService.resolvePath(targetPath, normalizedWorkspace);
 
-        if (info.isExternal || !info.isInsideWorkspace) {
+        const realWorkspace = PathResolverService.safeRealpath(normalizedWorkspace);
+        const realTarget = PathResolverService.safeRealpath(info.resolvedPath);
+        if (info.isExternal || !info.isInsideWorkspace ||
+            (fs.existsSync(info.resolvedPath) && !PathResolverService.isPathInsideWorkspace(realTarget, realWorkspace))) {
             return {
                 allowed: false,
                 resolvedTargetPath: info.resolvedPath,
@@ -183,7 +186,7 @@ export class PathResolverService {
             };
         }
 
-        if (!PathResolverService.hasGitDirectory(normalizedWorkspace)) {
+        if (!allowNonGitWorkspace && !PathResolverService.hasGitDirectory(normalizedWorkspace)) {
             return {
                 allowed: false,
                 resolvedTargetPath: info.resolvedPath,

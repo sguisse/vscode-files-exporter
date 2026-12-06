@@ -53,6 +53,7 @@ export const InitializationManager = {
         img.onerror = () => {
             if (previewEl.contains(img)) {
                 previewEl.textContent = '❌';
+                window.forceGlobalSummariesUpdate?.();
             }
         };
         previewEl.appendChild(img);
@@ -74,6 +75,8 @@ export const InitializationManager = {
         if (/^(https?:\/\/|data:image\/)/i.test(val)) {
             this.renderIconPreviewImage(previewEl, val);
         } else if (/^file:\/\//i.test(val) || val.startsWith('/') || val.startsWith('~/') || /^[a-zA-Z]:[\\/]/.test(val)) {
+            previewEl.style.display = 'none';
+            previewEl.innerHTML = '';
             bridge.postMessage('resolveIconPreview', { rawIcon: val });
         } else {
             previewEl.style.display = 'inline-flex';
@@ -89,6 +92,7 @@ export const InitializationManager = {
         if (!previewEl) return;
 
         this.renderIconPreviewImage(previewEl, message.resolvedSrc || '');
+        window.forceGlobalSummariesUpdate?.();
     },
 
     updateScopeToggleButton(btn, scope) {
@@ -165,6 +169,27 @@ export const InitializationManager = {
             summaryElement.innerHTML = '';
             summaryElement.style.display = 'none';
         }
+    },
+
+    setBlockCollapsed(block, collapsed) {
+        const content = block?.querySelector(':scope > .collapsible-block-content');
+        const header = block?.querySelector(':scope > .collapsible-block-header');
+        if (content && header && (content.style.display === 'none') !== collapsed) {
+            header.click();
+        }
+    },
+
+    setActiveTabBlocksCollapsed(collapsed) {
+        const view = document.querySelector('#main-mode-panels > vscode-panel-view:not([hidden])');
+        view?.querySelectorAll('.collapsible-block').forEach(block => this.setBlockCollapsed(block, collapsed));
+        if (collapsed && view?.id === 'view-main-export') {
+            this.setBlockCollapsed(document.getElementById('block-history'), false);
+        }
+    },
+
+    expandExportSections() {
+        this.setBlockCollapsed(document.getElementById('reportTableSection'), false);
+        this.setBlockCollapsed(document.getElementById('section-terminal-cmd'), false);
     },
 
     setupFilterSimulator() {
@@ -275,6 +300,7 @@ export const InitializationManager = {
         window.importTab = tabs.importTab;
         window.configTab = tabs.configTab;
         window.updateBaseFilenameIconPreview = (val) => this.updateBaseFilenameIconPreview(val);
+        window.updateExchangeButtons = () => HandlerManager.buildExchangeButtons();
 
         UIController.injectShadowDomStyles();
         UIController.initCursorTooltipTracker();
@@ -302,6 +328,8 @@ export const InitializationManager = {
             }
             bridge.postMessage('listWorkspaceToggles');
         });
+        document.getElementById('btn-collapse-tab-blocks')?.addEventListener('click', () => this.setActiveTabBlocksCollapsed(true));
+        document.getElementById('btn-expand-tab-blocks')?.addEventListener('click', () => this.setActiveTabBlocksCollapsed(false));
 
         document.getElementById('btn-set-base-filename-workspace')?.addEventListener('click', () => {
             const baseFilenameEl = document.getElementById('baseFilename');
@@ -555,6 +583,8 @@ export const InitializationManager = {
                 instructionFile: getVal('instructionFile'),
                 stdoutMode: getCheck('stdoutMode'),
                 overrideExistingExport: getCheck('overrideExistingExport'),
+                notebook: getCheck('notebook'),
+                notebookId: getVal('notebookId'),
                 includeTimestampInFilename: getCheck('includeTimestampInFilename'),
                 anonymizeRules: AnonymizationManager.getRules(),
                 splitFileMaxLines: getVal('splitFileMaxLines'),
@@ -593,7 +623,10 @@ export const InitializationManager = {
         }
 
         document.getElementById('btn-open-cursor-line')?.addEventListener('click', SourcePathsManager.openPathAtCursor);
-        document.getElementById('btn-run')?.addEventListener('click', () => ExportManager.runExport());
+        document.getElementById('btn-run')?.addEventListener('click', () => {
+            this.expandExportSections();
+            ExportManager.runExport();
+        });
 
         document.getElementById('btn-copy-cmd')?.addEventListener('click', () => tabs.terminalTab?.copyCommand());
         document.getElementById('btn-download-cmd-zip')?.addEventListener('click', () => {
@@ -607,6 +640,11 @@ export const InitializationManager = {
         document.getElementById('btn-copy-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term && term.innerText) { navigator.clipboard.writeText(term.innerText).then(() => { bridge.postMessage('showNotification', { type: 'info', text: 'Terminal content successfully copied to clipboard.' }); }); } });
         document.getElementById('btn-clear-terminal-logs')?.addEventListener('click', () => { const term = document.getElementById('terminal'); if (term) term.innerText = ''; });
         document.getElementById('btn-copy-latest-files')?.addEventListener('click', DestinationManager.copyLatestExportedFiles);
+        document.getElementById('openNotebook')?.addEventListener('click', (event) => {
+            event.preventDefault();
+            UIController.openNotebook();
+        });
+        document.getElementById('btn-reveal-dest')?.addEventListener('click', DestinationManager.revealInExplorer);
         document.getElementById('btn-open-finder-dest')?.addEventListener('click', DestinationManager.openFinder);
         document.getElementById('btn-clear-dest')?.addEventListener('click', DestinationManager.clearDestDirectory);
 
@@ -646,6 +684,12 @@ export const InitializationManager = {
             UIController.checkSyncStatus();
             window.forceGlobalSummariesUpdate();
         });
+        document.getElementById('notebook')?.addEventListener('change', () => {
+            UIController.syncNotebookFields();
+            HandlerManager.buildExchangeButtons();
+            UIController.checkSyncStatus();
+            window.forceGlobalSummariesUpdate();
+        });
 
         const observedFields = [
             'pathList', 'destDir', 'baseFilename', 'baseFilenameIcon', 'enableToggledConfigInWorkspace',
@@ -654,7 +698,7 @@ export const InitializationManager = {
             'generateTreeView', 'generateLogConsole', 'generateLogFile',
             'useGitignore', 'minify', 'lineNumbers', 'asciiTree', 'compressContent',
             'headerText', 'instructionFile', 'stdoutMode',
-            'overrideExistingExport', 'includeTimestampInFilename',
+            'overrideExistingExport', 'includeTimestampInFilename', 'notebook', 'notebookId',
             'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'
         ];
         observedFields.forEach(id => {
@@ -714,6 +758,7 @@ export const InitializationManager = {
                 break;
             case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;
             case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
+            case 'exportFinished': ExportManager.resetRunButton(); break;
             case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
             case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
             case 'updateExportReport':

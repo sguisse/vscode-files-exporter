@@ -7,39 +7,66 @@ import { HistoryManager } from './history-manager.js';
 import { FiltersManager } from './filters-manager.js';
 import { ExportManager } from './export-manager.js';
 
+let configuredExchangeItems = [];
+
 export const HandlerManager = {
     buildExchangeButtons(exchangeItems) {
         const container = document.getElementById('exchange-buttons-container');
         if (!container) return;
         container.innerHTML = '';
 
-        if (!exchangeItems || !Array.isArray(exchangeItems)) return;
+        if (exchangeItems !== undefined) {
+            configuredExchangeItems = Array.isArray(exchangeItems) ? exchangeItems : [];
+        }
+        const notebookEnabled = !!document.getElementById('notebook')?.checked;
+        let notebookAdded = false;
+        const items = configuredExchangeItems.filter(item => {
+            if (!notebookEnabled || typeof item.url !== 'string' || !item.url.startsWith('https://notebook.google.com/')) return true;
+            if (notebookAdded) return false;
+            notebookAdded = true;
+            return true;
+        });
+        if (notebookEnabled && !notebookAdded) {
+            items.push({
+                icon: 'assets/brands/gemini-notebook.svg',
+                url: 'https://notebook.google.com/',
+                tooltip: 'Open Gemini Notebook',
+                width: '45px',
+                height: '45px'
+            });
+        }
 
-        exchangeItems.forEach(item => {
+        items.forEach(item => {
+            const isNotebook = notebookEnabled && typeof item.url === 'string' && item.url.startsWith('https://notebook.google.com/');
+            const tooltip = isNotebook ? 'Open Notebook and copy the matching export folder path' : item.tooltip;
             const btn = document.createElement('vscode-button');
             btn.setAttribute('appearance', 'icon');
             btn.style.width = item.width || '64px';
             btn.style.height = item.height || '64px';
 
-            if (item.tooltip) {
-                btn.setAttribute('data-tooltip', item.tooltip);
-                btn.setAttribute('title', item.tooltip);
+            if (tooltip) {
+                btn.setAttribute('data-tooltip', tooltip);
+                btn.setAttribute('title', tooltip);
                 btn.classList.add('tooltip-bottom');
             }
 
             const img = document.createElement('img');
             img.src = item.icon;
-            img.alt = item.tooltip || 'Exchange Link';
+            img.alt = tooltip || 'Exchange Link';
             img.style.width = item.width || '64px';
             img.style.height = item.height || '64px';
 
             btn.appendChild(img);
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
-                bridge.postMessage('openBrowserTab', {
-                    url: item.url,
-                    openInVSCode: item.openInVSCode !== false
-                });
+                if (isNotebook) {
+                    UIController.openNotebook();
+                } else {
+                    bridge.postMessage('openBrowserTab', {
+                        url: item.url,
+                        openInVSCode: item.openInVSCode !== false
+                    });
+                }
             });
 
             container.appendChild(btn);

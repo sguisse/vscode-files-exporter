@@ -58,7 +58,21 @@ export class MessageRouter {
                 const activeRepo = this.configService.getRepoName();
                 await this.historyService.setHistoryViewMode(message.mode, activeRepo);
                 break;
-            case 'runExport': await this.exportHandler.handleRunExport(message); break;
+            case 'runExport': {
+                const change = await this.exportHandler.handleRunExport(message);
+                if (change) {
+                    const choice = await vscode.window.showWarningMessage(
+                        `The number of TXT files changed from ${change.previousTxtCount} to ${change.currentTxtCount}. Please review your Gemini Notebook configuration.`,
+                        { modal: true },
+                        { title: 'Open Notebook' },
+                        { title: 'Cancel', isCloseAffordance: true }
+                    );
+                    if (choice?.title === 'Open Notebook') {
+                        await this.handleOpenNotebook(message.data);
+                    }
+                }
+                break;
+            }
             case 'killExport': this.exportHandler.handleKillExport(); break;
             case 'openPathAtCursor':
                 await this.handleOpenPathAtCursor(message);
@@ -89,6 +103,9 @@ export class MessageRouter {
                 break;
             case 'openFinder':
                 if (message.path) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(message.path));
+                break;
+            case 'openNotebook':
+                await this.handleOpenNotebook(message.data);
                 break;
             case 'openBrowserTab':
                 if (message.openInVSCode === false) {
@@ -122,6 +139,18 @@ export class MessageRouter {
                     await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(message.path));
                 }
                 break;
+            case 'revealDestinationInExplorer': {
+                const resolved = PathResolverService.resolvePath(message.path, this.configService.getWorkspaceRootPath());
+                const uri = vscode.Uri.file(resolved.resolvedPath);
+                if (!resolved.rawPath || !this.fileSystemService.isDirectory(resolved.resolvedPath)) {
+                    vscode.window.showWarningMessage(`Destination directory does not exist: ${message.path}`);
+                } else if (!vscode.workspace.getWorkspaceFolder(uri)) {
+                    vscode.window.showWarningMessage('Destination directory is not in an open VS Code workspace.');
+                } else {
+                    await vscode.commands.executeCommand('revealInExplorer', uri);
+                }
+                break;
+            }
             case 'revealInWorkspaceOrFinder':
                 if (message.path) await this.handleRevealInWorkspaceOrFinder(message.path);
                 break;
@@ -140,10 +169,48 @@ export class MessageRouter {
             vscode.window.showErrorMessage(`Path not found: ${targetPath}`);
             return;
         }
+
         if (vscode.workspace.getWorkspaceFolder(uri)) {
             await vscode.commands.executeCommand('revealInExplorer', uri);
         } else {
             await vscode.commands.executeCommand('revealFileInOS', uri);
+        }
+    }
+
+    private async handleOpenNotebook(formData: any) {
+        const notebookId = typeof formData?.notebookId === 'string' ? formData.notebookId.trim() : '';
+        if (!notebookId || notebookId === '.' || notebookId === '..') {
+            vscode.window.showWarningMessage('Enter a valid Notebook ID.');
+            return;
+        }
+
+        const baseUrl = this.configService.getConfiguration().get<string>(
+            'notebookBaseUrl', 'https://notebook.google.com/notebook/'
+        );
+        try {
+            const url = new URL(baseUrl);
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+                throw new Error('Notebook Base URL must be an HTTP(S) URL without credentials, query, or fragment.');
+            }
+            url.pathname = `${url.pathname.replace(/\/+$/, '')}/${encodeURIComponent(notebookId)}`;
+            try {
+                const match = formData.stdoutMode ? null : await this.orchestrator.checkOverrideTarget(formData);
+                if (match?.folderName) {
+                    const baseDir = PathResolverService.resolvePath(formData.destDir, this.configService.getWorkspaceRootPath()).resolvedPath;
+                    const folderPath = path.join(baseDir, match.folderName);
+                    await vscode.env.clipboard.writeText(folderPath);
+                    vscode.window.showInformationMessage(`Export folder copied to clipboard: ${folderPath}`);
+                } else {
+                    vscode.window.showWarningMessage('No matching indexed export folder found. Run an export before copying its folder.');
+                }
+            } catch (err: any) {
+                vscode.window.showErrorMessage(`Failed to copy export folder: ${err.message}`);
+            }
+            if (!await vscode.env.openExternal(vscode.Uri.parse(url.toString()))) {
+                throw new Error('The default browser could not be opened.');
+            }
+        } catch (err: any) {
+            vscode.window.showErrorMessage(`Failed to open notebook: ${err.message}`);
         }
     }
 
@@ -228,6 +295,7 @@ export class MessageRouter {
             defaultImportPath: cfg.get<string>('defaultImportPath', '${workspaceFolder}/import'),
             maxParentExclusionLevel: cfg.get<number>('maxParentExclusionLevel', 0),
             historyYamlPath: cfg.get<string>('historyYamlPath', ''),
+            notebookBaseUrl: cfg.get<string>('notebookBaseUrl', 'https://notebook.google.com/notebook/'),
             copyFilesToClipboardTimeout: cfg.get<number>('copyFilesToClipboardTimeout', 10000),
             includePathsRegex: cfg.get<string>('includePathsRegex', '.*'),
             excludePathsRegex: cfg.get<string>('excludePathsRegex', ''),
@@ -730,7 +798,8 @@ export class MessageRouter {
                 folderName: result.folderName,
                 configMd5: result.configMd5
             });
-        } catch {
+        } catch (err: any) {
+            vscode.window.showErrorMessage(`Failed to check override target: ${err.message}`);
             this.panel.webview.postMessage({
                 command: 'overrideStatusResult',
                 exists: false,

@@ -39,6 +39,7 @@ export class ImportTab {
 
     init() {
         const refreshBtn = document.getElementById('btn-import-refresh');
+        const revealDirBtn = document.getElementById('btn-import-reveal-dir');
         const openDirBtn = document.getElementById('btn-import-open-dir');
         const sortBtn = document.getElementById('btn-import-sort-reports');
         const searchInput = document.getElementById('importReportsSearchInput');
@@ -46,6 +47,13 @@ export class ImportTab {
 
         refreshBtn?.addEventListener('click', () => {
             this.requestReportsList(dirInput?.value?.trim() || '');
+        });
+
+        revealDirBtn?.addEventListener('click', () => {
+            const target = dirInput?.value?.trim() || this.currentDir;
+            if (target) {
+                bridge.postMessage('revealDestinationInExplorer', { path: target });
+            }
         });
 
         openDirBtn?.addEventListener('click', () => {
@@ -326,65 +334,15 @@ export class ImportTab {
                     ${activeAiFlags ? `<div style="margin-top: 2px;"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-tree">
-                    <div class="collapsible-block-header">
-                        <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-right"></span>
-                            <span class="codicon codicon-list-tree"></span>
-                            <span>Exported Tree View (Lazy Loaded by Folder)</span>
-                        </div>
-                    </div>
-                    <div class="collapsible-block-content" style="display: none;">
-                        ${treeSectionHtml}
-                    </div>
-                </div>
-
-                <div class="collapsible-block import-collapsible" id="import-block-files">
-                    <div class="collapsible-block-header">
-                        <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-right"></span>
-                            <span class="codicon codicon-files"></span>
-                            <span>Generated Export Files (${(generated.exports || []).length})</span>
-                        </div>
-                    </div>
-                    <div class="collapsible-block-content" style="display: none;">
-                        <div class="paths-list" style="max-height: 180px;">${exportFilesList}</div>
-                    </div>
-                </div>
-
-                <div class="collapsible-block import-collapsible" id="import-block-metrics">
-                    <div class="collapsible-block-header">
-                        <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-right"></span>
-                            <span class="codicon codicon-graph-line"></span>
-                            <span>Metrics by Extension</span>
-                        </div>
-                    </div>
-                    <div class="collapsible-block-content" style="display: none;">
-                        <table style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
-                            <thead>
-                                <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Extension</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Exported</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Est. Tokens</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Size Rejected</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Excluded</th>
-                                </tr>
-                            </thead>
-                            <tbody>${extRows || '<tr><td colspan="5" style="padding: 8px; font-style: italic;">No metrics</td></tr>'}</tbody>
-                        </table>
-                    </div>
-                </div>
-
                 <div class="collapsible-block import-collapsible" id="import-block-cmd">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-right"></span>
+                            <span class="codicon codicon-chevron-down"></span>
                             <span class="codicon codicon-terminal"></span>
-                            <span>Bash command run by the tool</span>
+                            <span>Bash command to run to import files (like for a zip archive)</span>
                         </div>
                     </div>
-                    <div class="collapsible-block-content" style="display: none; padding-top: 5px;">
+                    <div class="collapsible-block-content" style="display: block; padding-top: 5px;">
                         <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
                             <div class="terminal" id="import-terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
                             <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
@@ -402,7 +360,57 @@ export class ImportTab {
                     </div>
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-python-logs" style="display: none;">
+                <div class="collapsible-block import-collapsible" id="import-block-tree">
+                    <div class="collapsible-block-header">
+                        <div class="collapsible-title-group">
+                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-list-tree"></span>
+                            <span>Exported Tree View (Lazy Loaded by Folder)</span>
+                        </div>
+                    </div>
+                    <div class="collapsible-block-content" style="display: block;">
+                        ${treeSectionHtml}
+                    </div>
+                </div>
+
+                <div class="collapsible-block import-collapsible" id="import-block-files">
+                    <div class="collapsible-block-header">
+                        <div class="collapsible-title-group">
+                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-files"></span>
+                            <span>Generated Export Files (${(generated.exports || []).length})</span>
+                        </div>
+                    </div>
+                    <div class="collapsible-block-content" style="display: block;">
+                        <div class="paths-list" style="max-height: 180px;">${exportFilesList}</div>
+                    </div>
+                </div>
+
+                <div class="collapsible-block import-collapsible" id="import-block-metrics">
+                    <div class="collapsible-block-header">
+                        <div class="collapsible-title-group">
+                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-graph-line"></span>
+                            <span>Metrics by Extension</span>
+                        </div>
+                    </div>
+                    <div class="collapsible-block-content" style="display: block;">
+                        <table style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
+                            <thead>
+                                <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
+                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Extension</th>
+                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Exported</th>
+                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Est. Tokens</th>
+                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Size Rejected</th>
+                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Excluded</th>
+                                </tr>
+                            </thead>
+                            <tbody>${extRows || '<tr><td colspan="5" style="padding: 8px; font-style: italic;">No metrics</td></tr>'}</tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="collapsible-block import-collapsible" id="import-block-python-logs">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-down" id="import-icon-python-logs"></span>

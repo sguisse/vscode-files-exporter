@@ -7,6 +7,22 @@ import { AnonymizationManager } from '../services/anonymization-manager.js';
 let overrideCheckTimer = null;
 
 export const UIController = {
+    syncNotebookFields() {
+        const enabled = !!document.getElementById('notebook')?.checked;
+        const fields = [
+            ['overrideExistingExport', 'checked', true],
+            ['format', 'value', 'txt'],
+            ['includeTimestampInFilename', 'checked', false],
+            ['compressContent', 'checked', false]
+        ];
+        fields.forEach(([id, property, value]) => {
+            const field = document.getElementById(id);
+            if (!field) return;
+            if (enabled) field[property] = value;
+            field.disabled = enabled;
+        });
+    },
+
     ensureAriaLiveRegion() {
         let region = document.getElementById('vfe-aria-live-status');
         if (!region) {
@@ -110,6 +126,48 @@ export const UIController = {
         else tooltipEl.style.left = `${mouseX + offset}px`;
     },
 
+    openNotebook() {
+        bridge.postMessage('openNotebook', { data: this.getExportFormData() });
+    },
+
+    getExportFormData(paths = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p)) {
+        return {
+            paths,
+            destDir: document.getElementById('destDir')?.value || '',
+            baseFilename: document.getElementById('baseFilename')?.value?.trim() || '',
+            baseFilenameIcon: document.getElementById('baseFilenameIcon')?.value?.trim() || '',
+            enableToggledConfigInWorkspace: !!document.getElementById('enableToggledConfigInWorkspace')?.checked,
+            format: document.getElementById('format')?.value || 'yaml',
+            maxFile: document.getElementById('maxFile')?.value || '50',
+            maxChunk: document.getElementById('maxChunk')?.value || '0',
+            groupByExt: !!document.getElementById('splitChunkByFileExtension')?.checked,
+            copyGeneratedFilesToClipboard: !!document.getElementById('copyGeneratedFilesToClipboard')?.checked,
+            logConsole: !!document.getElementById('generateLogConsole')?.checked,
+            logFile: !!document.getElementById('generateLogFile')?.checked,
+            generateTreeView: !!document.getElementById('generateTreeView')?.checked,
+            incPaths: document.getElementById('incPaths')?.value || '',
+            excPaths: document.getElementById('excPaths')?.value || '',
+            incExts: document.getElementById('incExts')?.value || '',
+            excExts: document.getElementById('excExts')?.value || '',
+            useGitignore: !!document.getElementById('useGitignore')?.checked,
+            minify: !!document.getElementById('minify')?.checked,
+            lineNumbers: !!document.getElementById('lineNumbers')?.checked,
+            asciiTree: !!document.getElementById('asciiTree')?.checked,
+            compressContent: !!document.getElementById('compressContent')?.checked,
+            headerText: document.getElementById('headerText')?.value || '',
+            instructionFile: document.getElementById('instructionFile')?.value || '',
+            stdoutMode: !!document.getElementById('stdoutMode')?.checked,
+            overrideExistingExport: !!document.getElementById('overrideExistingExport')?.checked,
+            notebook: !!document.getElementById('notebook')?.checked,
+            notebookId: document.getElementById('notebookId')?.value || '',
+            includeTimestampInFilename: document.getElementById('includeTimestampInFilename')?.checked !== false,
+            anonymizeRules: AnonymizationManager.getRules(),
+            splitFileMaxLines: document.getElementById('splitFileMaxLines')?.value || '0',
+            splitFileMaxKb: document.getElementById('splitFileMaxKb')?.value || '0',
+            splitFilePattern: document.getElementById('splitFilePattern')?.value || ''
+        };
+    },
+
     requestOverrideCheck() {
         if (overrideCheckTimer) clearTimeout(overrideCheckTimer);
         const overrideChecked = !!document.getElementById('overrideExistingExport')?.checked;
@@ -121,41 +179,7 @@ export const UIController = {
         }
 
         overrideCheckTimer = setTimeout(() => {
-            const pathsArray = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p);
-            bridge.postMessage('checkOverrideStatus', {
-                data: {
-                    paths: pathsArray,
-                    destDir: document.getElementById('destDir')?.value || '',
-                    baseFilename: document.getElementById('baseFilename')?.value?.trim() || '',
-                    baseFilenameIcon: document.getElementById('baseFilenameIcon')?.value?.trim() || '',
-                    enableToggledConfigInWorkspace: !!document.getElementById('enableToggledConfigInWorkspace')?.checked,
-                    format: document.getElementById('format')?.value || 'yaml',
-                    maxFile: document.getElementById('maxFile')?.value || '50',
-                    maxChunk: document.getElementById('maxChunk')?.value || '0',
-                    groupByExt: !!document.getElementById('splitChunkByFileExtension')?.checked,
-                    copyGeneratedFilesToClipboard: !!document.getElementById('copyGeneratedFilesToClipboard')?.checked,
-                    logConsole: !!document.getElementById('generateLogConsole')?.checked,
-                    logFile: !!document.getElementById('generateLogFile')?.checked,
-                    generateTreeView: !!document.getElementById('generateTreeView')?.checked,
-                    incPaths: document.getElementById('incPaths')?.value || '',
-                    excPaths: document.getElementById('excPaths')?.value || '',
-                    incExts: document.getElementById('incExts')?.value || '',
-                    excExts: document.getElementById('excExts')?.value || '',
-                    useGitignore: !!document.getElementById('useGitignore')?.checked,
-                    minify: !!document.getElementById('minify')?.checked,
-                    lineNumbers: !!document.getElementById('lineNumbers')?.checked,
-                    asciiTree: !!document.getElementById('asciiTree')?.checked,
-                    compressContent: !!document.getElementById('compressContent')?.checked,
-                    headerText: document.getElementById('headerText')?.value || '',
-                    instructionFile: document.getElementById('instructionFile')?.value || '',
-                    stdoutMode: !!document.getElementById('stdoutMode')?.checked,
-                    includeTimestampInFilename: document.getElementById('includeTimestampInFilename')?.checked !== false,
-                    anonymizeRules: AnonymizationManager.getRules(),
-                    splitFileMaxLines: document.getElementById('splitFileMaxLines')?.value || '0',
-                    splitFileMaxKb: document.getElementById('splitFileMaxKb')?.value || '0',
-                    splitFilePattern: document.getElementById('splitFilePattern')?.value || ''
-                }
-            });
+            bridge.postMessage('checkOverrideStatus', { data: this.getExportFormData() });
         }, 150);
     },
 
@@ -252,6 +276,8 @@ export const UIController = {
             instructionFile: getVal('instructionFile'),
             stdoutMode: getCheck('stdoutMode'),
             overrideExistingExport: getCheck('overrideExistingExport'),
+            notebook: getCheck('notebook'),
+            notebookId: getVal('notebookId'),
             includeTimestampInFilename: getCheck('includeTimestampInFilename'),
             anonymizeRules: JSON.stringify(AnonymizationManager.getRules()),
             splitFileMaxLines: getVal('splitFileMaxLines') || '0',
@@ -280,6 +306,8 @@ export const UIController = {
             instructionFile: currentConfig.instructionFile || '',
             stdoutMode: !!currentConfig.stdoutMode,
             overrideExistingExport: !!currentConfig.overrideExistingExport,
+            notebook: !!currentConfig.notebook,
+            notebookId: currentConfig.notebookId || '',
             includeTimestampInFilename: currentConfig.includeTimestampInFilename !== false,
             anonymizeRules: JSON.stringify(currentConfig.anonymizeRules || []),
             splitFileMaxLines: currentConfig.splitFileMaxLines || '0',

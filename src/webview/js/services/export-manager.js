@@ -3,7 +3,6 @@ import { state } from '../core/state.manager.js';
 import { ValidatorService } from './validator.service.js';
 import { ModalComponent } from '../components/modal.component.js';
 import { UIController } from '../core/ui.controller.js';
-import { AnonymizationManager } from './anonymization-manager.js';
 
 export const ExportManager = {
     setRunButtonLoading() {
@@ -67,39 +66,7 @@ export const ExportManager = {
 
             bridge.postMessage('runExport', {
                 currentHistoryId: state.currentSelectedId,
-                data: {
-                    paths: pathsArray,
-                    destDir: document.getElementById('destDir')?.value || '',
-                    baseFilename: document.getElementById('baseFilename')?.value?.trim() || '',
-                    baseFilenameIcon: document.getElementById('baseFilenameIcon')?.value?.trim() || '',
-                    enableToggledConfigInWorkspace: !!document.getElementById('enableToggledConfigInWorkspace')?.checked,
-                    format: document.getElementById('format')?.value || 'yaml',
-                    maxFile: document.getElementById('maxFile')?.value || '50',
-                    maxChunk: document.getElementById('maxChunk')?.value || '0',
-                    groupByExt: !!document.getElementById('splitChunkByFileExtension')?.checked,
-                    copyGeneratedFilesToClipboard: !!document.getElementById('copyGeneratedFilesToClipboard')?.checked,
-                    logConsole: !!document.getElementById('generateLogConsole')?.checked,
-                    logFile: !!document.getElementById('generateLogFile')?.checked,
-                    generateTreeView: !!document.getElementById('generateTreeView')?.checked,
-                    incPaths: document.getElementById('incPaths')?.value || '',
-                    excPaths: document.getElementById('excPaths')?.value || '',
-                    incExts: document.getElementById('incExts')?.value || '',
-                    excExts: document.getElementById('excExts')?.value || '',
-                    useGitignore: !!document.getElementById('useGitignore')?.checked,
-                    minify: !!document.getElementById('minify')?.checked,
-                    lineNumbers: !!document.getElementById('lineNumbers')?.checked,
-                    asciiTree: !!document.getElementById('asciiTree')?.checked,
-                    compressContent: !!document.getElementById('compressContent')?.checked,
-                    headerText: document.getElementById('headerText')?.value || '',
-                    instructionFile: document.getElementById('instructionFile')?.value || '',
-                    stdoutMode: !!document.getElementById('stdoutMode')?.checked,
-                    overrideExistingExport: !!document.getElementById('overrideExistingExport')?.checked,
-                    includeTimestampInFilename: document.getElementById('includeTimestampInFilename')?.checked !== false,
-                    anonymizeRules: AnonymizationManager.getRules(),
-                    splitFileMaxLines: document.getElementById('splitFileMaxLines')?.value || '0',
-                    splitFileMaxKb: document.getElementById('splitFileMaxKb')?.value || '0',
-                    splitFilePattern: document.getElementById('splitFilePattern')?.value || ''
-                }
+                data: UIController.getExportFormData(pathsArray)
             });
         }, () => {
             if (window.terminalTab) window.terminalTab.append("\n🚫 Operation aborted by user: Target path safely bypassed via layout guardrail definitions.\n");

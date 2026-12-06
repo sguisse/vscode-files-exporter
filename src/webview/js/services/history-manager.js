@@ -105,6 +105,10 @@ export const HistoryManager = {
         setCheck('stdoutMode', !!cfg.stdoutMode);
         setCheck('overrideExistingExport', !!cfg.overrideExistingExport);
         setCheck('includeTimestampInFilename', cfg.includeTimestampInFilename !== false);
+        setCheck('notebook', !!cfg.notebook);
+        setVal('notebookId', cfg.notebookId);
+        UIController.syncNotebookFields();
+        window.updateExchangeButtons?.();
 
         AnonymizationManager.setRules(cfg.anonymizeRules || []);
         setVal('splitFileMaxLines', cfg.splitFileMaxLines || '0');
@@ -118,6 +122,7 @@ export const HistoryManager = {
         if (cfg.useGitignore) {
             bridge.postMessage('loadGitignorePatterns', { paths: state.selectedPaths });
         }
+        window.forceGlobalSummariesUpdate?.();
     },
     updateHistoryCombo(selectedId) {
         const combo = document.getElementById('historyCombo');

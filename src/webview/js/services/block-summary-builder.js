@@ -8,7 +8,7 @@ export const BlockSummaryBuilder = {
             return str.length > len ? str.substring(0, len) + '...' : str;
         };
 
-        const collectAndFormatValues = (elementsMap) => {
+        const collectAndFormatValues = (elementsMap, separator = '&nbsp;&nbsp;&nbsp;') => {
             const pieces = [];
             Object.keys(elementsMap).forEach(key => {
                 const rawVal = elementsMap[key];
@@ -33,7 +33,7 @@ export const BlockSummaryBuilder = {
             orderedPieces.sort((a, b) => orderedKeys.indexOf(a.key) - orderedKeys.indexOf(b.key));
             const finalPieces = orderedPieces.concat(remainingPieces);
 
-            return finalPieces.map(p => p.html).join('&nbsp;&nbsp;&nbsp;');
+            return finalPieces.map(p => p.html).join(separator);
         };
 
         switch (blockId) {
@@ -69,10 +69,22 @@ export const BlockSummaryBuilder = {
                 });
             }
             case 'block-destination': {
-                return collectAndFormatValues({
+                const icon = (document.getElementById('baseFilenameIcon')?.value || '').trim();
+                const preview = document.querySelector('#baseFilenameIconPreview img');
+                const iconHtml = /^\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*$/u.test(icon)
+                    ? escapeHtml(icon)
+                    : preview && icon ? `<img src="${escapeHtml(preview.src)}" alt="Report icon" style="width: 16px; height: 16px; object-fit: contain; vertical-align: middle;">` : '';
+                const settings = {};
+                if (document.getElementById('enableToggledConfigInWorkspace')?.checked) settings['Toggable config'] = 'On';
+                if (document.getElementById('overrideExistingExport')?.checked) settings['Override existing'] = 'On';
+                if (document.getElementById('includeTimestampInFilename')?.checked) settings['Timestamp in filename'] = 'On';
+                if (document.getElementById('notebook')?.checked) settings.Notebook = 'On';
+                const notebookId = (document.getElementById('notebookId')?.value || '').trim();
+                if (notebookId) settings['Notebook ID'] = notebookId;
+                return [iconHtml, collectAndFormatValues(settings, ' &nbsp; '), collectAndFormatValues({
                     Folder: document.getElementById('destDir')?.value || 'Not configured',
                     Filename: document.getElementById('baseFilename')?.value || 'export'
-                });
+                }, ' &nbsp; ')].filter(Boolean).join(' &nbsp; ');
             }
             case 'block-options': {
                 const chunk = document.getElementById('maxChunk')?.value || null;

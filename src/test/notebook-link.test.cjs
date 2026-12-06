@@ -1,0 +1,265 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const test = require('node:test');
+const ts = require('typescript');
+
+function loadModule(filename, dependencies) {
+    const loaded = new Module(filename, module);
+    loaded.filename = filename;
+    loaded.paths = module.paths;
+    const originalLoad = Module._load;
+    Module._load = function (request, parent, isMain) {
+        if (parent === loaded && Object.hasOwn(dependencies, request)) return dependencies[request];
+        if (parent === loaded && request.startsWith('.')) return {};
+        return originalLoad.call(this, request, parent, isMain);
+    };
+    try {
+        loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS }
+        }).outputText, filename);
+    } finally {
+        Module._load = originalLoad;
+    }
+    return loaded.exports;
+}
+
+test('notebook link uses the configured base URL and validates inputs', async () => {
+    const opened = [];
+    const errors = [];
+    const warnings = [];
+    const copied = [];
+    const infos = [];
+    let base;
+    let canOpen = true;
+    let match = { folderName: '002_0123456789abcdef0123456789abcdef' };
+    let clipboardError = false;
+    const vscode = {
+        Uri: { parse: value => value },
+        env: {
+            openExternal: async url => { opened.push(url); return canOpen; },
+            clipboard: { writeText: async value => { if (clipboardError) throw new Error('clipboard unavailable'); copied.push(value); } }
+        },
+        window: {
+            showWarningMessage: text => warnings.push(text),
+            showErrorMessage: text => errors.push(text),
+            showInformationMessage: text => infos.push(text)
+        }
+    };
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), {
+        vscode,
+        '../services/path-resolver.service': { PathResolverService: { resolvePath: (value, root) => ({ resolvedPath: path.resolve(root, value) }) } }
+    });
+    const router = Object.create(MessageRouter.prototype);
+    router.configService = {
+        getConfiguration: () => ({ get: (_key, fallback) => base ?? fallback }),
+        getWorkspaceRootPath: () => '/workspace'
+    };
+    router.orchestrator = { checkOverrideTarget: async () => match };
+    const send = (notebookId, extra = {}) => router.handleMessage({
+        command: 'openNotebook', data: { notebookId, destDir: './exports', ...extra }
+    });
+
+    await send('40debda3-ba36-4944-b20a-3adbf01cd2b7');
+    assert.equal(opened.at(-1), 'https://notebook.google.com/notebook/40debda3-ba36-4944-b20a-3adbf01cd2b7');
+    assert.equal(copied.at(-1), '/workspace/exports/002_0123456789abcdef0123456789abcdef');
+    assert.match(infos.at(-1), /copied to clipboard/);
+    base = 'https://example.test/books';
+    await send('a/b?c');
+    assert.equal(opened.at(-1), 'https://example.test/books/a%2Fb%3Fc');
+    const count = opened.length;
+    await send('');
+    await send('..');
+    assert.equal(warnings.length, 2);
+    base = 'https://example.test/books?unexpected=yes';
+    await send('valid');
+    assert.equal(opened.length, count);
+    assert.match(errors.at(-1), /Notebook Base URL/);
+    base = 'https://example.test/books/';
+    match = { folderName: null };
+    const copiedCount = copied.length;
+    await send('valid');
+    assert.match(warnings.at(-1), /No matching indexed export folder/);
+    assert.equal(copied.length, copiedCount);
+    assert.equal(opened.length, count + 1);
+    match = { folderName: '001_0123456789abcdef0123456789abcdef' };
+    await send('valid', { stdoutMode: true });
+    assert.match(warnings.at(-1), /No matching indexed export folder/);
+    assert.equal(copied.length, copiedCount);
+    assert.equal(opened.length, count + 2);
+    clipboardError = true;
+    await send('valid');
+    assert.match(errors.at(-1), /Failed to copy export folder: clipboard unavailable/);
+    assert.equal(opened.length, count + 3);
+    clipboardError = false;
+    canOpen = false;
+    await send('valid');
+    assert.match(errors.at(-1), /default browser could not be opened/);
+});
+
+test('a changed Notebook TXT count offers the same open action or cancellation', async () => {
+    const prompts = [];
+    let choice = { title: 'Open Notebook' };
+    const vscode = { window: { showWarningMessage: async (...args) => { prompts.push(args); return choice; } } };
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), { vscode });
+    const router = Object.create(MessageRouter.prototype);
+    const data = { notebookId: 'saved-id' };
+    let opened;
+    router.handleOpenNotebook = async value => { opened = value; };
+    router.exportHandler = { handleRunExport: async () => ({ previousTxtCount: 1, currentTxtCount: 2 }) };
+
+    await router.handleMessage({ command: 'runExport', data });
+    assert.equal(opened, data);
+    assert.match(prompts[0][0], /1 to 2.*review.*Notebook/i);
+    assert.equal(prompts[0][1].modal, true);
+    assert.deepEqual(prompts[0].slice(2).map(item => item.title), ['Open Notebook', 'Cancel']);
+    opened = undefined;
+    choice = { title: 'Cancel' };
+    await router.handleMessage({ command: 'runExport', data });
+    assert.equal(opened, undefined);
+    router.exportHandler.handleRunExport = async () => undefined;
+    await router.handleMessage({ command: 'runExport', data });
+    assert.equal(prompts.length, 2);
+});
+
+test('Notebook exchange button replaces a matching link only while Notebook is enabled', () => {
+    const messages = [];
+    let notebookOpens = 0;
+    const { HandlerManager } = loadModule(path.resolve(__dirname, '../webview/js/services/handler-manager.js'), {
+        '../core/vscode.bridge.js': { bridge: { postMessage: (command, data) => messages.push({ command, data }) } },
+        '../core/ui.controller.js': { UIController: { openNotebook: () => { notebookOpens++; } } }
+    });
+    const container = {
+        children: [],
+        set innerHTML(_value) { this.children = []; },
+        appendChild(child) { this.children.push(child); }
+    };
+    const notebook = { checked: false };
+    global.document = {
+        getElementById: id => id === 'exchange-buttons-container' ? container : id === 'notebook' ? notebook : null,
+        createElement: tag => ({
+            tag, style: {}, classList: { add() {} }, children: [],
+            setAttribute() {}, appendChild(child) { this.children.push(child); },
+            addEventListener(_type, listener) { this.click = () => listener({ preventDefault() {} }); }
+        })
+    };
+    const ordinary = { icon: 'other.svg', url: 'https://example.test/', tooltip: 'Other', openInVSCode: true };
+    const existing = { icon: 'custom.svg', url: 'https://notebook.google.com/old-id', tooltip: 'Custom', openInVSCode: false };
+    try {
+        HandlerManager.buildExchangeButtons([ordinary, existing]);
+        container.children[1].click();
+        assert.deepEqual(messages.pop(), { command: 'openBrowserTab', data: { url: existing.url, openInVSCode: false } });
+        notebook.checked = true;
+        HandlerManager.buildExchangeButtons();
+        assert.equal(container.children.length, 2);
+        assert.equal(container.children[1].children[0].src, 'custom.svg');
+        container.children[1].click();
+        assert.equal(notebookOpens, 1);
+        container.children[0].click();
+        assert.deepEqual(messages.pop(), { command: 'openBrowserTab', data: { url: ordinary.url, openInVSCode: true } });
+        HandlerManager.buildExchangeButtons([ordinary]);
+        assert.equal(container.children.length, 2);
+        assert.equal(container.children[1].children[0].src, 'assets/brands/gemini-notebook.svg');
+        container.children[1].click();
+        assert.equal(notebookOpens, 2);
+        notebook.checked = false;
+        HandlerManager.buildExchangeButtons();
+        assert.equal(container.children.length, 1);
+        HandlerManager.buildExchangeButtons([existing]);
+        container.children[0].click();
+        assert.deepEqual(messages.pop(), { command: 'openBrowserTab', data: { url: existing.url, openInVSCode: false } });
+    } finally {
+        delete global.document;
+    }
+});
+
+test('tab-wide controls toggle sections only when their state needs changing', () => {
+    const { InitializationManager } = loadModule(path.resolve(__dirname, '../webview/js/core/initialization.manager.js'), {});
+    const makeBlock = initialDisplay => {
+        const content = { style: { display: initialDisplay } };
+        let clicks = 0;
+        const header = { click() { clicks++; content.style.display = content.style.display === 'none' ? 'block' : 'none'; } };
+        return {
+            content,
+            get clicks() { return clicks; },
+            querySelector: selector => selector.includes('content') ? content : header
+        };
+    };
+    const blocks = [makeBlock('block'), makeBlock('none')];
+    let active = { querySelectorAll: () => blocks };
+    global.document = {
+        querySelector: selector => {
+            assert.equal(selector, '#main-mode-panels > vscode-panel-view:not([hidden])');
+            return active;
+        }
+    };
+    try {
+        InitializationManager.setActiveTabBlocksCollapsed(true);
+        assert.deepEqual(blocks.map(block => block.content.style.display), ['none', 'none']);
+        assert.deepEqual(blocks.map(block => block.clicks), [1, 0]);
+        InitializationManager.setActiveTabBlocksCollapsed(false);
+        assert.deepEqual(blocks.map(block => block.content.style.display), ['block', 'block']);
+        assert.deepEqual(blocks.map(block => block.clicks), [2, 1]);
+        active = null;
+        InitializationManager.setActiveTabBlocksCollapsed(true);
+    } finally {
+        delete global.document;
+    }
+});
+
+test('collapsing Export keeps history open and running expands report and command', () => {
+    const { InitializationManager } = loadModule(path.resolve(__dirname, '../webview/js/core/initialization.manager.js'), {});
+    const makeBlock = () => {
+        const content = { style: { display: 'block' } };
+        const header = { click() { content.style.display = content.style.display === 'none' ? 'block' : 'none'; } };
+        return { content, querySelector: selector => selector.includes('content') ? content : header };
+    };
+    const blocks = {
+        'block-history': makeBlock(),
+        'reportTableSection': makeBlock(),
+        'section-terminal-cmd': makeBlock(),
+        'block-options': makeBlock()
+    };
+    let view = { id: 'view-main-export', querySelectorAll: () => Object.values(blocks) };
+    global.document = {
+        querySelector: () => view,
+        getElementById: id => blocks[id]
+    };
+    try {
+        InitializationManager.setActiveTabBlocksCollapsed(true);
+        assert.deepEqual(Object.values(blocks).map(block => block.content.style.display), ['block', 'none', 'none', 'none']);
+        InitializationManager.expandExportSections();
+        assert.deepEqual(Object.values(blocks).map(block => block.content.style.display), ['block', 'block', 'block', 'none']);
+        InitializationManager.expandExportSections();
+        assert.equal(blocks.reportTableSection.content.style.display, 'block');
+        view = { id: 'view-main-import', querySelectorAll: () => [blocks['block-history']] };
+        InitializationManager.setActiveTabBlocksCollapsed(true);
+        assert.equal(blocks['block-history'].content.style.display, 'none');
+    } finally {
+        delete global.document;
+    }
+});
+
+test('loading a profile restores its Notebook ID and clears it for old profiles', () => {
+    const input = { value: '' };
+    let updates = 0;
+    const { HistoryManager } = loadModule(path.resolve(__dirname, '../webview/js/services/history-manager.js'), {
+        '../core/state.manager.js': { state: {} },
+        '../core/vscode.bridge.js': { bridge: { postMessage() {} } },
+        '../core/ui.controller.js': { UIController: { syncNotebookFields() {} } },
+        './anonymization-manager.js': { AnonymizationManager: { setRules() {} } }
+    });
+    global.window = { updateExchangeButtons: () => { updates++; } };
+    global.document = { getElementById: id => id === 'notebookId' ? input : null };
+    try {
+        HistoryManager.applyFormFields({ notebookId: 'saved-id' });
+        assert.equal(input.value, 'saved-id');
+        HistoryManager.applyFormFields({});
+        assert.equal(input.value, '');
+        assert.equal(updates, 2);
+    } finally {
+        delete global.window;
+        delete global.document;
+    }
+});

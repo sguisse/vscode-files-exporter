@@ -276,6 +276,11 @@
                     "default": true,
                     "description": "Automatically pin the browser tab when opened to prevent it from being overwritten or closed as a preview tab."
                 },
+                "filesExporter.notebookBaseUrl": {
+                    "type": "string",
+                    "default": "https://notebook.google.com/notebook/",
+                    "description": "Base URL used to open a notebook by ID in the default browser."
+                },
                 "filesExporter.exchange": {
                     "type": "array",
                     "description": "A list of custom exchange tools and links.",
@@ -317,16 +322,16 @@
                     "default": [
                         {
                             "icon": "assets/brands/gemini.svg",
-                            "url": "[https://gemini.google.com/](https://gemini.google.com/)",
+                            "url": "https://gemini.google.com/",
                             "tooltip": "Open Gemini",
                             "height": "45px",
                             "width": "45px",
-                            "openInVSCode": true
+                            "openInVSCode": false
                         },
                         {
-                            "icon": "assets/brands/notebookLM.svg",
-                            "url": "[https://notebooklm.google.com/](https://notebooklm.google.com/)",
-                            "tooltip": "Open NotebookLM",
+                            "icon": "assets/brands/gemini-notebook.svg",
+                            "url": "https://notebook.google.com/",
+                            "tooltip": "Open Gemini Notebook",
                             "height": "45px",
                             "width": "45px",
                             "openInVSCode": false

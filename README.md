@@ -29,7 +29,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 
 ### 💾 Indexed Export Folders (`00X_<MD5>`), Override & Custom Icons
 * **Indexed Subfolders:** Each export is stored in an indexed `00X_<MD5>` subfolder inside the destination directory based on the MD5 hash of the configuration.
-* **Override Existing:** Check **Override existing** to overwrite the matching MD5 subfolder instead of creating a new index. When a matching folder already exists, the **RUN EXPORT** button switches to an orange-yellow gradient with an override icon and warning tooltip.
+* **Override Existing:** Check **Override existing** to overwrite the matching MD5 subfolder instead of creating a new index. Confirm replacement when the export folder is outside the workspace or the workspace has no Git. When a matching folder already exists, the **RUN EXPORT** button switches to an orange-yellow gradient with an override icon and warning tooltip.
 * **Timestamp in Filename:** Optionally omit the timestamp from generated filenames (`--no-timestamp`) while always keeping it recorded inside `report.json`.
 * **Home / Workspace Shortcut:** Quickly toggle the destination path between the workspace export folder and `USER_HOME/.exported-files/save`.
 * **Custom Report Icon:** Assign an emoji, `https://` URL, or local `file://` image path with live inline preview (and `❌` indicator if an image URL fails to load).
@@ -53,7 +53,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 * From the **Terminal** tab (*Bash command run by the tool*), export a self-contained `files-exporter.py` + `run-export.sh` (using dynamic `${SCRIPT_DIR}` paths) either as a **`.zip` archive** or as **extracted files** to any chosen folder to reproduce exports anywhere outside VS Code.
 
 ### ✨ Analysis & Productivity Tools
-* **Unified Split-Pane Analysis:** Export Report table, Cost Estimation table, Pie Chart distribution, and Interactive 3-State Tree View (Folders or Grouped by Extension).
+* **Unified Split-Pane Analysis:** Export Report table, Cost Estimation table, Pie Chart distribution, and Interactive Tree View (folders, grouped by extension, or grouped by file size).
 * **Smart Filter Simulator:** Validates regex rules in real time directly against the Python backend engine.
 * **Intelligent Conflict Resolution:** Detects contradictions between `Include` and `Exclude` extension rules and offers safe resolution.
 * **Upstream Git Diff & Error Stack Ingestion:** Add modified files since the last commit or extract file paths from Java, Python, or Browser stack traces.
