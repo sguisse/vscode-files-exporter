@@ -764,7 +764,8 @@
         "watch": "npm run copy-webview-assets && webpack --watch",
         "package": "npm run copy-webview-assets && webpack --mode production",
         "vscode:prepublish": "npm run package",
-        "test": "bash scripts/tests/run-tests.sh"
+        "test": "bash scripts/tests/run-tests.sh",
+        "generate:emojis": "node dev-tools/emoji/generate-emojis.mjs"
     },
     "devDependencies": {
         "@types/mocha": "^10.0.10",
@@ -774,6 +775,7 @@
         "@vscode/vsce": "^3.9.2",
         "@vscode/webview-ui-toolkit": "^1.4.0",
         "chart.js": "^4.4.7",
+        "emojibase-data": "^18.0.0",
         "ts-loader": "^9.4.3",
         "typescript": "^5.1.3",
         "webpack": "^5.88.0",

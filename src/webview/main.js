@@ -7,6 +7,7 @@ import { HelpTab } from './components/help-tab.js';
 import { ImportTab } from './components/import-tab.js';
 import { ConfigTab } from './components/config-tab.js';
 import { SplitPane } from './js/components/split-pane.js';
+import { EmojiPicker } from './js/components/emoji-picker.js';
 
 const tabs = {
     reportTab: new ReportTab(),
@@ -23,6 +24,7 @@ window.addEventListener('message', (event) => {
 });
 
 const initApp = () => {
+    EmojiPicker.init();
     InitializationManager.init(tabs);
     SplitPane.init('split-resizer', 'split-left-table', 'split-right-tree');
 };

@@ -454,3 +454,147 @@ dialog.vfe-modal {
 dialog.vfe-modal::backdrop {
     background: rgba(0, 0, 0, 0.45);
 }
+
+dialog.emoji-picker {
+    width: 420px;
+    max-width: calc(100vw - 32px);
+    max-height: calc(100vh - 32px);
+    box-sizing: border-box;
+    padding: 18px;
+    border-radius: 12px;
+    overflow: auto;
+}
+
+.emoji-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.emoji-picker-header h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.emoji-picker button {
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    padding: 0;
+    font-family: inherit;
+}
+
+.emoji-picker button:hover {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+
+.emoji-picker button:focus-visible,
+.emoji-picker-search:focus {
+    outline: 2px solid var(--vscode-focusBorder, Highlight);
+    outline-offset: -2px;
+}
+
+.emoji-picker-close {
+    width: 28px;
+    height: 28px;
+    font-size: 22px;
+}
+
+.emoji-picker-search {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--vscode-input-foreground, inherit);
+    background: var(--vscode-input-background, transparent);
+    border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+    border-radius: 6px;
+}
+
+.emoji-picker-search::placeholder {
+    color: var(--vscode-input-placeholderForeground);
+}
+
+.emoji-picker-categories {
+    display: flex;
+    gap: 2px;
+    overflow-x: auto;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.emoji-picker-category {
+    flex: 1 0 32px;
+    height: 34px;
+    font-size: 20px;
+}
+
+.emoji-picker-category[aria-pressed="true"] {
+    background: var(--vscode-list-activeSelectionBackground, Highlight);
+    color: var(--vscode-list-activeSelectionForeground, HighlightText);
+    border-color: var(--vscode-focusBorder, Highlight);
+}
+
+.emoji-picker-results {
+    height: min(310px, 42vh);
+    min-height: 100px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+}
+
+.emoji-picker-section h3 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0;
+    padding: 12px 2px 6px;
+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+    color: var(--vscode-descriptionForeground);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.emoji-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+    gap: 3px;
+    padding: 2px;
+}
+
+.emoji-picker-emoji {
+    height: 38px;
+    font-size: 25px;
+    line-height: 1;
+    scroll-margin: 38px 0 6px;
+}
+
+.emoji-picker-preview {
+    border-top: 1px solid var(--vscode-panel-border);
+    margin-top: 8px;
+    padding-top: 12px;
+    min-height: 32px;
+    font-size: 12px;
+}
+
+.emoji-picker-status,
+.emoji-picker-help,
+.emoji-picker-empty {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    line-height: 1.6;
+}
+
+.emoji-picker-help {
+    margin-top: 8px;
+}
+
+.emoji-picker-empty {
+    padding: 24px 12px;
+    text-align: center;
+    white-space: pre-line;
+}

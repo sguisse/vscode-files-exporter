@@ -53,6 +53,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 * From the **Terminal** tab (*Bash command run by the tool*), export a self-contained `files-exporter.py` + `run-export.sh` (using dynamic `${SCRIPT_DIR}` paths) either as a **`.zip` archive** or as **extracted files** to any chosen folder to reproduce exports anywhere outside VS Code.
 
 ### ✨ Analysis & Productivity Tools
+* **Bilingual Emoji Completion:** Type `::` in any editable text field or text area in the extension UI to open an offline, categorized emoji picker. Search the included catalogue by English or French names (accents optional), use arrow keys and Enter or click to select. Selection replaces the `::` completion and copies the emoji to the clipboard; Escape cancels without changing your text.
 * **Unified Split-Pane Analysis:** Export Report table, Cost Estimation table, Pie Chart distribution, and Interactive Tree View (folders, grouped by extension, or grouped by file size).
 * **Smart Filter Simulator:** Validates regex rules in real time directly against the Python backend engine.
 * **Intelligent Conflict Resolution:** Detects contradictions between `Include` and `Exclude` extension rules and offers safe resolution.
