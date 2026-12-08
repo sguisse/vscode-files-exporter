@@ -289,6 +289,7 @@ export class HistoryService {
             overrideExistingExport: !!formData.overrideExistingExport,
             notebook: !!formData.notebook,
             notebookId: formData.notebookId || '',
+            notebookAutoSync: !!formData.notebookAutoSync,
             includeTimestampInFilename: formData.includeTimestampInFilename !== false,
             anonymizeRules: Array.isArray(formData.anonymizeRules) ? formData.anonymizeRules : [],
             splitFileMaxLines: String(formData.splitFileMaxLines ?? '0'),

@@ -1,3 +1,4 @@
+import { postTerminalLog } from '../services/output-log.service';
 import { HistoryCommandHandler } from './history.handler';
 import { ExportHandler } from './export.handler';
 import * as vscode from 'vscode';
@@ -13,6 +14,7 @@ import { ProcessRunnerService } from '../services/process-runner.service';
 import { GitService } from '../services/git.service';
 import { FileSystemService } from '../services/file-system.service';
 import { PathResolverService } from '../services/path-resolver.service';
+import { NotebookService } from '../services/notebook.service';
 
 export class MessageRouter {
     private exportHandler!: ExportHandler;
@@ -28,7 +30,8 @@ export class MessageRouter {
         private configService: ConfigService,
         private orchestrator: ExportOrchestratorService,
         private state: ExtensionState,
-        private processRunner: ProcessRunnerService
+        private processRunner: ProcessRunnerService,
+        private notebookService?: NotebookService
     ) {
         this.exportHandler = new ExportHandler(this.panel, this.orchestrator, this.historyService, this.configService);
         this.historyCommandHandler = new HistoryCommandHandler(this.panel, this.historyService, this.configService);
@@ -60,7 +63,8 @@ export class MessageRouter {
                 break;
             case 'runExport': {
                 const change = await this.exportHandler.handleRunExport(message);
-                if (change) {
+                const synced = await this.autoSyncNotebook(message.data);
+                if (change && !synced) {
                     const choice = await vscode.window.showWarningMessage(
                         `The number of TXT files changed from ${change.previousTxtCount} to ${change.currentTxtCount}. Please review your Gemini Notebook configuration.`,
                         { modal: true },
@@ -106,6 +110,12 @@ export class MessageRouter {
                 break;
             case 'openNotebook':
                 await this.handleOpenNotebook(message.data);
+                break;
+            case 'simulateNotebookSync':
+                await this.handleSimulateNotebookSync(message);
+                break;
+            case 'exportNotebookAutonomousScript':
+                await this.handleExportNotebookAutonomousScript(message);
                 break;
             case 'openBrowserTab':
                 if (message.openInVSCode === false) {
@@ -174,6 +184,117 @@ export class MessageRouter {
             await vscode.commands.executeCommand('revealInExplorer', uri);
         } else {
             await vscode.commands.executeCommand('revealFileInOS', uri);
+        }
+    }
+
+    private async autoSyncNotebook(formData: any): Promise<boolean> {
+        if (!formData?.notebook || !formData?.notebookAutoSync) return false;
+        const notebookId = typeof formData.notebookId === 'string' ? formData.notebookId.trim() : '';
+        const lastExport = this.orchestrator.lastExport;
+        if (!lastExport) return false;
+        if (!notebookId || !this.notebookService) {
+            vscode.window.showWarningMessage('Notebook Auto Sync skipped: enter a valid Notebook ID.');
+            return false;
+        }
+        try {
+            const result = await vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: 'Syncing export with Gemini Notebook...' },
+                () => this.notebookService!.replaceSources(notebookId, lastExport.directory, 'txt', lastExport.baseFilename)
+            );
+            postTerminalLog(this.panel, `\n📓 Notebook synced: ${result.removedFiles.length} source(s) removed, ${result.addedFiles.length} added.\nReport: ${result.reportPath}\n`);
+            const choice = await vscode.window.showInformationMessage(
+                `Notebook synced: ${result.removedFiles.length} removed, ${result.addedFiles.length} added.`,
+                'Open Report'
+            );
+            if (choice === 'Open Report') {
+                await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(result.reportPath));
+            }
+            return true;
+        } catch (err: any) {
+            postTerminalLog(this.panel, `\n❌ Notebook sync failed: ${err.message}\n`);
+            vscode.window.showErrorMessage(`Notebook sync failed: ${err.message}`);
+            return false;
+        }
+    }
+
+    private async handleExportNotebookAutonomousScript(message: any) {
+        const formData = message.data || {};
+        const notebookId = typeof formData.notebookId === 'string' ? formData.notebookId.trim() : '';
+        if (!notebookId || !this.notebookService) {
+            vscode.window.showWarningMessage('Enter a valid Notebook ID before exporting the sync script.');
+            return;
+        }
+        const workspaceRoot = this.configService.getWorkspaceRootPath();
+        try {
+            const outputDir = PathResolverService.resolvePath(formData.destDir, workspaceRoot).resolvedPath;
+            const baseFilename = formData.baseFilename?.trim() || (workspaceRoot ? path.basename(workspaceRoot) : 'export');
+            const match = await this.orchestrator.checkOverrideTarget(formData);
+            const sourceDir = match?.folderName ? path.join(outputDir, match.folderName) : outputDir;
+            const zipPath = await this.notebookService.createAutonomousBundle({
+                notebookId,
+                sourceDir,
+                filenameRoot: baseFilename,
+                ext: 'txt',
+                outputDir,
+            });
+            const choice = await vscode.window.showInformationMessage(
+                `Notebook sync script exported: ${zipPath}`,
+                'Reveal in OS'
+            );
+            if (choice === 'Reveal in OS') {
+                await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(zipPath));
+            }
+        } catch (err: any) {
+            vscode.window.showErrorMessage(`Failed to export notebook sync script: ${err.message}`);
+        }
+    }
+
+    private async handleSimulateNotebookSync(message: any) {
+        const formData = message.data || {};
+        const notebookId = typeof formData.notebookId === 'string' ? formData.notebookId.trim() : '';
+        let notebookUrl: string | undefined;
+        try {
+            notebookUrl = this.notebookService?.getNotebookUrl(notebookId);
+        } catch {
+            notebookUrl = undefined;
+        }
+        const post = (payload: Record<string, unknown>) =>
+            this.panel.webview.postMessage({ command: 'notebookSimulationResult', notebookId, notebookUrl, ...payload });
+
+        if (!notebookUrl || !this.notebookService) {
+            post({ error: 'Enter a valid Notebook ID and Notebook Base URL before running the simulation.' });
+            this.panel.webview.postMessage({ command: 'exportFinished' });
+            return;
+        }
+
+        post({ stage: 'export' });
+        await this.exportHandler.handleRunExport({ ...message, data: { ...formData, notebookAutoSync: false } });
+        const lastExport = this.orchestrator.lastExport;
+        if (!lastExport) {
+            post({ error: 'The export failed or was cancelled: no new files to compare.' });
+            return;
+        }
+
+        let filesToPush: string[];
+        try {
+            filesToPush = this.notebookService.listFilesToPush(lastExport.directory, 'txt', lastExport.baseFilename).map(f => path.basename(f));
+        } catch (err: any) {
+            post({ error: err.message });
+            return;
+        }
+        post({ stage: 'notebook', filesToPush, exportDir: lastExport.directory, filenameRoot: lastExport.baseFilename });
+
+        try {
+            const sourcesToDelete = await this.notebookService.listSourcesToDelete(notebookId, lastExport.baseFilename, 'txt');
+            post({
+                stage: 'done',
+                exportDir: lastExport.directory,
+                filenameRoot: lastExport.baseFilename,
+                filesToPush,
+                sourcesToDelete
+            });
+        } catch (err: any) {
+            post({ error: `Unable to read the notebook: ${err.message}`, filesToPush, exportDir: lastExport.directory, filenameRoot: lastExport.baseFilename });
         }
     }
 
@@ -1250,7 +1371,7 @@ export class MessageRouter {
             const killed = this.processRunner.killActivePythonScript(scriptPath);
             if (killed) {
                 this.panel.webview.postMessage({ command: 'analyzeErrorStackResult', paths: [] });
-                this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🛑 Error log scanning process killed manually via interface selection parameters.\n` });
+                postTerminalLog(this.panel, `\n🛑 Error log scanning process killed manually via interface selection parameters.\n`);
                 vscode.window.showWarningMessage("Error Analysis Process Terminated Successfully.");
             }
         }
@@ -1260,7 +1381,7 @@ export class MessageRouter {
         const { stackType, content, includeOutWorkspace } = message;
         const wsPath = this.configService.getWorkspaceRootPath();
 
-        this.panel.webview.postMessage({ command: 'terminalLog', text: `\n⏳ [Backend Analysis] Starting extraction for stack type: ${stackType} (Include out workspace: ${includeOutWorkspace ? 'Yes' : 'No'})\n` });
+        postTerminalLog(this.panel, `\n⏳ [Backend Analysis] Starting extraction for stack type: ${stackType} (Include out workspace: ${includeOutWorkspace ? 'Yes' : 'No'})\n`);
 
         let currentDir = __dirname;
         let scriptPath = '';
@@ -1273,7 +1394,7 @@ export class MessageRouter {
         let paths: string[] = [];
         try {
             const logCallback = (err: string) => {
-                this.panel.webview.postMessage({ command: 'terminalLog', text: `\x1b[94m${err}\x1b[0m` });
+                postTerminalLog(this.panel, `\x1b[94m${err}\x1b[0m`);
             };
 
             if (stackType === 'Java') {
@@ -1287,9 +1408,9 @@ export class MessageRouter {
                 paths = await new PythonErrorIdentifierService(this.processRunner, scriptPath).searchFiles(content, wsPath, logCallback, includeOutWorkspace);
             }
 
-            this.panel.webview.postMessage({ command: 'terminalLog', text: `✨ [Backend Analysis] Service completed. Found ${paths.length} matching file path(s).\n` });
+            postTerminalLog(this.panel, `✨ [Backend Analysis] Service completed. Found ${paths.length} matching file path(s).\n`);
         } catch (e: any) {
-            this.panel.webview.postMessage({ command: 'terminalLog', text: `\x1b[91m❌ [Backend Analysis] Error: ${e.message}\x1b[0m\n` });
+            postTerminalLog(this.panel, `\x1b[91m❌ [Backend Analysis] Error: ${e.message}\x1b[0m\n`);
         }
         this.panel.webview.postMessage({ command: 'analyzeErrorStackResult', paths });
     }
@@ -1408,12 +1529,12 @@ export class MessageRouter {
         const result = await this.gitService.getLocalModifiedFilesFromLastCommit(wsPath);
 
         if (!result.success) {
-            this.panel.webview.postMessage({ command: 'terminalLog', text: `\x1b[93m${result.message}\x1b[0m\n` });
+            postTerminalLog(this.panel, `\x1b[93m${result.message}\x1b[0m\n`);
             return;
         }
 
         if (result.files.length === 0 && result.message) {
-            this.panel.webview.postMessage({ command: 'terminalLog', text: `\n✨ [Git Diff Sync]: ${result.message}\n` });
+            postTerminalLog(this.panel, `\n✨ [Git Diff Sync]: ${result.message}\n`);
             return;
         }
 
@@ -1429,7 +1550,7 @@ export class MessageRouter {
 
         this.state.selectedPaths = gitFiles;
         this.panel.webview.postMessage({ command: 'updatePaths', paths: this.state.selectedPaths });
-        this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🌿 [Git Diff Sync Complete]: Injected ${additionsCount} remote delta file(s) into Source Manifest layout.\n` });
+        postTerminalLog(this.panel, `\n🌿 [Git Diff Sync Complete]: Injected ${additionsCount} remote delta file(s) into Source Manifest layout.\n`);
     }
 
     private async handleCopyLatestExportedFiles(message: any) {
@@ -1464,8 +1585,8 @@ export class MessageRouter {
             const timeoutMs = this.configService.getConfiguration().get<number>('copyFilesToClipboardTimeout') ?? 10000;
 
             const pyOut = await this.processRunner.copyFilesToClipboard(latestFiles, timeoutMs);
-            if (pyOut) this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🐍 [Python Clipboard]:\n${pyOut}\n` });
-            this.panel.webview.postMessage({ command: 'terminalLog', text: `\n📋 Copied and verified ${latestFiles.length} file(s) to OS clipboard.\n` });
+            if (pyOut) postTerminalLog(this.panel, `\n🐍 [Python Clipboard]:\n${pyOut}\n`);
+            postTerminalLog(this.panel, `\n📋 Copied and verified ${latestFiles.length} file(s) to OS clipboard.\n`);
             vscode.window.showInformationMessage(`Copied and verified ${latestFiles.length} file(s) to clipboard.`);
         } catch (err: any) {
             vscode.window.showErrorMessage(`Failed to copy files: ${err.message}`);
@@ -1501,7 +1622,7 @@ export class MessageRouter {
             if (choice === 'Clean Directory') {
                 await this.fileSystemService.clearDirectory(destDir, wsPath);
                 vscode.window.showInformationMessage('Destination directory content successfully cleaned.');
-                this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🧹 Destination directory cleared: ${destDir}\n` });
+                postTerminalLog(this.panel, `\n🧹 Destination directory cleared: ${destDir}\n`);
             }
         } catch (err: any) { vscode.window.showErrorMessage(`Failed to clean destination directory: ${err.message}`); }
     }
@@ -1530,7 +1651,7 @@ export class MessageRouter {
                 filteredList = validContentFiles;
             }
             this.panel.webview.postMessage({ command: 'filteredFilesResult', files: filteredList });
-        } catch (err: any) { this.panel.webview.postMessage({ command: 'terminalLog', text: `Filter Error: ${err.message}\n` }); }
+        } catch (err: any) { postTerminalLog(this.panel, `Filter Error: ${err.message}\n`); }
     }
 
     private async handleEditHistoryName(message: any) {

@@ -102,7 +102,7 @@ test('a changed Notebook TXT count offers the same open action or cancellation',
     const prompts = [];
     let choice = { title: 'Open Notebook' };
     const vscode = { window: { showWarningMessage: async (...args) => { prompts.push(args); return choice; } } };
-    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), { vscode });
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), { vscode, '../services/output-log.service': { postTerminalLog() {} } });
     const router = Object.create(MessageRouter.prototype);
     const data = { notebookId: 'saved-id' };
     let opened;
@@ -262,4 +262,55 @@ test('loading a profile restores its Notebook ID and clears it for old profiles'
         delete global.window;
         delete global.document;
     }
+});
+
+test('NotebookService lists only <filenameRoot>_*.<ext> files to push', async () => {
+    const os = require('node:os');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfe-notebook-service-'));
+    try {
+        for (const name of ['repo_02.txt', 'repo_01.TXT', 'repo-report.json', 'other_01.txt', 'repo_01.md']) {
+            fs.writeFileSync(path.join(root, name), 'x');
+        }
+        fs.mkdirSync(path.join(root, 'repo_dir.txt'));
+        const core = await import(path.resolve(__dirname, '../services/notebook-core.mjs'));
+        const { NotebookService } = loadModule(path.resolve(__dirname, '../services/notebook.service.ts'), { './notebook-core.mjs': core });
+        const service = new NotebookService(() => root, () => 'https://notebook.google.com/notebook/');
+        assert.deepEqual(service.listFilesToPush(root, '.txt', 'repo').map(f => path.basename(f)), ['repo_01.TXT', 'repo_02.txt']);
+        assert.deepEqual(service.listFilesToPush(root, 'txt').map(f => path.basename(f)), ['other_01.txt', 'repo_01.TXT', 'repo_02.txt']);
+        assert.equal(service.getNotebookUrl(' a/b '), 'https://notebook.google.com/notebook/a%2Fb');
+        assert.throws(() => service.getNotebookUrl('..'), /valid Notebook ID/);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('Run Export auto-syncs the notebook only when Notebook and Auto Sync are enabled', async () => {
+    const prompts = [];
+    const calls = [];
+    const vscode = {
+        ProgressLocation: { Notification: 15 },
+        window: {
+            withProgress: async (_options, task) => task(),
+            showWarningMessage: async (...args) => { prompts.push(args); return undefined; },
+            showInformationMessage: async () => undefined,
+            showErrorMessage: () => undefined
+        }
+    };
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), { vscode, '../services/output-log.service': { postTerminalLog() {} } });
+    const router = Object.create(MessageRouter.prototype);
+    router.panel = { webview: { postMessage() {} } };
+    router.exportHandler = { handleRunExport: async () => ({ previousTxtCount: 1, currentTxtCount: 2 }) };
+    router.orchestrator = { lastExport: { directory: '/exports/001_x', baseFilename: 'repo' } };
+    router.notebookService = {
+        replaceSources: async (...args) => { calls.push(args); return { removedFiles: ['repo_01.txt'], addedFiles: ['repo_01.txt'], reportPath: '/r.yaml' }; }
+    };
+
+    await router.handleMessage({ command: 'runExport', data: { notebook: true, notebookAutoSync: true, notebookId: ' id ' } });
+    assert.deepEqual(calls, [['id', '/exports/001_x', 'txt', 'repo']]);
+    assert.equal(prompts.length, 0);
+
+    await router.handleMessage({ command: 'runExport', data: { notebook: false, notebookAutoSync: true, notebookId: 'id' } });
+    await router.handleMessage({ command: 'runExport', data: { notebook: true, notebookAutoSync: false, notebookId: 'id' } });
+    assert.equal(calls.length, 1);
+    assert.equal(prompts.length, 2);
 });

@@ -1,3 +1,4 @@
+import { postTerminalLog } from '../services/output-log.service';
 import * as vscode from 'vscode';
 import { ExportOrchestratorService } from '../services/export-orchestrator.service';
 import { HistoryService } from '../services/history.service';
@@ -20,8 +21,8 @@ export class ExportHandler {
 
     public handleKillExport() {
         const killed = this.orchestrator.cancelActiveExport();
-        this.panel.webview.postMessage({ command: 'terminalLog', text: `\n🛑 Export process killed manually via interface selection parameters.\n` });
-        this.panel.webview.postMessage({ command: 'terminalLog', text: 'Export aborted.\n' });
+        postTerminalLog(this.panel, `\n🛑 Export process killed manually via interface selection parameters.\n`);
+        postTerminalLog(this.panel, 'Export aborted.\n');
         if (killed) {
             vscode.window.showWarningMessage("Export Process Terminated Successfully.");
         }

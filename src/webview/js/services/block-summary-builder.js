@@ -79,6 +79,7 @@ export const BlockSummaryBuilder = {
                 if (document.getElementById('overrideExistingExport')?.checked) settings['Override existing'] = 'On';
                 if (document.getElementById('includeTimestampInFilename')?.checked) settings['Timestamp in filename'] = 'On';
                 if (document.getElementById('notebook')?.checked) settings.Notebook = 'On';
+                if (document.getElementById('notebook')?.checked && document.getElementById('notebookAutoSync')?.checked) settings['Auto Sync'] = 'On';
                 const notebookId = (document.getElementById('notebookId')?.value || '').trim();
                 if (notebookId) settings['Notebook ID'] = notebookId;
                 return [iconHtml, collectAndFormatValues(settings, ' &nbsp; '), collectAndFormatValues({

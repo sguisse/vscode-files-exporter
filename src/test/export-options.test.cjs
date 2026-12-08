@@ -15,6 +15,7 @@ Module._load = function (request, parent, isMain) {
         return { window: {
             showErrorMessage: message => errors.push(message),
             showInformationMessage() {},
+            createOutputChannel: () => ({ append() {}, dispose() {} }),
             showWarningMessage: async (...args) => {
                 warnings.push(args);
                 return typeof warningChoice === 'function' ? warningChoice() : warningChoice;

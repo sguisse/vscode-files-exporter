@@ -107,6 +107,7 @@ export const HistoryManager = {
         setCheck('includeTimestampInFilename', cfg.includeTimestampInFilename !== false);
         setCheck('notebook', !!cfg.notebook);
         setVal('notebookId', cfg.notebookId);
+        setCheck('notebookAutoSync', !!cfg.notebookAutoSync);
         UIController.syncNotebookFields();
         window.updateExchangeButtons?.();
 

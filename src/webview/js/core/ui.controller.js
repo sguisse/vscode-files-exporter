@@ -21,6 +21,13 @@ export const UIController = {
             if (enabled) field[property] = value;
             field.disabled = enabled;
         });
+        const autoSync = document.getElementById('notebookAutoSync');
+        if (autoSync) autoSync.disabled = !enabled;
+        const simulateBtn = document.getElementById('btn-notebook-simulate');
+        const showAutoSyncActions = enabled && !!autoSync?.checked ? '' : 'none';
+        if (simulateBtn) simulateBtn.style.display = showAutoSyncActions;
+        const exportScriptBtn = document.getElementById('btn-notebook-export-script');
+        if (exportScriptBtn) exportScriptBtn.style.display = showAutoSyncActions;
     },
 
     ensureAriaLiveRegion() {
@@ -160,6 +167,7 @@ export const UIController = {
             overrideExistingExport: !!document.getElementById('overrideExistingExport')?.checked,
             notebook: !!document.getElementById('notebook')?.checked,
             notebookId: document.getElementById('notebookId')?.value || '',
+            notebookAutoSync: !!document.getElementById('notebookAutoSync')?.checked,
             includeTimestampInFilename: document.getElementById('includeTimestampInFilename')?.checked !== false,
             anonymizeRules: AnonymizationManager.getRules(),
             splitFileMaxLines: document.getElementById('splitFileMaxLines')?.value || '0',
@@ -278,6 +286,7 @@ export const UIController = {
             overrideExistingExport: getCheck('overrideExistingExport'),
             notebook: getCheck('notebook'),
             notebookId: getVal('notebookId'),
+            notebookAutoSync: getCheck('notebookAutoSync'),
             includeTimestampInFilename: getCheck('includeTimestampInFilename'),
             anonymizeRules: JSON.stringify(AnonymizationManager.getRules()),
             splitFileMaxLines: getVal('splitFileMaxLines') || '0',
@@ -308,6 +317,7 @@ export const UIController = {
             overrideExistingExport: !!currentConfig.overrideExistingExport,
             notebook: !!currentConfig.notebook,
             notebookId: currentConfig.notebookId || '',
+            notebookAutoSync: !!currentConfig.notebookAutoSync,
             includeTimestampInFilename: currentConfig.includeTimestampInFilename !== false,
             anonymizeRules: JSON.stringify(currentConfig.anonymizeRules || []),
             splitFileMaxLines: currentConfig.splitFileMaxLines || '0',

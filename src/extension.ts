@@ -9,6 +9,7 @@ import { ExtensionState } from './interfaces/export.interface';
 import { registerCommands } from './commands/extension-commands';
 import { WorkspaceKitsTreeProvider } from './views/workspace-kits-tree.provider';
 import { StatusBarManager } from './views/status-bar.manager';
+import { getOutputChannel } from './services/output-log.service';
 
 export function activate(context: vscode.ExtensionContext) {
     const configService = new ConfigService();
@@ -126,6 +127,7 @@ export function activate(context: vscode.ExtensionContext) {
     });
 
     context.subscriptions.push(
+        getOutputChannel(),
         toggleService,
         statusBarManager,
         diffPreviewProvider,

@@ -1,3 +1,4 @@
+import { postTerminalLog } from './output-log.service';
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -13,6 +14,7 @@ const FILTER_SIM_TASK_ID = 'filter-sim';
 export class ExportOrchestratorService {
     private isExportRunning = false;
     private isCancelled = false;
+    public lastExport: { directory: string; baseFilename: string } | null = null;
     private fileSystemService = new FileSystemService();
 
     constructor(
@@ -235,6 +237,7 @@ export class ExportOrchestratorService {
     public async run(formData: any): Promise<{ previousTxtCount: number; currentTxtCount: number } | void> {
         this.isExportRunning = true;
         this.isCancelled = false;
+        this.lastExport = null;
 
         try {
             const script = this.configService.getPythonScriptPath(this.context.extensionPath);
@@ -255,7 +258,7 @@ export class ExportOrchestratorService {
                 ? null
                 : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport, workspaceRoot, !!formData.notebook);
             if (!formData.stdoutMode && indexedDir === null) {
-                this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: '\nExport aborted: override cancelled.\n' });
+                postTerminalLog(this.webviewPanel, '\nExport aborted: override cancelled.\n');
                 return;
             }
             const effectiveDestDir = indexedDir?.directory ?? baseDestDirectory;
@@ -285,12 +288,12 @@ export class ExportOrchestratorService {
                 execArgs,
                 (out) => {
                     if (!this.isCancelled) {
-                        this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: out });
+                        postTerminalLog(this.webviewPanel, out);
                     }
                 },
                 (err) => {
                     if (!this.isCancelled) {
-                        this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\x1b[91mERROR: ${err}\x1b[0m` });
+                        postTerminalLog(this.webviewPanel, `\x1b[91mERROR: ${err}\x1b[0m`);
                     }
                 },
                 EXPORT_TASK_ID
@@ -301,7 +304,7 @@ export class ExportOrchestratorService {
             }
 
             if (code === 0) {
-                this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n✅ Process exited safely.\n` });
+                postTerminalLog(this.webviewPanel, `\n✅ Process exited safely.\n`);
                 vscode.window.showInformationMessage("Export Complete!");
                 const generatedFiles = this.parseAndSendReport(
                     stdout,
@@ -316,10 +319,13 @@ export class ExportOrchestratorService {
                 if (this.isCancelled) {
                     return;
                 }
+                if (indexedDir) {
+                    this.lastExport = { directory: effectiveDestDir, baseFilename };
+                }
                 if (isReady && runtimeTransmittedData.copyGeneratedFilesToClipboard && !runtimeTransmittedData.stdoutMode) {
                     await this.copyGeneratedFilesToClipboard(generatedFiles);
                 } else if (!isReady) {
-                    this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Clipboard copy failed: Files not ready after generation.\n` });
+                    postTerminalLog(this.webviewPanel, `\n❌ Clipboard copy failed: Files not ready after generation.\n`);
                 }
                 if (formData.notebook && indexedDir && !this.isCancelled) {
                     const currentTxtCount = await this.countTxtFiles(effectiveDestDir);
@@ -330,14 +336,14 @@ export class ExportOrchestratorService {
             } else {
                 const lastErrorLine = stderr.trim().split(/\r?\n/).filter(Boolean).pop();
                 const detail = lastErrorLine ? `: ${lastErrorLine}` : '';
-                this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Process exited with code ${code}${detail}\n` });
+                postTerminalLog(this.webviewPanel, `\n❌ Process exited with code ${code}${detail}\n`);
                 vscode.window.showErrorMessage(`Export engine failed with exit code ${code}${detail}`);
             }
         } catch (e: any) {
             if (this.isCancelled || (e.message && e.message.includes('Error: kill'))) {
                 return;
             }
-            this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Export failed: ${e.message}\n` });
+            postTerminalLog(this.webviewPanel, `\n❌ Export failed: ${e.message}\n`);
             vscode.window.showErrorMessage(`Export failed: ${e.message}`);
         } finally {
             this.isExportRunning = false;
@@ -534,18 +540,18 @@ export class ExportOrchestratorService {
 
     private async copyGeneratedFilesToClipboard(filePaths: string[]) {
         if (filePaths.length === 0) {
-            this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n⚠️ Clipboard auto-copy skipped: no generated export files found.\n` });
+            postTerminalLog(this.webviewPanel, `\n⚠️ Clipboard auto-copy skipped: no generated export files found.\n`);
             return;
         }
 
         try {
             const timeoutMs = this.configService.getConfiguration().get<number>('copyFilesToClipboardTimeout') ?? 10000;
             const pyOut = await this.processRunner.copyFilesToClipboard(filePaths, timeoutMs);
-            if (pyOut) this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n🐍 [Python Clipboard]:\n${pyOut}\n` });
-            this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n📋 Auto-copied and verified ${filePaths.length} generated file(s) to OS clipboard.\n` });
+            if (pyOut) postTerminalLog(this.webviewPanel, `\n🐍 [Python Clipboard]:\n${pyOut}\n`);
+            postTerminalLog(this.webviewPanel, `\n📋 Auto-copied and verified ${filePaths.length} generated file(s) to OS clipboard.\n`);
             vscode.window.showInformationMessage(`Copied and verified ${filePaths.length} generated file(s) to clipboard.`);
         } catch (err: any) {
-            this.webviewPanel.webview.postMessage({ command: 'terminalLog', text: `\n❌ Clipboard auto-copy failed: ${err.message}\n` });
+            postTerminalLog(this.webviewPanel, `\n❌ Clipboard auto-copy failed: ${err.message}\n`);
             vscode.window.showErrorMessage(`Clipboard verification failed: ${err.message}`);
         }
     }

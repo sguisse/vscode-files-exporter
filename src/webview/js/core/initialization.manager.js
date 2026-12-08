@@ -1,4 +1,5 @@
 import { ErrorFilesModalComponent } from '../components/error-files-modal.component.js';
+import { NotebookSimulationModalComponent } from '../components/notebook-simulation-modal.component.js';
 import { bridge } from './vscode.bridge.js';
 import { state } from './state.manager.js';
 import { ValidatorService } from '../services/validator.service.js';
@@ -585,6 +586,7 @@ export const InitializationManager = {
                 overrideExistingExport: getCheck('overrideExistingExport'),
                 notebook: getCheck('notebook'),
                 notebookId: getVal('notebookId'),
+                notebookAutoSync: getCheck('notebookAutoSync'),
                 includeTimestampInFilename: getCheck('includeTimestampInFilename'),
                 anonymizeRules: AnonymizationManager.getRules(),
                 splitFileMaxLines: getVal('splitFileMaxLines'),
@@ -684,6 +686,20 @@ export const InitializationManager = {
             UIController.checkSyncStatus();
             window.forceGlobalSummariesUpdate();
         });
+        document.getElementById('notebookAutoSync')?.addEventListener('change', () => UIController.syncNotebookFields());
+        document.getElementById('btn-notebook-export-script')?.addEventListener('click', () => {
+            bridge.postMessage('exportNotebookAutonomousScript', { data: UIController.getExportFormData() });
+        });
+        document.getElementById('btn-notebook-simulate')?.addEventListener('click', () => {
+            const runBtn = document.getElementById('btn-run');
+            if (runBtn?.classList.contains('loading')) return;
+            this.expandExportSections();
+            const data = UIController.getExportFormData();
+            NotebookSimulationModalComponent.open(data.notebookId);
+            if (window.terminalTab) window.terminalTab.clear();
+            ExportManager.setRunButtonLoading();
+            bridge.postMessage('simulateNotebookSync', { currentHistoryId: state.currentSelectedId, data });
+        });
         document.getElementById('notebook')?.addEventListener('change', () => {
             UIController.syncNotebookFields();
             HandlerManager.buildExchangeButtons();
@@ -698,7 +714,7 @@ export const InitializationManager = {
             'generateTreeView', 'generateLogConsole', 'generateLogFile',
             'useGitignore', 'minify', 'lineNumbers', 'asciiTree', 'compressContent',
             'headerText', 'instructionFile', 'stdoutMode',
-            'overrideExistingExport', 'includeTimestampInFilename', 'notebook', 'notebookId',
+            'overrideExistingExport', 'includeTimestampInFilename', 'notebook', 'notebookId', 'notebookAutoSync',
             'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'
         ];
         observedFields.forEach(id => {
@@ -759,6 +775,7 @@ export const InitializationManager = {
             case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;
             case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
             case 'exportFinished': ExportManager.resetRunButton(); break;
+            case 'notebookSimulationResult': NotebookSimulationModalComponent.handleResult(message); break;
             case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
             case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
             case 'updateExportReport':

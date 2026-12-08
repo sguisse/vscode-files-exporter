@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as path from 'path';
 import * as crypto from 'crypto';
 import { ConfigService } from '../services/config.service';
 import { HistoryService } from '../services/history.service';
@@ -8,6 +9,8 @@ import { ProcessRunnerService } from '../services/process-runner.service';
 import { ExtensionState } from '../interfaces/export.interface';
 import { ExportOrchestratorService } from '../services/export-orchestrator.service';
 import { MessageRouter } from '../handlers/message.router';
+import { NotebookService } from '../services/notebook.service';
+import { postTerminalLog } from '../services/output-log.service';
 
 export class ExporterWebviewPanel {
     private _panel: vscode.WebviewPanel | undefined;
@@ -188,7 +191,15 @@ export class ExporterWebviewPanel {
     private registerMessageRouter() {
         if (!this._panel) return;
         const orchestrator = new ExportOrchestratorService(this.context, this.configService, this.processRunner, this._panel);
-        const router = new MessageRouter(this._panel, this.historyService, this.configService, orchestrator, this.state, this.processRunner);
+        const panel = this._panel;
+        const notebookService = new NotebookService(
+            () => this.configService.getConfiguration().get<string>('notebookChromeProfileDir', '').trim()
+                || vscode.Uri.joinPath(this.context.globalStorageUri, 'chrome-sso-profile').fsPath,
+            () => this.configService.getConfiguration().get<string>('notebookBaseUrl', 'https://notebook.google.com/notebook/'),
+            (text) => postTerminalLog(panel, `${text}\n`),
+            () => path.join(this.context.extensionPath, 'src', 'services')
+        );
+        const router = new MessageRouter(this._panel, this.historyService, this.configService, orchestrator, this.state, this.processRunner, notebookService);
 
         this._panel.webview.onDidReceiveMessage(async (msg) => {
             if (msg.command === 'webviewReady') {

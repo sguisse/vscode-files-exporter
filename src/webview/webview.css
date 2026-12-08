@@ -598,3 +598,123 @@ dialog.emoji-picker {
     text-align: center;
     white-space: pre-line;
 }
+dialog.nb-sim-modal {
+    width: 760px;
+    min-height: 420px;
+    box-sizing: border-box;
+    gap: 14px;
+}
+.nb-sim-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+}
+.nb-sim-logo { width: 36px; height: 36px; }
+.nb-sim-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--vscode-textLink-foreground, #3794ff);
+}
+.nb-sim-subtitle { font-size: 11px; opacity: 0.8; margin-top: 2px; }
+.nb-sim-banner {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: var(--vscode-errorForeground, #f48771);
+    background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12));
+    border: 1px solid var(--vscode-inputValidation-errorBorder, #f44336);
+}
+.nb-sim-banner[hidden] { display: none; }
+.nb-sim-columns {
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+    flex: 1;
+    min-height: 0;
+}
+.nb-sim-arrow {
+    align-self: center;
+    font-size: 22px !important;
+    opacity: 0.6;
+}
+.nb-sim-panel {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 6px;
+    border: 1px solid var(--vscode-panel-border);
+    background: var(--vscode-editor-background);
+    overflow: hidden;
+}
+.nb-sim-panel > header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    font-weight: 600;
+    font-size: 12px;
+}
+.nb-sim-panel-delete > header {
+    color: var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c);
+    background: rgba(241, 76, 76, 0.1);
+    border-bottom: 2px solid var(--vscode-gitDecoration-deletedResourceForeground, #f14c4c);
+}
+.nb-sim-panel-add > header {
+    color: var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+    background: rgba(129, 184, 139, 0.1);
+    border-bottom: 2px solid var(--vscode-gitDecoration-addedResourceForeground, #81b88b);
+}
+.nb-sim-badge {
+    margin-left: auto;
+    min-width: 18px;
+    padding: 1px 7px;
+    border-radius: 10px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--vscode-badge-foreground);
+    background: var(--vscode-badge-background);
+}
+.nb-sim-body {
+    font-size: 12px;
+    flex: 1;
+    overflow: auto;
+    max-height: 50vh;
+    padding: 6px 0;
+}
+.nb-sim-list { list-style: none; margin: 0; padding: 0; }
+.nb-sim-list li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+}
+.nb-sim-list li:hover { background: var(--vscode-list-hoverBackground); }
+.nb-sim-panel-delete .nb-sim-name { text-decoration: line-through; opacity: 0.85; }
+.nb-sim-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-sim-placeholder {
+    padding: 18px 12px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.6;
+    opacity: 0.8;
+}
+.nb-sim-footer-info {
+    font-size: 11px;
+    opacity: 0.75;
+    word-break: break-all;
+}
+.nb-sim-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+    border-top: 1px solid var(--vscode-panel-border);
+    padding-top: 10px;
+    margin-top: auto;
+}
