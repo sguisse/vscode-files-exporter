@@ -216,22 +216,29 @@ async function uploadFile(page, filePath, log) {
     const fileName = path.basename(filePath);
     log(`Uploading "${fileName}"...`);
     await page.keyboard.press('Escape').catch(() => {});
-    await page.getByRole('button', { name: /Add source|Ajouter/i }).first().click({ timeout: 10000 });
+    // Wait for the previous source to finish processing: the "Add source" button is disabled while the notebook indexes.
+    const addButton = page.getByRole('button', { name: /Add source|Ajouter/i }).first();
+    await addButton.waitFor({ state: 'visible', timeout: 10000 });
+    await addButton.click({ timeout: 10000 });
 
-    // The file input is usually created only once the "upload" option of the dialog is used,
-    // so prefer the native file chooser and fall back to an existing input.
-    const uploadOption = page.getByText(/Upload files?|Upload a file|Importer des fichiers?|Importer un fichier|Téléverser|Local files?|Fichiers? locaux?/i).first();
-    try {
+    // Same approach as push-source.mjs: set the page's file input directly.
+    const fileInput = page.locator('input[type="file"]').first();
+    if (await fileInput.count() > 0) {
+        await fileInput.setInputFiles(filePath, { timeout: 10000 });
+    } else {
+        const uploadOption = page.getByText(/Upload files?|Upload a file|Importer des fichiers?|Importer un fichier|Téléverser|Local files?|Fichiers? locaux?/i).first();
         const [chooser] = await Promise.all([
             page.waitForEvent('filechooser', { timeout: 10000 }),
             uploadOption.click({ timeout: 10000 }),
         ]);
         await chooser.setFiles(filePath);
-    } catch {
-        await page.locator('input[type="file"]').first().setInputFiles(filePath, { timeout: 10000 });
     }
 
     await page.getByText(fileName, { exact: true }).first().waitFor({ timeout: 60000 });
+    // Wait until the source is processed (progress indicators gone) before the next upload starts.
+    await page.locator('[role="progressbar"]').first().waitFor({ state: 'hidden', timeout: 180000 }).catch(() => {});
+    await addButton.waitFor({ state: 'visible', timeout: 180000 });
+    await page.waitForTimeout(500);
     log(`Uploaded "${fileName}".`);
     return fileName;
 }
