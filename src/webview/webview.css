@@ -718,6 +718,11 @@ dialog.nb-sim-modal {
 .nb-sim-status { font-size: 11px; opacity: 0.85; }
 .nb-sim-modal button:disabled { opacity: 0.5; cursor: default; }
 .nb-sim-btn::part(control) { border-radius: 4px; }
+.nb-sim-actions .nb-sim-btn,
+.nb-sim-run,
+.nb-sim-stop { height: 40px; box-sizing: border-box; }
+.nb-sim-run,
+.nb-sim-stop { padding: 0 14px; }
 .nb-sim-header { cursor: move; user-select: none; }
 .nb-sim-footer-info > div { display: flex; align-items: center; gap: 6px; }
 .nb-sim-link { color: var(--vscode-textLink-foreground, #3794ff); }
