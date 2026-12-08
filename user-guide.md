@@ -60,7 +60,7 @@ Organized into five cards:
 ### 1. REPORT Tab
 * **💰 Cost Estimation** (collapsed by default): Displays estimated input tokens and projected costs across Gemini, GPT, and Claude models.
 * **📊 Export Report & Tree View Split-Pane**: Horizontally resizable table (multi-column Shift-click sorting) paired with the interactive 3-state Tree View.
-  * **Tree View Controls**: Cycle between Folder Hierarchy, Extension, and Size modes for both exported and excluded paths. Size mode groups files into non-overlapping thresholds from `< 10 KB` to `>= 5 MB` (KB = 1024 bytes); excluded folders whose sizes are unavailable appear separately. Search (with regex), Expand/Collapse All, and exclude items using the `🚫` button placed right after each checkbox.
+  * **Tree View Controls**: Cycle between Folder Hierarchy, Extension, and Size modes for both exported and excluded paths. Size mode groups files into non-overlapping thresholds from `< 10 KB` to `>= 5 MB` (KB = 1024 bytes); excluded folders whose sizes are unavailable appear separately. Search (with regex), Expand/Collapse All, and exclude items using the `🚫` button placed right after each checkbox. A folder's `🚫` adds a regex for its full relative path (`.*/<folder path>(?:/.*)?$`) to Exclude Paths; the *MaxParent exclusion level* setting only shortens file patterns.
 * **🥧 Distribution (Pie Chart)**: Visual breakdown of exported files by extension.
 
 ### 2. FILES Tab
@@ -92,6 +92,6 @@ Lists generated export chunks, logs, and reports (displaying your custom report 
 ## 🖱️ Explorer Context Menu
 Right-click files or folders in the VS Code Explorer:
 * **🎛️ Open UI / ➕ Sources Paths**: Launch the tool or append paths.
-* **🚫 Exclude paths**: Injects regex exclusions *(visible only when the UI is open)*.
+* **🚫 Exclude paths**: Injects regex exclusions *(visible only when the UI is open)*. A warning under the Source Paths list names each selected source that matches an Exclude Paths rule (or a `.gitignore` pattern when **Use .gitignore** is checked). Such a source is still exported, because a listed source takes precedence over exclusions; the rule only applies to items found inside it.
 * **📥 Export selected paths**: Silent headless export with automatic clipboard staging.
 * **📋 Copy selected files**: Recursively copies absolute file paths (with a safety guardrail at 50+ files or 5MB+).

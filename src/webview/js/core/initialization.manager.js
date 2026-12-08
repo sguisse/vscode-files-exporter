@@ -686,6 +686,7 @@ export const InitializationManager = {
         document.getElementById('useGitignore')?.addEventListener('change', () => {
             this.syncGitignoreBoxVisibility();
             UIController.checkSyncStatus();
+            SourcePathsManager.refreshExcludedWarning();
             window.forceGlobalSummariesUpdate();
         });
         document.getElementById('notebookAutoSync')?.addEventListener('change', () => UIController.syncNotebookFields());
@@ -725,15 +726,18 @@ export const InitializationManager = {
                 el.addEventListener('blur', () => {
                     ValidatorService.executeFieldValidation(id);
                     UIController.checkSyncStatus();
+                    SourcePathsManager.refreshExcludedWarning();
                     window.forceGlobalSummariesUpdate();
                 });
                 el.addEventListener('input', () => {
                     ValidatorService.executeFieldValidation(id);
                     UIController.checkSyncStatus();
+                    SourcePathsManager.refreshExcludedWarning();
                     window.forceGlobalSummariesUpdate();
                 });
                 el.addEventListener('change', () => {
                     UIController.checkSyncStatus();
+                    SourcePathsManager.refreshExcludedWarning();
                     window.forceGlobalSummariesUpdate();
                 });
             }

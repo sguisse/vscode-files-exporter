@@ -4,6 +4,7 @@ import { escapeHtml, escapeAttr, sanitizeInlineMarkup } from '../core/dom-safe.j
 import { ValidatorService } from './validator.service.js';
 import { UIController } from '../core/ui.controller.js';
 import { HistoryManager } from './history-manager.js';
+import { SourcePathsManager } from './source-paths-manager.js';
 import { FiltersManager } from './filters-manager.js';
 import { ExportManager } from './export-manager.js';
 
@@ -115,6 +116,7 @@ export const HandlerManager = {
     handleCheckPathsResult(message, tabs) {
         state.invalidPathsPayload = message.invalidPaths || [];
         ValidatorService.executeFieldValidation('pathList', false, true);
+        SourcePathsManager.refreshExcludedWarning();
     },
 
     handleGitignorePatternsResult(message) {
@@ -123,7 +125,6 @@ export const HandlerManager = {
 
         const patterns = Array.isArray(message.patterns) ? message.patterns : [];
         const text = patterns.join('\n');
-
         const applyValue = () => {
             gitignoreEl.value = text;
             gitignoreEl.setAttribute('value', text);
@@ -131,6 +132,7 @@ export const HandlerManager = {
             if (innerTextarea && innerTextarea.value !== text) {
                 innerTextarea.value = text;
             }
+            SourcePathsManager.refreshExcludedWarning();
         };
 
         applyValue();

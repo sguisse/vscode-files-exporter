@@ -110,8 +110,9 @@ export class TreeViewTab {
         const segments = rel.split('/').filter(Boolean);
         if (segments.length === 0) return '';
 
+        // Folders always use the full relative path; MaxParent only shortens file patterns.
         const maxParents = this.getMaxParentExclusionLevel();
-        const keepCount = Math.min(segments.length, maxParents + 1);
+        const keepCount = isFolder ? segments.length : Math.min(segments.length, maxParents + 1);
         const selectedSegments = segments.slice(segments.length - keepCount);
         const escapedPath = selectedSegments.map((s) => this.escapeRegexSegment(s)).join('/');
 

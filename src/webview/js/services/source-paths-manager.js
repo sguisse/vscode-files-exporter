@@ -1,6 +1,7 @@
 import { state } from '../core/state.manager.js';
 import { bridge } from '../core/vscode.bridge.js';
 import { UIController } from '../core/ui.controller.js';
+import { escapeHtml } from '../core/dom-safe.js';
 
 export const SourcePathsManager = {
     saveActiveTextareaCursorIndex() {
@@ -46,5 +47,39 @@ export const SourcePathsManager = {
 
         const lineContent = (lines[savedLineIndex - 1] || '').trim();
         bridge.postMessage('openPathAtCursor', { path: lineContent, lineNum: savedLineIndex });
+    },
+
+    // Source paths are matched like the engine names files: "./<path relative to workspace>".
+    refreshExcludedWarning() {
+        const box = document.getElementById('pathExcludedWarning');
+        if (!box) return;
+        const splitLines = (value) => String(value || '').split(/[\n,;]/).map(s => s.trim()).filter(Boolean);
+        const root = String(state.defaultSettings?.src || '').replace(/\\/g, '/').replace(/\/+$/, '');
+        const useGitignore = !!document.getElementById('useGitignore')?.checked;
+        const rules = [
+            ...splitLines(document.getElementById('excPaths')?.value).map(p => ({ pattern: p, origin: 'Exclude Paths' })),
+            ...(useGitignore ? splitLines(document.getElementById('gitignoreExclusions')?.value).map(p => ({ pattern: p, origin: '.gitignore' })) : [])
+        ].map(rule => {
+            try { return { ...rule, regex: new RegExp(rule.pattern) }; } catch { return null; }
+        }).filter(Boolean);
+
+        const hits = [];
+        for (const rawSource of splitLines(document.getElementById('pathList')?.value)) {
+            const clean = rawSource.replace(/\\/g, '/').replace(/\/+$/, '');
+            let rel = clean;
+            if (root && clean === root) rel = '.';
+            else if (root && clean.startsWith(root + '/')) rel = './' + clean.slice(root.length + 1);
+            const rule = rules.find(r => r.regex.test(rel));
+            if (rule) hits.push({ source: rawSource, rule });
+        }
+
+        if (hits.length === 0) {
+            box.hidden = true;
+            box.innerHTML = '';
+            return;
+        }
+        box.hidden = false;
+        box.innerHTML = `<div class="path-excluded-title"><span class="codicon codicon-warning"></span> ${hits.length} selected source(s) match an exclusion rule, but they are still exported: a listed source takes precedence over Exclude Paths. The rule only applies to items found inside a source.</div>`
+            + hits.map(h => `<div class="path-excluded-item">• <code>${escapeHtml(h.source)}</code> — matches ${escapeHtml(h.rule.origin)}: <code>${escapeHtml(h.rule.pattern)}</code></div>`).join('');
     }
 };
