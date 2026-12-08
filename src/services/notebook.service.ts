@@ -23,6 +23,13 @@ export interface AutonomousSyncConfig {
     outputDir: string;
 }
 
+export interface NotebookSyncEvent {
+    type: 'plan' | 'removed' | 'uploaded';
+    remove?: string[];
+    upload?: string[];
+    name?: string;
+}
+
 export const AUTONOMOUS_BUNDLE_NAME = 'notebook_autonomous_sync.zip';
 
 type Logger = (message: string) => void;
@@ -105,6 +112,7 @@ function shellQuote(value: string): string {
  */
 export class NotebookService {
     private busy = false;
+    private controller?: AbortController;
 
     constructor(
         private readonly getProfileDir: () => string,
@@ -118,7 +126,12 @@ export class NotebookService {
     }
 
     /** Read-only: names of notebook sources matching `<filenameRoot>_*.<ext>` that a sync would delete. */
-    public async listSourcesToDelete(notebookId: string, filenameRoots: string | string[], ext = 'txt'): Promise<string[]> {
+    public async listSourcesToDelete(
+        notebookId: string,
+        filenameRoots: string | string[],
+        ext = 'txt',
+        sourcePath?: string
+    ): Promise<string[]> {
         return this.runExclusive(() => core.listSourcesToDelete({
             chromium: this.loadChromium(),
             profileDir: this.getProfileDir(),
@@ -126,6 +139,7 @@ export class NotebookService {
             baseUrl: this.getBaseUrl(),
             filenameRoots,
             ext,
+            sourcePath,
             log: this.log,
         }));
     }
@@ -136,17 +150,33 @@ export class NotebookService {
     }
 
     /** Deletes the matching notebook sources, uploads the files and writes the YAML report. */
-    public async replaceSources(notebookId: string, sourcePath: string, ext = 'txt', filenameRoot?: string): Promise<NotebookSyncResult> {
-        return this.runExclusive(() => core.runNotebookSync({
-            chromium: this.loadChromium(),
-            profileDir: this.getProfileDir(),
-            notebookId,
-            baseUrl: this.getBaseUrl(),
-            sourcePath,
-            ext,
-            filenameRoot,
-            log: this.log,
-        }));
+    public async replaceSources(
+        notebookId: string,
+        sourcePath: string,
+        ext = 'txt',
+        filenameRoot?: string,
+        onEvent?: (event: NotebookSyncEvent) => void
+    ): Promise<NotebookSyncResult> {
+        return this.runExclusive(() => {
+            this.controller = new AbortController();
+            return core.runNotebookSync({
+                chromium: this.loadChromium(),
+                profileDir: this.getProfileDir(),
+                notebookId,
+                baseUrl: this.getBaseUrl(),
+                sourcePath,
+                ext,
+                filenameRoot,
+                log: this.log,
+                onEvent,
+                signal: this.controller.signal,
+            });
+        });
+    }
+
+    /** Stops a running sync between files; the notebook is left as it is at that point. */
+    public abort(): void {
+        this.controller?.abort();
     }
 
     /**
@@ -229,6 +259,7 @@ export class NotebookService {
             return await task();
         } finally {
             this.busy = false;
+            this.controller = undefined;
         }
     }
 

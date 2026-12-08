@@ -306,7 +306,7 @@ test('Run Export auto-syncs the notebook only when Notebook and Auto Sync are en
     };
 
     await router.handleMessage({ command: 'runExport', data: { notebook: true, notebookAutoSync: true, notebookId: ' id ' } });
-    assert.deepEqual(calls, [['id', '/exports/001_x', 'txt', 'repo']]);
+    assert.deepEqual(calls.map(args => args.slice(0, 4)), [['id', '/exports/001_x', 'txt', 'repo']]);
     assert.equal(prompts.length, 0);
 
     await router.handleMessage({ command: 'runExport', data: { notebook: false, notebookAutoSync: true, notebookId: 'id' } });

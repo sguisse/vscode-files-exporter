@@ -696,7 +696,34 @@ dialog.nb-sim-modal {
     font-size: 12px;
 }
 .nb-sim-list li:hover { background: var(--vscode-list-hoverBackground); }
-.nb-sim-panel-delete .nb-sim-name { text-decoration: line-through; opacity: 0.85; }
+.nb-sim-item.is-removed .nb-sim-name,
+.nb-sim-item.is-removed .nb-sim-icon { color: var(--vscode-errorForeground, #f14c4c); }
+.nb-sim-item.is-uploaded .nb-sim-name,
+.nb-sim-item.is-uploaded .nb-sim-icon { color: var(--vscode-testing-iconPassed, #73c991); }
+.nb-sim-icon { flex-shrink: 0; }
+.nb-sim-progress-wrap { display: flex; flex-direction: column; gap: 4px; }
+.nb-sim-progress {
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.3));
+}
+.nb-sim-progress-bar {
+    height: 100%;
+    width: 0;
+    background: var(--vscode-progressBar-background, #0e70c0);
+    transition: width 0.2s ease;
+}
+.nb-sim-progress-text,
+.nb-sim-status { font-size: 11px; opacity: 0.85; }
+.nb-sim-modal button:disabled { opacity: 0.5; cursor: default; }
+.nb-sim-btn::part(control) { border-radius: 4px; }
+.nb-sim-header { cursor: move; user-select: none; }
+.nb-sim-footer-info > div { display: flex; align-items: center; gap: 6px; }
+.nb-sim-link { color: var(--vscode-textLink-foreground, #3794ff); }
+#openNotebook.is-disabled { opacity: 0.5; cursor: not-allowed; }
+.nb-sim-run { width: 200px; flex-shrink: 0; }
+.nb-sim-stop { width: 110px; flex-shrink: 0; background: #b71c1c; color: #ffffff; }
 .nb-sim-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nb-sim-placeholder {
     padding: 18px 12px;

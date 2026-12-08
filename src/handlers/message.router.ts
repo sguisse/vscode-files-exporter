@@ -105,6 +105,15 @@ export class MessageRouter {
                     await vscode.window.showTextDocument(doc);
                 } catch (err: any) { vscode.window.showErrorMessage(`Opening failed: ${err.message}`); }
                 break;
+            case 'openLocalFile':
+                if (typeof message.path === 'string' && fs.existsSync(message.path)) {
+                    const fileUri = vscode.Uri.file(message.path);
+                    await vscode.commands.executeCommand('revealInExplorer', fileUri).then(undefined, () => {});
+                    await vscode.commands.executeCommand('vscode.open', fileUri);
+                } else {
+                    vscode.window.showErrorMessage(`File not found: ${message.path}`);
+                }
+                break;
             case 'openFinder':
                 if (message.path) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(message.path));
                 break;
@@ -113,6 +122,13 @@ export class MessageRouter {
                 break;
             case 'simulateNotebookSync':
                 await this.handleSimulateNotebookSync(message);
+                break;
+            case 'runExportWithNotebookSync':
+                await this.handleRunExportWithNotebookSync(message);
+                break;
+            case 'stopNotebookSync':
+                this.notebookService?.abort();
+                this.exportHandler.handleKillExport();
                 break;
             case 'exportNotebookAutonomousScript':
                 await this.handleExportNotebookAutonomousScript(message);
@@ -187,21 +203,38 @@ export class MessageRouter {
         }
     }
 
-    private async autoSyncNotebook(formData: any): Promise<boolean> {
-        if (!formData?.notebook || !formData?.notebookAutoSync) return false;
-        const notebookId = typeof formData.notebookId === 'string' ? formData.notebookId.trim() : '';
+    private async autoSyncNotebook(formData: any, live?: (event: Record<string, unknown>) => void): Promise<boolean> {
+        if (!live && (!formData?.notebook || !formData?.notebookAutoSync)) return false;
+        const notebookId = typeof formData?.notebookId === 'string' ? formData.notebookId.trim() : '';
         const lastExport = this.orchestrator.lastExport;
-        if (!lastExport) return false;
-        if (!notebookId || !this.notebookService) {
-            vscode.window.showWarningMessage('Notebook Auto Sync skipped: enter a valid Notebook ID.');
+        if (!lastExport) {
+            live?.({ type: 'stopped', message: 'The export did not complete, so the notebook was not changed.' });
             return false;
         }
+        if (!notebookId || !this.notebookService) {
+            if (live) {
+                live({ type: 'error', message: 'Enter a valid Notebook ID.' });
+            } else {
+                vscode.window.showWarningMessage('Notebook Auto Sync skipped: enter a valid Notebook ID.');
+            }
+            return false;
+        }
+        const sync = () => this.notebookService!.replaceSources(
+            notebookId, lastExport.directory, 'txt', lastExport.baseFilename,
+            live ? (event) => live({ ...event }) : undefined
+        );
         try {
-            const result = await vscode.window.withProgress(
-                { location: vscode.ProgressLocation.Notification, title: 'Syncing export with Gemini Notebook...' },
-                () => this.notebookService!.replaceSources(notebookId, lastExport.directory, 'txt', lastExport.baseFilename)
-            );
+            const result = live
+                ? await sync()
+                : await vscode.window.withProgress(
+                    { location: vscode.ProgressLocation.Notification, title: 'Syncing export with Gemini Notebook...' },
+                    sync
+                );
             postTerminalLog(this.panel, `\n📓 Notebook synced: ${result.removedFiles.length} source(s) removed, ${result.addedFiles.length} added.\nReport: ${result.reportPath}\n`);
+            if (live) {
+                live({ type: 'done', removed: result.removedFiles.length, added: result.addedFiles.length, reportPath: result.reportPath });
+                return true;
+            }
             const choice = await vscode.window.showInformationMessage(
                 `Notebook synced: ${result.removedFiles.length} removed, ${result.addedFiles.length} added.`,
                 'Open Report'
@@ -211,10 +244,23 @@ export class MessageRouter {
             }
             return true;
         } catch (err: any) {
-            postTerminalLog(this.panel, `\n❌ Notebook sync failed: ${err.message}\n`);
-            vscode.window.showErrorMessage(`Notebook sync failed: ${err.message}`);
+            const stopped = /Stopped by user/.test(err.message);
+            postTerminalLog(this.panel, `\n❌ Notebook sync ${stopped ? 'stopped' : 'failed'}: ${err.message}\n`);
+            if (live) {
+                live({ type: stopped ? 'stopped' : 'error', message: err.message });
+            } else {
+                vscode.window.showErrorMessage(`Notebook sync failed: ${err.message}`);
+            }
             return false;
         }
+    }
+
+    private async handleRunExportWithNotebookSync(message: any) {
+        const live = (event: Record<string, unknown>) =>
+            this.panel.webview.postMessage({ command: 'notebookSyncEvent', ...event });
+        live({ type: 'status', text: 'Exporting files...' });
+        await this.exportHandler.handleRunExport(message);
+        await this.autoSyncNotebook(message.data, live);
     }
 
     private async handleExportNotebookAutonomousScript(message: any) {

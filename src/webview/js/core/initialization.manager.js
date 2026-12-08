@@ -644,8 +644,10 @@ export const InitializationManager = {
         document.getElementById('btn-copy-latest-files')?.addEventListener('click', DestinationManager.copyLatestExportedFiles);
         document.getElementById('openNotebook')?.addEventListener('click', (event) => {
             event.preventDefault();
+            if (document.getElementById('openNotebook')?.classList.contains('is-disabled')) return;
             UIController.openNotebook();
         });
+        document.getElementById('notebookId')?.addEventListener('input', () => UIController.syncOpenNotebookLink());
         document.getElementById('btn-reveal-dest')?.addEventListener('click', DestinationManager.revealInExplorer);
         document.getElementById('btn-open-finder-dest')?.addEventListener('click', DestinationManager.openFinder);
         document.getElementById('btn-clear-dest')?.addEventListener('click', DestinationManager.clearDestDirectory);
@@ -776,6 +778,7 @@ export const InitializationManager = {
             case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
             case 'exportFinished': ExportManager.resetRunButton(); break;
             case 'notebookSimulationResult': NotebookSimulationModalComponent.handleResult(message); break;
+            case 'notebookSyncEvent': NotebookSimulationModalComponent.handleSyncEvent(message); break;
             case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
             case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
             case 'updateExportReport':

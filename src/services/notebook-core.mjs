@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 
 export const NOTEBOOK_REPORT_SUBDIR = 'notebook';
+export const NOTEBOOK_DEBUG_SUBDIR = 'debug';
 export const ACTION_TIMEOUT_MS = 30000;
 export const SYNC_DEADLINE_MS = 15 * 60 * 1000;
 export const SIGN_IN_TIMEOUT_MS = 300000;
@@ -35,6 +36,15 @@ export function formatTimestamp(date = new Date()) {
 
 function yamlList(items) {
     return items.length ? '\n' + items.map((item) => `  - ${JSON.stringify(item)}`).join('\n') : ' []';
+}
+
+function resolveDebugDir(sourcePath) {
+    if (!sourcePath) return undefined;
+    const resolved = path.resolve(sourcePath);
+    const baseDir = fs.existsSync(resolved) && fs.statSync(resolved).isFile()
+        ? path.dirname(resolved)
+        : resolved;
+    return path.join(baseDir, NOTEBOOK_REPORT_SUBDIR, NOTEBOOK_DEBUG_SUBDIR);
 }
 
 export function getNotebookUrl(notebookId, baseUrl) {
@@ -92,9 +102,9 @@ async function waitForNotebookPage(context, target, timeoutMs = SIGN_IN_TIMEOUT_
     throw new Error('Timed out waiting for the notebook page. Sign in to Google in the Chrome window, then retry.');
 }
 
-async function saveDebugScreenshot(page) {
+async function saveDebugScreenshot(page, debugDir) {
     try {
-        const dir = path.join(os.tmpdir(), 'files-exporter-notebook-debug');
+        const dir = debugDir || path.join(os.tmpdir(), 'files-exporter-notebook-debug');
         await fs.promises.mkdir(dir, { recursive: true });
         const file = path.join(dir, `notebook-${formatTimestamp()}.png`);
         await page.screenshot({ path: file, timeout: 5000 });
@@ -108,16 +118,19 @@ async function saveDebugScreenshot(page) {
  * Opens the notebook in a persistent Chrome profile (keeps the Google SSO login), runs `action(page)`
  * with a global deadline, and always closes Chrome afterwards.
  */
-export async function withNotebookSession({ chromium, profileDir, notebookUrl, log = (_message) => {}, action }) {
+export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, log = (_message) => {}, action }) {
     await fs.promises.mkdir(profileDir, { recursive: true });
     log(`Opening notebook ${notebookUrl} (complete the SSO login in Chrome if prompted)...`);
-    // Automation flags make Google block the SSO sign-in and trigger the --no-sandbox warning.
+    // Omit --enable-automation and --disable-blink-features to avoid Google SSO blocks and Chrome's unsupported-flag banner.
     const context = await chromium.launchPersistentContext(profileDir, {
         channel: 'chrome',
         headless: false,
         chromiumSandbox: true,
         ignoreDefaultArgs: ['--enable-automation'],
-        args: ['--disable-blink-features=AutomationControlled'],
+    });
+    // Hides navigator.webdriver for Google SSO without triggering Chrome's unsupported-flag banner.
+    await context.addInitScript(() => {
+        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
     });
     let deadlineTimer;
     try {
@@ -141,7 +154,7 @@ export async function withNotebookSession({ chromium, profileDir, notebookUrl, l
         try {
             return await Promise.race([action(page), deadline]);
         } catch (err) {
-            const debugPath = await saveDebugScreenshot(page);
+            const debugPath = await saveDebugScreenshot(page, debugDir);
             throw new Error(`${err.message}${debugPath ? ` (page screenshot: ${debugPath})` : ''}`);
         }
     } finally {
@@ -216,17 +229,30 @@ async function uploadFile(page, filePath, log) {
     const fileName = path.basename(filePath);
     log(`Uploading "${fileName}"...`);
     await page.keyboard.press('Escape').catch(() => {});
-    // Wait for the previous source to finish processing: the "Add source" button is disabled while the notebook indexes.
+
+    // Wait for "Add source" button to be visible and enabled.
     const addButton = page.getByRole('button', { name: /Add source|Ajouter/i }).first();
-    await addButton.waitFor({ state: 'visible', timeout: 10000 });
+    await addButton.waitFor({ state: 'visible', timeout: 15000 });
     await addButton.click({ timeout: 10000 });
 
-    // Same approach as push-source.mjs: set the page's file input directly.
-    const fileInput = page.locator('input[type="file"]').first();
-    if (await fileInput.count() > 0) {
+    // Wait for the upload dialog to render before looking for the file input.
+    const dialog = page.getByRole('dialog').first();
+    await dialog.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+
+    const scope = (await dialog.isVisible().catch(() => false)) ? dialog : page;
+    const fileInput = scope.locator('input[type="file"]').first();
+
+    // Wait briefly for an embedded <input type="file"> before falling back to filechooser.
+    const hasFileInput = await fileInput
+        .waitFor({ state: 'attached', timeout: 3000 })
+        .then(() => true, () => false);
+
+    if (hasFileInput) {
         await fileInput.setInputFiles(filePath, { timeout: 10000 });
     } else {
-        const uploadOption = page.getByText(/Upload files?|Upload a file|Importer des fichiers?|Importer un fichier|Téléverser|Local files?|Fichiers? locaux?/i).first();
+        const uploadOption = scope
+            .getByText(/Upload files?|Upload a file|Choose file|Importer des fichiers?|Importer un fichier|Téléverser|Sélectionner|Local files?|Fichiers? locaux?/i)
+            .first();
         const [chooser] = await Promise.all([
             page.waitForEvent('filechooser', { timeout: 10000 }),
             uploadOption.click({ timeout: 10000 }),
@@ -234,17 +260,31 @@ async function uploadFile(page, filePath, log) {
         await chooser.setFiles(filePath);
     }
 
-    await page.getByText(fileName, { exact: true }).first().waitFor({ timeout: 60000 });
-    // Wait until the source is processed (progress indicators gone) before the next upload starts.
-    await page.locator('[role="progressbar"]').first().waitFor({ state: 'hidden', timeout: 180000 }).catch(() => {});
-    await addButton.waitFor({ state: 'visible', timeout: 180000 });
+    // Wait for the upload dialog to close automatically (or dismiss it if it stays open).
+    await dialog.waitFor({ state: 'hidden', timeout: 15000 }).catch(async () => {
+        await page.keyboard.press('Escape').catch(() => {});
+    });
+
+    // Wait for the uploaded file to appear in the Sources list.
+    const sourceLabel = page.getByText(fileName, { exact: true }).first();
+    await sourceLabel.waitFor({ state: 'visible', timeout: 60000 });
+
+    // Wait ONLY for the spinner inside THIS source's row to disappear (not the global quota progressbar).
+    const sourceRow = sourceLabel.locator(
+        'xpath=ancestor::*[.//input[@type="checkbox"] or .//*[@role="checkbox"] or .//mat-checkbox or .//button[@aria-haspopup="menu"] or .//*[@role="progressbar"]][1]'
+    );
+    const rowSpinner = sourceRow.locator('[role="progressbar"], mat-spinner, mat-progress-spinner').first();
+    if (await rowSpinner.isVisible({ timeout: 2000 }).catch(() => false)) {
+        await rowSpinner.waitFor({ state: 'hidden', timeout: 120000 });
+    }
+
     await page.waitForTimeout(500);
     log(`Uploaded "${fileName}".`);
     return fileName;
 }
 
 /** Read-only: names of notebook sources matching `<filenameRoot>_*.<ext>`. */
-export async function listSourcesToDelete({ chromium, profileDir, notebookId, baseUrl, filenameRoots, ext = 'txt', log = (_message) => {} }) {
+export async function listSourcesToDelete({ chromium, profileDir, notebookId, baseUrl, filenameRoots, ext = 'txt', sourcePath, log = (_message) => {} }) {
     const roots = (Array.isArray(filenameRoots) ? filenameRoots : [filenameRoots]).map((r) => r.trim()).filter(Boolean);
     if (roots.length === 0) {
         throw new Error('At least one filename root is required.');
@@ -254,6 +294,7 @@ export async function listSourcesToDelete({ chromium, profileDir, notebookId, ba
         chromium,
         profileDir,
         notebookUrl: getNotebookUrl(notebookId, baseUrl),
+        debugDir: resolveDebugDir(sourcePath),
         log,
         action: (page) => listMatchingSources(page, patterns, log),
     });
@@ -278,14 +319,22 @@ export function writeSyncReport({ reportDir, notebookId, notebookUrl, sourcePath
 
 /**
  * Deletes the notebook sources matching the files' filename root, uploads the files and writes a YAML
- * report in `<sourceDir>/notebook/`. With `dryRun`, the notebook is only read and nothing is changed.
+ * report in `<sourceDir>/notebook/`. Debug screenshots on error are written to `<sourceDir>/notebook/debug/`.
+ * With `dryRun`, the notebook is only read and nothing is changed.
  */
-export async function runNotebookSync({ chromium, profileDir, notebookId, baseUrl, sourcePath, ext = 'txt', filenameRoot, dryRun = false, log = (_message) => {} }) {
+export async function runNotebookSync({ chromium, profileDir, notebookId, baseUrl, sourcePath, ext = 'txt', filenameRoot, dryRun = false, log = (_message) => {}, onEvent = (_event) => {}, signal = /** @type {AbortSignal | undefined} */ (undefined) }) {
+    const throwIfStopped = () => {
+        if (signal?.aborted) throw new Error('Stopped by user.');
+    };
     const resolvedSource = path.resolve(sourcePath);
     const filesToPush = listFilesToPush(resolvedSource, ext, filenameRoot);
     if (filesToPush.length === 0) {
         throw new Error(`No .${normalizeExt(ext)} files found in: ${sourcePath}`);
     }
+    const sourceDir = fs.statSync(resolvedSource).isDirectory() ? resolvedSource : path.dirname(resolvedSource);
+    const reportDir = path.join(sourceDir, NOTEBOOK_REPORT_SUBDIR);
+    const debugDir = path.join(reportDir, NOTEBOOK_DEBUG_SUBDIR);
+
     const roots = filenameRoot?.trim() ? [filenameRoot.trim()] : [...new Set(filesToPush.map(deriveFilenameRoot))];
     const patterns = roots.map((root) => buildPattern(root, ext));
     const notebookUrl = getNotebookUrl(notebookId, baseUrl);
@@ -294,33 +343,40 @@ export async function runNotebookSync({ chromium, profileDir, notebookId, baseUr
         chromium,
         profileDir,
         notebookUrl,
+        debugDir,
         log,
         action: async (page) => {
-            const toRemove = await listMatchingSources(page, patterns, log);
+            const toRemove = (await listMatchingSources(page, patterns, log)).slice(0, MAX_DELETIONS);
+            const toUpload = filesToPush.map((f) => path.basename(f));
             log(`Sources to remove (${toRemove.length}):${toRemove.length ? '\n' + toRemove.map((n) => `  - ${n}`).join('\n') : ' (none)'}`);
+            onEvent({ type: 'plan', remove: toRemove, upload: toUpload });
+
             const removed = [];
-            for (const name of toRemove.slice(0, MAX_DELETIONS)) {
+            for (const name of toRemove) {
+                throwIfStopped();
                 if (!dryRun) await deleteSourceByName(page, name, log);
                 removed.push(name);
+                if (!dryRun) onEvent({ type: 'removed', name });
             }
 
             log(`Files to upload (${filesToPush.length}):\n${filesToPush.map((f) => `  - ${path.basename(f)}`).join('\n')}`);
             const added = [];
             for (const filePath of filesToPush) {
+                throwIfStopped();
                 if (dryRun) {
                     log(`[SIMULATION] Would upload "${path.basename(filePath)}".`);
                     added.push(path.basename(filePath));
                 } else {
                     added.push(await uploadFile(page, filePath, log));
+                    onEvent({ type: 'uploaded', name: path.basename(filePath) });
                 }
             }
             return { removedFiles: removed, addedFiles: added };
         },
     });
 
-    const sourceDir = fs.statSync(resolvedSource).isDirectory() ? resolvedSource : path.dirname(resolvedSource);
     const reportPath = writeSyncReport({
-        reportDir: path.join(sourceDir, NOTEBOOK_REPORT_SUBDIR),
+        reportDir,
         notebookId,
         notebookUrl,
         sourcePath: resolvedSource,

@@ -28,6 +28,16 @@ export const UIController = {
         if (simulateBtn) simulateBtn.style.display = showAutoSyncActions;
         const exportScriptBtn = document.getElementById('btn-notebook-export-script');
         if (exportScriptBtn) exportScriptBtn.style.display = showAutoSyncActions;
+        this.syncOpenNotebookLink();
+    },
+
+    syncOpenNotebookLink() {
+        const link = document.getElementById('openNotebook');
+        if (!link) return;
+        const hasId = !!(document.getElementById('notebookId')?.value || '').trim();
+        link.classList.toggle('is-disabled', !hasId);
+        link.setAttribute('aria-disabled', String(!hasId));
+        link.tabIndex = hasId ? 0 : -1;
     },
 
     ensureAriaLiveRegion() {
