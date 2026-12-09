@@ -12,6 +12,8 @@ import { MessageRouter } from '../handlers/message.router';
 import { NotebookService } from '../services/notebook.service';
 import { postTerminalLog } from '../services/output-log.service';
 
+const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
+
 export class ExporterWebviewPanel {
     private _panel: vscode.WebviewPanel | undefined;
     private _currentLaunchType: 'open' | 'add' = 'open';
@@ -23,8 +25,9 @@ export class ExporterWebviewPanel {
         private readonly historyService: HistoryService,
         private readonly processRunner: ProcessRunnerService,
         private readonly state: ExtensionState
-    ) {}
-
+    ) {
+        this.rebuildWebviewHtmlIfDev();
+    }
 
     public excludePathFromExplorer(fsPath: string) {
         this._panel?.webview.postMessage({ command: 'excludeExplorerPathSelection', path: fsPath });
@@ -49,6 +52,9 @@ export class ExporterWebviewPanel {
         this.configService.ensureTargetFolderInGitignore();
 
         if (this._panel) {
+            if (this.rebuildWebviewHtmlIfDev()) {
+                this._panel.webview.html = this.getHtmlContent();
+            }
             this._panel.reveal(vscode.ViewColumn.One);
             if (launchType === 'add') this.updatePaths();
 
@@ -111,6 +117,79 @@ export class ExporterWebviewPanel {
 
     private updatePaths() {
         this._panel?.webview.postMessage({ command: 'updatePaths', paths: this.state.selectedPaths });
+    }
+
+    private resolveHtmlIncludes(filePath: string, webviewDir: string, stack: Set<string>): string {
+        const absPath = path.resolve(filePath);
+        if (stack.has(absPath)) {
+            throw new Error(`Circular @include detected: ${[...stack, absPath].join(' -> ')}`);
+        }
+        if (!fs.existsSync(absPath)) {
+            throw new Error(`Included partial not found: ${absPath}`);
+        }
+
+        stack.add(absPath);
+        const raw = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
+        const dir = path.dirname(absPath);
+
+        const resolved = raw.replace(WEBVIEW_INCLUDE_REGEX, (_match: string, indent: string, relTarget: string) => {
+            const targetPath = path.resolve(dir, relTarget);
+            const childContent = this.resolveHtmlIncludes(targetPath, webviewDir, stack);
+            const trimmedChild = childContent.replace(/\n+$/, '');
+            const indented = trimmedChild
+                .split('\n')
+                .map((line) => (line.length > 0 ? `${indent}${line}` : line))
+                .join('\n');
+            const label = path.relative(webviewDir, targetPath).replace(/\\/g, '/');
+            return `${indent}<!-- BEGIN: ${label} -->\n${indented}\n${indent}<!-- END: ${label} -->`;
+        });
+
+        stack.delete(absPath);
+        return resolved;
+    }
+
+    private rebuildWebviewHtmlIfDev(): boolean {
+        if (this.context.extensionMode !== vscode.ExtensionMode.Development) {
+            return false;
+        }
+
+        const webviewDir = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview').fsPath;
+        const templatePath = path.join(webviewDir, 'webview.template.html');
+        const outputPath = path.join(webviewDir, 'webview.html');
+
+        if (!fs.existsSync(templatePath)) {
+            return false;
+        }
+
+        try {
+            const body = this.resolveHtmlIncludes(templatePath, webviewDir, new Set<string>());
+            const banner = [
+                '<!-- ========================================================================== -->',
+                '<!-- AUTO-GENERATED FILE — DO NOT MODIFY DIRECTLY!                              -->',
+                '<!-- Any manual changes made to this file will be overwritten on next build.    -->',
+                '<!--                                                                            -->',
+                '<!-- Edit the source template and partials instead:                             -->',
+                '<!--   - src/webview/webview.template.html                                      -->',
+                '<!--   - src/webview/partials/**                                                -->',
+                '<!--                                                                            -->',
+                '<!-- Rebuild via: npm run build:webview (or npm run compile / npm run package)  -->',
+                '<!-- ========================================================================== -->',
+                ''
+            ].join('\n');
+            const finalHtml = `${banner}${body}`;
+            const previous = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, 'utf8') : null;
+
+            if (previous !== finalHtml) {
+                fs.writeFileSync(outputPath, finalHtml, 'utf8');
+                return true;
+            }
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            console.error(`[webview-html] Rebuild failed in development mode: ${msg}`);
+            vscode.window.showErrorMessage(`Failed to rebuild webview.html: ${msg}`);
+        }
+
+        return false;
     }
 
     private async initWebviewData(launchType: 'open' | 'add') {
@@ -195,7 +274,7 @@ export class ExporterWebviewPanel {
         const notebookService = new NotebookService(
             () => this.configService.getConfiguration().get<string>('notebookChromeProfileDir', '').trim()
                 || vscode.Uri.joinPath(this.context.globalStorageUri, 'chrome-sso-profile').fsPath,
-            () => this.configService.getConfiguration().get<string>('notebookBaseUrl', 'https://notebook.google.com/notebook/'),
+            () => this.configService.getConfiguration().get<string>('notebookBaseUrl', '[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)'),
             (text) => postTerminalLog(panel, `${text}\n`),
             () => path.join(this.context.extensionPath, 'src', 'services')
         );
@@ -203,6 +282,10 @@ export class ExporterWebviewPanel {
 
         this._panel.webview.onDidReceiveMessage(async (msg) => {
             if (msg.command === 'webviewReady') {
+                if (this._panel && this.rebuildWebviewHtmlIfDev()) {
+                    this._panel.webview.html = this.getHtmlContent();
+                    return;
+                }
                 await this.initWebviewData(this._currentLaunchType);
                 if (this._currentLaunchType === 'add') this.updatePaths();
             } else {
@@ -212,6 +295,7 @@ export class ExporterWebviewPanel {
     }
 
     private getHtmlContent(): string {
+        this.rebuildWebviewHtmlIfDev();
         const htmlPath = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview', 'webview.html');
         const html = fs.readFileSync(htmlPath.fsPath, 'utf8');
         const baseUri = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'));
