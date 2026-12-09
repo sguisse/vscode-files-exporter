@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import glob
+import importlib.util
 import json
 import os
 import shutil
@@ -238,6 +239,38 @@ class TestAiContextFeatures(unittest.TestCase):
         gi_content = self._read_file("gi-*_01.yaml")
         self.assertNotIn('extension: "secret"', gi_content)
         self.assertNotIn('filename: "hidden"', gi_content)
+
+    def test_explicit_gitignored_sources_and_anchored_rules(self):
+        with open(os.path.join(self.src_dir, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("/secret_dir/\n/ugly.py\n*.secret\n")
+
+        for name, source, kind in [
+            ("directory", os.path.join(self.src_dir, "secret_dir"), "directory"),
+            ("file", os.path.join(self.src_dir, "ugly.py"), "file"),
+            ("wildcard-file", os.path.join(self.src_dir, "test.secret"), "file"),
+        ]:
+            with self.subTest(name=name):
+                dest = os.path.join(self.test_dir, "out-" + name)
+                res = self._run_script("--src", source, "--dest", dest, "--use-gitignore", "--tree-view")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                with open(glob.glob(os.path.join(dest, "*-report.json"))[0], encoding="utf-8") as f:
+                    results = json.load(f)["results"]
+                self.assertEqual(results["summary"]["total_exported"], 0)
+                self.assertEqual(results["summary"]["total_regex_excluded"], int(kind == "file"))
+                root = results["excluded_tree_manifest"]["root"]
+                entry = root if kind == "directory" else root["children"][os.path.basename(source)]
+                self.assertEqual((entry["absolute_path"], entry["type"], entry["reason"]), (source, kind, "filter"))
+
+    def test_gitignore_slash_patterns_match_base_and_filter_check_paths(self):
+        spec = importlib.util.spec_from_file_location("files_exporter", SCRIPT_PATH)
+        exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+        for rule in ("/secret_dir/hidden.py", "secret_dir/hidden.py"):
+            with self.subTest(rule=rule):
+                regex = exporter._gitignore_line_to_regex(rule, base_dir=self.src_dir)
+                self.assertIsNotNone(regex.search("./secret_dir/hidden.py"))
+                self.assertIsNotNone(regex.search(os.path.join(self.src_dir, "secret_dir", "hidden.py").replace("\\", "/")))
+                self.assertIsNone(regex.search("/other" + self.src_dir.replace("\\", "/") + "/secret_dir/hidden.py"))
 
     def test_204_stdout_mode_suppression(self):
         """Test --stdout pipes format directly to stdout and suppresses ai-context/reports from disk."""

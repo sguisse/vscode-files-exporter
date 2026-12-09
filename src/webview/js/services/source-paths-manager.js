@@ -49,12 +49,13 @@ export const SourcePathsManager = {
         bridge.postMessage('openPathAtCursor', { path: lineContent, lineNum: savedLineIndex });
     },
 
-    // Source paths are matched like the engine names files: "./<path relative to workspace>".
+    // Source paths are matched against exclusion rules using normalized absolute paths.
     refreshExcludedWarning() {
         const box = document.getElementById('pathExcludedWarning');
         if (!box) return;
         const splitLines = (value) => String(value || '').split(/[\n,;]/).map(s => s.trim()).filter(Boolean);
-        const root = String(state.defaultSettings?.src || '').replace(/\\/g, '/').replace(/\/+$/, '');
+        const rootPath = String(state.defaultSettings?.src || state.osHome || '').replace(/\\/g, '/');
+        const root = rootPath.replace(/\/+$/, '') || (rootPath.startsWith('/') ? '/' : '');
         const useGitignore = !!document.getElementById('useGitignore')?.checked;
         const rules = [
             ...splitLines(document.getElementById('excPaths')?.value).map(p => ({ pattern: p, origin: 'Exclude Paths' })),
@@ -65,11 +66,23 @@ export const SourcePathsManager = {
 
         const hits = [];
         for (const rawSource of splitLines(document.getElementById('pathList')?.value)) {
-            const clean = rawSource.replace(/\\/g, '/').replace(/\/+$/, '');
-            let rel = clean;
-            if (root && clean === root) rel = '.';
-            else if (root && clean.startsWith(root + '/')) rel = './' + clean.slice(root.length + 1);
-            const rule = rules.find(r => r.regex.test(rel));
+            let clean = rawSource.replace(/^['"]|['"]$/g, '').replace(/\\/g, '/');
+            if (state.osHome && (clean === '~' || clean.startsWith('~/'))) {
+                clean = state.osHome.replace(/\\/g, '/').replace(/\/+$/, '') + clean.slice(1);
+            }
+            const isAbs = clean.startsWith('/') || /^[a-zA-Z]:\//.test(clean);
+            const path = isAbs || !root ? clean : `${root.replace(/\/$/, '')}/${clean}`;
+            const parts = [];
+            for (const part of path.split('/')) {
+                if (part === '..') {
+                    if (parts.length && parts[parts.length - 1] !== '..' && !/^[a-zA-Z]:$/.test(parts[parts.length - 1])) parts.pop();
+                    else if (!isAbs && !root) parts.push(part);
+                } else if (part && part !== '.') {
+                    parts.push(part);
+                }
+            }
+            const normalizedPath = (path.startsWith('//') ? '//' : path.startsWith('/') ? '/' : '') + parts.join('/');
+            const rule = rules.find(r => r.regex.test(normalizedPath) || r.regex.test(`${normalizedPath}/`));
             if (rule) hits.push({ source: rawSource, rule });
         }
 
@@ -79,7 +92,7 @@ export const SourcePathsManager = {
             return;
         }
         box.hidden = false;
-        box.innerHTML = `<div class="path-excluded-title"><span class="codicon codicon-warning"></span> ${hits.length} selected source(s) match an exclusion rule, but they are still exported: a listed source takes precedence over Exclude Paths. The rule only applies to items found inside a source.</div>`
+        box.innerHTML = `<div class="path-excluded-title"><span class="codicon codicon-warning"></span> ${hits.length} selected source(s) match an exclusion rule and will be excluded from the export. Source Paths only define search locations; filtering is strictly controlled by Include/Exclude rules.</div>`
             + hits.map(h => `<div class="path-excluded-item">• <code>${escapeHtml(h.source)}</code> — matches ${escapeHtml(h.rule.origin)}: <code>${escapeHtml(h.rule.pattern)}</code></div>`).join('');
     }
 };

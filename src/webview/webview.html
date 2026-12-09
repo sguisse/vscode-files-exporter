@@ -87,6 +87,9 @@
                             </div>
                             <div id="pathExcludedWarning" class="path-excluded-warning" role="alert" hidden></div>
                         </div>
+                    </div>
+
+                    <div class="collapsible-block" id="block-filters">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="Regular Expression masks defining targeted directories and source formatting inclusions or exclusions lists.">
                             <div class="collapsible-title-group">
                                 <span class="codicon codicon-chevron-down" id="icon-block-filters"></span>
@@ -96,9 +99,14 @@
                         </div>
                         <div class="collapsible-block-content" id="content-block-filters">
                             <div id="source-paths-filters" style="display: flex; gap: 10px; width: 100%; min-width: 0;">
-                                <div style="flex-shrink: 0;">
-                                    <span class="field-label" data-tooltip="Max authorized physical size for a single file in Kilobytes. Larger files are skipped.">🏋️ Max File (KB)</span><br />
-                                    <vscode-text-field id="maxFile" value="50" style="width: 100px;"></vscode-text-field>
+                                <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;">
+                                    <div>
+                                        <span class="field-label" data-tooltip="Max authorized physical size for a single file in Kilobytes. Larger files are skipped.">🏋️ Max File (KB)</span><br />
+                                        <vscode-text-field id="maxFile" value="50" style="width: 115px;"></vscode-text-field>
+                                    </div>
+                                    <label class="toggle-switch-label" for="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">
+                                        <vscode-checkbox id="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">🛡️ Use&nbsp;.gitignore</vscode-checkbox>
+                                    </label>
                                 </div>
                                 <div style="flex: 1; min-width: 0;">
                                     <div class="filter-actions-header">
@@ -285,9 +293,8 @@
                                 </div>
 
                                 <div class="options-group-card">
-                                    <div class="options-group-title">🧹 Content &amp; Filtering</div>
+                                    <div class="options-group-title">🧹 Content Optimisation</div>
                                     <div class="options-row">
-                                        <vscode-checkbox id="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">Use&nbsp;.gitignore</vscode-checkbox>
                                         <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
                                         <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
                                         <vscode-checkbox id="compressContent" data-tooltip="Compress each final content part (after minify, line numbers, anonymization and splitting) with DEFLATE (ZIP algorithm) encoded as base64, only when it reduces size. Flagged per entry and restored automatically by files-importer.py (--compress).">Compress&nbsp;Content</vscode-checkbox>
@@ -664,7 +671,7 @@
                             </div>
                             <div>
                                 <span class="field-label">Notebook Base URL</span>
-                                <vscode-text-field id="cfg-notebookBaseUrl" class="full-width" placeholder="https://notebook.google.com/notebook/"></vscode-text-field>
+                                <vscode-text-field id="cfg-notebookBaseUrl" class="full-width" placeholder="[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)"></vscode-text-field>
                             </div>
                             <div>
                                 <span class="field-label">Toggled Config Search Paths (one path per line)</span>

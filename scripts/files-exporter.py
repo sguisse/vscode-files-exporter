@@ -379,10 +379,17 @@ def matches_any(text, compiled_regexes):
     return any(r.search(text) for r in compiled_regexes)
 
 
-def is_file_allowed(rel_filepath, filename, filters):
-    if filters['inc_paths'] and not matches_any(rel_filepath, filters['inc_paths']):
+def is_directory_excluded(dir_path, exc_paths):
+    if not exc_paths:
         return False
-    if filters['exc_paths'] and matches_any(rel_filepath, filters['exc_paths']):
+    norm_dir = os.path.abspath(dir_path).replace("\\", "/").rstrip("/")
+    return matches_any(norm_dir, exc_paths) or matches_any(f"{norm_dir}/", exc_paths)
+
+
+def is_file_allowed(match_path, filename, filters):
+    if filters['inc_paths'] and not matches_any(match_path, filters['inc_paths']):
+        return False
+    if filters['exc_paths'] and matches_any(match_path, filters['exc_paths']):
         return False
     if filters['inc_ext'] and not matches_any(filename, filters['inc_ext']):
         return False
@@ -391,7 +398,7 @@ def is_file_allowed(rel_filepath, filename, filters):
     return True
 
 
-def _gitignore_line_to_regex(raw_line):
+def _gitignore_line_to_regex(raw_line, base_dir=None):
     line = raw_line.strip()
     if not line or line.startswith('#') or line.startswith('!'):
         return None
@@ -446,7 +453,14 @@ def _gitignore_line_to_regex(raw_line):
 
     pattern_body = ''.join(parts)
     has_slash = '/' in line
-    prefix = r'^\./' if (anchored or has_slash) else r'(?:^\./|.*/)'
+    if anchored or has_slash:
+        if base_dir:
+            norm_base = os.path.abspath(base_dir).replace("\\", "/").rstrip("/")
+            prefix = r'(?:^\./|^' + re.escape(norm_base) + r'/)'
+        else:
+            prefix = r'^\./'
+    else:
+        prefix = r'(?:^\./|.*/)'
     suffix = r'(?:/.*)?$'
     return re.compile(prefix + pattern_body + suffix)
 
@@ -468,7 +482,7 @@ def get_gitignore_filters(source_dirs):
                     with open(gi_path, 'r', encoding='utf-8', errors='replace') as f:
                         for line in f:
                             stripped = line.strip()
-                            compiled = _gitignore_line_to_regex(line)
+                            compiled = _gitignore_line_to_regex(line, base_dir=current)
                             if compiled:
                                 patterns.append(compiled)
                                 if stripped and stripped not in seen_raw:
@@ -742,7 +756,7 @@ class FileScanner:
             self.c_bnd.clear()
             self.c_exc.clear()
 
-    def process_file(self, fp, rel_fp, file_name, abs_f):
+    def process_file(self, fp, rel_fp, file_name, abs_f, match_path=None):
         global ANONYMIZED_FILES_COUNT, SPLIT_FILES_REPORT, COMPRESSED_PARTS_COUNT, COMPRESSION_SAVED_BYTES
         real_fp = os.path.realpath(fp)
         if real_fp in self.visited_realpaths:
@@ -751,6 +765,13 @@ class FileScanner:
 
         fname, ext_dot = os.path.splitext(file_name)
         ext = ext_dot.lstrip('.')
+
+        path_to_match = match_path if match_path is not None else os.path.abspath(fp).replace("\\", "/")
+        if not is_file_allowed(path_to_match, file_name, self.filters):
+            self.c_exc[ext] += 1
+            self.g_exc[ext] += 1
+            EXCLUDED_MANIFEST.append({"path": os.path.abspath(fp), "type": "file", "reason": "filter"})
+            return
 
         if MAX_SIZE_BYTES > 0:
             try:
@@ -763,12 +784,6 @@ class FileScanner:
                     return
             except OSError:
                 return
-
-        if not is_file_allowed(rel_fp, file_name, self.filters):
-            self.c_exc[ext] += 1
-            self.g_exc[ext] += 1
-            EXCLUDED_MANIFEST.append({"path": os.path.abspath(fp), "type": "file", "reason": "filter"})
-            return
 
         ext_key = ext if GROUP_BY_EXT else "default"
         self._get_exporter(ext)
@@ -826,11 +841,26 @@ class FileScanner:
     def run_scan(self):
         for source_path in DIRS_TO_PARSE:
             if os.path.isfile(source_path):
-                abs_f = os.path.dirname(os.path.abspath(source_path))
+                abs_fp = os.path.abspath(source_path)
+                abs_f = os.path.dirname(abs_fp)
                 rel_fp = "./" + os.path.basename(source_path)
-                self.process_file(source_path, rel_fp, os.path.basename(source_path), abs_f)
+                self.process_file(
+                    source_path,
+                    rel_fp,
+                    os.path.basename(source_path),
+                    abs_f,
+                    match_path=abs_fp.replace("\\", "/"),
+                )
 
             elif os.path.isdir(source_path):
+                if is_directory_excluded(source_path, self.filters['exc_paths']):
+                    EXCLUDED_MANIFEST.append({
+                        "path": os.path.abspath(source_path),
+                        "type": "directory",
+                        "reason": "filter",
+                    })
+                    continue
+
                 for root, dirs, files in os.walk(source_path):
                     abs_f = os.path.abspath(root)
                     rel_root = "./" + os.path.relpath(root, source_path).replace("\\", "/")
@@ -839,9 +869,10 @@ class FileScanner:
                     if self.filters['exc_paths']:
                         kept_dirs = []
                         for d in dirs:
-                            if matches_any(f"{rel_root}/{d}", self.filters['exc_paths']):
+                            abs_sub = os.path.abspath(os.path.join(root, d))
+                            if is_directory_excluded(abs_sub, self.filters['exc_paths']):
                                 EXCLUDED_MANIFEST.append({
-                                    "path": os.path.abspath(os.path.join(root, d)),
+                                    "path": abs_sub,
                                     "type": "directory",
                                     "reason": "filter",
                                 })
@@ -851,7 +882,8 @@ class FileScanner:
                     for file in files:
                         fp = os.path.join(root, file)
                         rel_fp = f"{rel_root}/{file}"
-                        self.process_file(fp, rel_fp, file, abs_f)
+                        abs_fp_norm = os.path.abspath(fp).replace("\\", "/")
+                        self.process_file(fp, rel_fp, file, abs_f, match_path=abs_fp_norm)
 
     def finalize(self):
         chunks = 0
@@ -892,6 +924,8 @@ def _build_tree_structure(entries):
         entry_type = entry.get("type", "file")
         rel = os.path.relpath(p, common)
         if rel == ".":
+            if entry.get("reason"):
+                root_node["reason"] = entry["reason"]
             continue
         parts = rel.split(os.sep)
         current = root_node
@@ -923,6 +957,8 @@ def _build_tree_structure(entries):
                         "children": {},
                     }
                 current = current["children"][part]
+                if is_last and entry.get("reason"):
+                    current["reason"] = entry["reason"]
 
     return root_node
 

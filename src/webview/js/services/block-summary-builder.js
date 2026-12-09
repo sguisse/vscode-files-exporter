@@ -17,7 +17,7 @@ export const BlockSummaryBuilder = {
             });
             pieces.sort((a, b) => a.length - b.length);
 
-            const orderedKeys = ['Max', 'Inc', 'Exc', 'Format', 'Chunk', 'Split', 'Copy2Clip', 'Tree'];
+            const orderedKeys = ['Max', 'Gitignore', 'Inc', 'Exc', 'Format', 'Chunk', 'Split', 'Copy2Clip', 'Tree'];
             const orderedPieces = [];
             const remainingPieces = [];
 
@@ -62,11 +62,15 @@ export const BlockSummaryBuilder = {
                 const maxF = document.getElementById('maxFile')?.value || '';
                 const incP = document.getElementById('incPaths')?.value || '';
                 const excP = document.getElementById('excPaths')?.value || '';
-                return collectAndFormatValues({
+                const summaryMap = {
                     Max: `${maxF}KB`,
                     Inc: incP.split('\n').join(', '),
                     Exc: excP.split('\n').join(', ')
-                });
+                };
+                if (document.getElementById('useGitignore')?.checked) {
+                    summaryMap.Gitignore = true;
+                }
+                return collectAndFormatValues(summaryMap);
             }
             case 'block-destination': {
                 const icon = (document.getElementById('baseFilenameIcon')?.value || '').trim();
@@ -99,7 +103,6 @@ export const BlockSummaryBuilder = {
                     LogsFile: document.getElementById('generateLogFile')?.checked
                 };
 
-                if (document.getElementById('useGitignore')?.checked) summaryMap.Gitignore = true;
                 if (document.getElementById('minify')?.checked) summaryMap.Minify = true;
                 if (document.getElementById('lineNumbers')?.checked) summaryMap.LineNums = true;
                 if (document.getElementById('asciiTree')?.checked) summaryMap.AsciiTree = true;

@@ -2,6 +2,7 @@
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -351,6 +352,80 @@ class TestOriginalFilesExporter(unittest.TestCase):
         # Size limit must still reject large.txt
         report = self._get_report()
         self.assertEqual(report["results"]["summary"]["total_size_rejected"], 1)
+
+    def test_source_directory_exclusion_and_paths_export(self):
+        source = os.path.join(self.src_dir, "node_modules")
+        res = self._run_script("--src", source, "--dest", self.dest_dir, "--tree-view")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = self._get_report()
+        self.assertEqual(report["results"]["summary"]["total_exported"], 0)
+        root = report["results"]["excluded_tree_manifest"]["root"]
+        self.assertEqual((root["absolute_path"], root["type"], root["reason"]), (source, "directory", "filter"))
+        self.assertEqual(root["children"], {})
+
+        self.dest_dir = os.path.join(self.test_dir, "bypass")
+        res = self._run_script("--mode", "paths-export", "--src", source, "--dest", self.dest_dir)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self._get_report()["results"]["summary"]["total_exported"], 1)
+
+    def test_direct_file_filters_use_absolute_paths(self):
+        source = os.path.join(self.src_dir, "main.py")
+        absolute_pattern = "^" + re.escape(source.replace("\\", "/")) + "$"
+        cases = [
+            ("exc-paths", source, ("--exc-paths", absolute_pattern), False),
+            ("exc-ext", source, ("--exc-ext", r".*\.py$"), False),
+            ("inc-paths", source, ("--inc-paths", r".*/other/.*"), False),
+            ("inc-ext", source, ("--inc-ext", r".*\.js$"), False),
+            ("allowed", source, ("--inc-paths", absolute_pattern, "--inc-ext", r".*\.py$"), True),
+            ("oversized-excluded", os.path.join(self.src_dir, "large.txt"), ("--exc-ext", r".*\.txt$"), False),
+        ]
+        for name, file_path, filters, allowed in cases:
+            with self.subTest(name=name):
+                self.dest_dir = os.path.join(self.test_dir, "out-" + name)
+                res = self._run_script("--src", file_path, "--dest", self.dest_dir, "--tree-view", *filters)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                results = self._get_report()["results"]
+                self.assertEqual(results["summary"]["total_exported"], int(allowed))
+                self.assertEqual(results["summary"]["total_regex_excluded"], int(not allowed))
+                if not allowed:
+                    root = results["excluded_tree_manifest"]["root"]
+                    entry = root["children"][os.path.basename(file_path)]
+                    self.assertEqual((entry["absolute_path"], entry["type"], entry["reason"]), (file_path, "file", "filter"))
+
+    def test_source_exclusion_warning_uses_normalized_absolute_paths(self):
+        manager = os.path.abspath(os.path.join(current_dir, "..", "src", "webview", "js", "services", "source-paths-manager.js"))
+        js = r"""
+const fs = require('fs');
+const vm = require('vm');
+const assert = require('assert');
+const source = fs.readFileSync(process.argv[1], 'utf8')
+    .replace(/^import .*;\r?\n/gm, '')
+    .replace('export const SourcePathsManager', 'const SourcePathsManager');
+const elements = {
+    pathExcludedWarning: { hidden: true, innerHTML: '' },
+    pathList: { value: '' },
+    excPaths: { value: '.*/node_modules/.*' },
+    useGitignore: { checked: false }
+};
+const context = {
+    document: { getElementById: id => elements[id] },
+    state: { defaultSettings: { src: '/workspace' }, osHome: '/home/user' },
+    escapeHtml: value => value
+};
+const manager = vm.runInNewContext(source + '\nSourcePathsManager;', context);
+const run = () => manager.refreshExcludedWarning();
+for (const path of ['node_modules', '/workspace/src/../node_modules', '~/node_modules']) {
+    elements.pathList.value = path;
+    run();
+    assert.strictEqual(elements.pathExcludedWarning.hidden, false);
+    assert.match(elements.pathExcludedWarning.innerHTML, /will be excluded from the export/);
+}
+elements.pathList.value = '/workspace/node_modules/../src';
+run();
+assert.strictEqual(elements.pathExcludedWarning.hidden, true);
+"""
+        res = subprocess.run(["node", "-e", js, manager], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
 
     def test_108_custom_inc_and_exc_filters(self):
         """Test --inc-paths, --exc-paths, --inc-ext, and --exc-ext together."""
@@ -1185,12 +1260,14 @@ class TestOriginalFilesExporter(unittest.TestCase):
         self.assertNotIn("VALUE = 42", self._read_one("export-*_01.yaml"))
 
     def test_178_inc_ext_with_max_file(self):
-        """Combination: --inc-ext with --max-file exports only the JS file; the size check runs before the extension filter."""
+        """Combination: --inc-ext filters files before applying the size limit."""
         self._run_ok(
             "--src", self.src_dir, "--dest", self.dest_dir,
             "--format", "txt", "--inc-ext", ".*\\.js$", "--max-file", "10"
         )
-        self.assertEqual(self._get_report()["results"]["summary"]["total_size_rejected"], 1)
+        summary = self._get_report()["results"]["summary"]
+        self.assertEqual(summary["total_size_rejected"], 0)
+        self.assertGreater(summary["total_regex_excluded"], 0)
         content = self._read_one("export-*_01.txt")
         self.assertIn("console.log('init');", content)
         self.assertNotIn("xxxxxxxx", content)
