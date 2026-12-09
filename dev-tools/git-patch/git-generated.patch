@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/src/webview/js/core/initialization/workspace-ui.js
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,141 @@
 +import { bridge } from '../vscode.bridge.js';
 +import { state } from '../state.manager.js';
 +
@@ -153,7 +153,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/src/webview/js/core/initialization/collapsible-layout.js
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,115 @@
 +import { state, DEFAULT_BLOC_LAYOUT, normalizeBlocLayout } from '../state.manager.js';
 +import { UIController } from '../ui.controller.js';
 +import { BlockSummaryBuilder } from '../../services/block-summary-builder.js';
@@ -274,7 +274,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/src/webview/js/core/initialization/filters-ui.js
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,188 @@
 +import { bridge } from '../vscode.bridge.js';
 +import { UIController } from '../ui.controller.js';
 +import { FiltersManager } from '../../services/filters-manager.js';
@@ -468,7 +468,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/src/webview/js/core/initialization/event-bindings.js
-@@ -0,0 +1,291 @@
+@@ -0,0 +1,366 @@
 +import { ErrorFilesModalComponent } from '../../components/error-files-modal.component.js';
 +import { NotebookSimulationModalComponent } from '../../components/notebook-simulation-modal.component.js';
 +import { bridge } from '../vscode.bridge.js';
@@ -843,7 +843,7 @@ new file mode 100644
 index 0000000..0000000
 --- /dev/null
 +++ b/src/webview/js/core/initialization/message-dispatcher.js
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,54 @@
 +import { NotebookSimulationModalComponent } from '../../components/notebook-simulation-modal.component.js';
 +import { bridge } from '../vscode.bridge.js';
 +import { UIController } from '../ui.controller.js';
@@ -902,7 +902,7 @@ diff --git a/src/webview/js/core/initialization.manager.js b/src/webview/js/core
 index 0000000..0000000 100644
 --- a/src/webview/js/core/initialization.manager.js
 +++ b/src/webview/js/core/initialization.manager.js
-@@ -1,622 +1,91 @@
+@@ -1,17 +1,41 @@
 -import { ErrorFilesModalComponent } from '../components/error-files-modal.component.js';
 -import { NotebookSimulationModalComponent } from '../components/notebook-simulation-modal.component.js';
  import { bridge } from './vscode.bridge.js';
@@ -954,7 +954,7 @@ index 0000000..0000000 100644
 +import { dispatchWebviewMessage } from './initialization/message-dispatcher.js';
 
  let isModifierPressed = false;
-
+@@ -19,311 +43,21 @@
  export const InitializationManager = {
 -  getHomeSaveDir() {
 -    const home = (state.osHome || '').replace(/[\\/]+$/, '');
@@ -1284,11 +1284,7 @@ index 0000000..0000000 100644
 +  setupTextAreaSync,
 
    init(tabs) {
-     window.reportTab = tabs.reportTab;
-     window.filesTab = tabs.filesTab;
-     window.treeViewTab = tabs.treeViewTab;
-     window.terminalTab = tabs.terminalTab;
-     window.importTab = tabs.importTab;
+@@ -335,15 +69,15 @@
      window.configTab = tabs.configTab;
 -    window.updateBaseFilenameIconPreview = (val) => this.updateBaseFilenameIconPreview(val);
 +    window.updateBaseFilenameIconPreview = (val) => updateBaseFilenameIconPreview(val);
@@ -1763,7 +1759,7 @@ index 0000000..0000000 100644
 +
      bridge.postMessage('webviewReady');
    },
-
+@@ -625,44 +100,4 @@
    handleMessage(message, tabs) {
 -    switch (message.command) {
 -      case 'excludeExplorerPathSelection': HandlerManager.handleExcludeExplorerPathSelection(message, tabs); break;
@@ -1808,4 +1804,3 @@ index 0000000..0000000 100644
 -    }
 +    dispatchWebviewMessage(message, tabs, isModifierPressed);
    }
- };

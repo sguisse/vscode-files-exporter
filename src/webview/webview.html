@@ -4,7 +4,7 @@
 <!--                                                                            -->
 <!-- Edit the source template and partials instead:                             -->
 <!--   - src/webview/webview.template.html                                      -->
-<!--   - src/webview/components/webview/**                                      -->
+<!--   - src/webview/partials/**                                                -->
 <!--                                                                            -->
 <!-- Rebuild via: npm run build:webview (or npm run compile / npm run package)  -->
 <!-- ========================================================================== -->
@@ -26,6 +26,7 @@
 
     <div class="main-tabs-wrapper">
         <vscode-panels id="main-mode-panels">
+            <!-- BEGIN: components/webview/header-bar.html -->
             <div id="workspace-toggles-toolbar" slot="end">
                 <div id="workspace-toggles-container"></div>
                 <div class="vertical-divider"></div>
@@ -49,9 +50,12 @@
             <vscode-panel-tab id="tab-main-config">
                 <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
             </vscode-panel-tab>
+            <!-- END: components/webview/header-bar.html -->
 
+            <!-- BEGIN: components/webview/tabs/export-tab.html -->
             <vscode-panel-view id="view-main-export">
                 <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
+                    <!-- BEGIN: components/webview/blocks/history.html -->
                     <div class="collapsible-block" id="block-history">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="History profile logs containing previously saved and automated configuration entries parameters values.">
                             <div class="collapsible-title-group">
@@ -77,7 +81,9 @@
                             </div>
                         </div>
                     </div>
+                    <!-- END: components/webview/blocks/history.html -->
 
+                    <!-- BEGIN: components/webview/blocks/source-paths.html -->
                     <div class="collapsible-block" id="block-sourcepaths">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute directory or single files locations targeted for aggregation and token estimation context.">
                             <div class="collapsible-title-group">
@@ -107,7 +113,9 @@
                             <div id="pathExcludedWarning" class="path-excluded-warning" role="alert" hidden></div>
                         </div>
                     </div>
+                    <!-- END: components/webview/blocks/source-paths.html -->
 
+                    <!-- BEGIN: components/webview/blocks/filters.html -->
                     <div class="collapsible-block" id="block-filters">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="Regular Expression masks defining targeted directories and source formatting inclusions or exclusions lists.">
                             <div class="collapsible-title-group">
@@ -197,7 +205,9 @@
                             </div>
                         </div>
                     </div>
+                    <!-- END: components/webview/blocks/filters.html -->
 
+                    <!-- BEGIN: components/webview/blocks/destination.html -->
                     <div class="collapsible-block" id="block-destination">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute distribution path folder location where structured files will be generated in indexed 00X_&lt;MD5&gt; subfolders.">
                             <div class="collapsible-title-group">
@@ -240,7 +250,9 @@
                             </div>
                         </div>
                     </div>
+                    <!-- END: components/webview/blocks/destination.html -->
 
+                    <!-- BEGIN: components/webview/blocks/options.html -->
                     <div class="collapsible-block" id="block-options">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="Aggregated output payload formats schemas, text partitions thresholds, chunk splits, anonymization, AI transformations and logging rules.">
                             <div class="collapsible-title-group">
@@ -393,6 +405,7 @@
                             </div>
                         </div>
                     </div>
+                    <!-- END: components/webview/blocks/options.html -->
 
                     <div style="display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; margin: 10px 0;">
                         <button id="btn-run" class="btn-run-custom" style="width: 200px; flex-shrink: 0;">
@@ -401,6 +414,7 @@
                         <div id="exchange-buttons-container" style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;"></div>
                     </div>
 
+                    <!-- BEGIN: components/webview/blocks/results-tabs.html -->
                     <vscode-panels>
                         <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
                         <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
@@ -627,9 +641,12 @@
 
                         <vscode-panel-view id="view-help"></vscode-panel-view>
                     </vscode-panels>
+                    <!-- END: components/webview/blocks/results-tabs.html -->
                 </div>
             </vscode-panel-view>
+            <!-- END: components/webview/tabs/export-tab.html -->
 
+            <!-- BEGIN: components/webview/tabs/import-tab.html -->
             <vscode-panel-view id="view-main-import">
                 <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
                     <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
@@ -665,7 +682,9 @@
                     </div>
                 </div>
             </vscode-panel-view>
+            <!-- END: components/webview/tabs/import-tab.html -->
 
+            <!-- BEGIN: components/webview/tabs/config-tab.html -->
             <vscode-panel-view id="view-main-config">
                 <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 8px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
@@ -783,6 +802,7 @@
                     </div>
                 </div>
             </vscode-panel-view>
+            <!-- END: components/webview/tabs/config-tab.html -->
         </vscode-panels>
     </div>
 
