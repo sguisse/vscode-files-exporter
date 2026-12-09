@@ -111,13 +111,20 @@ vscode-panels { margin-top: 10px; min-height: 500px; border-top: 1px solid var(-
 .import-kpi-value { font-size: 16px; font-weight: 700; margin-top: 2px; }
 .import-badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); margin-right: 4px; }
 
-.options-groups-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; width: 100%; }
+.options-groups-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; width: 100%; align-items: start; }
 .options-group-card { border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px 10px; background: var(--vscode-sideBar-background); display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow: visible; }
 .options-group-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; color: var(--vscode-descriptionForeground); border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; }
+.options-group-card.collapsible-block { gap: 0; }
+.options-group-header { font-size: 11px; border-bottom: none; padding-bottom: 0; margin-bottom: 0; gap: 8px; }
+.options-group-header .options-group-title { border-bottom: none; padding-bottom: 0; }
+.options-group-header .collapsible-summary-text { max-width: 60%; }
+.options-group-content { margin-bottom: 0; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--vscode-panel-border); display: flex; flex-direction: column; gap: 8px; }
 .options-group-card:focus-within { position: relative; z-index: 1; }
 .options-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
 .options-fields-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .options-fields-row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.options-ai-context-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.options-ai-context-chk { padding-top: 22px; white-space: nowrap; }
 
 .tree-folder > .tree-children { display: none; padding-left: 14px; border-left: 1px solid var(--vscode-panel-border); margin-left: 5px; margin-top: 2px; }
 .tree-folder.expanded > .tree-children { display: block; }

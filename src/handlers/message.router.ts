@@ -61,6 +61,9 @@ export class MessageRouter {
                 const activeRepo = this.configService.getRepoName();
                 await this.historyService.setHistoryViewMode(message.mode, activeRepo);
                 break;
+            case 'updateBlocLayout':
+                await this.handleUpdateBlocLayout(message);
+                break;
             case 'runExport': {
                 const change = await this.exportHandler.handleRunExport(message);
                 const synced = await this.autoSyncNotebook(message.data);
@@ -184,9 +187,17 @@ export class MessageRouter {
                 await this.handleAnalyzeErrorStack(message);
                 break;
             case 'killErrorAnalysis':
-                    this.handleKillErrorAnalysis();
-                    break;
+                this.handleKillErrorAnalysis();
+                break;
         }
+    }
+
+    private async handleUpdateBlocLayout(message: any) {
+        if (!message.id || !message.blocLayout || typeof message.blocLayout !== 'object') {
+            return;
+        }
+        const activeRepo = this.configService.getRepoName();
+        await this.historyService.updateBlocLayout(message.id, message.blocLayout, activeRepo);
     }
 
     private async handleRevealInWorkspaceOrFinder(targetPath: string) {
@@ -352,7 +363,7 @@ export class MessageRouter {
         }
 
         const baseUrl = this.configService.getConfiguration().get<string>(
-            'notebookBaseUrl', 'https://notebook.google.com/notebook/'
+            'notebookBaseUrl', '[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)'
         );
         try {
             const url = new URL(baseUrl);
@@ -462,7 +473,7 @@ export class MessageRouter {
             defaultImportPath: cfg.get<string>('defaultImportPath', '${workspaceFolder}/import'),
             maxParentExclusionLevel: cfg.get<number>('maxParentExclusionLevel', 0),
             historyYamlPath: cfg.get<string>('historyYamlPath', ''),
-            notebookBaseUrl: cfg.get<string>('notebookBaseUrl', 'https://notebook.google.com/notebook/'),
+            notebookBaseUrl: cfg.get<string>('notebookBaseUrl', '[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)'),
             copyFilesToClipboardTimeout: cfg.get<number>('copyFilesToClipboardTimeout', 10000),
             includePathsRegex: cfg.get<string>('includePathsRegex', '.*'),
             excludePathsRegex: cfg.get<string>('excludePathsRegex', ''),

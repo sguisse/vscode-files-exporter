@@ -1,5 +1,6 @@
 import { bridge } from '../js/core/vscode.bridge.js';
 import { state } from '../js/core/state.manager.js';
+import { UIController } from '../js/core/ui.controller.js';
 import { TerminalTab } from './terminal-tab.js';
 
 const commandFormatter = new TerminalTab();
@@ -35,6 +36,78 @@ export class ImportTab {
         const homeSaveDir = home ? `${home}${sep}.exported-files${sep}save` : '~/.exported-files/save';
         const isHome = (dirValue || '').trim() === homeSaveDir;
         dirInput.classList.toggle('import-home-dir', isHome);
+    }
+
+    computeImportBlockSummary(blockId) {
+        switch (blockId) {
+            case 'import-block-cmd': {
+                const len = (document.getElementById('import-terminal-cmd')?.innerText || '').length;
+                return `<strong>CmdSize: </strong>${len} chars`;
+            }
+            case 'import-block-tree': {
+                const modeLabel = this.treeViewMode === 'extension' ? 'By Extension' : 'Folder Hierarchy';
+                return `<strong>Mode: </strong>${this.escapeHtml(modeLabel)}`;
+            }
+            case 'import-block-files': {
+                const count = document.querySelectorAll('#import-block-files .import-open-file').length;
+                return `<strong>Files: </strong>${count} item(s)`;
+            }
+            case 'import-block-metrics': {
+                const rows = document.querySelectorAll('#import-block-metrics tbody tr').length;
+                return `<strong>Rows: </strong>${rows}`;
+            }
+            case 'import-block-python-logs': {
+                const lines = (document.getElementById('import-terminal-logs')?.innerText || '')
+                    .split('\n')
+                    .filter((l) => l.trim()).length;
+                return `<strong>Lines: </strong>${lines} log rows`;
+            }
+            default:
+                return '';
+        }
+    }
+
+    refreshImportBlockSummary(block, isCollapsed) {
+        if (!block?.id) return;
+        const summaryEl = document.getElementById(`summary-${block.id}`);
+        if (!summaryEl) return;
+        if (isCollapsed) {
+            summaryEl.innerHTML = this.computeImportBlockSummary(block.id);
+            summaryEl.style.display = 'inline-block';
+        } else {
+            summaryEl.innerHTML = '';
+            summaryEl.style.display = 'none';
+        }
+    }
+
+    applyImportBlockState(block, status) {
+        if (!block) return;
+        const content = block.querySelector(':scope > .collapsible-block-content');
+        const icon = block.querySelector(':scope > .collapsible-block-header .collapsible-title-group .codicon');
+        if (!content || !icon) return;
+
+        const isCollapsed = status === 'Collapsed';
+        content.style.display = isCollapsed ? 'none' : 'block';
+        icon.className = isCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+        this.refreshImportBlockSummary(block, isCollapsed);
+
+        if (block.id) {
+            if (!state.blocLayout || typeof state.blocLayout !== 'object') {
+                state.blocLayout = {};
+            }
+            state.blocLayout[block.id] = isCollapsed ? 'Collapsed' : 'Expanded';
+        }
+    }
+
+    applyBlocLayout(blocLayout) {
+        const detailEl = document.getElementById('import-report-detail');
+        if (!detailEl) return;
+        const layout = blocLayout && typeof blocLayout === 'object' ? blocLayout : {};
+        detailEl.querySelectorAll('.import-collapsible').forEach((block) => {
+            if (!block.id) return;
+            const desired = layout[block.id] === 'Collapsed' ? 'Collapsed' : 'Expanded';
+            this.applyImportBlockState(block, desired);
+        });
     }
 
     init() {
@@ -210,17 +283,21 @@ export class ImportTab {
         if (cmdEl) {
             cmdEl.innerHTML = commandFormatter.splitCommandToMultiLine(this.currentImportCommand);
         }
+        const cmdBlock = document.getElementById('import-block-cmd');
+        const cmdContent = cmdBlock?.querySelector(':scope > .collapsible-block-content');
+        if (cmdBlock && cmdContent && cmdContent.style.display === 'none') {
+            this.refreshImportBlockSummary(cmdBlock, true);
+        }
     }
 
     showAndAppendImportLog(text, reset = false) {
         const logBlock = document.getElementById('import-block-python-logs');
-        const logContent = document.getElementById('import-content-python-logs');
-        const logIcon = document.getElementById('import-icon-python-logs');
         const logTerminal = document.getElementById('import-terminal-logs');
 
-        if (logBlock) logBlock.style.display = 'block';
-        if (logContent) logContent.style.display = 'block';
-        if (logIcon) logIcon.className = 'codicon codicon-chevron-down';
+        if (logBlock) {
+            logBlock.style.display = 'block';
+            this.applyImportBlockState(logBlock, 'Expanded');
+        }
         if (logTerminal) {
             if (reset) logTerminal.textContent = '';
             logTerminal.textContent += text;
@@ -337,12 +414,13 @@ export class ImportTab {
                 <div class="collapsible-block import-collapsible" id="import-block-cmd">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-chevron-down" id="icon-import-block-cmd"></span>
                             <span class="codicon codicon-terminal"></span>
                             <span>Bash command to run to import files (like for a zip archive)</span>
                         </div>
+                        <span class="collapsible-summary-text" id="summary-import-block-cmd"></span>
                     </div>
-                    <div class="collapsible-block-content" style="display: block; padding-top: 5px;">
+                    <div class="collapsible-block-content" id="content-import-block-cmd" style="display: block; padding-top: 5px;">
                         <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
                             <div class="terminal" id="import-terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
                             <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
@@ -363,12 +441,13 @@ export class ImportTab {
                 <div class="collapsible-block import-collapsible" id="import-block-tree">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-chevron-down" id="icon-import-block-tree"></span>
                             <span class="codicon codicon-list-tree"></span>
                             <span>Exported Tree View (Lazy Loaded by Folder)</span>
                         </div>
+                        <span class="collapsible-summary-text" id="summary-import-block-tree"></span>
                     </div>
-                    <div class="collapsible-block-content" style="display: block;">
+                    <div class="collapsible-block-content" id="content-import-block-tree" style="display: block;">
                         ${treeSectionHtml}
                     </div>
                 </div>
@@ -376,12 +455,13 @@ export class ImportTab {
                 <div class="collapsible-block import-collapsible" id="import-block-files">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-chevron-down" id="icon-import-block-files"></span>
                             <span class="codicon codicon-files"></span>
                             <span>Generated Export Files (${(generated.exports || []).length})</span>
                         </div>
+                        <span class="collapsible-summary-text" id="summary-import-block-files"></span>
                     </div>
-                    <div class="collapsible-block-content" style="display: block;">
+                    <div class="collapsible-block-content" id="content-import-block-files" style="display: block;">
                         <div class="paths-list" style="max-height: 180px;">${exportFilesList}</div>
                     </div>
                 </div>
@@ -389,12 +469,13 @@ export class ImportTab {
                 <div class="collapsible-block import-collapsible" id="import-block-metrics">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
-                            <span class="codicon codicon-chevron-down"></span>
+                            <span class="codicon codicon-chevron-down" id="icon-import-block-metrics"></span>
                             <span class="codicon codicon-graph-line"></span>
                             <span>Metrics by Extension</span>
                         </div>
+                        <span class="collapsible-summary-text" id="summary-import-block-metrics"></span>
                     </div>
-                    <div class="collapsible-block-content" style="display: block;">
+                    <div class="collapsible-block-content" id="content-import-block-metrics" style="display: block;">
                         <table style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
                             <thead>
                                 <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
@@ -417,6 +498,7 @@ export class ImportTab {
                             <span class="codicon codicon-output"></span>
                             <span>Python script Logs</span>
                         </div>
+                        <span class="collapsible-summary-text" id="summary-import-block-python-logs"></span>
                     </div>
                     <div class="collapsible-block-content" id="import-content-python-logs" style="display: block; padding-top: 5px;">
                         <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
@@ -443,14 +525,16 @@ export class ImportTab {
         this.updateImportCommand(this.currentImportCommand);
 
         detailEl.querySelectorAll('.import-collapsible').forEach((block) => {
-            const header = block.querySelector('.collapsible-block-header');
-            const content = block.querySelector('.collapsible-block-content');
-            const icon = block.querySelector('.collapsible-title-group .codicon');
+            const header = block.querySelector(':scope > .collapsible-block-header');
+            const content = block.querySelector(':scope > .collapsible-block-content');
+            const savedStatus = state.blocLayout?.[block.id] === 'Collapsed' ? 'Collapsed' : 'Expanded';
+            this.applyImportBlockState(block, savedStatus);
+
             header?.addEventListener('click', () => {
-                if (!content || !icon) return;
-                const isClosed = content.style.display === 'none';
-                content.style.display = isClosed ? 'block' : 'none';
-                icon.className = isClosed ? 'codicon codicon-chevron-down' : 'codicon codicon-chevron-right';
+                if (!content) return;
+                const nextStatus = content.style.display === 'none' ? 'Expanded' : 'Collapsed';
+                this.applyImportBlockState(block, nextStatus);
+                UIController.persistBlocLayout();
             });
         });
 
