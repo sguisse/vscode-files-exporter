@@ -4,95 +4,116 @@ import { UIController } from '../core/ui.controller.js';
 import { escapeHtml } from '../core/dom-safe.js';
 
 export const SourcePathsManager = {
-    saveActiveTextareaCursorIndex() {
-        const textarea = document.getElementById('pathList');
-        const hiddenInput = document.getElementById('hiddenPathListCursorIndex');
-        if (!textarea || !hiddenInput) return;
+  getCurrentPaths() {
+    return (document.getElementById('pathList')?.value || '')
+      .split(/[\n,;]/)
+      .map(p => p.trim())
+      .filter(p => p);
+  },
 
-        const nativeTextarea = textarea.shadowRoot?.querySelector('textarea') || textarea;
-        const selectionStart = nativeTextarea.selectionStart || 0;
-        const textContent = nativeTextarea.value || '';
+  saveActiveTextareaCursorIndex() {
+    const textarea = document.getElementById('pathList');
+    const hiddenInput = document.getElementById('hiddenPathListCursorIndex');
+    if (!textarea || !hiddenInput) return;
 
-        const textUpToCursor = textContent.substring(0, selectionStart);
-        const lineIndex = textUpToCursor.split('\n').length;
+    const nativeTextarea = textarea.shadowRoot?.querySelector('textarea') || textarea;
+    const selectionStart = nativeTextarea.selectionStart || 0;
+    const textContent = nativeTextarea.value || '';
 
-        hiddenInput.value = lineIndex.toString();
-    },
-    clearPaths() {
-        state.selectedPaths = [];
-        const pathEl = document.getElementById('pathList');
-        if (pathEl) pathEl.value = '';
-        bridge.postMessage('clearPaths');
-        UIController.checkSyncStatus();
-    },
-    addOpenFiles() {
-        const currentPaths = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p);
-        bridge.postMessage('addOpenFiles', { currentPaths });
-    },
-    addGitDiffFiles() {
-        const currentPaths = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p);
-        bridge.postMessage('addGitDiffFiles', { currentPaths });
-    },
-    openPathAtCursor() {
-        const textarea = document.getElementById('pathList');
-        const hiddenInput = document.getElementById('hiddenPathListCursorIndex');
-        if (!textarea || !hiddenInput) return;
+    const textUpToCursor = textContent.substring(0, selectionStart);
+    const lineIndex = textUpToCursor.split('\n').length;
 
-        const text = textarea.value || '';
-        const lines = text.split('\n');
+    hiddenInput.value = lineIndex.toString();
+  },
 
-        let savedLineIndex = parseInt(hiddenInput.value || '1', 10);
-        if (isNaN(savedLineIndex) || savedLineIndex < 1) savedLineIndex = 1;
-        if (savedLineIndex > lines.length) savedLineIndex = lines.length;
+  selectPathsInExplorer() {
+    const paths = SourcePathsManager.getCurrentPaths();
+    bridge.postMessage('selectSourcePathsInExplorer', { paths });
+  },
 
-        const lineContent = (lines[savedLineIndex - 1] || '').trim();
-        bridge.postMessage('openPathAtCursor', { path: lineContent, lineNum: savedLineIndex });
-    },
+  copySourceFilesToClipboard() {
+    const paths = SourcePathsManager.getCurrentPaths();
+    bridge.postMessage('copySourceFilesToClipboard', { paths });
+  },
 
-    // Source paths are matched against exclusion rules using normalized absolute paths.
-    refreshExcludedWarning() {
-        const box = document.getElementById('pathExcludedWarning');
-        if (!box) return;
-        const splitLines = (value) => String(value || '').split(/[\n,;]/).map(s => s.trim()).filter(Boolean);
-        const rootPath = String(state.defaultSettings?.src || state.osHome || '').replace(/\\/g, '/');
-        const root = rootPath.replace(/\/+$/, '') || (rootPath.startsWith('/') ? '/' : '');
-        const useGitignore = !!document.getElementById('useGitignore')?.checked;
-        const rules = [
-            ...splitLines(document.getElementById('excPaths')?.value).map(p => ({ pattern: p, origin: 'Exclude Paths' })),
-            ...(useGitignore ? splitLines(document.getElementById('gitignoreExclusions')?.value).map(p => ({ pattern: p, origin: '.gitignore' })) : [])
-        ].map(rule => {
-            try { return { ...rule, regex: new RegExp(rule.pattern) }; } catch { return null; }
-        }).filter(Boolean);
+  clearPaths() {
+    state.selectedPaths = [];
+    const pathEl = document.getElementById('pathList');
+    if (pathEl) pathEl.value = '';
+    bridge.postMessage('clearPaths');
+    UIController.checkSyncStatus();
+  },
 
-        const hits = [];
-        for (const rawSource of splitLines(document.getElementById('pathList')?.value)) {
-            let clean = rawSource.replace(/^['"]|['"]$/g, '').replace(/\\/g, '/');
-            if (state.osHome && (clean === '~' || clean.startsWith('~/'))) {
-                clean = state.osHome.replace(/\\/g, '/').replace(/\/+$/, '') + clean.slice(1);
-            }
-            const isAbs = clean.startsWith('/') || /^[a-zA-Z]:\//.test(clean);
-            const path = isAbs || !root ? clean : `${root.replace(/\/$/, '')}/${clean}`;
-            const parts = [];
-            for (const part of path.split('/')) {
-                if (part === '..') {
-                    if (parts.length && parts[parts.length - 1] !== '..' && !/^[a-zA-Z]:$/.test(parts[parts.length - 1])) parts.pop();
-                    else if (!isAbs && !root) parts.push(part);
-                } else if (part && part !== '.') {
-                    parts.push(part);
-                }
-            }
-            const normalizedPath = (path.startsWith('//') ? '//' : path.startsWith('/') ? '/' : '') + parts.join('/');
-            const rule = rules.find(r => r.regex.test(normalizedPath) || r.regex.test(`${normalizedPath}/`));
-            if (rule) hits.push({ source: rawSource, rule });
+  addOpenFiles() {
+    const currentPaths = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p);
+    bridge.postMessage('addOpenFiles', { currentPaths });
+  },
+
+  addGitDiffFiles() {
+    const currentPaths = (document.getElementById('pathList')?.value || '').split('\n').map(p => p.trim()).filter(p => p);
+    bridge.postMessage('addGitDiffFiles', { currentPaths });
+  },
+
+  openPathAtCursor() {
+    const textarea = document.getElementById('pathList');
+    const hiddenInput = document.getElementById('hiddenPathListCursorIndex');
+    if (!textarea || !hiddenInput) return;
+
+    const text = textarea.value || '';
+    const lines = text.split('\n');
+
+    let savedLineIndex = parseInt(hiddenInput.value || '1', 10);
+    if (isNaN(savedLineIndex) || savedLineIndex < 1) savedLineIndex = 1;
+    if (savedLineIndex > lines.length) savedLineIndex = lines.length;
+
+    const lineContent = (lines[savedLineIndex - 1] || '').trim();
+    bridge.postMessage('openPathAtCursor', { path: lineContent, lineNum: savedLineIndex });
+  },
+
+  // Source paths are matched against exclusion rules using normalized absolute paths.
+  refreshExcludedWarning() {
+    const box = document.getElementById('pathExcludedWarning');
+    if (!box) return;
+    const splitLines = (value) => String(value || '').split(/[\n,;]/).map(s => s.trim()).filter(Boolean);
+    const rootPath = String(state.defaultSettings?.src || state.osHome || '').replace(/\\/g, '/');
+    const root = rootPath.replace(/\/+$/, '') || (rootPath.startsWith('/') ? '/' : '');
+    const useGitignore = !!document.getElementById('useGitignore')?.checked;
+    const rules = [
+      ...splitLines(document.getElementById('excPaths')?.value).map(p => ({ pattern: p, origin: 'Exclude Paths' })),
+      ...(useGitignore ? splitLines(document.getElementById('gitignoreExclusions')?.value).map(p => ({ pattern: p, origin: '.gitignore' })) : [])
+    ].map(rule => {
+      try { return { ...rule, regex: new RegExp(rule.pattern) }; } catch { return null; }
+    }).filter(Boolean);
+
+    const hits = [];
+    for (const rawSource of splitLines(document.getElementById('pathList')?.value)) {
+      let clean = rawSource.replace(/^['"]|['"]$/g, '').replace(/\\/g, '/');
+      if (state.osHome && (clean === '~' || clean.startsWith('~/'))) {
+        clean = state.osHome.replace(/\\/g, '/').replace(/\/+$/, '') + clean.slice(1);
+      }
+      const isAbs = clean.startsWith('/') || /^[a-zA-Z]:\//.test(clean);
+      const path = isAbs || !root ? clean : `${root.replace(/\/$/, '')}/${clean}`;
+      const parts = [];
+      for (const part of path.split('/')) {
+        if (part === '..') {
+          if (parts.length && parts[parts.length - 1] !== '..' && !/^[a-zA-Z]:$/.test(parts[parts.length - 1])) parts.pop();
+          else if (!isAbs && !root) parts.push(part);
+        } else if (part && part !== '.') {
+          parts.push(part);
         }
-
-        if (hits.length === 0) {
-            box.hidden = true;
-            box.innerHTML = '';
-            return;
-        }
-        box.hidden = false;
-        box.innerHTML = `<div class="path-excluded-title"><span class="codicon codicon-warning"></span> ${hits.length} selected source(s) match an exclusion rule and will be excluded from the export. Source Paths only define search locations; filtering is strictly controlled by Include/Exclude rules.</div>`
-            + hits.map(h => `<div class="path-excluded-item">• <code>${escapeHtml(h.source)}</code> — matches ${escapeHtml(h.rule.origin)}: <code>${escapeHtml(h.rule.pattern)}</code></div>`).join('');
+      }
+      const normalizedPath = (path.startsWith('//') ? '//' : path.startsWith('/') ? '/' : '') + parts.join('/');
+      const rule = rules.find(r => r.regex.test(normalizedPath) || r.regex.test(`${normalizedPath}/`));
+      if (rule) hits.push({ source: rawSource, rule });
     }
+
+    if (hits.length === 0) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+    box.innerHTML = `<div class="path-excluded-title"><span class="codicon codicon-warning"></span> ${hits.length} selected source(s) match an exclusion rule and will be excluded from the export. Source Paths only define search locations; filtering is strictly controlled by Include/Exclude rules.</div>`
+      + hits.map(h => `<div class="path-excluded-item">• <code>${escapeHtml(h.source)}</code> — matches ${escapeHtml(h.rule.origin)}: <code>${escapeHtml(h.rule.pattern)}</code></div>`).join('');
+  }
 };
