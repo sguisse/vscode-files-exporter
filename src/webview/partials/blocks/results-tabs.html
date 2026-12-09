@@ -1,0 +1,226 @@
+<vscode-panels>
+    <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
+    <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
+    <vscode-panel-tab id="tab-terminal">TERMINAL</vscode-panel-tab>
+    <vscode-panel-tab id="tab-help">HELP</vscode-panel-tab>
+    <vscode-panel-view id="view-report">
+        <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
+            <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon-chevron-right codicon" id="icon-costEstimationSection"></span>
+                        <span id="costEstimationTitle">💰 Cost Estimation (0 tokens)</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-costEstimationSection"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-costEstimationSection" style="display: none; padding-top: 10px;">
+                    <table id="pricingTable" style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px; border: 1px solid var(--vscode-panel-border);">
+                        <thead>
+                            <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
+                                <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">LLM</th>
+                                <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Model</th>
+                                <th id="th-cost-tokens" style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Cost</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pricingTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="collapsible-block" id="reportTableSection" style="display: none; margin-bottom: 15px; width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-reportTableSection"></span>
+                        <span>📊 Export Report &amp; Tree View</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-reportTableSection"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-reportTableSection" style="padding-top: 10px;">
+                    <div style="display: flex; width: 100%; border: 1px solid var(--vscode-panel-border); min-height: 400px; max-height: 600px; overflow: hidden; background: var(--vscode-editor-background);">
+                        <div id="split-left-table" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px;">
+                            <table id="reportTable" style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
+                                <thead>
+                                    <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
+                                        <th id="th-ext" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Extension ↕</th>
+                                        <th id="th-exported" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Exported ↕</th>
+                                        <th id="th-rejected" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Size Rejected ↕</th>
+                                        <th id="th-excluded" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Excluded ↕</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="reportTableBody"></tbody>
+                                <tfoot id="reportTableFooter"></tfoot>
+                            </table>
+                        </div>
+                        <div id="split-resizer"></div>
+                        <div id="split-right-tree" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px; border-left: 1px solid var(--vscode-panel-border);">
+                            <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;">
+                                <vscode-button id="btnTreeToggleMode" appearance="icon" class="tooltip-bottom icon-btn" aria-label="Tree view: standard (click to change)" data-tooltip="Tree view: standard (click to change)"><span class="codicon-list-flat codicon"></span></vscode-button>
+                                <vscode-text-field id="treeSearchInput" placeholder="Search files/extensions..."></vscode-text-field>
+                                <vscode-checkbox id="cbTreeRegexp">.*</vscode-checkbox>
+                                <vscode-button id="btnTreeClearSearch" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                <div class="vertical-divider"></div>
+                                <vscode-button id="btnTreeExpandAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon codicon-expand-all"></span></vscode-button>
+                                <vscode-button id="btnTreeCollapseAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-collapse-all codicon"></span></vscode-button>
+                                <div class="vertical-divider"></div>
+                                <vscode-button id="btnTreeExport" appearance="icon" class="tooltip-left icon-btn"><span class="codicon codicon-export"></span></vscode-button>
+                                <div class="vertical-divider"></div>
+                                <span style="font-size: 11px; white-space: nowrap; color: var(--vscode-descriptionForeground);" data-tooltip="Number of parent folder levels included when excluding a path from the tree (0–10).">Max parent exclusion level</span>
+                                <input type="number" id="treeMaxParentExclusionLevel" class="tree-spinner-input" min="0" max="10" value="0" />
+                                <div class="vertical-divider"></div>
+                                <vscode-button id="btnTreeSortName" appearance="icon" class="tooltip-left icon-btn tree-sort-btn active" data-dir="asc" data-tooltip="Sort folders and files by Name (ASC)"><span class="codicon codicon-case-sensitive"></span></vscode-button>
+                                <vscode-button id="btnTreeSortSize" appearance="icon" class="tooltip-left icon-btn tree-sort-btn" data-dir="desc" data-tooltip="Sort folders and files by Size (DESC)"><span class="codicon codicon-database"></span></vscode-button>
+                            </div>
+
+                            <vscode-panels id="tree-sub-panels">
+                                <vscode-panel-tab id="tab-tree-exported">📂 Exported Files</vscode-panel-tab>
+                                <vscode-panel-tab id="tab-tree-excluded">🚫 Excluded Paths</vscode-panel-tab>
+                                <vscode-panel-view id="view-tree-exported">
+                                    <div id="view-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+                                </vscode-panel-view>
+                                <vscode-panel-view id="view-tree-excluded">
+                                    <div id="view-excluded-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+                                </vscode-panel-view>
+                            </vscode-panels>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible-block" id="reportGraphSection" style="display: none; margin-bottom: 15px; width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-right" id="icon-reportGraphSection"></span>
+                        <span>🥧 Distribution (Pie Chart)</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-reportGraphSection"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-reportGraphSection" style="display: none; padding-top: 10px;">
+                    <div class="chart-container"><canvas id="reportChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </vscode-panel-view>
+
+    <vscode-panel-view id="view-files">
+        <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
+            <div class="collapsible-block" id="section-reports-block" style="width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-section-reports-block"></span>
+                        <span>📑 Reports</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-section-reports-block"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-section-reports-block">
+                    <div id="reportsList" class="paths-list" style="max-height: 100px;"></div>
+                </div>
+            </div>
+
+            <div class="collapsible-block" id="section-exported-files" style="width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-section-exported-files"></span>
+                        <span id="exportedFilesTitle">📂 Exported Files</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-section-exported-files"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-section-exported-files" style="padding-top: 5px;">
+                    <div style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 10px; width: 100%;">
+                        <div style="flex-grow: 1;">
+                            <span class="field-label">File Name</span>
+                            <vscode-text-field id="filterFileName" placeholder="Regex pattern" class="full-width"></vscode-text-field>
+                        </div>
+                        <div style="flex-grow: 1;">
+                            <span class="field-label">File Content</span>
+                            <vscode-text-field id="filterFileContent" placeholder="Regex pattern" class="full-width"></vscode-text-field>
+                        </div>
+                        <vscode-button id="btn-filter-files" appearance="primary">Filter</vscode-button>
+                        <vscode-button id="btn-reset-filter" appearance="icon"><span class="codicon codicon-debug-restart"></span></vscode-button>
+                    </div>
+                    <div id="exportedFilesList" class="paths-list" style="margin-bottom: 15px;"></div>
+                </div>
+            </div>
+
+            <div class="collapsible-block" id="section-manifests-block" style="width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-section-manifests-block"></span>
+                        <span>🧠 Manifests &amp; Auxiliary Files (AI Context, Anonymization Map, Trees)</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-section-manifests-block"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-section-manifests-block">
+                    <div id="manifestsList" class="paths-list"></div>
+                </div>
+            </div>
+
+            <div class="collapsible-block" id="section-logs-block" style="width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-section-logs-block"></span>
+                        <span>📝 Logs</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-section-logs-block"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-section-logs-block">
+                    <div id="logsList" class="paths-list" style="max-height: 100px;"></div>
+                </div>
+            </div>
+        </div>
+    </vscode-panel-view>
+
+    <vscode-panel-view id="view-terminal">
+        <div class="terminal-container" style="width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 0px;">
+            <div class="collapsible-block" id="section-terminal-cmd" style="width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-section-terminal-cmd"></span>
+                        <span>⚙️ Bash command run by the tool</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-section-terminal-cmd"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-section-terminal-cmd" style="padding-top: 5px;">
+                    <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                        <div class="terminal" id="terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 150px; height: 240px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                        <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                            <vscode-button id="btn-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy terminal cmd to clipboard">
+                                <span class="codicon codicon-copy"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download standalone export bundle (.zip) containing scripts and runnable .sh command">
+                                <span class="codicon codicon-cloud-download"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Export standalone scripts and runnable .sh command as extracted files to a selected folder">
+                                <span class="codicon codicon-folder-library"></span>
+                            </vscode-button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible-block" id="section-terminal-logs" style="width: 100%;">
+                <div class="collapsible-block-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-section-terminal-logs"></span>
+                        <span>🐍 Python script Logs</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-section-terminal-logs"></span>
+                </div>
+                <div class="collapsible-block-content" id="content-section-terminal-logs" style="padding-top: 5px;">
+                    <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                        <div class="terminal" id="terminal" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 150px; height: 240px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                        <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                            <vscode-button id="btn-copy-terminal-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy terminal logs to clipboard">
+                                <span class="codicon codicon-copy"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-clear-terminal-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear terminal logs">
+                                <span class="codicon codicon-trash"></span>
+                            </vscode-button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </vscode-panel-view>
+
+    <vscode-panel-view id="view-help"></vscode-panel-view>
+</vscode-panels>

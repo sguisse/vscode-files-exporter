@@ -1,0 +1,152 @@
+<div class="collapsible-block" id="block-options">
+    <div class="collapsible-block-header tooltip-bottom" data-tooltip="Aggregated output payload formats schemas, text partitions thresholds, chunk splits, anonymization, AI transformations and logging rules.">
+        <div class="collapsible-title-group">
+            <span class="codicon codicon-chevron-down" id="icon-block-options"></span>
+            <span>⚙️ Output Formatting & Rules</span>
+        </div>
+        <span class="collapsible-summary-text" id="summary-block-options"></span>
+    </div>
+    <div class="collapsible-block-content" id="content-block-options">
+        <div class="options-groups-grid options-groups-grid-export">
+            <div class="collapsible-block options-group-card options-group-span-2" id="block-options-format">
+                <div class="collapsible-block-header options-group-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-down" id="icon-block-options-format"></span>
+                        <span class="options-group-title">📦 Format &amp; Chunking</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-block-options-format"></span>
+                </div>
+                <div class="collapsible-block-content options-group-content" id="content-block-options-format">
+                    <div class="options-format-row">
+                        <div>
+                            <span class="field-label" data-tooltip="Structured file format schema template applied to aggregate the files contents.">Output Format</span>
+                            <vscode-dropdown id="format" class="full-width">
+                                <vscode-option value="yaml">YAML</vscode-option>
+                                <vscode-option value="json">JSON</vscode-option>
+                                <vscode-option value="xml">XML</vscode-option>
+                                <vscode-option value="toml">TOML</vscode-option>
+                                <vscode-option value="txt">TXT</vscode-option>
+                                <vscode-option value="md">Markdown (MD)</vscode-option>
+                            </vscode-dropdown>
+                        </div>
+                        <div>
+                            <span class="field-label" data-tooltip="Maximum payload slice limit for chunk splitting in Kilobytes (0 means unlimited size). Large files are transparently split into parts.">Max Chunk (KB)</span>
+                            <vscode-text-field id="maxChunk" class="full-width" value="0"></vscode-text-field>
+                        </div>
+                        <div class="options-format-chk">
+                            <vscode-checkbox id="splitChunkByFileExtension" data-tooltip="Force the export runner to partition output chunks whenever a change of file extension occurs.">Split&nbsp;by&nbsp;extension</vscode-checkbox>
+                        </div>
+                        <div class="options-format-chk">
+                            <vscode-checkbox id="generateTreeView" data-tooltip="Instruct the backend engine to build an isolated hierarchical JSON manifest describing all processed source components." checked>Tree&nbsp;View</vscode-checkbox>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible-block options-group-card options-group-span-2" id="block-options-content">
+                <div class="collapsible-block-header options-group-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-right" id="icon-block-options-content"></span>
+                        <span class="options-group-title">🧹 Content Optimisation</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-block-options-content"></span>
+                </div>
+                <div class="collapsible-block-content options-group-content" id="content-block-options-content" style="display: none;">
+                    <div class="options-row">
+                        <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
+                        <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
+                        <vscode-checkbox id="compressContent" data-tooltip="Compress each final content part (after minify, line numbers, anonymization and splitting) with DEFLATE (ZIP algorithm) encoded as base64, only when it reduces size. Flagged per entry and restored automatically by files-importer.py (--compress).">Compress&nbsp;Content</vscode-checkbox>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible-block options-group-card options-group-span-2" id="block-options-logging">
+                <div class="collapsible-block-header options-group-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-right" id="icon-block-options-logging"></span>
+                        <span class="options-group-title">📋 Output &amp; Logging</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-block-options-logging"></span>
+                </div>
+                <div class="collapsible-block-content options-group-content" id="content-block-options-logging" style="display: none;">
+                    <div class="options-row">
+                        <vscode-checkbox id="copyGeneratedFilesToClipboard" data-tooltip="Automatically copy generated export files to the OS clipboard after each successful run.">Copy&nbsp;to&nbsp;clip</vscode-checkbox>
+                        <vscode-checkbox id="generateLogConsole" data-tooltip="Enable standard output logging directly streaming into this extension terminal window view.">Log&nbsp;Console</vscode-checkbox>
+                        <vscode-checkbox id="generateLogFile" data-tooltip="Instruct the exporter engine to save a physical log tracing history report in the destination directory.">Log&nbsp;File</vscode-checkbox>
+                        <vscode-checkbox id="stdoutMode" data-tooltip="Pipe exported content directly to stdout without writing output files to disk (--stdout).">Stdout&nbsp;Mode</vscode-checkbox>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible-block options-group-card options-group-span-3" id="block-options-anonymization">
+                <div class="collapsible-block-header options-group-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-right" id="icon-block-options-anonymization"></span>
+                        <span class="options-group-title">🔒 Anonymization</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-block-options-anonymization"></span>
+                </div>
+                <div class="collapsible-block-content options-group-content" id="content-block-options-anonymization" style="display: none;">
+                    <div class="options-fields-row-3">
+                        <div>
+                            <span class="field-label" data-tooltip="Regular expression matching sensitive values to anonymize.">Regex Pattern</span>
+                            <vscode-text-field id="anonPatternInput" class="full-width" placeholder="e.g. AKIA[0-9A-Z]{16}"></vscode-text-field>
+                        </div>
+                        <div>
+                            <span class="field-label" data-tooltip="Token prefix used to replace matches (reversible map saved to -anonymization-map.json).">Replacement</span>
+                            <vscode-text-field id="anonReplacementInput" class="full-width" placeholder="e.g. AWS_KEY"></vscode-text-field>
+                        </div>
+                        <div>
+                            <span class="field-label" data-tooltip="Extensions separated by ', ' (leave empty for all extensions).">Extensions</span>
+                            <vscode-text-field id="anonExtensionsInput" class="full-width" placeholder="e.g. env, properties, yaml"></vscode-text-field>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 6px; align-items: center;">
+                        <vscode-button id="btn-anon-save" appearance="primary" style="font-size: 11px;">Add</vscode-button>
+                        <vscode-button id="btn-anon-cancel" appearance="secondary" style="display: none; font-size: 11px;">Cancel</vscode-button>
+                    </div>
+                    <div style="max-height: 120px; overflow-y: auto;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--vscode-font-family);">
+                            <thead>
+                                <tr style="background: var(--vscode-editor-background); text-align: left;">
+                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Regex</th>
+                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Token</th>
+                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Exts</th>
+                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); width: 52px;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="anonRulesTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="collapsible-block options-group-card options-group-span-3" id="block-options-ai-context">
+                <div class="collapsible-block-header options-group-header">
+                    <div class="collapsible-title-group">
+                        <span class="codicon codicon-chevron-right" id="icon-block-options-ai-context"></span>
+                        <span class="options-group-title">🧠 AI Context &amp; Manifests</span>
+                    </div>
+                    <span class="collapsible-summary-text" id="summary-block-options-ai-context"></span>
+                </div>
+                <div class="collapsible-block-content options-group-content" id="content-block-options-ai-context" style="display: none;">
+                    <div class="options-ai-context-row">
+                        <div class="options-ai-context-chk">
+                            <vscode-checkbox id="asciiTree" data-tooltip="Generate an ASCII directory tree into the dedicated AI context manifest file.">ASCII&nbsp;Tree</vscode-checkbox>
+                        </div>
+                        <div>
+                            <span class="field-label" data-tooltip="Custom context header text exported to the dedicated AI context manifest (--header-text).">Header Text</span>
+                            <vscode-text-field id="headerText" class="full-width" placeholder="e.g. Backend API - Order Service"></vscode-text-field>
+                            <div class="field-hint">Short summary of the exported project/module written into the AI context manifest.</div>
+                        </div>
+                        <div>
+                            <span class="field-label" data-tooltip="Path to a custom instructions file exported to the dedicated AI context manifest (--instruction-file).">Instruction File</span>
+                            <vscode-text-field id="instructionFile" class="full-width" placeholder="e.g. AGENTS.md or /path/to/rules.md"></vscode-text-field>
+                            <div class="field-hint">Path to a local file whose prompt/rules content is embedded in the AI context manifest.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

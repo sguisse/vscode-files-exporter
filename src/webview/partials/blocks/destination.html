@@ -1,0 +1,42 @@
+<div class="collapsible-block" id="block-destination">
+    <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute distribution path folder location where structured files will be generated in indexed 00X_&lt;MD5&gt; subfolders.">
+        <div class="collapsible-title-group">
+            <span class="codicon codicon-chevron-down" id="icon-block-destination"></span>
+            <span>💾 Destination Directory</span>
+        </div>
+        <span class="collapsible-summary-text" id="summary-block-destination"></span>
+    </div>
+    <div class="collapsible-block-content" id="content-block-destination">
+        <div style="display: flex; gap: 5px; align-items: center;">
+            <vscode-button id="btn-toggle-dest-scope" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch destination between Workspace folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
+            <span class="field-label" style="margin-bottom: 0;">Directory</span>
+            <vscode-text-field id="destDir" class="full-width" placeholder="/absolute/path/to/output"></vscode-text-field>
+            <vscode-button id="btn-copy-latest-files" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy last exported files to OS clipboard"><span class="codicon codicon-clippy"></span></vscode-button>
+            <vscode-button id="btn-reveal-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reveal destination directory in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
+            <vscode-button id="btn-open-finder-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open destination directory in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+            <vscode-button id="btn-clear-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clean destination directory content"><span class="codicon codicon-trash"></span></vscode-button>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+            <vscode-button id="btn-set-base-filename-workspace" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Force Base Filename to current workspace name"><span class="codicon codicon-folder"></span></vscode-button>
+            <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Base name used as the prefix for generated files. Defaults to current workspace folder name.">Base&nbsp;Filename</span>
+            <vscode-text-field id="baseFilename" style="flex: 2; min-width: 140px;" placeholder="export"></vscode-text-field>
+            <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Optional emoji, image URL, or file:// path used as the report file icon in the Files tab and workspace toggle.">Icon</span>
+            <div class="icon-input-wrapper">
+                <vscode-text-field id="baseFilenameIcon" class="full-width" placeholder="Emoji, https://, or file:/// path"></vscode-text-field>
+                <span id="baseFilenameIconPreview"></span>
+            </div>
+            <vscode-checkbox id="enableToggledConfigInWorkspace" data-tooltip="Show a quick toggle button next to the top tabs to add/remove this exported config's files in the current workspace.">Toggable&nbsp;config</vscode-checkbox>
+            <vscode-checkbox id="overrideExistingExport" data-tooltip="Override existing 00X_&lt;MD5&gt; subfolder if an export with the exact same configuration already exists.">Override&nbsp;existing</vscode-checkbox>
+            <vscode-checkbox id="includeTimestampInFilename" data-tooltip="Include timestamp in generated output filenames (timestamp is always saved inside report.json)." checked>Timestamp&nbsp;in&nbsp;filename</vscode-checkbox>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+             <vscode-checkbox id="notebook" data-tooltip="Use notebook-compatible output settings."><img src="{{notebookIcon}}" alt="" style="width: 16px; height: 16px; vertical-align: middle;"> Notebook</vscode-checkbox>
+            <vscode-checkbox id="notebookAutoSync" data-tooltip="<b>Auto Sync</b><br/>After each successful <b>Run Export</b>, automatically replace the notebook sources matching <code>&lt;Base Filename&gt;_*.txt</code> with the newly exported TXT files.<br/>Chrome opens with your SSO profile to delete the old sources and upload the new ones.<br/>A YAML update report is saved in the <code>notebook/</code> sub-folder of the export folder.">Auto&nbsp;Sync</vscode-checkbox>
+            <vscode-button id="btn-notebook-simulate" appearance="secondary" style="display: none;" data-tooltip="Simulate the Auto Sync (read-only): runs the export, then lists the notebook sources that would be deleted and the files that would replace them. Nothing is modified in the notebook."><span slot="start" class="codicon codicon-beaker"></span>Simulate</vscode-button>
+            <vscode-button id="btn-notebook-export-script" appearance="secondary" style="display: none;" data-tooltip="Export notebook_autonomous_sync.zip to the destination folder: a shell script with the current Notebook settings that runs the same Auto Sync without this extension (Node.js 20+ required)."><span slot="start" class="codicon codicon-package"></span>Export script</vscode-button>
+            <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="The Gemini Notebook ID used in url param to open directly the notebook.">Notebook ID</span>
+            <vscode-text-field id="notebookId" style="flex: 2; min-width: 140px; max-width: 300px;" placeholder="Notebook ID"></vscode-text-field>
+            <a id="openNotebook" href="#" style="white-space: nowrap;" data-tooltip="Copy the matching export folder path and open this notebook in your default browser"><img src="assets/brands/gemini-notebook.svg" alt="" style="width: 32px; height: 32px; vertical-align: middle; margin-right: 4px;">Click here to open Gemini Notebook</a>
+        </div>
+    </div>
+</div>

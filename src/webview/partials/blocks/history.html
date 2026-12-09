@@ -1,0 +1,25 @@
+<div class="collapsible-block" id="block-history">
+    <div class="collapsible-block-header tooltip-bottom" data-tooltip="History profile logs containing previously saved and automated configuration entries parameters values.">
+        <div class="collapsible-title-group">
+            <span class="codicon codicon-chevron-down" id="icon-block-history"></span>
+            <span>🕒 Configuration History</span>
+        </div>
+        <span class="collapsible-summary-text" id="summary-block-history"></span>
+    </div>
+    <div class="collapsible-block-content" id="content-block-history">
+        <div class="history-actions-container">
+            <vscode-button id="btn-toggle-history-view" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Toggle history scope:<br/> - 🏠 Current Repo<br/> - 🌐 All Repos">🏠</vscode-button>
+            <vscode-dropdown id="historyCombo" style="flex-grow: 1; min-width: 0;"></vscode-dropdown>
+            <vscode-text-field id="historyRenameInput" style="display: none; flex-grow: 1; min-width: 0;" placeholder="Enter profile name display identifier..." data-tooltip="Press 'Enter' to confirm or 'Escape' to cancel layout edits"></vscode-text-field>
+            <vscode-button id="btn-freeze-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Freeze or unfreeze profile. Unfreezing allows overwriting and re-naming configurations" disabled><span class="codicon codicon-unlock"></span></vscode-button>
+            <vscode-button id="btn-reset-config" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reset configuration to last saved values." disabled><span class="codicon codicon-debug-restart"></span></vscode-button>
+            <vscode-button id="btn-edit-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Rename the selected profile item display name" disabled><span class="codicon codicon-edit"></span></vscode-button>
+            <vscode-button id="btn-duplicate-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Duplicate current screen configuration elements parameters values"><span class="codicon codicon-files"></span></vscode-button>
+            <vscode-button id="btn-add-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Create a new fresh profile configuration from default settings"><span class="codicon codicon-add"></span></vscode-button>
+            <div class="vertical-divider"></div>
+            <vscode-button id="btn-open-history-file" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open history log file config directly in VS Code"><span class="codicon codicon-file"></span></vscode-button>
+            <vscode-button id="btn-reveal-history-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reveal the physical history log file database in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+            <vscode-button id="btn-clear-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Remove items or clear all saved configuration history entries"><span class="codicon codicon-trash"></span></vscode-button>
+        </div>
+    </div>
+</div>

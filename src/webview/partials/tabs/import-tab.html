@@ -1,0 +1,35 @@
+<vscode-panel-view id="view-main-import">
+    <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
+        <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
+            <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
+            <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">Export Reports Path</span>
+            <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
+            <vscode-button id="btn-import-refresh" appearance="icon" class="icon-btn" title="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
+            <vscode-button id="btn-import-reveal-dir" appearance="icon" class="icon-btn" title="Reveal folder in VS Code Explorer" aria-label="Reveal folder in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
+            <vscode-button id="btn-import-open-dir" appearance="icon" class="icon-btn" title="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+        </div>
+
+        <div class="import-layout">
+            <div class="import-sidebar">
+                <div style="padding: 6px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3); display: flex; align-items: center; justify-content: space-between;">
+                    <span style="display: inline-flex; align-items: center; gap: 6px;">
+                        <span class="codicon codicon-file-submodule"></span>
+                        <span>Export Reports <span id="import-reports-count">(0)</span></span>
+                    </span>
+                </div>
+                <div class="import-sidebar-toolbar">
+                    <vscode-text-field id="importReportsSearchInput" class="full-width" placeholder="Search configurations..."></vscode-text-field>
+                    <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" style="height: 24px; width: 24px;">
+                        <span class="codicon codicon-arrow-down"></span>
+                    </vscode-button>
+                </div>
+                <div id="import-reports-list" style="flex: 1; overflow-y: auto;"></div>
+            </div>
+            <div id="import-report-detail" class="import-detail-pane">
+                <div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">
+                    Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
+                </div>
+            </div>
+        </div>
+    </div>
+</vscode-panel-view>

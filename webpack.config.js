@@ -1,8 +1,26 @@
 //@ts-check
-
 'use strict';
 
 const path = require('path');
+const { buildWebviewHtml } = require('./scripts/build-webview-html');
+
+class WebviewHtmlBuilderPlugin {
+  apply(compiler) {
+    let htmlDeps = [];
+
+    compiler.hooks.beforeCompile.tap('WebviewHtmlBuilderPlugin', () => {
+      const isDev = compiler.options.mode !== 'production';
+      const result = buildWebviewHtml({ isDev });
+      htmlDeps = result.dependencies;
+    });
+
+    compiler.hooks.afterCompile.tap('WebviewHtmlBuilderPlugin', (compilation) => {
+      for (const dep of htmlDeps) {
+        compilation.fileDependencies.add(dep);
+      }
+    });
+  }
+}
 
 /** @typedef {import('webpack').Configuration} WebpackConfig **/
 
@@ -18,7 +36,6 @@ module.exports = (_env, argv) => {
   const extensionConfig = {
     target: 'node',
     mode: isProduction ? 'production' : 'development',
-
     entry: './src/extension.ts',
     output: {
       path: path.resolve(__dirname, 'dist'),
@@ -44,6 +61,7 @@ module.exports = (_env, argv) => {
         }
       ]
     },
+    plugins: [new WebviewHtmlBuilderPlugin()],
     devtool: isProduction ? 'nosources-source-map' : 'source-map',
     infrastructureLogging: {
       level: 'log'

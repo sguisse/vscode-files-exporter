@@ -278,7 +278,7 @@
                 },
                 "filesExporter.notebookBaseUrl": {
                     "type": "string",
-                    "default": "https://notebook.google.com/notebook/",
+                    "default": "[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)",
                     "description": "Base URL used to open a notebook by ID in the default browser."
                 },
                 "filesExporter.notebookChromeProfileDir": {
@@ -327,7 +327,7 @@
                     "default": [
                         {
                             "icon": "assets/brands/gemini.svg",
-                            "url": "https://gemini.google.com/",
+                            "url": "[https://gemini.google.com/](https://gemini.google.com/)",
                             "tooltip": "Open Gemini",
                             "height": "45px",
                             "width": "45px",
@@ -335,7 +335,7 @@
                         },
                         {
                             "icon": "assets/brands/gemini-notebook.svg",
-                            "url": "https://notebook.google.com/",
+                            "url": "[https://notebook.google.com/](https://notebook.google.com/)",
                             "tooltip": "Open Gemini Notebook",
                             "height": "45px",
                             "width": "45px",
@@ -765,9 +765,11 @@
     },
     "scripts": {
         "copy-webview-assets": "node -e \"const fs=require('fs'),p=require('path');const cp=(s,d)=>{if(!fs.existsSync(s))throw new Error('Missing asset: '+s);fs.mkdirSync(p.dirname(d),{recursive:true});fs.copyFileSync(s,d);};cp('node_modules/@vscode/webview-ui-toolkit/dist/toolkit.min.js','src/webview/vendor/toolkit/toolkit.min.js');cp('node_modules/@vscode/codicons/dist/codicon.css','src/webview/vendor/codicons/codicon.css');cp('node_modules/@vscode/codicons/dist/codicon.ttf','src/webview/vendor/codicons/codicon.ttf');cp('node_modules/chart.js/dist/chart.umd.min.js','src/webview/vendor/chartjs/chart.umd.min.js');\"",
-        "compile": "npm run copy-webview-assets && webpack",
-        "watch": "npm run copy-webview-assets && webpack --watch",
-        "package": "npm run copy-webview-assets && webpack --mode production",
+        "build:webview": "node scripts/build-webview-html.js",
+        "watch:webview": "node scripts/build-webview-html.js --dev --watch",
+        "compile": "npm run copy-webview-assets && npm run build:webview && webpack",
+        "watch": "npm run copy-webview-assets && npm run build:webview && webpack --watch",
+        "package": "npm run copy-webview-assets && npm run build:webview && webpack --mode production",
         "vscode:prepublish": "npm run package",
         "test": "bash scripts/tests/run-tests.sh",
         "generate:emojis": "node dev-tools/emoji/generate-emojis.mjs"

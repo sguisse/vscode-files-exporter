@@ -1,0 +1,89 @@
+<div class="collapsible-block" id="block-filters">
+    <div class="collapsible-block-header tooltip-bottom" data-tooltip="Regular Expression masks defining targeted directories and source formatting inclusions or exclusions lists.">
+        <div class="collapsible-title-group">
+            <span class="codicon codicon-chevron-down" id="icon-block-filters"></span>
+            <span>🔍 Filters & Scope Constraints</span>
+        </div>
+        <span class="collapsible-summary-text" id="summary-block-filters"></span>
+    </div>
+    <div class="collapsible-block-content" id="content-block-filters">
+        <div id="source-paths-filters" style="display: flex; gap: 10px; width: 100%; min-width: 0;">
+            <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;">
+                <div>
+                    <span class="field-label" data-tooltip="Max authorized physical size for a single file in Kilobytes. Larger files are skipped.">🏋️ Max File (KB)</span><br />
+                    <vscode-text-field id="maxFile" value="50" style="width: 115px;"></vscode-text-field>
+                </div>
+                <label class="toggle-switch-label" for="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">
+                    <vscode-checkbox id="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">🛡️ Use&nbsp;.gitignore</vscode-checkbox>
+                </label>
+            </div>
+            <div style="flex: 1; min-width: 0;">
+                <div class="filter-actions-header">
+                    <span class="field-label" data-tooltip="Regex mapping specifying inside-folder structures to explicitly allow.">✅ Include Paths</span>
+                    <div class="filter-btn-group">
+                        <vscode-button id="btn-sort-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                        <vscode-button id="btn-explode-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        <vscode-button id="btn-clear-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                    </div>
+                </div>
+                <vscode-text-area id="incPaths" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+            </div>
+            <div style="flex: 1; min-width: 0; position: relative;">
+                <div class="filter-actions-header">
+                    <span class="field-label" data-tooltip="Regex checklist specifying file extensions to let through during discovery.">🟢 Include exts</span>
+                    <div class="filter-btn-group">
+                        <vscode-button id="btn-sort-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                        <vscode-button id="btn-group-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Group extensions by category categories structure"><span class="codicon codicon-library"></span></vscode-button>
+                        <vscode-button id="btn-explode-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        <vscode-button id="btn-clear-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                        <vscode-button id="btn-predefined-inclusions" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Predefined extension inclusions."><span class="codicon codicon-kebab-vertical"></span></vscode-button>
+                    </div>
+                </div>
+                <div id="predefined-inclusions-menu" style="display: none; position: absolute; top: 24px; right: 0; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); border-radius: 3px; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; min-width: 160px;"></div>
+                <vscode-text-area id="incExts" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+            </div>
+            <div style="flex: 1; min-width: 0;">
+                <div class="filter-actions-header">
+                    <span class="field-label" data-tooltip="Regex blacklisting targeted folder structures (e.g. node_modules, .git) to skip.">🚫 Exclude Paths</span>
+                    <div class="filter-btn-group">
+                        <vscode-button id="btn-sort-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                        <vscode-button id="btn-explode-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        <vscode-button id="btn-clear-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                    </div>
+                </div>
+                <vscode-text-area id="excPaths" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+            </div>
+            <div style="flex: 1; min-width: 0; position: relative;">
+                <div class="filter-actions-header">
+                    <span class="field-label" data-tooltip="Regex mapping identifying forbidden raw formats (e.g. log, exe, png) to skip.">🔴 Exclude exts</span>
+                    <div class="filter-btn-group">
+                        <vscode-button id="btn-sort-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                        <vscode-button id="btn-group-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Group extensions by category categories structure"><span class="codicon codicon-library"></span></vscode-button>
+                        <vscode-button id="btn-explode-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        <vscode-button id="btn-clear-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                        <vscode-button id="btn-predefined-exclusions" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Predefined extension exclusions."><span class="codicon codicon-kebab-vertical"></span></vscode-button>
+                    </div>
+                </div>
+                <div id="predefined-exclusions-menu" style="display: none; position: absolute; top: 24px; right: 0; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); border-radius: 3px; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; min-width: 160px;"></div>
+                <vscode-text-area id="excExts" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+            </div>
+            <div id="gitignore-exclusions-container" style="display: none; flex: 1; min-width: 0;">
+                <div class="filter-actions-header">
+                    <span class="field-label" data-tooltip="Active exclusion rules loaded from .gitignore files in target source roots (read-only).">🛡️ .gitignore</span>
+                    <div class="filter-btn-group">
+                        <vscode-button id="btn-close-gitignore" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Disable Use .gitignore and hide this list"><span class="codicon codicon-close"></span></vscode-button>
+                    </div>
+                </div>
+                <vscode-text-area id="gitignoreExclusions" class="full-width" rows="6" resize="vertical" readonly placeholder="No .gitignore patterns found."></vscode-text-area>
+            </div>
+        </div>
+
+        <div id="filters-simulator-container" style="display: flex; gap: 5px; width: 100%; margin-top: 6px;">
+            <span class="field-label" data-tooltip="Test your filter expressions in real-time. Enter a string to see if it matches your include/exclude patterns." style="min-width: 120px; max-width: 120px;">🧪&nbsp;Filters&nbsp;Simulator</span>
+            <span class="full-width">
+                <vscode-text-field id="filters-simulator-input" placeholder="Enter text to test filters..." class="full-width"></vscode-text-field>
+            </span>
+            <span id="filters-simulator-emoji" data-tooltip="Fill 'Filter Simulator' field to check if Filters match." style="font-size: 13px;margin-top: 2px;">❓</span>
+        </div>
+    </div>
+</div>

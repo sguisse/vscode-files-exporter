@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Files Exporter</title>
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src {{cspSource}} https: data:; font-src {{cspSource}}; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}' {{cspSource}};">
+    <link href="vendor/codicons/codicon.css" rel="stylesheet">
+    <link href="webview.css" rel="stylesheet">
+    <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
+    <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
+</head>
+<body>
+    <input type="hidden" id="hiddenPathListCursorIndex" value="0" />
+
+    <div class="main-tabs-wrapper">
+        <vscode-panels id="main-mode-panels">
+            <!-- @include ./partials/header-bar.html -->
+
+            <!-- @include ./partials/tabs/export-tab.html -->
+
+            <!-- @include ./partials/tabs/import-tab.html -->
+
+            <!-- @include ./partials/tabs/config-tab.html -->
+        </vscode-panels>
+    </div>
+
+    <div id="global-cursor-tooltip"></div>
+    <script nonce="{{nonce}}" type="module" src="main.js"></script>
+</body>
+</html>

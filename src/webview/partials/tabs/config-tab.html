@@ -1,0 +1,117 @@
+<vscode-panel-view id="view-main-config">
+    <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 8px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
+            <div style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;">
+                <span class="codicon codicon-settings-gear"></span>
+                <span>Plugin Settings &amp; Configuration</span>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+                <vscode-dropdown id="cfg-saveScope" style="width: 130px;">
+                    <vscode-option value="workspace">Workspace</vscode-option>
+                    <vscode-option value="global">Global (User)</vscode-option>
+                </vscode-dropdown>
+                <vscode-button id="btn-config-save" appearance="primary"><span class="codicon codicon-save" style="margin-right: 4px;"></span>Save Settings</vscode-button>
+                <vscode-button id="btn-config-refresh" appearance="icon" class="icon-btn" title="Reload settings"><span class="codicon codicon-refresh"></span></vscode-button>
+                <vscode-button id="btn-config-open-vscode" appearance="secondary" title="Open native VS Code Settings">Open in VS Code Settings</vscode-button>
+            </div>
+        </div>
+
+        <div id="config-status-msg" style="font-size: 12px; color: var(--vscode-descriptionForeground); min-height: 16px;"></div>
+
+        <div class="options-groups-grid">
+            <div class="options-group-card">
+                <div class="options-group-title"><span class="codicon codicon-settings" style="vertical-align: middle; margin-right: 4px;"></span>General &amp; Import Defaults</div>
+                <div class="options-fields-row">
+                    <div>
+                        <span class="field-label">Default Output Format</span>
+                        <vscode-dropdown id="cfg-defaultFormat" class="full-width">
+                            <vscode-option value="yaml">YAML</vscode-option>
+                            <vscode-option value="json">JSON</vscode-option>
+                            <vscode-option value="xml">XML</vscode-option>
+                            <vscode-option value="toml">TOML</vscode-option>
+                            <vscode-option value="txt">TXT</vscode-option>
+                            <vscode-option value="md">Markdown (MD)</vscode-option>
+                        </vscode-dropdown>
+                    </div>
+                    <div>
+                        <span class="field-label">Max File Size (KB)</span>
+                        <vscode-text-field id="cfg-maxFileSizeKb" class="full-width" value="50"></vscode-text-field>
+                    </div>
+                </div>
+                <div class="options-fields-row">
+                    <div>
+                        <span class="field-label">Default Import Target Path</span>
+                        <vscode-text-field id="cfg-defaultImportPath" class="full-width" placeholder="${workspaceFolder}/import"></vscode-text-field>
+                    </div>
+                    <div>
+                        <span class="field-label">Max Parent Exclusion Level (0–10)</span>
+                        <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="0"></vscode-text-field>
+                    </div>
+                </div>
+                <div class="options-fields-row">
+                    <div>
+                        <span class="field-label">Tooltip Delay (ms)</span>
+                        <vscode-text-field id="cfg-tooltipDelay" class="full-width" value="400"></vscode-text-field>
+                    </div>
+                    <div>
+                        <span class="field-label">Clipboard Timeout (ms)</span>
+                        <vscode-text-field id="cfg-copyFilesToClipboardTimeout" class="full-width" value="10000"></vscode-text-field>
+                    </div>
+                </div>
+                <div>
+                    <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
+                    <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
+                </div>
+                <div>
+                    <span class="field-label">Notebook Base URL</span>
+                    <vscode-text-field id="cfg-notebookBaseUrl" class="full-width" placeholder="[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)"></vscode-text-field>
+                </div>
+                <div>
+                    <span class="field-label">Toggled Config Search Paths (one path per line)</span>
+                    <vscode-text-area id="cfg-toggledConfigSearchPaths" class="full-width" rows="3" resize="vertical" placeholder="${workspaceFolder}/${targetWorkspaceFolderName}&#10;~/.exported-files/save"></vscode-text-area>
+                    <div class="field-hint">Directories scanned for reports with <code>enable_toggled_config_in_workspace</code> enabled. Supports <code>${workspaceFolder}</code>, <code>${targetWorkspaceFolderName}</code>, and <code>~</code>.</div>
+                </div>
+            </div>
+
+            <div class="options-group-card">
+                <div class="options-group-title"><span class="codicon codicon-filter" style="vertical-align: middle; margin-right: 4px;"></span>Default Regex Filters</div>
+                <div>
+                    <div class="filter-actions-header">
+                        <span class="field-label">Include Paths Regex</span>
+                        <div class="filter-btn-group">
+                            <vscode-button id="btn-explode-cfg-includePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        </div>
+                    </div>
+                    <vscode-text-area id="cfg-includePathsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                </div>
+                <div>
+                    <div class="filter-actions-header">
+                        <span class="field-label">Exclude Paths Regex</span>
+                        <div class="filter-btn-group">
+                            <vscode-button id="btn-explode-cfg-excludePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        </div>
+                    </div>
+                    <vscode-text-area id="cfg-excludePathsRegex" class="full-width" rows="3" resize="vertical"></vscode-text-area>
+                </div>
+                <div>
+                    <div class="filter-actions-header">
+                        <span class="field-label">Include Extensions Regex</span>
+                        <div class="filter-btn-group">
+                            <vscode-button id="btn-explode-cfg-includeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        </div>
+                    </div>
+                    <vscode-text-area id="cfg-includeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                </div>
+                <div>
+                    <div class="filter-actions-header">
+                        <span class="field-label">Exclude Extensions Regex</span>
+                        <div class="filter-btn-group">
+                            <vscode-button id="btn-explode-cfg-excludeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                        </div>
+                    </div>
+                    <vscode-text-area id="cfg-excludeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                </div>
+            </div>
+        </div>
+    </div>
+</vscode-panel-view>
