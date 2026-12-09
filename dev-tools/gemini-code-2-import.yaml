@@ -1,361 +1,2235 @@
 generation:
   files:
-    - filename: "webview.panel"
-      extension: "ts"
-      path: "src/webview"
-      action: update
+    - filename: "report-table"
+      extension: "js"
+      path: "src/webview/components/report-tab"
+      action: create
       content: |-
-        import * as vscode from 'vscode';
-        import * as fs from 'fs';
-        import * as os from 'os';
-        import * as path from 'path';
-        import * as crypto from 'crypto';
-        import { ConfigService } from '../services/config.service';
-        import { HistoryService } from '../services/history.service';
-        import { ProcessRunnerService } from '../services/process-runner.service';
-        import { ExtensionState } from '../interfaces/export.interface';
-        import { ExportOrchestratorService } from '../services/export-orchestrator.service';
-        import { MessageRouter } from '../handlers/message.router';
-        import { NotebookService } from '../services/notebook.service';
-        import { postTerminalLog } from '../services/output-log.service';
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { escapeHtml } from '../../js/core/dom-safe.js';
+        import { PopupExtensionConflict } from '../../js/components/popup-extension-conflict.js';
 
-        const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
-
-        export class ExporterWebviewPanel {
-            private _panel: vscode.WebviewPanel | undefined;
-            private _currentLaunchType: 'open' | 'add' = 'open';
-            private _configListener: vscode.Disposable | undefined;
-
-            constructor(
-                private readonly context: vscode.ExtensionContext,
-                private readonly configService: ConfigService,
-                private readonly historyService: HistoryService,
-                private readonly processRunner: ProcessRunnerService,
-                private readonly state: ExtensionState
-            ) {
-                this.rebuildWebviewHtmlIfDev();
+        export class ReportTableView {
+            constructor() {
+                this.currentData = null;
+                this.sortConfig = [
+                    { column: 'exported', direction: 'desc' },
+                    { column: 'rejected', direction: 'desc' },
+                    { column: 'excluded', direction: 'desc' }
+                ];
+                this.lastClickedRow = null;
             }
 
-            public excludePathFromExplorer(fsPath: string) {
-                this._panel?.webview.postMessage({ command: 'excludeExplorerPathSelection', path: fsPath });
-            }
+            sort(event, column) {
+                const isShift = event.shiftKey;
+                const existingIndex = this.sortConfig.findIndex(s => s.column === column);
 
-            public addExternalPaths(paths: string[]) {
-                paths.forEach(p => {
-                    if (p && !this.state.selectedPaths.includes(p)) {
-                        this.state.selectedPaths.push(p);
+                if (!isShift) {
+                    if (existingIndex !== -1 && this.sortConfig[existingIndex].direction === 'desc') {
+                        this.sortConfig = [{ column: column, direction: 'asc' }];
+                    } else {
+                        this.sortConfig = [{ column: column, direction: 'desc' }];
                     }
-                });
-                if (this._panel) {
-                    this._panel.reveal(vscode.ViewColumn.One);
-                    this.updatePaths();
                 } else {
-                    this.show('add');
+                    if (existingIndex !== -1) {
+                        this.sortConfig[existingIndex].direction = this.sortConfig[existingIndex].direction === 'asc' ? 'desc' : 'asc';
+                    } else {
+                        this.sortConfig.push({ column: column, direction: 'desc' });
+                    }
+                }
+                this.render(this.currentData);
+            }
+
+            handleRowClick(event, row) {
+                const tbody = document.getElementById('reportTableBody');
+                if (!tbody) return;
+                const rows = Array.from(tbody.querySelectorAll('tr'));
+
+                if (event.metaKey || event.ctrlKey) {
+                    row.classList.toggle('selected-row');
+                    this.lastClickedRow = row;
+                } else if (event.shiftKey && this.lastClickedRow) {
+                    rows.forEach(r => r.classList.remove('selected-row'));
+                    const start = rows.indexOf(this.lastClickedRow);
+                    const end = rows.indexOf(row);
+                    const [min, max] = [Math.min(start, end), Math.max(start, end)];
+                    for (let i = min; i <= max; i++) rows[i].classList.add('selected-row');
+                } else {
+                    rows.forEach(r => r.classList.remove('selected-row'));
+                    row.classList.add('selected-row');
+                    this.lastClickedRow = row;
                 }
             }
 
-            public show(launchType: 'open' | 'add') {
-                this._currentLaunchType = launchType;
-                this.configService.ensureTargetFolderInGitignore();
+            render(data) {
+                this.currentData = data;
+                const reportTableSection = document.getElementById('reportTableSection');
+                const reportGraphSection = document.getElementById('reportGraphSection');
+                const tbody = document.getElementById('reportTableBody');
+                const tfoot = document.getElementById('reportTableFooter');
 
-                if (this._panel) {
-                    if (this.rebuildWebviewHtmlIfDev()) {
-                        this._panel.webview.html = this.getHtmlContent();
-                    }
-                    this._panel.reveal(vscode.ViewColumn.One);
-                    if (launchType === 'add') this.updatePaths();
-
-                    this.pinPanelIfEnabled();
+                if (!data || !data.metrics_per_extension) {
+                    if (reportTableSection) reportTableSection.style.display = 'none';
+                    if (reportGraphSection) reportGraphSection.style.display = 'none';
                     return;
                 }
 
-                this._panel = vscode.window.createWebviewPanel(
-                    'filesExporterUI', 'Files Exporter Tool', vscode.ViewColumn.One,
-                    {
-                        enableScripts: true,
-                        retainContextWhenHidden: true,
-                        localResourceRoots: [
-                            vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'),
-                            vscode.Uri.joinPath(this.context.extensionUri, 'brands')
-                        ]
+                if (reportTableSection) reportTableSection.style.display = 'block';
+                if (reportGraphSection) reportGraphSection.style.display = 'block';
+                if (tbody) tbody.innerHTML = '';
+
+                const headers = { ext: 'Extension', exported: 'Exported', rejected: 'Size Rejected', excluded: 'Excluded' };
+                for (const col in headers) {
+                    const th = document.getElementById(`th-${col}`);
+                    if (!th) continue;
+                    const idx = this.sortConfig.findIndex(s => s.column === col);
+                    let indicator = '↕';
+                    if (idx !== -1) {
+                        const dir = this.sortConfig[idx].direction === 'desc' ? '▼' : '▲';
+                        indicator = `${dir}${this.sortConfig.length > 1 ? (idx + 1) : ''}`;
                     }
-                );
+                    th.innerHTML = `<div style="display: flex; justify-content: space-between; align-items: center; width: 100%; cursor: pointer;">
+                                        <span>${headers[col]}</span>
+                                        <span>${indicator}</span>
+                                    </div>`;
+                    th.onclick = (e) => this.sort(e, col);
+                }
 
-                // ✨ Set custom context to TRUE when the panel is created
-                vscode.commands.executeCommand('setContext', 'filesExporter.isToolOpened', true);
+                const metrics = data.metrics_per_extension;
+                const allExts = Object.keys(metrics);
 
-                this._panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'assets', 'icon.png');
-                this._panel.webview.html = this.getHtmlContent();
+                allExts.sort((a, b) => {
+                    for (const criteria of this.sortConfig) {
+                        const mA = metrics[a];
+                        const mB = metrics[b];
+                        let cmp = 0;
+                        if (criteria.column === 'ext') cmp = a.localeCompare(b);
+                        else if (criteria.column === 'exported') cmp = mA.exported - mB.exported;
+                        else if (criteria.column === 'rejected') cmp = (mA.size_rejected.count || 0) - (mB.size_rejected.count || 0);
+                        else if (criteria.column === 'excluded') cmp = (mA.regex_excluded || 0) - (mB.regex_excluded || 0);
 
-                this._panel.onDidDispose(() => {
-                    this._panel = undefined;
-
-                    // ✨ Set custom context to FALSE when the panel is closed
-                    vscode.commands.executeCommand('setContext', 'filesExporter.isToolOpened', false);
-
-                    if (this._configListener) {
-                        this._configListener.dispose();
-                        this._configListener = undefined;
+                        if (cmp !== 0) return criteria.direction === 'asc' ? cmp : -cmp;
                     }
+                    return 0;
                 });
 
-                this.registerMessageRouter();
+                allExts.forEach(ext => {
+                    const m = metrics[ext];
+                    const row = document.createElement('tr');
+                    row.onclick = (e) => this.handleRowClick(e, row);
 
-                this._configListener = vscode.workspace.onDidChangeConfiguration((e) => {
-                    if (e.affectsConfiguration('filesExporter.fileExtsCategoryGroups')) {
-                        this._panel?.webview.postMessage({
-                            command: 'updateFileExtsCategoryGroups',
-                            fileExtsCategoryGroups: this.configService.getFileExtsCategoryGroups()
+                    const e = m.exported;
+                    const r = m.size_rejected.count;
+                    const x = m.regex_excluded;
+                    let rowStyle = '';
+                    if (x > 0 && e === 0 && r === 0) rowStyle = 'color: #f44336; background: rgba(244, 67, 54, 0.1);';
+                    else if (r > 0 && e === 0 && x === 0) rowStyle = 'color: #ffc107; background: rgba(255, 193, 7, 0.1);';
+                    row.setAttribute('style', rowStyle);
+
+                    const rejText = r > 0
+                        ? `${r} (<a href="#" class="rej-size-link tooltip-bottom" data-size="${escapeHtml(m.size_rejected.min)}" data-tooltip="Click to set Max File to ${escapeHtml(m.size_rejected.min)}" style="color: inherit; text-decoration: underline;">${escapeHtml(m.size_rejected.min)}</a> / <a href="#" class="rej-size-link tooltip-bottom" data-size="${escapeHtml(m.size_rejected.max)}" data-tooltip="Click to set Max File to ${escapeHtml(m.size_rejected.max)}" style="color: inherit; text-decoration: underline;">${escapeHtml(m.size_rejected.max)}</a>)`
+                        : '-';
+                    const excText = x > 0 ? x : '-';
+                    const safeExt = escapeHtml(ext);
+
+                    row.innerHTML = `<td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">
+                                        <a href="#" class="ext-action-link" data-ext="${safeExt}" data-tooltip="Simple click add extension to &lt;strong&gt;&amp;quot;Include Exts&amp;quot;&lt;/strong&gt;&lt;br/&gt; Press Cmd/Ctrl + click add extension to &lt;strong&gt;&amp;quot;Exclude Exts&amp;quot;&lt;/strong&gt;" style="color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer;">${ext === 'no_ext' ? 'No Extension' : safeExt}</a>
+                                     </td>
+                                     <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${e > 0 ? e : '-'}</td>
+                                     <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${r > 0 && !rowStyle ? 'color: #ffc107;' : ''}">${rejText}</td>
+                                     <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${x > 0 && !rowStyle ? 'color: #f44336;' : ''}">${excText}</td>`;
+
+                    row.querySelector('.ext-action-link')?.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const isExcludeRoute = event.metaKey || event.ctrlKey;
+                        this.evaluateAndAppendExtension(ext, isExcludeRoute ? 'exc' : 'inc');
+                    });
+
+                    row.querySelectorAll('.rej-size-link').forEach(link => {
+                        link.addEventListener('click', (event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const sizeStr = link.getAttribute('data-size') || '';
+                            let valKb = 0;
+                            if (sizeStr.endsWith('MB')) {
+                                valKb = parseFloat(sizeStr) * 1024;
+                            } else if (sizeStr.endsWith('KB')) {
+                                valKb = parseFloat(sizeStr);
+                            }
+                            const maxFileEl = document.getElementById('maxFile');
+                            if (maxFileEl) {
+                                const valStr = Math.ceil(valKb).toString();
+                                maxFileEl.value = valStr;
+                                maxFileEl.dispatchEvent(new Event('input', { bubbles: true }));
+                                maxFileEl.dispatchEvent(new Event('change', { bubbles: true }));
+                                bridge.postMessage('showNotification', { type: 'info', text: `Max File Size has changed to ${valStr} (KB)` });
+                            }
                         });
-                    }
-                    if (e.affectsConfiguration('filesExporter.targetWorkspaceFolderName')) {
-                        this.configService.ensureTargetFolderInGitignore();
-                    }
+                    });
+
+                    if (tbody) tbody.appendChild(row);
                 });
 
-                this.pinPanelIfEnabled();
-            }
-
-            private pinPanelIfEnabled() {
-                if (this.configService.shouldPinWebview()) {
-                    vscode.commands.executeCommand('workbench.action.pinEditor');
+                const s = data.summary;
+                if (tfoot && s) {
+                    tfoot.innerHTML = `<tr style="background: var(--vscode-sideBar-background); font-weight: bold; color: var(--vscode-foreground); font-family: inherit; font-size: inherit;">
+                        <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Total</td>
+                        <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">${s.total_exported || '-'}</td>
+                        <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #ffc107;">${s.total_size_rejected || '-'}</td>
+                        <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #f44336;">${s.total_regex_excluded || '-'}</td>
+                    </tr>`;
                 }
             }
 
-            private updatePaths() {
-                this._panel?.webview.postMessage({ command: 'updatePaths', paths: this.state.selectedPaths });
-            }
+            evaluateAndAppendExtension(ext, mode) {
+                const targetFieldId = mode === 'inc' ? 'incExts' : 'excExts';
+                const targetFieldName = mode === 'inc' ? 'Include Exts' : 'Exclude Exts';
+                const targetElement = document.getElementById(targetFieldId);
+                if (!targetElement) return;
 
-            private resolveHtmlIncludes(filePath: string, webviewDir: string, stack: Set<string>): string {
-                const absPath = path.resolve(filePath);
-                if (stack.has(absPath)) {
-                    throw new Error(`Circular @include detected: ${[...stack, absPath].join(' -> ')}`);
-                }
-                if (!fs.existsSync(absPath)) {
-                    throw new Error(`Included partial not found: ${absPath}`);
-                }
+                const incElement = document.getElementById('incExts');
+                const excElement = document.getElementById('excExts');
+                const incValue = incElement ? incElement.value : '';
+                const excValue = excElement ? excElement.value : '';
 
-                stack.add(absPath);
-                const raw = fs.readFileSync(absPath, 'utf8').replace(/\r\n/g, '\n');
-                const dir = path.dirname(absPath);
+                const label = ext === 'no_ext' ? 'no_ext' : ext;
+                const generatedPattern = ext === 'no_ext' ? '^[^.]+$' : `.*\\.${ext}$`;
 
-                const resolved = raw.replace(WEBVIEW_INCLUDE_REGEX, (_match: string, indent: string, relTarget: string) => {
-                    const targetPath = path.resolve(dir, relTarget);
-                    const childContent = this.resolveHtmlIncludes(targetPath, webviewDir, stack);
-                    const trimmedChild = childContent.replace(/\n+$/, '');
-                    const indented = trimmedChild
-                        .split('\n')
-                        .map((line) => (line.length > 0 ? `${indent}${line}` : line))
-                        .join('\n');
-                    const label = path.relative(webviewDir, targetPath).replace(/\\/g, '/');
-                    return `${indent}<!-- BEGIN: ${label} -->\n${indented}\n${indent}<!-- END: ${label} -->`;
-                });
-
-                stack.delete(absPath);
-                return resolved;
-            }
-
-            private rebuildWebviewHtmlIfDev(): boolean {
-                if (this.context.extensionMode !== vscode.ExtensionMode.Development) {
-                    return false;
-                }
-
-                const webviewDir = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview').fsPath;
-                const templatePath = path.join(webviewDir, 'webview.template.html');
-                const outputPath = path.join(webviewDir, 'webview.html');
-
-                if (!fs.existsSync(templatePath)) {
-                    return false;
-                }
-
-                try {
-                    const body = this.resolveHtmlIncludes(templatePath, webviewDir, new Set<string>());
-                    const banner = [
-                        '<!-- ========================================================================== -->',
-                        '<!-- AUTO-GENERATED FILE — DO NOT MODIFY DIRECTLY!                              -->',
-                        '<!-- Any manual changes made to this file will be overwritten on next build.    -->',
-                        '<!--                                                                            -->',
-                        '<!-- Edit the source template and partials instead:                             -->',
-                        '<!--   - src/webview/webview.template.html                                      -->',
-                        '<!--   - src/webview/partials/**                                                -->',
-                        '<!--                                                                            -->',
-                        '<!-- Rebuild via: npm run build:webview (or npm run compile / npm run package)  -->',
-                        '<!-- ========================================================================== -->',
-                        ''
-                    ].join('\n');
-                    const finalHtml = `${banner}${body}`;
-                    const previous = fs.existsSync(outputPath) ? fs.readFileSync(outputPath, 'utf8') : null;
-
-                    if (previous !== finalHtml) {
-                        fs.writeFileSync(outputPath, finalHtml, 'utf8');
-                        return true;
-                    }
-                } catch (err: unknown) {
-                    const msg = err instanceof Error ? err.message : String(err);
-                    console.error(`[webview-html] Rebuild failed in development mode: ${msg}`);
-                    vscode.window.showErrorMessage(`Failed to rebuild webview.html: ${msg}`);
-                }
-
-                return false;
-            }
-
-            private async initWebviewData(launchType: 'open' | 'add') {
-                const currentRepo = this.configService.getRepoName();
-                const wrapper = await this.historyService.getFullWrapper(currentRepo);
-                const history = wrapper.history;
-
-                const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
-                const historyViewMode = repoEntry ? repoEntry.historyViewMode : 'scope-current-repo';
-                const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
-
-                const workspacePath = this.configService.getWorkspaceRootPath();
-                const extensionConfig = this.configService.getConfiguration();
-                const tooltipDelay = extensionConfig.get<number>('tooltipDelay') ?? 400;
-
-                const defaultSettings = {
-                    src: workspacePath,
-                    dest: this.configService.getDefaultExportDirPath(),
-                    format: extensionConfig.get<string>('defaultFormat') || 'yaml',
-                    max_file: (extensionConfig.get<number>('maxFileSizeKb') ?? 50).toString(),
-                    max_chunk: (extensionConfig.get<number>('maxChunkSizeKb') ?? 0).toString(),
-                    groupByExt: extensionConfig.get<boolean>('splitChunkByFileExtension') ?? false,
-                    copyGeneratedFilesToClipboard: extensionConfig.get<boolean>('copyGeneratedFilesToClipboard') ?? true,
-                    generateTreeView: extensionConfig.get<boolean>('generateTreeView') ?? true,
-                    logConsole: extensionConfig.get<boolean>('generateLogConsole') ?? true,
-                    logFile: extensionConfig.get<boolean>('generateLogFile') ?? false,
-                    inc_paths: extensionConfig.get<string>('includePathsRegex') || '.*',
-                    exc_paths: extensionConfig.get<string>('excludePathsRegex') || '',
-                    inc_ext: extensionConfig.get<string>('includeExtensionsRegex') || '',
-                    exc_ext: extensionConfig.get<string>('excludeExtensionsRegex') || '',
-                    useGitignore: false,
-                    minify: false,
-                    lineNumbers: false,
-                    asciiTree: false,
-                    compressContent: false,
-                    headerText: '',
-                    instructionFile: '',
-                    stdoutMode: false
+                const checkLabelExists = (fieldContent, searchLabel) => {
+                    if (!fieldContent) return false;
+                    const escapedLabel = searchLabel.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+                    return new RegExp(escapedLabel).test(fieldContent);
                 };
 
-                let targetSelectedId = 'default';
-                let targetSettings = defaultSettings;
+                const existsInInc = checkLabelExists(incValue, label);
+                const existsInExc = checkLabelExists(excValue, label);
 
-                if (launchType === 'open' && lastRunId !== 'default') {
-                    const foundEntry = history.find((h: any) => h.id === lastRunId);
-                    if (foundEntry) {
-                        targetSelectedId = lastRunId;
-                        targetSettings = foundEntry.config as any;
-                    }
-                }
+                if (existsInInc || existsInExc) {
+                    const conflictSource = existsInInc ? 'Include Exts' : 'Exclude Exts';
+                    const conflictElement = existsInInc ? incElement : excElement;
 
-                const initialPaths = launchType === 'add' ? this.state.selectedPaths : [];
-
-                const exchangeFromHistory = wrapper.config?.exchange;
-                const exchangeFromConfig = extensionConfig.get<any[]>('exchange');
-                const fileExtsCategoryGroups = this.configService.getFileExtsCategoryGroups();
-
-                const exchange = (exchangeFromHistory && exchangeFromHistory.length > 0)
-                    ? exchangeFromHistory
-                    : (exchangeFromConfig || []);
-
-                this._panel?.webview.postMessage({
-                    command: 'initSettings',
-                    defaultSettings,
-                    currentSettings: targetSettings,
-                    history,
-                    selectedId: targetSelectedId,
-                    paths: initialPaths,
-                    tooltipDelay,
-                    historyViewMode,
-                    currentRepo,
-                    exchange,
-                    fileExtsCategoryGroups,
-                    osHome: os.homedir()
-                });
-            }
-
-            private registerMessageRouter() {
-                if (!this._panel) return;
-                const orchestrator = new ExportOrchestratorService(this.context, this.configService, this.processRunner, this._panel);
-                const panel = this._panel;
-                const notebookService = new NotebookService(
-                    () => this.configService.getConfiguration().get<string>('notebookChromeProfileDir', '').trim()
-                        || vscode.Uri.joinPath(this.context.globalStorageUri, 'chrome-sso-profile').fsPath,
-                    () => this.configService.getConfiguration().get<string>('notebookBaseUrl', '[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)'),
-                    (text) => postTerminalLog(panel, `${text}\n`),
-                    () => path.join(this.context.extensionPath, 'src', 'services')
-                );
-                const router = new MessageRouter(this._panel, this.historyService, this.configService, orchestrator, this.state, this.processRunner, notebookService);
-
-                this._panel.webview.onDidReceiveMessage(async (msg) => {
-                    if (msg.command === 'webviewReady') {
-                        if (this._panel && this.rebuildWebviewHtmlIfDev()) {
-                            this._panel.webview.html = this.getHtmlContent();
-                            return;
+                    PopupExtensionConflict.show(
+                        [label],
+                        conflictSource,
+                        targetFieldName,
+                        () => {
+                            this.executeRemove(conflictElement, generatedPattern);
+                            this.executeAppend(targetElement, generatedPattern);
+                        },
+                        () => {
+                            this.executeAppend(targetElement, generatedPattern);
                         }
-                        await this.initWebviewData(this._currentLaunchType);
-                        if (this._currentLaunchType === 'add') this.updatePaths();
-                    } else {
-                        router.handleMessage(msg);
-                    }
-                });
-            }
-
-            private getHtmlContent(): string {
-                this.rebuildWebviewHtmlIfDev();
-                const htmlPath = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview', 'webview.html');
-                const html = fs.readFileSync(htmlPath.fsPath, 'utf8');
-                const baseUri = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'));
-                const notebookIcon = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'brands', 'notebook.png'));
-                const cspSource = this._panel!.webview.cspSource;
-                const nonce = crypto.randomBytes(16).toString('base64');
-                return html
-                    .replace('<head>', `<head>\n        <base href="${baseUri}/">`)
-                    .replace(/\{\{notebookIcon\}\}/g, notebookIcon.toString())
-                    .replace(/\{\{cspSource\}\}/g, cspSource)
-                    .replace(/\{\{nonce\}\}/g, nonce);
-            }
-
-            public async exportSelectedPaths(paths: string[]) {
-                this.show('open'); // Ensure the Webview panel is active to receive process logs
-
-                const extensionConfig = this.configService.getConfiguration();
-
-                // Assemble payload using defined default settings
-                const formData = {
-                    paths: paths,
-                    destDir: this.configService.getDefaultExportDirPath(),
-                    format: extensionConfig.get<string>('defaultFormat') || 'yaml',
-                    maxFile: extensionConfig.get<number>('maxFileSizeKb') ?? 50,
-                    maxChunk: extensionConfig.get<number>('maxChunkSizeKb') ?? 0,
-                    groupByExt: extensionConfig.get<boolean>('splitChunkByFileExtension') ?? false,
-                    copyGeneratedFilesToClipboard: extensionConfig.get<boolean>('copyGeneratedFilesToClipboard') ?? true,
-                    generateTreeView: extensionConfig.get<boolean>('generateTreeView') ?? true,
-                    logConsole: extensionConfig.get<boolean>('generateLogConsole') ?? true,
-                    logFile: extensionConfig.get<boolean>('generateLogFile') ?? false,
-                    incPaths: extensionConfig.get<string>('includePathsRegex') || '.*',
-                    excPaths: extensionConfig.get<string>('excludePathsRegex') || '',
-                    incExts: extensionConfig.get<string>('includeExtensionsRegex') || '',
-                    excExts: extensionConfig.get<string>('excludeExtensionsRegex') || '',
-                    useGitignore: false,
-                    minify: false,
-                    lineNumbers: false,
-                    asciiTree: false,
-                    compressContent: false,
-                    headerText: '',
-                    instructionFile: '',
-                    stdoutMode: false
-                };
-
-                if (this._panel) {
-                    const orchestrator = new ExportOrchestratorService(this.context, this.configService, this.processRunner, this._panel);
-                    await orchestrator.run(formData);
+                    );
+                } else {
+                    this.executeAppend(targetElement, generatedPattern);
                 }
             }
 
-            public get panel(): vscode.WebviewPanel | undefined {
-                return this._panel;
+            executeRemove(element, pattern) {
+                if (!element) return;
+                const lines = element.value.split('\n').map(l => l.trim()).filter(l => l !== pattern);
+                element.value = lines.join('\n');
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+
+            executeAppend(element, pattern) {
+                const currentVal = element.value.trim();
+                element.value = currentVal === '' ? pattern : `${currentVal}\n${pattern}`;
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+
+            clear() {
+                const tbody = document.getElementById('reportTableBody');
+                const tfoot = document.getElementById('reportTableFooter');
+                const reportTableSection = document.getElementById('reportTableSection');
+                const reportGraphSection = document.getElementById('reportGraphSection');
+
+                if (tbody) tbody.innerHTML = '';
+                if (tfoot) tfoot.innerHTML = '';
+                if (reportTableSection) reportTableSection.style.display = 'none';
+                if (reportGraphSection) reportGraphSection.style.display = 'none';
             }
         }
+    - filename: "report-chart"
+      extension: "js"
+      path: "src/webview/components/report-tab"
+      action: create
+      content: |-
+        export class ReportChartView {
+            constructor() {
+                this.myChart = null;
+            }
+
+            render(data) {
+                const canvas = document.getElementById('reportChart');
+                if (!canvas || !data?.metrics_per_extension) return;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return;
+
+                if (this.myChart) {
+                    this.myChart.destroy();
+                    this.myChart = null;
+                }
+
+                const labels = [];
+                const values = [];
+                for (const [ext, m] of Object.entries(data.metrics_per_extension)) {
+                    if (m.exported > 0) {
+                        labels.push(ext === 'no_ext' ? 'None' : ext);
+                        values.push(m.exported);
+                    }
+                }
+
+                if (typeof Chart !== 'undefined') {
+                    this.myChart = new Chart(ctx, {
+                        type: 'pie',
+                        data: {
+                            labels,
+                            datasets: [{ data: values, backgroundColor: ['#00bcd4', '#ffc107', '#f44336', '#4caf50', '#9c27b0'] }]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false }
+                    });
+                }
+            }
+
+            clear() {
+                if (this.myChart) {
+                    this.myChart.destroy();
+                    this.myChart = null;
+                }
+            }
+        }
+    - filename: "report-cost-estimation"
+      extension: "js"
+      path: "src/webview/components/report-tab"
+      action: create
+      content: |-
+        import { PricingService } from '../../js/services/pricing-service.js';
+        import { escapeHtml } from '../../js/core/dom-safe.js';
+
+        export class ReportCostEstimationView {
+            render(data) {
+                const costSection = document.getElementById('costEstimationSection');
+                const costTitle = document.getElementById('costEstimationTitle');
+                const thCostTokens = document.getElementById('th-cost-tokens');
+                const tbody = document.getElementById('pricingTableBody');
+
+                if (!data || !data.metrics_per_extension) {
+                    if (costSection) costSection.style.display = 'none';
+                    return;
+                }
+
+                if (costSection) costSection.style.display = 'block';
+
+                const totalTokens = data.estimatedInputTokens || 0;
+                const pricingData = PricingService.tokensPriceEstimationByAiModels(totalTokens);
+
+                if (costTitle) {
+                    costTitle.innerText = `💰 Cost Estimation (${pricingData.estimatedInputTokens.toLocaleString()} tokens)`;
+                }
+
+                if (thCostTokens) {
+                    thCostTokens.innerText = `Input Cost & Context Usage (${pricingData.estimatedInputTokens.toLocaleString()} tokens)`;
+                }
+
+                if (tbody) {
+                    tbody.innerHTML = '';
+                    pricingData.llms.forEach(item => {
+                        const pct = item.utilizationPercent ?? 0;
+                        let badgeColor = '#4caf50';
+                        if (pct >= 90) badgeColor = '#f44336';
+                        else if (pct >= 60) badgeColor = '#ffc107';
+
+                        const row = document.createElement('tr');
+                        row.innerHTML = `
+                            <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(item.label)}</td>
+                            <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(item.model)}</td>
+                            <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                                <span style="color: #4caf50;">$${item.price.toFixed(4)}</span>
+                                <span style="font-size: 10px; padding: 1px 6px; border-radius: 3px; border: 1px solid ${badgeColor}; color: ${badgeColor};" title="Percentage of ${escapeHtml(item.contextWindowLabel)} model context window">${pct}% of ${escapeHtml(item.contextWindowLabel)}</span>
+                            </td>
+                        `;
+                        tbody.appendChild(row);
+                    });
+                }
+            }
+
+            clear() {
+                const costSection = document.getElementById('costEstimationSection');
+                const costContent = document.getElementById('costEstimationContent');
+                const costIcon = document.getElementById('costEstimationIcon');
+
+                if (costSection) costSection.style.display = 'none';
+                if (costContent) costContent.style.display = 'none';
+                if (costIcon) {
+                    costIcon.classList.remove('codicon-chevron-down');
+                    costIcon.classList.add('codicon-chevron-right');
+                }
+            }
+        }
+    - filename: "report-tab"
+      extension: "js"
+      path: "src/webview/components/report-tab"
+      action: create
+      content: |-
+        import { ReportTableView } from './report-table.js';
+        import { ReportChartView } from './report-chart.js';
+        import { ReportCostEstimationView } from './report-cost-estimation.js';
+
+        export class ReportTab {
+            constructor() {
+                this.currentData = null;
+                this.tableView = new ReportTableView();
+                this.chartView = new ReportChartView();
+                this.costView = new ReportCostEstimationView();
+            }
+
+            render(data, onFileClick) {
+                this.currentData = data;
+                try { this.tableView.render(data); } catch (e) { console.error(e); }
+                try {
+                    this.chartView.render(data);
+                    this.costView.render(data);
+                } catch (e) { console.error(e); }
+
+                if (data.generated_files && typeof this.renderFiles === 'function') {
+                    this.renderFiles(data.generated_files, onFileClick);
+                }
+            }
+
+            clear() {
+                this.costView.clear();
+                this.chartView.clear();
+                this.tableView.clear();
+            }
+        }
+    - filename: "report-tab"
+      extension: "js"
+      path: "src/webview/components"
+      action: update
+      content: |-
+        export { ReportTab } from './report-tab/report-tab.js';
+    - filename: "import-layout-helper"
+      extension: "js"
+      path: "src/webview/components/import-tab"
+      action: create
+      content: |-
+        import { state } from '../../js/core/state.manager.js';
+        import { escapeHtml } from '../../js/core/dom-safe.js';
+
+        export function computeImportBlockSummary(blockId, treeViewMode) {
+            switch (blockId) {
+                case 'import-block-cmd': {
+                    const len = (document.getElementById('import-terminal-cmd')?.innerText || '').length;
+                    return `<strong>CmdSize: </strong>${len} chars`;
+                }
+                case 'import-block-tree': {
+                    const modeLabel = treeViewMode === 'extension' ? 'By Extension' : 'Folder Hierarchy';
+                    return `<strong>Mode: </strong>${escapeHtml(modeLabel)}`;
+                }
+                case 'import-block-files': {
+                    const count = document.querySelectorAll('#import-block-files .import-open-file').length;
+                    return `<strong>Files: </strong>${count} item(s)`;
+                }
+                case 'import-block-metrics': {
+                    const rows = document.querySelectorAll('#import-block-metrics tbody tr').length;
+                    return `<strong>Rows: </strong>${rows}`;
+                }
+                case 'import-block-python-logs': {
+                    const lines = (document.getElementById('import-terminal-logs')?.innerText || '')
+                        .split('\n')
+                        .filter((l) => l.trim()).length;
+                    return `<strong>Lines: </strong>${lines} log rows`;
+                }
+                default:
+                    return '';
+            }
+        }
+
+        export function refreshImportBlockSummary(block, isCollapsed, treeViewMode) {
+            if (!block?.id) return;
+            const summaryEl = document.getElementById(`summary-${block.id}`);
+            if (!summaryEl) return;
+            if (isCollapsed) {
+                summaryEl.innerHTML = computeImportBlockSummary(block.id, treeViewMode);
+                summaryEl.style.display = 'inline-block';
+            } else {
+                summaryEl.innerHTML = '';
+                summaryEl.style.display = 'none';
+            }
+        }
+
+        export function applyImportBlockState(block, status, treeViewMode) {
+            if (!block) return;
+            const content = block.querySelector(':scope > .collapsible-block-content');
+            const icon = block.querySelector(':scope > .collapsible-block-header .collapsible-title-group .codicon');
+            if (!content || !icon) return;
+
+            const isCollapsed = status === 'Collapsed';
+            content.style.display = isCollapsed ? 'none' : 'block';
+            icon.className = isCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+            refreshImportBlockSummary(block, isCollapsed, treeViewMode);
+
+            if (block.id) {
+                if (!state.blocLayout || typeof state.blocLayout !== 'object') {
+                    state.blocLayout = {};
+                }
+                state.blocLayout[block.id] = isCollapsed ? 'Collapsed' : 'Expanded';
+            }
+        }
+
+        export function applyImportBlocLayout(blocLayout, treeViewMode) {
+            const detailEl = document.getElementById('import-report-detail');
+            if (!detailEl) return;
+            const layout = blocLayout && typeof blocLayout === 'object' ? blocLayout : {};
+            detailEl.querySelectorAll('.import-collapsible').forEach((block) => {
+                if (!block.id) return;
+                const desired = layout[block.id] === 'Collapsed' ? 'Collapsed' : 'Expanded';
+                applyImportBlockState(block, desired, treeViewMode);
+            });
+        }
+    - filename: "import-reports-sidebar"
+      extension: "js"
+      path: "src/webview/components/import-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { state } from '../../js/core/state.manager.js';
+        import { escapeHtml, escapeAttr } from '../../js/core/dom-safe.js';
+
+        export class ImportReportsSidebar {
+            constructor(onSelectReport) {
+                this.onSelectReport = onSelectReport;
+                this.currentDir = '';
+                this.selectedReportPath = '';
+                this.hasLoadedOnce = false;
+                this.reports = [];
+                this.sortDir = 'desc';
+                this.searchQuery = '';
+            }
+
+            buildIconHtml(iconSpec, fallback = '<span class="codicon codicon-file-code"></span>') {
+                const raw = (iconSpec || '').trim();
+                if (!raw) return fallback;
+                if (/^(https?:\/\/|data:image\/)/i.test(raw)) {
+                    const safeUrl = raw.replace(/"/g, '&quot;');
+                    return `<img src="${safeUrl}" alt="report icon" style="max-width: 20px; max-height: 20px; object-fit: contain; vertical-align: middle;" />`;
+                }
+                return `<span>${escapeHtml(raw)}</span>`;
+            }
+
+            syncHomeFieldHighlight(dirValue) {
+                const dirInput = document.getElementById('importDestDir');
+                if (!dirInput) return;
+                const home = (state.osHome || '').replace(/[\\/]+$/, '');
+                const sep = home.includes('\\') ? '\\' : '/';
+                const homeSaveDir = home ? `${home}${sep}.exported-files${sep}save` : '~/.exported-files/save';
+                const isHome = (dirValue || '').trim() === homeSaveDir;
+                dirInput.classList.toggle('import-home-dir', isHome);
+            }
+
+            init() {
+                const refreshBtn = document.getElementById('btn-import-refresh');
+                const revealDirBtn = document.getElementById('btn-import-reveal-dir');
+                const openDirBtn = document.getElementById('btn-import-open-dir');
+                const sortBtn = document.getElementById('btn-import-sort-reports');
+                const searchInput = document.getElementById('importReportsSearchInput');
+                const dirInput = document.getElementById('importDestDir');
+
+                refreshBtn?.addEventListener('click', () => {
+                    this.requestReportsList(dirInput?.value?.trim() || '');
+                });
+
+                revealDirBtn?.addEventListener('click', () => {
+                    const target = dirInput?.value?.trim() || this.currentDir;
+                    if (target) {
+                        bridge.postMessage('revealDestinationInExplorer', { path: target });
+                    }
+                });
+
+                openDirBtn?.addEventListener('click', () => {
+                    const target = dirInput?.value?.trim() || this.currentDir;
+                    if (target) {
+                        bridge.postMessage('openFinder', { path: target });
+                    }
+                });
+
+                searchInput?.addEventListener('input', (e) => {
+                    this.searchQuery = (e.target.value || '').trim().toLowerCase();
+                    this.renderSortedReportsItems();
+                });
+
+                sortBtn?.addEventListener('click', () => {
+                    this.sortDir = this.sortDir === 'desc' ? 'asc' : 'desc';
+                    sortBtn.setAttribute('data-dir', this.sortDir);
+                    sortBtn.innerHTML = this.sortDir === 'desc'
+                        ? '<span class="codicon codicon-arrow-down"></span>'
+                        : '<span class="codicon codicon-arrow-up"></span>';
+                    sortBtn.setAttribute(
+                        'data-tooltip',
+                        this.sortDir === 'desc'
+                            ? 'Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)'
+                            : 'Sort by timestamp: Oldest first (ASC) — click for Newest first (DESC)'
+                    );
+                    this.renderSortedReportsItems();
+                });
+
+                dirInput?.addEventListener('input', () => {
+                    this.syncHomeFieldHighlight(dirInput.value);
+                });
+
+                dirInput?.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        this.requestReportsList(dirInput.value.trim());
+                    }
+                });
+            }
+
+            onTabActivated() {
+                if (!this.hasLoadedOnce) {
+                    const dirInput = document.getElementById('importDestDir');
+                    this.requestReportsList(dirInput?.value?.trim() || '');
+                }
+            }
+
+            requestReportsList(destDir = '') {
+                const listEl = document.getElementById('import-reports-list');
+                if (listEl) {
+                    listEl.innerHTML = '<div style="padding: 10px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Scanning export reports...</div>';
+                }
+                this.syncHomeFieldHighlight(destDir);
+                bridge.postMessage('listExportReports', { destDir });
+            }
+
+            renderReportsList(payload) {
+                this.hasLoadedOnce = true;
+                this.currentDir = payload.destDir || '';
+                this.reports = Array.isArray(payload.reports) ? [...payload.reports] : [];
+
+                const dirInput = document.getElementById('importDestDir');
+                if (dirInput && !dirInput.value.trim() && this.currentDir) {
+                    dirInput.value = this.currentDir;
+                }
+                this.syncHomeFieldHighlight(dirInput?.value || this.currentDir);
+
+                this.renderSortedReportsItems();
+            }
+
+            renderSortedReportsItems() {
+                const listEl = document.getElementById('import-reports-list');
+                const countBadge = document.getElementById('import-reports-count');
+                if (!listEl) return;
+
+                if (this.reports.length === 0) {
+                    if (countBadge) countBadge.textContent = '(0)';
+                    listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No <code>*-report.json</code> files found in:<br/><code>${escapeHtml(this.currentDir || '(unknown)')}</code></div>`;
+                    return;
+                }
+
+                const keywords = this.searchQuery ? this.searchQuery.split(/\s+/).filter(Boolean) : [];
+                const filtered = keywords.length === 0
+                    ? [...this.reports]
+                    : this.reports.filter((r) => {
+                        const haystack = `${r.fileName || ''} ${r.modifiedAt || ''}`.toLowerCase();
+                        return keywords.every((kw) => haystack.includes(kw));
+                    });
+
+                if (countBadge) {
+                    countBadge.textContent = keywords.length > 0
+                        ? `(${filtered.length}/${this.reports.length})`
+                        : `(${this.reports.length})`;
+                }
+
+                if (filtered.length === 0) {
+                    listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No configurations match "<strong>${escapeHtml(this.searchQuery)}</strong>".</div>`;
+                    return;
+                }
+
+                const dirMult = this.sortDir === 'asc' ? 1 : -1;
+                const sorted = filtered.sort((a, b) => {
+                    const timeA = Number(a.mtimeMs || 0);
+                    const timeB = Number(b.mtimeMs || 0);
+                    if (timeA !== timeB) {
+                        return dirMult * (timeA - timeB);
+                    }
+                    if (a.tsKey && b.tsKey && a.tsKey !== b.tsKey) {
+                        return dirMult * a.tsKey.localeCompare(b.tsKey);
+                    }
+                    return dirMult * a.fileName.localeCompare(b.fileName);
+                });
+
+                listEl.innerHTML = sorted.map((r) => {
+                    const isSelected = r.filePath === this.selectedReportPath;
+                    const sizeKb = (r.sizeBytes / 1024).toFixed(1);
+                    const iconHtml = this.buildIconHtml(r.reportIcon, r.compressed ? '<span class="codicon codicon-file-zip"></span>' : '<span class="codicon codicon-file-code"></span>');
+                    return `
+                        <div class="import-report-item ${isSelected ? 'selected-row' : ''}"
+                             data-path="${escapeAttr(r.filePath)}"
+                             style="padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
+                            <div class="${r.compressed ? 'import-report-compressed' : ''}" style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${escapeHtml(r.fileName)}</span></div>
+                            <div class="import-report-meta">
+                                <span><span class="codicon codicon-history" style="font-size: 11px; vertical-align: middle;"></span> ${escapeHtml(r.modifiedAt)}</span>
+                                <span>${sizeKb} KB</span>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+                listEl.querySelectorAll('.import-report-item').forEach((item) => {
+                    item.addEventListener('click', () => {
+                        const filePath = item.getAttribute('data-path');
+                        if (!filePath) return;
+                        this.selectedReportPath = filePath;
+                        listEl.querySelectorAll('.import-report-item').forEach((el) => el.classList.remove('selected-row'));
+                        item.classList.add('selected-row');
+                        this.onSelectReport?.(filePath);
+                    });
+                });
+            }
+        }
+    - filename: "import-lazy-tree"
+      extension: "js"
+      path: "src/webview/components/import-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { escapeHtml, escapeAttr } from '../../js/core/dom-safe.js';
+
+        export class ImportLazyTree {
+            constructor(pageSize = 50) {
+                this.pageSize = pageSize;
+                this.treeViewMode = 'standard';
+            }
+
+            setTreeViewMode(mode) {
+                this.treeViewMode = mode === 'extension' ? 'extension' : 'standard';
+            }
+
+            renderRoot(rootNode) {
+                const container = document.getElementById('import-lazy-tree');
+                if (!container) return;
+
+                const rootKey = JSON.stringify([]);
+                container.innerHTML = `
+                    <div class="tree-folder expanded" data-node-path='${escapeAttr(rootKey)}' data-loaded="true">
+                        <div class="tree-folder-header">
+                            <span class="tree-toggle">▶</span>
+                            <span class="tree-icon">📁</span>
+                            <span class="tree-name" style="font-weight: 600;">${escapeHtml(rootNode.name)}</span>
+                            <span style="margin-left: 6px; font-size: 11px; color: var(--vscode-descriptionForeground);">(${rootNode.totalCount} items)</span>
+                        </div>
+                        <div class="tree-children"></div>
+                    </div>
+                `;
+
+                const rootHeader = container.querySelector('.tree-folder-header');
+                rootHeader?.addEventListener('click', () => {
+                    container.querySelector('.tree-folder')?.classList.toggle('expanded');
+                });
+
+                this.appendChildren({
+                    nodePath: [],
+                    children: rootNode.children || [],
+                    totalCount: rootNode.totalCount || 0,
+                    offset: 0,
+                    hasMore: Boolean(rootNode.hasMore),
+                    viewMode: this.treeViewMode
+                });
+            }
+
+            appendChildren(payload) {
+                const container = document.getElementById('import-lazy-tree');
+                if (!container) return;
+
+                const pathKey = JSON.stringify(payload.nodePath || []);
+                if (pathKey === '[]' && (payload.offset || 0) === 0 && !container.querySelector('.tree-folder[data-node-path="[]"]')) {
+                    this.renderRoot({
+                        name: payload.rootName || (this.treeViewMode === 'extension' ? 'Workspace grouped by Extension' : 'Workspace'),
+                        children: payload.children || [],
+                        totalCount: payload.totalCount || 0,
+                        hasMore: Boolean(payload.hasMore)
+                    });
+                    return;
+                }
+
+                const folderEl = Array.from(container.querySelectorAll('.tree-folder')).find(
+                    (el) => el.getAttribute('data-node-path') === pathKey
+                );
+                if (!folderEl) return;
+
+                const childrenEl = folderEl.querySelector(':scope > .tree-children');
+                if (!childrenEl) return;
+
+                childrenEl.querySelector('.import-tree-loading')?.remove();
+                childrenEl.querySelector('.import-tree-load-more')?.remove();
+                folderEl.setAttribute('data-loaded', 'true');
+
+                const items = Array.isArray(payload.children) ? payload.children : [];
+                items.forEach((child) => {
+                    if (child.type === 'directory') {
+                        const childPathKey = JSON.stringify(child.nodePath);
+                        const div = document.createElement('div');
+                        div.className = 'tree-folder';
+                        div.setAttribute('data-node-path', childPathKey);
+                        div.setAttribute('data-loaded', 'false');
+                        div.innerHTML = `
+                            <div class="tree-folder-header">
+                                <span class="tree-toggle">▶</span>
+                                <span class="tree-icon">📁</span>
+                                <span class="tree-name">${escapeHtml(child.name)}</span>
+                                <span style="margin-left: 6px; font-size: 11px; color: var(--vscode-descriptionForeground);">(${child.childCount})</span>
+                            </div>
+                            <div class="tree-children"></div>
+                        `;
+
+                        const header = div.querySelector('.tree-folder-header');
+                        header?.addEventListener('click', () => {
+                            const isExpanding = !div.classList.contains('expanded');
+                            div.classList.toggle('expanded');
+                            if (isExpanding && div.getAttribute('data-loaded') !== 'true') {
+                                const subContainer = div.querySelector(':scope > .tree-children');
+                                if (subContainer) {
+                                    subContainer.innerHTML = '<div class="import-tree-loading" style="padding: 2px 14px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Loading...</div>';
+                                }
+                                bridge.postMessage('loadImportTreeChildren', {
+                                    nodePath: child.nodePath,
+                                    offset: 0,
+                                    limit: this.pageSize,
+                                    viewMode: this.treeViewMode
+                                });
+                            }
+                        });
+
+                        childrenEl.appendChild(div);
+                    } else {
+                        const fullName = child.extension && child.extension !== 'no_ext'
+                            ? `${child.name}.${child.extension}`
+                            : child.name;
+                        const div = document.createElement('div');
+                        div.className = 'tree-item';
+                        div.innerHTML = `
+                            <span class="tree-icon">📄</span>
+                            <span class="import-tree-file-link" style="color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline;">${escapeHtml(fullName)}</span>
+                            <vscode-button appearance="icon" class="import-tree-file-reveal" style="height: 18px; width: 18px; margin-left: 8px;" title="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                        `;
+                        div.querySelector('.import-tree-file-link')?.addEventListener('click', () => {
+                            if (child.absolute_path) bridge.postMessage('openFile', { path: child.absolute_path });
+                        });
+                        div.querySelector('.import-tree-file-reveal')?.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            if (child.absolute_path) bridge.postMessage('openFinder', { path: child.absolute_path });
+                        });
+                        childrenEl.appendChild(div);
+                    }
+                });
+
+                if (payload.hasMore) {
+                    const nextOffset = (payload.offset || 0) + items.length;
+                    const remaining = (payload.totalCount || 0) - nextOffset;
+                    const moreBtn = document.createElement('div');
+                    moreBtn.className = 'import-tree-load-more';
+                    moreBtn.style.cssText = 'padding: 4px 14px;';
+                    moreBtn.innerHTML = `<vscode-button appearance="secondary" style="font-size: 11px;">Load more (${remaining} remaining)...</vscode-button>`;
+                    moreBtn.querySelector('vscode-button')?.addEventListener('click', () => {
+                        moreBtn.innerHTML = '<span style="font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Loading more...</span>';
+                        bridge.postMessage('loadImportTreeChildren', {
+                            nodePath: payload.nodePath || [],
+                            offset: nextOffset,
+                            limit: this.pageSize,
+                            viewMode: this.treeViewMode
+                        });
+                    });
+                    childrenEl.appendChild(moreBtn);
+                }
+            }
+        }
+    - filename: "import-report-detail"
+      extension: "js"
+      path: "src/webview/components/import-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { state } from '../../js/core/state.manager.js';
+        import { UIController } from '../../js/core/ui.controller.js';
+        import { escapeHtml, escapeAttr } from '../../js/core/dom-safe.js';
+        import { TerminalTab } from '../terminal-tab.js';
+        import { applyImportBlockState, refreshImportBlockSummary } from './import-layout-helper.js';
+
+        const commandFormatter = new TerminalTab();
+
+        export class ImportReportDetailView {
+            constructor() {
+                this.currentImportCommand = '';
+            }
+
+            showLoading() {
+                const detailEl = document.getElementById('import-report-detail');
+                if (detailEl) {
+                    detailEl.innerHTML = '<div style="padding: 16px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Loading report details...</div>';
+                }
+            }
+
+            updateImportCommand(cmdText, treeViewMode) {
+                this.currentImportCommand = cmdText || '';
+                const cmdEl = document.getElementById('import-terminal-cmd');
+                if (cmdEl) {
+                    cmdEl.innerHTML = commandFormatter.splitCommandToMultiLine(this.currentImportCommand);
+                }
+                const cmdBlock = document.getElementById('import-block-cmd');
+                const cmdContent = cmdBlock?.querySelector(':scope > .collapsible-block-content');
+                if (cmdBlock && cmdContent && cmdContent.style.display === 'none') {
+                    refreshImportBlockSummary(cmdBlock, true, treeViewMode);
+                }
+            }
+
+            showAndAppendImportLog(text, reset = false, treeViewMode = 'standard') {
+                const logBlock = document.getElementById('import-block-python-logs');
+                const logTerminal = document.getElementById('import-terminal-logs');
+
+                if (logBlock) {
+                    logBlock.style.display = 'block';
+                    applyImportBlockState(logBlock, 'Expanded', treeViewMode);
+                }
+                if (logTerminal) {
+                    if (reset) logTerminal.textContent = '';
+                    logTerminal.textContent += text;
+                    logTerminal.scrollTop = logTerminal.scrollHeight;
+                }
+            }
+
+            render(payload, { selectedReportPath, treeViewMode, pageSize, onToggleTreeMode, onTreeReady }) {
+                const detailEl = document.getElementById('import-report-detail');
+                if (!detailEl) return;
+
+                if (payload.error) {
+                    detailEl.innerHTML = `<div style="padding: 16px; color: #f44336;">❌ ${escapeHtml(payload.error)}</div>`;
+                    return;
+                }
+
+                this.currentImportCommand = payload.importCommand || '';
+
+                const report = payload.report || {};
+                const config = report.configuration || {};
+                const results = report.results || {};
+                const summary = results.summary || {};
+                const metrics = results.metrics_per_extension || {};
+                const generated = results.generated_files || {};
+                const aiFeatures = config.ai_features || {};
+
+                const estTokens = Number(summary.total_estimated_tokens || results.estimatedInputTokens || 0);
+                const sourcesText = (config.source_dirs || []).join('\n');
+
+                const activeAiFlags = Object.entries(aiFeatures)
+                    .filter(([, val]) => Boolean(val))
+                    .map(([key]) => `<span class="import-badge">${escapeHtml(key)}</span>`)
+                    .join(' ');
+
+                const extRows = Object.entries(metrics)
+                    .sort((a, b) => (b[1].exported || 0) - (a[1].exported || 0))
+                    .map(([ext, m]) => {
+                        const rej = m.size_rejected?.count || 0;
+                        const rejStr = rej > 0 ? `${rej} (${m.size_rejected.min} / ${m.size_rejected.max})` : '-';
+                        return `
+                            <tr>
+                                <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${escapeHtml(ext || 'no_ext')}</td>
+                                <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.exported || '-'}</td>
+                                <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.estimated_tokens ? m.estimated_tokens.toLocaleString() : '-'}</td>
+                                <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${escapeHtml(rejStr)}</td>
+                                <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.regex_excluded || '-'}</td>
+                            </tr>
+                        `;
+                    }).join('');
+
+                const exportFilesList = (generated.exports || []).map((fp) => {
+                    const name = fp.split(/[\\/]/).pop() || fp;
+                    return `
+                        <div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; border-bottom: 1px solid var(--vscode-panel-border);">
+                            <span class="import-open-file" data-path="${escapeAttr(fp)}" style="color: var(--vscode-textLink-foreground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 11px;"><span class="codicon codicon-file" style="vertical-align: middle; margin-right: 4px;"></span>${escapeHtml(name)}</span>
+                            <vscode-button appearance="icon" class="import-reveal-file" data-path="${escapeAttr(fp)}" style="height: 20px; width: 20px;" title="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                        </div>
+                    `;
+                }).join('') || '<div style="padding: 6px; font-style: italic; color: var(--vscode-descriptionForeground);">No export chunks listed.</div>';
+
+                const treeSectionHtml = payload.hasTree
+                    ? `
+                        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+                            <vscode-button id="btn-import-tree-toggle-mode" appearance="icon" class="icon-btn" title="Toggle Tree View mode (Folders / By Extension)">
+                                <span class="codicon ${treeViewMode === 'extension' ? 'codicon-file' : 'codicon-list-flat'}"></span>
+                            </vscode-button>
+                            <span id="import-tree-mode-label" style="font-size: 11px; color: var(--vscode-descriptionForeground);">
+                                Mode: <strong>${treeViewMode === 'extension' ? 'Grouped by Extension' : 'Folder Hierarchy'}</strong>
+                            </span>
+                        </div>
+                        <div id="import-lazy-tree" style="font-family: var(--vscode-font-family); font-size: 11px; max-height: 420px; overflow-y: auto; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px; background: var(--vscode-editor-background);"></div>
+                    `
+                    : '<div style="padding: 10px; font-style: italic; color: var(--vscode-descriptionForeground); font-size: 12px;">No tree manifest available for this report (enable Tree View during export to browse files here).</div>';
+
+                detailEl.innerHTML = `
+                    <div style="display: flex; flex-direction: column; gap: 12px; padding: 10px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
+                            <div>
+                                <div style="font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
+                                    <span class="codicon codicon-graph"></span>
+                                    <span class="import-reveal-report" data-path="${escapeAttr(payload.reportPath || '')}" style="cursor: pointer;" title="Select this file in the workspace Explorer (or reveal in Finder if outside the workspace)">${escapeHtml(payload.fileName || 'Export Report')}</span>
+                                </div>
+                                <div style="font-size: 11px; color: var(--vscode-descriptionForeground);">Timestamp: ${escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
+                            </div>
+                            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                <vscode-button id="btn-import-extract-workspace" appearance="primary" title="Extract exported files relatively into the current workspace"><span class="codicon codicon-desktop-download" style="margin-right: 4px;"></span>Extract to Workspace</vscode-button>
+                                <vscode-button id="btn-import-extract-folder" appearance="secondary" title="Choose a destination folder to extract exported files"><span class="codicon codicon-folder-opened" style="margin-right: 4px;"></span>Extract to Folder...</vscode-button>
+                                <vscode-button id="btn-import-open-raw" appearance="secondary"><span class="codicon codicon-json" style="margin-right: 4px;"></span>Open JSON</vscode-button>
+                                <vscode-button id="btn-import-reveal-raw" appearance="icon" title="Reveal report in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                            </div>
+                        </div>
+
+                        <div class="import-kpi-grid">
+                            <div class="import-kpi-card"><div class="import-kpi-label">Exported Files</div><div class="import-kpi-value">${summary.total_exported ?? 0}</div></div>
+                            <div class="import-kpi-card"><div class="import-kpi-label">Chunks</div><div class="import-kpi-value">${summary.chunks_generated ?? 0}</div></div>
+                            <div class="import-kpi-card"><div class="import-kpi-label">Est. Tokens</div><div class="import-kpi-value">${estTokens.toLocaleString()}</div></div>
+                            <div class="import-kpi-card"><div class="import-kpi-label">Size Rejected</div><div class="import-kpi-value" style="color: #ffc107;">${summary.total_size_rejected ?? 0}</div></div>
+                            <div class="import-kpi-card"><div class="import-kpi-label">Excluded</div><div class="import-kpi-value" style="color: #f44336;">${summary.total_regex_excluded ?? 0}</div></div>
+                        </div>
+
+                        <div style="background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 6px;">
+                            <div>
+                                <div style="font-weight: 600; margin-bottom: 4px;">Sources:</div>
+                                <vscode-text-area id="import-sources-textarea" class="full-width" rows="3" resize="vertical" readonly></vscode-text-area>
+                            </div>
+                            <div style="display: flex; align-items: center; gap: 4px;"><strong>Destination:</strong> <code>${escapeHtml(config.dest_dir || '-')}</code>
+                                <vscode-button appearance="icon" class="import-reveal-dest" data-path="${escapeAttr(config.dest_dir || '')}" style="height: 20px; width: 20px;" title="Select this folder in the workspace Explorer (or reveal in Finder if outside the workspace)"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                            </div>
+                            <div><strong>Limits:</strong> Max File: ${config.max_file_size_kb ?? '-'} KB • Max Chunk: ${config.max_output_size_kb ? config.max_output_size_kb + ' KB' : 'Unlimited'}</div>
+                            ${activeAiFlags ? `<div style="margin-top: 2px;"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
+                        </div>
+
+                        <div class="collapsible-block import-collapsible" id="import-block-cmd">
+                            <div class="collapsible-block-header">
+                                <div class="collapsible-title-group">
+                                    <span class="codicon codicon-chevron-down" id="icon-import-block-cmd"></span>
+                                    <span class="codicon codicon-terminal"></span>
+                                    <span>Bash command to run to import files (like for a zip archive)</span>
+                                </div>
+                                <span class="collapsible-summary-text" id="summary-import-block-cmd"></span>
+                            </div>
+                            <div class="collapsible-block-content" id="content-import-block-cmd" style="display: block; padding-top: 5px;">
+                                <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                                    <div class="terminal" id="import-terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                                    <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                                        <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy import command to clipboard">
+                                            <span class="codicon codicon-copy"></span>
+                                        </vscode-button>
+                                        <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download complete standalone import bundle (.zip) with files-importer.py, run-import.sh, and all exported configuration files">
+                                            <span class="codicon codicon-cloud-download"></span>
+                                        </vscode-button>
+                                        <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy complete standalone import bundle (files-importer.py, run-import.sh, and all exported configuration files) to a selected folder">
+                                            <span class="codicon codicon-folder-library"></span>
+                                        </vscode-button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="collapsible-block import-collapsible" id="import-block-tree">
+                            <div class="collapsible-block-header">
+                                <div class="collapsible-title-group">
+                                    <span class="codicon codicon-chevron-down" id="icon-import-block-tree"></span>
+                                    <span class="codicon codicon-list-tree"></span>
+                                    <span>Exported Tree View (Lazy Loaded by Folder)</span>
+                                </div>
+                                <span class="collapsible-summary-text" id="summary-import-block-tree"></span>
+                            </div>
+                            <div class="collapsible-block-content" id="content-import-block-tree" style="display: block;">
+                                ${treeSectionHtml}
+                            </div>
+                        </div>
+
+                        <div class="collapsible-block import-collapsible" id="import-block-files">
+                            <div class="collapsible-block-header">
+                                <div class="collapsible-title-group">
+                                    <span class="codicon codicon-chevron-down" id="icon-import-block-files"></span>
+                                    <span class="codicon codicon-files"></span>
+                                    <span>Generated Export Files (${(generated.exports || []).length})</span>
+                                </div>
+                                <span class="collapsible-summary-text" id="summary-import-block-files"></span>
+                            </div>
+                            <div class="collapsible-block-content" id="content-import-block-files" style="display: block;">
+                                <div class="paths-list" style="max-height: 180px;">${exportFilesList}</div>
+                            </div>
+                        </div>
+
+                        <div class="collapsible-block import-collapsible" id="import-block-metrics">
+                            <div class="collapsible-block-header">
+                                <div class="collapsible-title-group">
+                                    <span class="codicon codicon-chevron-down" id="icon-import-block-metrics"></span>
+                                    <span class="codicon codicon-graph-line"></span>
+                                    <span>Metrics by Extension</span>
+                                </div>
+                                <span class="collapsible-summary-text" id="summary-import-block-metrics"></span>
+                            </div>
+                            <div class="collapsible-block-content" id="content-import-block-metrics" style="display: block;">
+                                <table style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
+                                    <thead>
+                                        <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
+                                            <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Extension</th>
+                                            <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Exported</th>
+                                            <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Est. Tokens</th>
+                                            <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Size Rejected</th>
+                                            <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Excluded</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>${extRows || '<tr><td colspan="5" style="padding: 8px; font-style: italic;">No metrics</td></tr>'}</tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="collapsible-block import-collapsible" id="import-block-python-logs">
+                            <div class="collapsible-block-header">
+                                <div class="collapsible-title-group">
+                                    <span class="codicon codicon-chevron-down" id="import-icon-python-logs"></span>
+                                    <span class="codicon codicon-output"></span>
+                                    <span>Python script Logs</span>
+                                </div>
+                                <span class="collapsible-summary-text" id="summary-import-block-python-logs"></span>
+                            </div>
+                            <div class="collapsible-block-content" id="import-content-python-logs" style="display: block; padding-top: 5px;">
+                                <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                                    <div class="terminal" id="import-terminal-logs" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 120px; height: 180px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                                    <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                                        <vscode-button id="btn-import-copy-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy Python import logs to clipboard">
+                                            <span class="codicon codicon-copy"></span>
+                                        </vscode-button>
+                                        <vscode-button id="btn-import-clear-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear Python import logs">
+                                            <span class="codicon codicon-trash"></span>
+                                        </vscode-button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                const sourcesTextarea = document.getElementById('import-sources-textarea');
+                if (sourcesTextarea) {
+                    sourcesTextarea.value = sourcesText;
+                }
+
+                this.updateImportCommand(this.currentImportCommand, treeViewMode);
+
+                detailEl.querySelectorAll('.import-collapsible').forEach((block) => {
+                    const header = block.querySelector(':scope > .collapsible-block-header');
+                    const content = block.querySelector(':scope > .collapsible-block-content');
+                    const savedStatus = state.blocLayout?.[block.id] === 'Collapsed' ? 'Collapsed' : 'Expanded';
+                    applyImportBlockState(block, savedStatus, treeViewMode);
+
+                    header?.addEventListener('click', () => {
+                        if (!content) return;
+                        const nextStatus = content.style.display === 'none' ? 'Expanded' : 'Collapsed';
+                        applyImportBlockState(block, nextStatus, treeViewMode);
+                        UIController.persistBlocLayout();
+                    });
+                });
+
+                this.bindDetailActions(detailEl, payload, { selectedReportPath, treeViewMode, pageSize, onToggleTreeMode });
+
+                if (payload.hasTree && payload.rootNode) {
+                    onTreeReady?.(payload.rootNode);
+                }
+            }
+
+            bindDetailActions(detailEl, payload, { selectedReportPath, treeViewMode, pageSize, onToggleTreeMode }) {
+                document.getElementById('btn-import-copy-cmd')?.addEventListener('click', () => {
+                    const cmdEl = document.getElementById('import-terminal-cmd');
+                    if (cmdEl && cmdEl.innerText) {
+                        navigator.clipboard.writeText(cmdEl.innerText).then(() => {
+                            bridge.postMessage('showNotification', { type: 'info', text: 'Import command copied to clipboard.' });
+                        });
+                    }
+                });
+
+                document.getElementById('btn-import-download-cmd-zip')?.addEventListener('click', () => {
+                    const rawCommand = document.getElementById('import-terminal-cmd')?.innerText || '';
+                    bridge.postMessage('exportStandaloneImportBundle', {
+                        mode: 'zip',
+                        rawCommand,
+                        reportPath: payload.reportPath || selectedReportPath
+                    });
+                });
+
+                document.getElementById('btn-import-export-cmd-folder')?.addEventListener('click', () => {
+                    const rawCommand = document.getElementById('import-terminal-cmd')?.innerText || '';
+                    bridge.postMessage('exportStandaloneImportBundle', {
+                        mode: 'folder',
+                        rawCommand,
+                        reportPath: payload.reportPath || selectedReportPath
+                    });
+                });
+
+                document.getElementById('btn-import-copy-logs')?.addEventListener('click', () => {
+                    const logEl = document.getElementById('import-terminal-logs');
+                    if (logEl && logEl.innerText) {
+                        navigator.clipboard.writeText(logEl.innerText).then(() => {
+                            bridge.postMessage('showNotification', { type: 'info', text: 'Import logs copied to clipboard.' });
+                        });
+                    }
+                });
+
+                document.getElementById('btn-import-clear-logs')?.addEventListener('click', () => {
+                    const logEl = document.getElementById('import-terminal-logs');
+                    if (logEl) logEl.textContent = '';
+                });
+
+                document.getElementById('btn-import-extract-workspace')?.addEventListener('click', () => {
+                    if (payload.reportPath) {
+                        this.showAndAppendImportLog('⏳ Starting extraction to current workspace...\n', true, treeViewMode);
+                        bridge.postMessage('extractExportReport', { reportPath: payload.reportPath, mode: 'workspace' });
+                    }
+                });
+
+                document.getElementById('btn-import-extract-folder')?.addEventListener('click', () => {
+                    if (payload.reportPath) {
+                        this.showAndAppendImportLog('⏳ Selecting destination folder and starting extraction...\n', true, treeViewMode);
+                        bridge.postMessage('extractExportReport', { reportPath: payload.reportPath, mode: 'custom' });
+                    }
+                });
+
+                document.getElementById('btn-import-open-raw')?.addEventListener('click', () => {
+                    if (payload.reportPath) bridge.postMessage('openFile', { path: payload.reportPath });
+                });
+
+                document.getElementById('btn-import-reveal-raw')?.addEventListener('click', () => {
+                    if (payload.reportPath) bridge.postMessage('openFinder', { path: payload.reportPath });
+                });
+
+                document.getElementById('btn-import-tree-toggle-mode')?.addEventListener('click', () => {
+                    const nextMode = onToggleTreeMode ? onToggleTreeMode() : (treeViewMode === 'standard' ? 'extension' : 'standard');
+                    const btn = document.getElementById('btn-import-tree-toggle-mode');
+                    const lbl = document.getElementById('import-tree-mode-label');
+                    if (btn) {
+                        btn.innerHTML = `<span class="codicon ${nextMode === 'extension' ? 'codicon-file' : 'codicon-list-flat'}"></span>`;
+                    }
+                    if (lbl) {
+                        lbl.innerHTML = `Mode: <strong>${nextMode === 'extension' ? 'Grouped by Extension' : 'Folder Hierarchy'}</strong>`;
+                    }
+                    const container = document.getElementById('import-lazy-tree');
+                    if (container) {
+                        container.innerHTML = '<div style="padding: 8px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Switching tree view mode...</div>';
+                    }
+                    bridge.postMessage('loadImportTreeChildren', {
+                        nodePath: [],
+                        offset: 0,
+                        limit: pageSize,
+                        viewMode: nextMode
+                    });
+                });
+
+                detailEl.querySelectorAll('.import-open-file').forEach((el) => {
+                    el.addEventListener('click', () => {
+                        const fp = el.getAttribute('data-path');
+                        if (fp) bridge.postMessage('openFile', { path: fp });
+                    });
+                });
+
+                detailEl.querySelectorAll('.import-reveal-report, .import-reveal-dest').forEach((el) => {
+                    el.addEventListener('click', () => {
+                        const fp = el.getAttribute('data-path');
+                        if (fp) bridge.postMessage('revealInWorkspaceOrFinder', { path: fp });
+                    });
+                });
+
+                detailEl.querySelectorAll('.import-reveal-file').forEach((btn) => {
+                    btn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const fp = btn.getAttribute('data-path');
+                        if (fp) bridge.postMessage('openFinder', { path: fp });
+                    });
+                });
+            }
+        }
+    - filename: "import-tab"
+      extension: "js"
+      path: "src/webview/components/import-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { ImportReportsSidebar } from './import-reports-sidebar.js';
+        import { ImportLazyTree } from './import-lazy-tree.js';
+        import { ImportReportDetailView } from './import-report-detail.js';
+        import { applyImportBlocLayout } from './import-layout-helper.js';
+
+        export class ImportTab {
+            constructor() {
+                this.pageSize = 50;
+                this.treeViewMode = 'standard';
+                this.sidebar = new ImportReportsSidebar((filePath) => this.loadReport(filePath));
+                this.lazyTree = new ImportLazyTree(this.pageSize);
+                this.detailView = new ImportReportDetailView();
+            }
+
+            init() {
+                this.sidebar.init();
+            }
+
+            onTabActivated() {
+                this.sidebar.onTabActivated();
+            }
+
+            requestReportsList(destDir = '') {
+                this.sidebar.requestReportsList(destDir);
+            }
+
+            renderReportsList(payload) {
+                this.sidebar.renderReportsList(payload);
+            }
+
+            loadReport(reportPath) {
+                this.detailView.showLoading();
+                bridge.postMessage('loadExportReport', {
+                    reportPath,
+                    pageSize: this.pageSize,
+                    viewMode: this.treeViewMode
+                });
+            }
+
+            updateImportCommand(cmdText) {
+                this.detailView.updateImportCommand(cmdText, this.treeViewMode);
+            }
+
+            showAndAppendImportLog(text, reset = false) {
+                this.detailView.showAndAppendImportLog(text, reset, this.treeViewMode);
+            }
+
+            applyBlocLayout(blocLayout) {
+                applyImportBlocLayout(blocLayout, this.treeViewMode);
+            }
+
+            renderReportDetail(payload) {
+                this.treeViewMode = payload.viewMode === 'extension' ? 'extension' : 'standard';
+                this.lazyTree.setTreeViewMode(this.treeViewMode);
+
+                this.detailView.render(payload, {
+                    selectedReportPath: this.sidebar.selectedReportPath,
+                    treeViewMode: this.treeViewMode,
+                    pageSize: this.pageSize,
+                    onToggleTreeMode: () => {
+                        this.treeViewMode = this.treeViewMode === 'standard' ? 'extension' : 'standard';
+                        this.lazyTree.setTreeViewMode(this.treeViewMode);
+                        return this.treeViewMode;
+                    },
+                    onTreeReady: (rootNode) => this.lazyTree.renderRoot(rootNode)
+                });
+            }
+
+            appendTreeChildren(payload) {
+                this.lazyTree.appendChildren(payload);
+            }
+        }
+    - filename: "import-tab"
+      extension: "js"
+      path: "src/webview/components"
+      action: update
+      content: |-
+        export { ImportTab } from './import-tab/import-tab.js';
+    - filename: "tree-builders"
+      extension: "js"
+      path: "src/webview/components/tree-view-tab"
+      action: create
+      content: |-
+        export const ONE_MB_BYTES = 1024 * 1024;
+
+        export const SIZE_GROUPS = [
+            [5 * ONE_MB_BYTES, '>= 5 MB'],
+            [ONE_MB_BYTES, '>= 1 MB'],
+            ...[500, 400, 300, 200, 100, 80, 50, 25, 10].map(kb => [kb * 1024, `>= ${kb} KB`]),
+            [0, '< 10 KB']
+        ];
+
+        export function formatSize(bytes) {
+            const safeBytes = Number(bytes) || 0;
+            if (safeBytes >= ONE_MB_BYTES) {
+                return `${(safeBytes / ONE_MB_BYTES).toFixed(2)} MB`;
+            }
+            const kb = safeBytes / 1024;
+            return `${kb > 0 && kb < 0.1 ? '0.1' : kb.toFixed(1)} KB`;
+        }
+
+        export function getFolderStatsRecursively(node) {
+            if (!node) return { count: 0, sizeBytes: 0 };
+            if (node.type === 'file') {
+                return { count: 1, sizeBytes: Number(node.size_bytes) || 0 };
+            }
+            if (!node.children) return { count: 0, sizeBytes: 0 };
+            return Object.values(node.children).reduce(
+                (acc, child) => {
+                    const childStats = getFolderStatsRecursively(child);
+                    acc.count += childStats.count;
+                    acc.sizeBytes += childStats.sizeBytes;
+                    return acc;
+                },
+                { count: 0, sizeBytes: 0 }
+            );
+        }
+
+        export function escapeRegexSegment(segment) {
+            return String(segment || '').replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+        }
+
+        export function buildExclusionRegex(rawPath, isFolder, treeManifest, maxParents) {
+            const cleanPath = String(rawPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+            const root = (treeManifest?.absolute_path || '').replace(/\\/g, '/').replace(/\/+$/, '');
+            const rel = (root && cleanPath.startsWith(root))
+                ? cleanPath.slice(root.length).replace(/^\/+/, '')
+                : cleanPath.replace(/^\/+/, '');
+
+            const segments = rel.split('/').filter(Boolean);
+            if (segments.length === 0) return '';
+
+            // Folders always use the full relative path; MaxParent only shortens file patterns.
+            const keepCount = isFolder ? segments.length : Math.min(segments.length, maxParents + 1);
+            const selectedSegments = segments.slice(segments.length - keepCount);
+            const escapedPath = selectedSegments.map((s) => escapeRegexSegment(s)).join('/');
+
+            return isFolder
+                ? `.*/${escapedPath}(?:/.*)?$`
+                : `.*/${escapedPath}$`;
+        }
+
+        export function buildSizeTree(rootNode) {
+            const root = { name: 'Workspace grouped by Size', type: 'directory', children: {}, synthetic: true };
+            const addToGroup = (node, label, order) => {
+                if (!root.children[label]) {
+                    root.children[label] = { name: label, type: 'directory', children: {}, synthetic: true, groupOrder: order };
+                }
+                const name = node.type === 'file' && node.extension && node.extension !== 'no_ext'
+                    ? `${node.name}.${node.extension}` : node.name;
+                const children = root.children[label].children;
+                const key = children[name] ? `${name} (${node.absolute_path || ''})` : name;
+                children[key] = node;
+            };
+            const traverse = (node, isRoot = false) => {
+                if (node.type === 'file') {
+                    const index = SIZE_GROUPS.findIndex(([minimum]) => Math.max(0, Number(node.size_bytes) || 0) >= minimum);
+                    addToGroup(node, SIZE_GROUPS[index][1], index);
+                } else if (node.children && Object.keys(node.children).length > 0) {
+                    Object.values(node.children).forEach(child => traverse(child));
+                } else if (!isRoot) {
+                    addToGroup(node, 'Folders (size unavailable)', SIZE_GROUPS.length);
+                }
+            };
+            traverse(rootNode, true);
+            return root;
+        }
+
+        export function buildExtensionTree(rootNode) {
+            const extRoot = { name: 'Workspace grouped by Extension', type: 'directory', children: {}, absolute_path: rootNode.absolute_path };
+
+            const traverse = (node) => {
+                if (node.type === 'file') {
+                    const ext = node.extension || 'no_ext';
+                    if (!extRoot.children[ext]) {
+                        extRoot.children[ext] = { name: ext, type: 'directory', children: {}, absolute_path: '' };
+                    }
+                    const fullName = ext === 'no_ext' ? node.name : `${node.name}.${ext}`;
+                    const uniqueKey = extRoot.children[ext].children[fullName]
+                        ? `${fullName} (${node.absolute_path || ''})`
+                        : fullName;
+                    extRoot.children[ext].children[uniqueKey] = node;
+                } else if (node.children) {
+                    Object.values(node.children).forEach(traverse);
+                }
+            };
+            traverse(rootNode);
+            return extRoot;
+        }
+
+        export function getViewTree(rootNode, viewMode) {
+            if (viewMode === 'extension') return buildExtensionTree(rootNode);
+            if (viewMode === 'size') return buildSizeTree(rootNode);
+            return rootNode;
+        }
+    - filename: "tree-renderer"
+      extension: "js"
+      path: "src/webview/components/tree-view-tab"
+      action: create
+      content: |-
+        import { escapeHtml, escapeAttr } from '../../js/core/dom-safe.js';
+        import { ONE_MB_BYTES, formatSize, getFolderStatsRecursively } from './tree-builders.js';
+
+        export function renderTreeHTML(node, { isRoot = false, isReadOnlyExcluded = false, viewMode = 'standard', sortBy = 'name', sortDir = 'asc' } = {}) {
+            if (node.type === 'file') {
+                const fullName = node.extension && node.extension !== 'no_ext' ? `${node.name}.${node.extension}` : node.name;
+                const safeFullName = escapeHtml(fullName);
+                const safeDataName = escapeAttr(fullName.toLowerCase());
+                const safePathAttr = escapeAttr(node.absolute_path || '');
+                const sizeBytes = Number(node.size_bytes) || 0;
+                const isSizeRejected = isReadOnlyExcluded && node.reason === 'size';
+                const isLargeFile = sizeBytes >= ONE_MB_BYTES;
+
+                let fileColor = 'var(--vscode-textLink-foreground)';
+                let sizeColor = 'var(--vscode-descriptionForeground)';
+                if (isSizeRejected) {
+                    fileColor = 'var(--vscode-editorWarning-foreground, #ffc107)';
+                    sizeColor = 'var(--vscode-editorWarning-foreground, #ffc107)';
+                } else if (isLargeFile) {
+                    fileColor = 'var(--vscode-errorForeground, #f44336)';
+                    sizeColor = 'var(--vscode-errorForeground, #f44336)';
+                }
+
+                const fileSizeLabel = formatSize(sizeBytes);
+                const excludeFileTooltip = viewMode === 'extension'
+                    ? escapeAttr(`Exclude this file : ${fullName}`)
+                    : 'Exclude file path';
+
+                const controlsHtml = isReadOnlyExcluded
+                    ? ''
+                    : `<input type="checkbox" class="tree-cb file-cb" data-path="${safePathAttr}" aria-label="Select ${safeFullName}">
+                       <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" aria-label="${excludeFileTooltip}" data-tooltip="${excludeFileTooltip}" data-path="${safePathAttr}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
+
+                return `<div class="tree-item file-item" data-name="${safeDataName}">
+                            ${controlsHtml}
+                            <span class="tree-icon">📄</span>
+                            <span class="tree-name file-name" style="color: ${fileColor}; cursor: pointer; text-decoration: underline; font-family: inherit; font-size: inherit;" data-path="${safePathAttr}"
+                                data-tooltip="${isSizeRejected ? 'Excluded due to max file size limit — click to open in VS Code' : 'Open file here, in VS Code'}">${safeFullName}</span>
+                            <span class="tree-file-size" style="margin-left: 6px; color: ${sizeColor}; font-size: 11px;">(${fileSizeLabel})</span>
+                            <vscode-button appearance="icon" class="btn-tree-finder tooltip-right" aria-label="Reveal ${safeFullName} in OS Explorer" data-tooltip="Reveal file in OS Explorer" data-path="${safePathAttr}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                        </div>`;
+            }
+
+            let childrenHTML = '';
+            if (node.children) {
+                const dirMult = sortDir === 'asc' ? 1 : -1;
+                const sortedKeys = Object.keys(node.children).sort((a, b) => {
+                    const childA = node.children[a];
+                    const childB = node.children[b];
+                    if (childA.groupOrder !== undefined && childB.groupOrder !== undefined) {
+                        return childA.groupOrder - childB.groupOrder;
+                    }
+                    if (childA.type === 'directory' && childB.type !== 'directory') return -1;
+                    if (childA.type !== 'directory' && childB.type === 'directory') return 1;
+
+                    if (sortBy === 'size') {
+                        const sizeA = childA.type === 'directory'
+                            ? getFolderStatsRecursively(childA).sizeBytes
+                            : (Number(childA.size_bytes) || 0);
+                        const sizeB = childB.type === 'directory'
+                            ? getFolderStatsRecursively(childB).sizeBytes
+                            : (Number(childB.size_bytes) || 0);
+                        if (sizeA !== sizeB) {
+                            return dirMult * (sizeA - sizeB);
+                        }
+                    }
+                    return dirMult * a.localeCompare(b);
+                });
+                for (const key of sortedKeys) {
+                    childrenHTML += renderTreeHTML(node.children[key], {
+                        isRoot: false,
+                        isReadOnlyExcluded,
+                        viewMode,
+                        sortBy,
+                        sortDir
+                    });
+                }
+            }
+
+            const expandedClass = isRoot ? 'expanded' : '';
+            const isExtensionModeFolder = viewMode === 'extension';
+            const isSyntheticFolder = isExtensionModeFolder || !!node.synthetic;
+            const safeFolderName = escapeHtml(node.name || '');
+            const safeFolderDataName = escapeAttr((node.name || '').toLowerCase());
+            const safeFolderPathAttr = escapeAttr(node.absolute_path || '');
+            const folderStats = getFolderStatsRecursively(node);
+            const folderStatsHtml = `(<strong>${folderStats.count}</strong> / ${formatSize(folderStats.sizeBytes)})`;
+
+            const finderBtnHTML = isSyntheticFolder
+                ? ''
+                : `<vscode-button appearance="icon" class="btn-tree-finder tooltip-right" aria-label="Reveal folder ${safeFolderName} in OS Explorer" data-tooltip="Reveal folder in OS Explorer" data-path="${safeFolderPathAttr}" style="height: 18px; width: 18px; margin-left: 8px;"><span class="codicon codicon-folder-opened"></span></vscode-button>`;
+
+            let excludeFolderTooltip = 'Exclude folder path';
+            if (isExtensionModeFolder) {
+                excludeFolderTooltip = isRoot ? 'Exclude All sub extensions' : escapeAttr(`Exclude this extension : ${node.name}`);
+            } else if (node.synthetic) {
+                excludeFolderTooltip = isRoot ? 'Exclude all files' : 'Exclude files in this size group';
+            }
+
+            const folderControlsHtml = isReadOnlyExcluded
+                ? ''
+                : `<input type="checkbox" class="tree-cb folder-cb" aria-label="Select folder ${safeFolderName}">
+                   <vscode-button appearance="icon" class="btn-tree-exclude tooltip-right" aria-label="${excludeFolderTooltip}" data-tooltip="${excludeFolderTooltip}" data-path="${safeFolderPathAttr}" style="height: 18px; width: 18px; margin-right: 4px;">🚫</vscode-button>`;
+
+            return `
+                <div class="tree-folder ${expandedClass}" data-name="${safeFolderDataName}">
+                    <div class="tree-folder-header">
+                        <span class="tree-toggle">▶</span>
+                        ${folderControlsHtml}
+                        <span class="tree-icon">📁</span>
+                        <span class="tree-name folder-name" data-path="${safeFolderPathAttr}" style="cursor: pointer; font-family: inherit; font-size: inherit;" data-tooltip="${isSyntheticFolder ? 'Expand or collapse group' : 'Reveal folder in VS Code Explorer'}">${safeFolderName}</span>
+                        <span class="tree-folder-stats" style="margin-left: 6px; color: var(--vscode-descriptionForeground); font-size: 11px;">${folderStatsHtml}</span>
+                        ${finderBtnHTML}
+                    </div>
+                    <div class="tree-children">
+                        ${childrenHTML}
+                    </div>
+                </div>
+            `;
+        }
+    - filename: "tree-selection-modal"
+      extension: "js"
+      path: "src/webview/components/tree-view-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+
+        export function updateParentCheckboxes(childCb) {
+            let parentFolder = childCb.closest('.tree-children')?.closest('.tree-folder');
+            while (parentFolder) {
+                const parentCb = parentFolder.querySelector(':scope > .tree-folder-header .tree-cb');
+                if (!parentCb) break;
+
+                const immediateChildrenCbs = Array.from(parentFolder.querySelectorAll(
+                    ':scope > .tree-children > .tree-folder > .tree-folder-header .tree-cb, :scope > .tree-children > .tree-item .tree-cb'
+                ));
+
+                const total = immediateChildrenCbs.length;
+                const checked = immediateChildrenCbs.filter(c => c.checked && !c.classList.contains('is-indeterminate')).length;
+                const indeterminate = immediateChildrenCbs.filter(c => c.indeterminate || c.classList.contains('is-indeterminate')).length;
+                const unchecked = total - checked - indeterminate;
+
+                if (checked === total && indeterminate === 0) {
+                    parentCb.checked = true;
+                    parentCb.indeterminate = false;
+                    parentCb.classList.remove('is-indeterminate');
+                } else if (unchecked === total && indeterminate === 0) {
+                    parentCb.checked = false;
+                    parentCb.indeterminate = false;
+                    parentCb.classList.remove('is-indeterminate');
+                } else {
+                    parentCb.checked = false;
+                    parentCb.indeterminate = true;
+                    parentCb.classList.add('is-indeterminate');
+                }
+
+                parentFolder = parentFolder.parentElement?.closest('.tree-folder');
+            }
+        }
+
+        export function executeExportSelection(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            const selectedFiles = [];
+            container.querySelectorAll('.file-cb').forEach(cb => {
+                if (cb.checked) {
+                    const fp = cb.getAttribute('data-path');
+                    if (fp && !selectedFiles.includes(fp)) {
+                        selectedFiles.push(fp);
+                    }
+                }
+            });
+
+            if (selectedFiles.length === 0) {
+                bridge.postMessage('showNotification', { type: 'warn', text: 'No files selected in Tree View.' });
+                return;
+            }
+
+            const previouslyFocused = document.activeElement;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'vfe-modal';
+            dialog.setAttribute('aria-labelledby', 'tree-capture-modal-title');
+            dialog.style.cssText = 'min-width: 380px; box-sizing: border-box;';
+
+            dialog.innerHTML = `
+                <div id="tree-capture-modal-title" style="font-weight: 600; margin-bottom: 8px; font-size: 13px; color: var(--vscode-textLink-foreground, #00bcd4);">📤 Capture Tree Selection</div>
+                <div style="font-size: 12px; margin-bottom: 16px; line-height: 1.5;">Apply <strong>${selectedFiles.length}</strong> selected file(s) from the manifest to <strong>Source Paths</strong>:</div>
+                <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap;">
+                    <vscode-button id="btn-export-replace" appearance="primary">Replace Source Paths</vscode-button>
+                    <vscode-button id="btn-export-append" appearance="secondary">Append to Source Paths</vscode-button>
+                    <vscode-button id="btn-export-cancel" appearance="secondary">Cancel</vscode-button>
+                </div>
+            `;
+
+            document.body.appendChild(dialog);
+
+            const closeModal = () => {
+                if (dialog.open) dialog.close();
+                if (dialog.parentElement) dialog.parentElement.removeChild(dialog);
+                if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+                    previouslyFocused.focus();
+                }
+            };
+
+            const applySelection = (replaceExisting) => {
+                const pathListEl = document.getElementById('pathList');
+                if (pathListEl) {
+                    const existing = replaceExisting
+                        ? []
+                        : pathListEl.value.split('\n').map(p => p.trim()).filter(Boolean);
+                    const merged = Array.from(new Set([...existing, ...selectedFiles]));
+                    pathListEl.value = merged.join('\n');
+                    pathListEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    pathListEl.dispatchEvent(new Event('change', { bubbles: true }));
+                    bridge.postMessage('syncPaths', { paths: merged });
+                }
+                bridge.postMessage('showNotification', {
+                    type: 'info',
+                    text: replaceExisting
+                        ? `Replaced Source Paths with ${selectedFiles.length} selected file(s).`
+                        : `Appended ${selectedFiles.length} selected file(s) to Source Paths.`
+                });
+                closeModal();
+            };
+
+            dialog.addEventListener('cancel', (e) => {
+                e.preventDefault();
+                closeModal();
+            });
+            dialog.querySelector('#btn-export-cancel')?.addEventListener('click', closeModal);
+            dialog.querySelector('#btn-export-replace')?.addEventListener('click', () => applySelection(true));
+            dialog.querySelector('#btn-export-append')?.addEventListener('click', () => applySelection(false));
+
+            dialog.showModal();
+        }
+    - filename: "tree-exclude-handler"
+      extension: "js"
+      path: "src/webview/components/tree-view-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { PopupExtensionConflict } from '../../js/components/popup-extension-conflict.js';
+        import { escapeRegexSegment, buildExclusionRegex } from './tree-builders.js';
+
+        function handleStandardModeExclude(btn, rawPath, isFolder, { treeManifest, getMaxParentExclusionLevel }) {
+            const excPathsEl = document.getElementById('excPaths');
+            if (!excPathsEl) return;
+
+            let regex = buildExclusionRegex(rawPath, isFolder, treeManifest, getMaxParentExclusionLevel());
+            if (!regex && isFolder) {
+                const folderHeader = btn.closest('.tree-folder-header');
+                const folderName = folderHeader?.querySelector('.folder-name')?.innerText?.trim() || '';
+                if (folderName) {
+                    regex = `.*/${escapeRegexSegment(folderName)}(?:/.*)?$`;
+                }
+            }
+            if (!regex) return;
+
+            const existingLines = excPathsEl.value.split('\n').map((l) => l.trim());
+            if (!existingLines.includes(regex)) {
+                excPathsEl.value = (excPathsEl.value ? `${excPathsEl.value}\n` : '') + regex;
+                excPathsEl.dispatchEvent(new Event('input', { bubbles: true }));
+                excPathsEl.dispatchEvent(new Event('change', { bubbles: true }));
+                bridge.postMessage('showNotification', {
+                    type: 'info',
+                    text: `Added relative pattern "${regex}" to Exclude Paths.`
+                });
+            } else {
+                bridge.postMessage('showNotification', {
+                    type: 'info',
+                    text: `Regex "${regex}" already exists in Exclude Paths. Action ignored.`
+                });
+            }
+        }
+
+        function handleExtensionModeExclude(btn, rawPath, isFolder, context) {
+            if (!isFolder) {
+                handleStandardModeExclude(btn, rawPath, false, context);
+                return;
+            }
+
+            const excExtsEl = document.getElementById('excExts');
+            const incExtsEl = document.getElementById('incExts');
+            if (!excExtsEl || !incExtsEl) return;
+
+            const extsToExclude = new Set();
+            const header = btn.closest('.tree-folder-header');
+            const folderName = header?.querySelector('.folder-name')?.innerText.trim();
+
+            if (folderName === 'Workspace grouped by Extension') {
+                const extFolders = btn.closest('.tree-folder').querySelectorAll(':scope > .tree-children > .tree-folder > .tree-folder-header .folder-name');
+                extFolders.forEach(el => {
+                    const ext = el.innerText.trim();
+                    if (ext) extsToExclude.add(ext);
+                });
+            } else if (folderName) {
+                extsToExclude.add(folderName);
+            }
+
+            const conflicts = [];
+            const conflictPatterns = [];
+            const readyPatterns = [];
+
+            extsToExclude.forEach(ext => {
+                const pattern = ext === 'no_ext' ? '^[^.]+$' : `.*\\.${escapeRegexSegment(ext)}$`;
+                const isIncluded = incExtsEl.value.split('\n').includes(pattern);
+
+                if (isIncluded) {
+                    conflicts.push(ext);
+                    conflictPatterns.push(pattern);
+                } else if (!excExtsEl.value.includes(pattern)) {
+                    readyPatterns.push(pattern);
+                }
+            });
+
+            const executeAdd = (patterns) => {
+                let addedCount = 0;
+                patterns.forEach(p => {
+                    if (!excExtsEl.value.includes(p)) {
+                        excExtsEl.value = (excExtsEl.value ? `${excExtsEl.value}\n` : '') + p;
+                        addedCount++;
+                    }
+                });
+                if (addedCount > 0) {
+                    excExtsEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    excExtsEl.dispatchEvent(new Event('change', { bubbles: true }));
+                    bridge.postMessage('showNotification', { type: 'info', text: `Added ${addedCount} extension pattern(s) to Exclude Exts.` });
+                }
+            };
+
+            const executeRemove = (element, patterns) => {
+                const lines = element.value.split('\n').map(l => l.trim()).filter(l => !patterns.includes(l));
+                element.value = lines.join('\n');
+                element.dispatchEvent(new Event('input', { bubbles: true }));
+                element.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+
+            if (conflicts.length > 0) {
+                PopupExtensionConflict.show(
+                    conflicts,
+                    'Include Exts',
+                    'Exclude Exts',
+                    () => {
+                        executeRemove(incExtsEl, conflictPatterns);
+                        executeAdd([...conflictPatterns, ...readyPatterns]);
+                    },
+                    () => {
+                        executeAdd([...conflictPatterns, ...readyPatterns]);
+                    },
+                    () => {
+                        if (readyPatterns.length > 0) executeAdd(readyPatterns);
+                    }
+                );
+            } else {
+                executeAdd(readyPatterns);
+            }
+        }
+
+        export function bindExcludeHandlers({ viewMode, treeManifest, getMaxParentExclusionLevel }) {
+            const toggleBtn = document.getElementById('btnTreeToggleMode');
+            const isExtensionMode = toggleBtn
+                ? toggleBtn.getAttribute('data-mode') === 'extension'
+                : viewMode === 'extension';
+
+            document.querySelectorAll('.btn-tree-exclude').forEach(btn => {
+                btn.replaceWith(btn.cloneNode(true));
+            });
+
+            const context = { treeManifest, getMaxParentExclusionLevel };
+
+            document.querySelectorAll('.btn-tree-exclude').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+
+                    const rawPath = btn.getAttribute('data-path');
+                    const isFolder = btn.closest('.tree-folder-header') !== null;
+                    const currentModeIsExtension = toggleBtn ? toggleBtn.getAttribute('data-mode') === 'extension' : isExtensionMode;
+
+                    if (currentModeIsExtension) {
+                        handleExtensionModeExclude(btn, rawPath, isFolder, context);
+                    } else if (viewMode === 'size' && isFolder && !rawPath) {
+                        const excPathsEl = document.getElementById('excPaths');
+                        if (!excPathsEl) return;
+                        const existing = new Set(excPathsEl.value.split('\n').map(line => line.trim()));
+                        const patterns = Array.from(btn.closest('.tree-folder').querySelectorAll('.file-cb'))
+                            .map(cb => buildExclusionRegex(cb.getAttribute('data-path'), false, treeManifest, getMaxParentExclusionLevel()))
+                            .filter(pattern => pattern && !existing.has(pattern));
+                        const added = [...new Set(patterns)];
+                        if (added.length) {
+                            excPathsEl.value = [excPathsEl.value, ...added].filter(Boolean).join('\n');
+                            excPathsEl.dispatchEvent(new Event('input', { bubbles: true }));
+                            excPathsEl.dispatchEvent(new Event('change', { bubbles: true }));
+                            bridge.postMessage('showNotification', { type: 'info', text: `Added ${added.length} file pattern(s) to Exclude Paths.` });
+                        }
+                    } else {
+                        handleStandardModeExclude(btn, rawPath, isFolder, context);
+                    }
+                });
+            });
+        }
+    - filename: "tree-view-tab"
+      extension: "js"
+      path: "src/webview/components/tree-view-tab"
+      action: create
+      content: |-
+        import { bridge } from '../../js/core/vscode.bridge.js';
+        import { getViewTree } from './tree-builders.js';
+        import { renderTreeHTML } from './tree-renderer.js';
+        import { updateParentCheckboxes, executeExportSelection } from './tree-selection-modal.js';
+        import { bindExcludeHandlers } from './tree-exclude-handler.js';
+
+        export class TreeViewTab {
+            constructor() {
+                this.containerId = 'view-tree-content';
+                this.excludedContainerId = 'view-excluded-tree-content';
+                this.searchId = 'treeSearchInput';
+                this.cbRegexpId = 'cbTreeRegexp';
+                this.clearSearchId = 'btnTreeClearSearch';
+                this.expandId = 'btnTreeExpandAll';
+                this.collapseId = 'btnTreeCollapseAll';
+                this.toggleId = 'btnTreeToggleMode';
+                this.exportBtnId = 'btnTreeExport';
+                this.maxParentLevelId = 'treeMaxParentExclusionLevel';
+                this.sortNameBtnId = 'btnTreeSortName';
+                this.sortSizeBtnId = 'btnTreeSortSize';
+                this.onFileClick = null;
+                this.onFinderClick = null;
+                this.actionsBound = false;
+                this.treeManifest = null;
+                this.excludedTreeManifest = null;
+                this.viewMode = 'standard';
+                this.activeSubTab = 'exported';
+                this.sortBy = 'name';
+                this.sortDir = 'asc';
+            }
+
+            getMaxParentExclusionLevel() {
+                const el = document.getElementById(this.maxParentLevelId);
+                if (!el) return 0;
+                const parsed = parseInt(el.value, 10);
+                if (Number.isNaN(parsed)) return 0;
+                return Math.max(0, Math.min(10, parsed));
+            }
+
+            setMaxParentExclusionLevel(level) {
+                const el = document.getElementById(this.maxParentLevelId);
+                if (!el) return;
+                const parsed = parseInt(level, 10);
+                const clamped = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(10, parsed));
+                el.value = String(clamped);
+            }
+
+            updateSortButtonsUI() {
+                const nameBtn = document.getElementById(this.sortNameBtnId);
+                const sizeBtn = document.getElementById(this.sortSizeBtnId);
+                if (nameBtn) {
+                    const isActive = this.sortBy === 'name';
+                    nameBtn.classList.toggle('active', isActive);
+                    const dirLabel = isActive ? this.sortDir.toUpperCase() : 'ASC';
+                    nameBtn.setAttribute('data-dir', isActive ? this.sortDir : 'asc');
+                    nameBtn.setAttribute('data-tooltip', `Sort folders and files by Name (${dirLabel})`);
+                }
+                if (sizeBtn) {
+                    const isActive = this.sortBy === 'size';
+                    sizeBtn.classList.toggle('active', isActive);
+                    const dirLabel = isActive ? this.sortDir.toUpperCase() : 'DESC';
+                    sizeBtn.setAttribute('data-dir', isActive ? this.sortDir : 'desc');
+                    sizeBtn.setAttribute('data-tooltip', `Sort folders and files by Size (${dirLabel})`);
+                }
+            }
+
+            render(reportResults, onFileClick, onFinderClick) {
+                this.onFileClick = onFileClick;
+                this.onFinderClick = onFinderClick;
+                this.treeManifest = reportResults?.tree_manifest?.root || null;
+                this.excludedTreeManifest = reportResults?.excluded_tree_manifest?.root || null;
+
+                const renderOptions = {
+                    isRoot: true,
+                    viewMode: this.viewMode,
+                    sortBy: this.sortBy,
+                    sortDir: this.sortDir
+                };
+
+                const container = document.getElementById(this.containerId);
+                if (container) {
+                    if (!this.treeManifest) {
+                        container.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No exported tree manifest processed. Ensure Tree View setting is enabled.</div>';
+                    } else {
+                        const activeNode = getViewTree(this.treeManifest, this.viewMode);
+                        container.innerHTML = renderTreeHTML(activeNode, { ...renderOptions, isReadOnlyExcluded: false });
+                    }
+                }
+
+                const excludedContainer = document.getElementById(this.excludedContainerId);
+                if (excludedContainer) {
+                    if (!this.excludedTreeManifest) {
+                        excludedContainer.innerHTML = '<div style="padding: 10px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 11px;">No excluded paths recorded for this export.</div>';
+                    } else {
+                        const activeExcluded = getViewTree(this.excludedTreeManifest, this.viewMode);
+                        excludedContainer.innerHTML = renderTreeHTML(activeExcluded, { ...renderOptions, isReadOnlyExcluded: true });
+                    }
+                }
+
+                this.attachEvents();
+                bindExcludeHandlers({
+                    viewMode: this.viewMode,
+                    treeManifest: this.treeManifest,
+                    getMaxParentExclusionLevel: () => this.getMaxParentExclusionLevel()
+                });
+                this.updateSortButtonsUI();
+
+                const searchInput = document.getElementById(this.searchId);
+                if (searchInput && searchInput.value.trim() !== '') {
+                    this.filterTree();
+                }
+            }
+
+            rerenderCurrentTrees() {
+                this.render(
+                    {
+                        tree_manifest: this.treeManifest ? { root: this.treeManifest } : null,
+                        excluded_tree_manifest: this.excludedTreeManifest ? { root: this.excludedTreeManifest } : null
+                    },
+                    this.onFileClick,
+                    this.onFinderClick
+                );
+            }
+
+            attachEvents() {
+                const containers = [
+                    document.getElementById(this.containerId),
+                    document.getElementById(this.excludedContainerId)
+                ].filter(Boolean);
+
+                containers.forEach((container) => {
+                    container.querySelectorAll('.tree-toggle, .folder-name').forEach(el => {
+                        el.addEventListener('click', () => {
+                            const folder = el.closest('.tree-folder');
+                            folder.classList.toggle('expanded');
+                            if (el.classList.contains('folder-name')) {
+                                const fp = el.getAttribute('data-path');
+                                if (fp) bridge.postMessage('revealInExplorer', { path: fp });
+                            }
+                        });
+                    });
+
+                    container.querySelectorAll('.tree-name.file-name').forEach(item => {
+                        item.addEventListener('click', () => {
+                            if (this.onFileClick) this.onFileClick(item.getAttribute('data-path'));
+                        });
+                    });
+
+                    container.querySelectorAll('.btn-tree-finder').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            if (this.onFinderClick) {
+                                this.onFinderClick(btn.getAttribute('data-path'));
+                            }
+                        });
+                    });
+
+                    container.querySelectorAll('.tree-cb').forEach(cb => {
+                        cb.addEventListener('change', (e) => {
+                            const isChecked = e.target.checked;
+                            const folder = e.target.closest('.tree-folder');
+                            if (folder && e.target.classList.contains('folder-cb')) {
+                                folder.querySelectorAll('.tree-children .tree-cb').forEach(childCb => {
+                                    childCb.checked = isChecked;
+                                    childCb.indeterminate = false;
+                                    childCb.classList.remove('is-indeterminate');
+                                });
+                            }
+                            e.target.classList.remove('is-indeterminate');
+                            updateParentCheckboxes(e.target);
+                        });
+                    });
+                });
+
+                if (!this.actionsBound) {
+                    this.bindToolbarActions();
+                    this.actionsBound = true;
+                }
+            }
+
+            bindToolbarActions() {
+                const searchInput = document.getElementById(this.searchId);
+                if (searchInput) {
+                    searchInput.replaceWith(searchInput.cloneNode(true));
+                    const newSearchInput = document.getElementById(this.searchId);
+                    newSearchInput.addEventListener('blur', () => this.filterTree());
+                    newSearchInput.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') this.filterTree();
+                    });
+                }
+
+                const cbRegexp = document.getElementById(this.cbRegexpId);
+                if (cbRegexp) {
+                    cbRegexp.replaceWith(cbRegexp.cloneNode(true));
+                    document.getElementById(this.cbRegexpId).addEventListener('change', () => this.filterTree());
+                }
+
+                const clearSearchBtn = document.getElementById(this.clearSearchId);
+                if (clearSearchBtn) {
+                    clearSearchBtn.replaceWith(clearSearchBtn.cloneNode(true));
+                    document.getElementById(this.clearSearchId).addEventListener('click', () => {
+                        const input = document.getElementById(this.searchId);
+                        if (input) input.value = '';
+                        this.filterTree();
+                    });
+                }
+
+                const expandBtn = document.getElementById(this.expandId);
+                if (expandBtn) {
+                    expandBtn.replaceWith(expandBtn.cloneNode(true));
+                    document.getElementById(this.expandId).addEventListener('click', () => this.setExpandAll(true));
+                }
+
+                const collapseBtn = document.getElementById(this.collapseId);
+                if (collapseBtn) {
+                    collapseBtn.replaceWith(collapseBtn.cloneNode(true));
+                    document.getElementById(this.collapseId).addEventListener('click', () => this.setExpandAll(false));
+                }
+
+                const toggleBtn = document.getElementById(this.toggleId);
+                if (toggleBtn) {
+                    toggleBtn.replaceWith(toggleBtn.cloneNode(true));
+                    const freshToggleBtn = document.getElementById(this.toggleId);
+                    freshToggleBtn.setAttribute('data-mode', this.viewMode);
+
+                    freshToggleBtn.addEventListener('click', () => {
+                        this.viewMode = this.viewMode === 'standard' ? 'extension' : this.viewMode === 'extension' ? 'size' : 'standard';
+                        freshToggleBtn.setAttribute('data-mode', this.viewMode);
+                        const icon = this.viewMode === 'standard' ? 'list-flat' : this.viewMode === 'extension' ? 'file' : 'database';
+                        freshToggleBtn.innerHTML = `<span class="codicon codicon-${icon}"></span>`;
+                        freshToggleBtn.setAttribute('data-tooltip', `Tree view: ${this.viewMode} (click to change)`);
+                        freshToggleBtn.setAttribute('aria-label', `Tree view: ${this.viewMode} (click to change)`);
+                        this.rerenderCurrentTrees();
+                    });
+                }
+
+                const exportBtn = document.getElementById(this.exportBtnId);
+                if (exportBtn) {
+                    exportBtn.replaceWith(exportBtn.cloneNode(true));
+                    document.getElementById(this.exportBtnId).addEventListener('click', () => executeExportSelection(this.containerId));
+                }
+
+                const maxLevelEl = document.getElementById(this.maxParentLevelId);
+                if (maxLevelEl) {
+                    maxLevelEl.addEventListener('change', () => {
+                        const clamped = this.getMaxParentExclusionLevel();
+                        maxLevelEl.value = String(clamped);
+                        bridge.postMessage('savePluginSettings', {
+                            scope: 'workspace',
+                            updates: { maxParentExclusionLevel: clamped },
+                            silent: true
+                        });
+                    });
+                }
+
+                const sortNameBtn = document.getElementById(this.sortNameBtnId);
+                if (sortNameBtn) {
+                    sortNameBtn.replaceWith(sortNameBtn.cloneNode(true));
+                    document.getElementById(this.sortNameBtnId).addEventListener('click', () => {
+                        if (this.sortBy === 'name') {
+                            this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
+                        } else {
+                            this.sortBy = 'name';
+                            this.sortDir = 'asc';
+                        }
+                        this.rerenderCurrentTrees();
+                    });
+                }
+
+                const sortSizeBtn = document.getElementById(this.sortSizeBtnId);
+                if (sortSizeBtn) {
+                    sortSizeBtn.replaceWith(sortSizeBtn.cloneNode(true));
+                    document.getElementById(this.sortSizeBtnId).addEventListener('click', () => {
+                        if (this.sortBy === 'size') {
+                            this.sortDir = this.sortDir === 'desc' ? 'asc' : 'desc';
+                        } else {
+                            this.sortBy = 'size';
+                            this.sortDir = 'desc';
+                        }
+                        this.rerenderCurrentTrees();
+                    });
+                }
+
+                document.getElementById('tab-tree-exported')?.addEventListener('click', () => {
+                    this.activeSubTab = 'exported';
+                    this.filterTree();
+                });
+                document.getElementById('tab-tree-excluded')?.addEventListener('click', () => {
+                    this.activeSubTab = 'excluded';
+                    this.filterTree();
+                });
+            }
+
+            filterTree() {
+                const searchInput = document.getElementById(this.searchId);
+                const cbRegexp = document.getElementById(this.cbRegexpId);
+                const targetId = this.activeSubTab === 'excluded' ? this.excludedContainerId : this.containerId;
+                const container = document.getElementById(targetId);
+                if (!container || !searchInput) return;
+
+                const query = searchInput.value.trim();
+                const useRegexp = cbRegexp && cbRegexp.checked;
+
+                if (!query) {
+                    container.querySelectorAll('.tree-folder, .file-item').forEach(el => { el.style.display = ''; });
+                    return;
+                }
+
+                let regex;
+                if (useRegexp) {
+                    try {
+                        regex = new RegExp(query, 'i');
+                    } catch {
+                        return;
+                    }
+                } else {
+                    regex = new RegExp(query.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'i');
+                }
+
+                container.querySelectorAll('.tree-folder, .file-item').forEach(el => { el.style.display = 'none'; });
+
+                container.querySelectorAll('.file-item').forEach(item => {
+                    const name = item.getAttribute('data-name');
+                    if (name && regex.test(name)) {
+                        item.style.display = '';
+                        let parent = item.parentElement.closest('.tree-folder');
+                        while (parent) {
+                            parent.style.display = 'block';
+                            parent.classList.add('expanded');
+                            parent = parent.parentElement.closest('.tree-folder');
+                        }
+                    }
+                });
+            }
+
+            setExpandAll(expand) {
+                const targetId = this.activeSubTab === 'excluded' ? this.excludedContainerId : this.containerId;
+                const container = document.getElementById(targetId);
+                if (!container) return;
+
+                container.querySelectorAll('.tree-folder').forEach(folder => {
+                    if (expand) {
+                        folder.classList.add('expanded');
+                    } else {
+                        folder.classList.remove('expanded');
+                    }
+                });
+
+                if (!expand) {
+                    const rootFolder = container.querySelector('.tree-folder');
+                    if (rootFolder) {
+                        rootFolder.classList.add('expanded');
+                    }
+                }
+            }
+
+            clear() {
+                const container = document.getElementById(this.containerId);
+                if (container) container.innerHTML = '';
+                const excludedContainer = document.getElementById(this.excludedContainerId);
+                if (excludedContainer) excludedContainer.innerHTML = '';
+                const searchInput = document.getElementById(this.searchId);
+                if (searchInput) searchInput.value = '';
+            }
+        }
+    - filename: "tree-view-tab"
+      extension: "js"
+      path: "src/webview/components"
+      action: update
+      content: |-
+        export { TreeViewTab } from './tree-view-tab/tree-view-tab.js';
 commit:
-  message: "✅ feat(webview): Auto-rebuild webview.html on debug launch and webview refresh"
+  message: "✅ refactor(webview): Split report-tab, import-tab, and tree-view-tab into modular sub-components"

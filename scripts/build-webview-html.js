@@ -53,7 +53,7 @@ function buildWebviewHtml({ isDev = false } = {}) {
         '<!--                                                                            -->',
         '<!-- Edit the source template and partials instead:                             -->',
         '<!--   - src/webview/webview.template.html                                      -->',
-        '<!--   - src/webview/partials/**                                                -->',
+        '<!--   - src/webview/components/webview/**                                      -->',
         '<!--                                                                            -->',
         '<!-- Rebuild via: npm run build:webview (or npm run compile / npm run package)  -->',
         '<!-- ========================================================================== -->',

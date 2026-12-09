@@ -1,0 +1,792 @@
+<!-- ========================================================================== -->
+<!-- AUTO-GENERATED FILE — DO NOT MODIFY DIRECTLY!                              -->
+<!-- Any manual changes made to this file will be overwritten on next build.    -->
+<!--                                                                            -->
+<!-- Edit the source template and partials instead:                             -->
+<!--   - src/webview/webview.template.html                                      -->
+<!--   - src/webview/components/webview/**                                      -->
+<!--                                                                            -->
+<!-- Rebuild via: npm run build:webview (or npm run compile / npm run package)  -->
+<!-- ========================================================================== -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Files Exporter</title>
+    <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; img-src {{cspSource}} https: data:; font-src {{cspSource}}; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}' {{cspSource}};">
+    <link href="vendor/codicons/codicon.css" rel="stylesheet">
+    <link href="webview.css" rel="stylesheet">
+    <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
+    <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
+</head>
+<body>
+    <input type="hidden" id="hiddenPathListCursorIndex" value="0" />
+
+    <div class="main-tabs-wrapper">
+        <vscode-panels id="main-mode-panels">
+            <div id="workspace-toggles-toolbar" slot="end">
+                <div id="workspace-toggles-container"></div>
+                <div class="vertical-divider"></div>
+                <vscode-button id="btn-refresh-workspace-toggles" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Refresh toggled workspace config icons from configured search paths">
+                    <span class="codicon codicon-refresh"></span>
+                </vscode-button>
+                <div class="vertical-divider"></div>
+                <vscode-button id="btn-collapse-tab-blocks" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Collapse all sections in the current tab" aria-label="Collapse all sections in the current tab">
+                    <span class="codicon codicon-collapse-all"></span>
+                </vscode-button>
+                <vscode-button id="btn-expand-tab-blocks" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Expand all sections in the current tab" aria-label="Expand all sections in the current tab">
+                    <span class="codicon codicon-expand-all"></span>
+                </vscode-button>
+            </div>
+            <vscode-panel-tab id="tab-main-export">
+                <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
+            </vscode-panel-tab>
+            <vscode-panel-tab id="tab-main-import">
+                <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
+            </vscode-panel-tab>
+            <vscode-panel-tab id="tab-main-config">
+                <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
+            </vscode-panel-tab>
+
+            <vscode-panel-view id="view-main-export">
+                <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
+                    <div class="collapsible-block" id="block-history">
+                        <div class="collapsible-block-header tooltip-bottom" data-tooltip="History profile logs containing previously saved and automated configuration entries parameters values.">
+                            <div class="collapsible-title-group">
+                                <span class="codicon codicon-chevron-down" id="icon-block-history"></span>
+                                <span>🕒 Configuration History</span>
+                            </div>
+                            <span class="collapsible-summary-text" id="summary-block-history"></span>
+                        </div>
+                        <div class="collapsible-block-content" id="content-block-history">
+                            <div class="history-actions-container">
+                                <vscode-button id="btn-toggle-history-view" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Toggle history scope:<br/> - 🏠 Current Repo<br/> - 🌐 All Repos">🏠</vscode-button>
+                                <vscode-dropdown id="historyCombo" style="flex-grow: 1; min-width: 0;"></vscode-dropdown>
+                                <vscode-text-field id="historyRenameInput" style="display: none; flex-grow: 1; min-width: 0;" placeholder="Enter profile name display identifier..." data-tooltip="Press 'Enter' to confirm or 'Escape' to cancel layout edits"></vscode-text-field>
+                                <vscode-button id="btn-freeze-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Freeze or unfreeze profile. Unfreezing allows overwriting and re-naming configurations" disabled><span class="codicon codicon-unlock"></span></vscode-button>
+                                <vscode-button id="btn-reset-config" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reset configuration to last saved values." disabled><span class="codicon codicon-debug-restart"></span></vscode-button>
+                                <vscode-button id="btn-edit-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Rename the selected profile item display name" disabled><span class="codicon codicon-edit"></span></vscode-button>
+                                <vscode-button id="btn-duplicate-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Duplicate current screen configuration elements parameters values"><span class="codicon codicon-files"></span></vscode-button>
+                                <vscode-button id="btn-add-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Create a new fresh profile configuration from default settings"><span class="codicon codicon-add"></span></vscode-button>
+                                <div class="vertical-divider"></div>
+                                <vscode-button id="btn-open-history-file" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open history log file config directly in VS Code"><span class="codicon codicon-file"></span></vscode-button>
+                                <vscode-button id="btn-reveal-history-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reveal the physical history log file database in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                                <vscode-button id="btn-clear-history" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Remove items or clear all saved configuration history entries"><span class="codicon codicon-trash"></span></vscode-button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="collapsible-block" id="block-sourcepaths">
+                        <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute directory or single files locations targeted for aggregation and token estimation context.">
+                            <div class="collapsible-title-group">
+                                <span class="codicon codicon-chevron-down" id="icon-block-sourcepaths"></span>
+                                <span>📁 Source Paths</span>
+                            </div>
+                            <span class="collapsible-summary-text" id="summary-block-sourcepaths"></span>
+                        </div>
+                        <div class="collapsible-block-content" id="content-block-sourcepaths">
+                            <div style="display: flex; gap: 6px; align-items: flex-start;">
+                                <vscode-text-area id="pathList" rows="4" resize="vertical" placeholder="Enter source paths (one per line)" style="flex-grow: 1; width: 100%; min-width: 0;"></vscode-text-area>
+                                <div class="source-paths-actions">
+                                    <div class="source-paths-actions-row">
+                                        <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy file paths listed in Source Paths directly to OS clipboard (folders are skipped)"><span class="codicon codicon-copy"></span></vscode-button>
+                                    </div>
+                                    <div class="source-paths-actions-row">
+                                        <vscode-button id="btn-add-open-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Add all currently open files to source path selection"><span class="codicon-go-to-file codicon"></span></vscode-button>
+                                        <vscode-button id="btn-add-git-diff" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Use <strong>git-diff</strong> to add modified files since <strong>last commit</strong> to source path selection"><span class="codicon codicon-git-compare"></span></vscode-button>
+                                        <vscode-button id="btn-add-error-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Identify and extract absolute references from raw crash logs / trace contexts"><span class="codicon codicon-bug"></span></vscode-button>
+                                    </div>
+                                    <div class="source-paths-actions-row">
+                                        <vscode-button id="btn-open-cursor-line" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Open path defined by current text cursor line index selection context"><span class="codicon codicon-link-external"></span></vscode-button>
+                                        <vscode-button id="btn-clear-paths" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Clear current source paths selection"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="pathExcludedWarning" class="path-excluded-warning" role="alert" hidden></div>
+                        </div>
+                    </div>
+
+                    <div class="collapsible-block" id="block-filters">
+                        <div class="collapsible-block-header tooltip-bottom" data-tooltip="Regular Expression masks defining targeted directories and source formatting inclusions or exclusions lists.">
+                            <div class="collapsible-title-group">
+                                <span class="codicon codicon-chevron-down" id="icon-block-filters"></span>
+                                <span>🔍 Filters & Scope Constraints</span>
+                            </div>
+                            <span class="collapsible-summary-text" id="summary-block-filters"></span>
+                        </div>
+                        <div class="collapsible-block-content" id="content-block-filters">
+                            <div id="source-paths-filters" style="display: flex; gap: 10px; width: 100%; min-width: 0;">
+                                <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 8px;">
+                                    <div>
+                                        <span class="field-label" data-tooltip="Max authorized physical size for a single file in Kilobytes. Larger files are skipped.">🏋️ Max File (KB)</span><br />
+                                        <vscode-text-field id="maxFile" value="50" style="width: 115px;"></vscode-text-field>
+                                    </div>
+                                    <label class="toggle-switch-label" for="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">
+                                        <vscode-checkbox id="useGitignore" data-tooltip="Parse and apply .gitignore exclusion patterns from target source roots. Displays the active .gitignore rules in Filters.">🛡️ Use&nbsp;.gitignore</vscode-checkbox>
+                                    </label>
+                                </div>
+                                <div style="flex: 1; min-width: 0;">
+                                    <div class="filter-actions-header">
+                                        <span class="field-label" data-tooltip="Regex mapping specifying inside-folder structures to explicitly allow.">✅ Include Paths</span>
+                                        <div class="filter-btn-group">
+                                            <vscode-button id="btn-sort-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                                            <vscode-button id="btn-explode-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                            <vscode-button id="btn-clear-incPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                        </div>
+                                    </div>
+                                    <vscode-text-area id="incPaths" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+                                </div>
+                                <div style="flex: 1; min-width: 0; position: relative;">
+                                    <div class="filter-actions-header">
+                                        <span class="field-label" data-tooltip="Regex checklist specifying file extensions to let through during discovery.">🟢 Include exts</span>
+                                        <div class="filter-btn-group">
+                                            <vscode-button id="btn-sort-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                                            <vscode-button id="btn-group-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Group extensions by category categories structure"><span class="codicon codicon-library"></span></vscode-button>
+                                            <vscode-button id="btn-explode-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                            <vscode-button id="btn-clear-incExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                            <vscode-button id="btn-predefined-inclusions" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Predefined extension inclusions."><span class="codicon codicon-kebab-vertical"></span></vscode-button>
+                                        </div>
+                                    </div>
+                                    <div id="predefined-inclusions-menu" style="display: none; position: absolute; top: 24px; right: 0; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); border-radius: 3px; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; min-width: 160px;"></div>
+                                    <vscode-text-area id="incExts" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+                                </div>
+                                <div style="flex: 1; min-width: 0;">
+                                    <div class="filter-actions-header">
+                                        <span class="field-label" data-tooltip="Regex blacklisting targeted folder structures (e.g. node_modules, .git) to skip.">🚫 Exclude Paths</span>
+                                        <div class="filter-btn-group">
+                                            <vscode-button id="btn-sort-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                                            <vscode-button id="btn-explode-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                            <vscode-button id="btn-clear-excPaths" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                        </div>
+                                    </div>
+                                    <vscode-text-area id="excPaths" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+                                </div>
+                                <div style="flex: 1; min-width: 0; position: relative;">
+                                    <div class="filter-actions-header">
+                                        <span class="field-label" data-tooltip="Regex mapping identifying forbidden raw formats (e.g. log, exe, png) to skip.">🔴 Exclude exts</span>
+                                        <div class="filter-btn-group">
+                                            <vscode-button id="btn-sort-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Sort contents alphabetically" data-dir="asc"><span class="codicon codicon-triangle-down"></span></vscode-button>
+                                            <vscode-button id="btn-group-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Group extensions by category categories structure"><span class="codicon codicon-library"></span></vscode-button>
+                                            <vscode-button id="btn-explode-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                            <vscode-button id="btn-clear-excExts" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Clear filter contents"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                            <vscode-button id="btn-predefined-exclusions" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Predefined extension exclusions."><span class="codicon codicon-kebab-vertical"></span></vscode-button>
+                                        </div>
+                                    </div>
+                                    <div id="predefined-exclusions-menu" style="display: none; position: absolute; top: 24px; right: 0; background: var(--vscode-dropdown-background, #252526); border: 1px solid var(--vscode-dropdown-border, #3c3c3c); border-radius: 3px; box-shadow: 0 4px 8px rgba(0,0,0,0.3); z-index: 1000; min-width: 160px;"></div>
+                                    <vscode-text-area id="excExts" class="full-width" rows="6" resize="vertical"></vscode-text-area>
+                                </div>
+                                <div id="gitignore-exclusions-container" style="display: none; flex: 1; min-width: 0;">
+                                    <div class="filter-actions-header">
+                                        <span class="field-label" data-tooltip="Active exclusion rules loaded from .gitignore files in target source roots (read-only).">🛡️ .gitignore</span>
+                                        <div class="filter-btn-group">
+                                            <vscode-button id="btn-close-gitignore" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Disable Use .gitignore and hide this list"><span class="codicon codicon-close"></span></vscode-button>
+                                        </div>
+                                    </div>
+                                    <vscode-text-area id="gitignoreExclusions" class="full-width" rows="6" resize="vertical" readonly placeholder="No .gitignore patterns found."></vscode-text-area>
+                                </div>
+                            </div>
+
+                            <div id="filters-simulator-container" style="display: flex; gap: 5px; width: 100%; margin-top: 6px;">
+                                <span class="field-label" data-tooltip="Test your filter expressions in real-time. Enter a string to see if it matches your include/exclude patterns." style="min-width: 120px; max-width: 120px;">🧪&nbsp;Filters&nbsp;Simulator</span>
+                                <span class="full-width">
+                                    <vscode-text-field id="filters-simulator-input" placeholder="Enter text to test filters..." class="full-width"></vscode-text-field>
+                                </span>
+                                <span id="filters-simulator-emoji" data-tooltip="Fill 'Filter Simulator' field to check if Filters match." style="font-size: 13px;margin-top: 2px;">❓</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="collapsible-block" id="block-destination">
+                        <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute distribution path folder location where structured files will be generated in indexed 00X_&lt;MD5&gt; subfolders.">
+                            <div class="collapsible-title-group">
+                                <span class="codicon codicon-chevron-down" id="icon-block-destination"></span>
+                                <span>💾 Destination Directory</span>
+                            </div>
+                            <span class="collapsible-summary-text" id="summary-block-destination"></span>
+                        </div>
+                        <div class="collapsible-block-content" id="content-block-destination">
+                            <div style="display: flex; gap: 5px; align-items: center;">
+                                <vscode-button id="btn-toggle-dest-scope" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch destination between Workspace folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
+                                <span class="field-label" style="margin-bottom: 0;">Directory</span>
+                                <vscode-text-field id="destDir" class="full-width" placeholder="/absolute/path/to/output"></vscode-text-field>
+                                <vscode-button id="btn-copy-latest-files" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy last exported files to OS clipboard"><span class="codicon codicon-clippy"></span></vscode-button>
+                                <vscode-button id="btn-reveal-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Reveal destination directory in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
+                                <vscode-button id="btn-open-finder-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Open destination directory in OS Finder / Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                                <vscode-button id="btn-clear-dest" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clean destination directory content"><span class="codicon codicon-trash"></span></vscode-button>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+                                <vscode-button id="btn-set-base-filename-workspace" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Force Base Filename to current workspace name"><span class="codicon codicon-folder"></span></vscode-button>
+                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Base name used as the prefix for generated files. Defaults to current workspace folder name.">Base&nbsp;Filename</span>
+                                <vscode-text-field id="baseFilename" style="flex: 2; min-width: 140px;" placeholder="export"></vscode-text-field>
+                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="Optional emoji, image URL, or file:// path used as the report file icon in the Files tab and workspace toggle.">Icon</span>
+                                <div class="icon-input-wrapper">
+                                    <vscode-text-field id="baseFilenameIcon" class="full-width" placeholder="Emoji, https://, or file:/// path"></vscode-text-field>
+                                    <span id="baseFilenameIconPreview"></span>
+                                </div>
+                                <vscode-checkbox id="enableToggledConfigInWorkspace" data-tooltip="Show a quick toggle button next to the top tabs to add/remove this exported config's files in the current workspace.">Toggable&nbsp;config</vscode-checkbox>
+                                <vscode-checkbox id="overrideExistingExport" data-tooltip="Override existing 00X_&lt;MD5&gt; subfolder if an export with the exact same configuration already exists.">Override&nbsp;existing</vscode-checkbox>
+                                <vscode-checkbox id="includeTimestampInFilename" data-tooltip="Include timestamp in generated output filenames (timestamp is always saved inside report.json)." checked>Timestamp&nbsp;in&nbsp;filename</vscode-checkbox>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
+                                 <vscode-checkbox id="notebook" data-tooltip="Use notebook-compatible output settings."><img src="{{notebookIcon}}" alt="" style="width: 16px; height: 16px; vertical-align: middle;"> Notebook</vscode-checkbox>
+                                <vscode-checkbox id="notebookAutoSync" data-tooltip="<b>Auto Sync</b><br/>After each successful <b>Run Export</b>, automatically replace the notebook sources matching <code>&lt;Base Filename&gt;_*.txt</code> with the newly exported TXT files.<br/>Chrome opens with your SSO profile to delete the old sources and upload the new ones.<br/>A YAML update report is saved in the <code>notebook/</code> sub-folder of the export folder.">Auto&nbsp;Sync</vscode-checkbox>
+                                <vscode-button id="btn-notebook-simulate" appearance="secondary" style="display: none;" data-tooltip="Simulate the Auto Sync (read-only): runs the export, then lists the notebook sources that would be deleted and the files that would replace them. Nothing is modified in the notebook."><span slot="start" class="codicon codicon-beaker"></span>Simulate</vscode-button>
+                                <vscode-button id="btn-notebook-export-script" appearance="secondary" style="display: none;" data-tooltip="Export notebook_autonomous_sync.zip to the destination folder: a shell script with the current Notebook settings that runs the same Auto Sync without this extension (Node.js 20+ required)."><span slot="start" class="codicon codicon-package"></span>Export script</vscode-button>
+                                <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="The Gemini Notebook ID used in url param to open directly the notebook.">Notebook ID</span>
+                                <vscode-text-field id="notebookId" style="flex: 2; min-width: 140px; max-width: 300px;" placeholder="Notebook ID"></vscode-text-field>
+                                <a id="openNotebook" href="#" style="white-space: nowrap;" data-tooltip="Copy the matching export folder path and open this notebook in your default browser"><img src="assets/brands/gemini-notebook.svg" alt="" style="width: 32px; height: 32px; vertical-align: middle; margin-right: 4px;">Click here to open Gemini Notebook</a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="collapsible-block" id="block-options">
+                        <div class="collapsible-block-header tooltip-bottom" data-tooltip="Aggregated output payload formats schemas, text partitions thresholds, chunk splits, anonymization, AI transformations and logging rules.">
+                            <div class="collapsible-title-group">
+                                <span class="codicon codicon-chevron-down" id="icon-block-options"></span>
+                                <span>⚙️ Output Formatting & Rules</span>
+                            </div>
+                            <span class="collapsible-summary-text" id="summary-block-options"></span>
+                        </div>
+                        <div class="collapsible-block-content" id="content-block-options">
+                            <div class="options-groups-grid options-groups-grid-export">
+                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-format">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-block-options-format"></span>
+                                            <span class="options-group-title">📦 Format &amp; Chunking</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-format"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-format">
+                                        <div class="options-format-row">
+                                            <div>
+                                                <span class="field-label" data-tooltip="Structured file format schema template applied to aggregate the files contents.">Output Format</span>
+                                                <vscode-dropdown id="format" class="full-width">
+                                                    <vscode-option value="yaml">YAML</vscode-option>
+                                                    <vscode-option value="json">JSON</vscode-option>
+                                                    <vscode-option value="xml">XML</vscode-option>
+                                                    <vscode-option value="toml">TOML</vscode-option>
+                                                    <vscode-option value="txt">TXT</vscode-option>
+                                                    <vscode-option value="md">Markdown (MD)</vscode-option>
+                                                </vscode-dropdown>
+                                            </div>
+                                            <div>
+                                                <span class="field-label" data-tooltip="Maximum payload slice limit for chunk splitting in Kilobytes (0 means unlimited size). Large files are transparently split into parts.">Max Chunk (KB)</span>
+                                                <vscode-text-field id="maxChunk" class="full-width" value="0"></vscode-text-field>
+                                            </div>
+                                            <div class="options-format-chk">
+                                                <vscode-checkbox id="splitChunkByFileExtension" data-tooltip="Force the export runner to partition output chunks whenever a change of file extension occurs.">Split&nbsp;by&nbsp;extension</vscode-checkbox>
+                                            </div>
+                                            <div class="options-format-chk">
+                                                <vscode-checkbox id="generateTreeView" data-tooltip="Instruct the backend engine to build an isolated hierarchical JSON manifest describing all processed source components." checked>Tree&nbsp;View</vscode-checkbox>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-content">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-block-options-content"></span>
+                                            <span class="options-group-title">🧹 Content Optimisation</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-content"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-content" style="display: none;">
+                                        <div class="options-row">
+                                            <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
+                                            <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
+                                            <vscode-checkbox id="compressContent" data-tooltip="Compress each final content part (after minify, line numbers, anonymization and splitting) with DEFLATE (ZIP algorithm) encoded as base64, only when it reduces size. Flagged per entry and restored automatically by files-importer.py (--compress).">Compress&nbsp;Content</vscode-checkbox>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-logging">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-block-options-logging"></span>
+                                            <span class="options-group-title">📋 Output &amp; Logging</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-logging"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-logging" style="display: none;">
+                                        <div class="options-row">
+                                            <vscode-checkbox id="copyGeneratedFilesToClipboard" data-tooltip="Automatically copy generated export files to the OS clipboard after each successful run.">Copy&nbsp;to&nbsp;clip</vscode-checkbox>
+                                            <vscode-checkbox id="generateLogConsole" data-tooltip="Enable standard output logging directly streaming into this extension terminal window view.">Log&nbsp;Console</vscode-checkbox>
+                                            <vscode-checkbox id="generateLogFile" data-tooltip="Instruct the exporter engine to save a physical log tracing history report in the destination directory.">Log&nbsp;File</vscode-checkbox>
+                                            <vscode-checkbox id="stdoutMode" data-tooltip="Pipe exported content directly to stdout without writing output files to disk (--stdout).">Stdout&nbsp;Mode</vscode-checkbox>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block options-group-card options-group-span-3" id="block-options-anonymization">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-block-options-anonymization"></span>
+                                            <span class="options-group-title">🔒 Anonymization</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-anonymization"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-anonymization" style="display: none;">
+                                        <div class="options-fields-row-3">
+                                            <div>
+                                                <span class="field-label" data-tooltip="Regular expression matching sensitive values to anonymize.">Regex Pattern</span>
+                                                <vscode-text-field id="anonPatternInput" class="full-width" placeholder="e.g. AKIA[0-9A-Z]{16}"></vscode-text-field>
+                                            </div>
+                                            <div>
+                                                <span class="field-label" data-tooltip="Token prefix used to replace matches (reversible map saved to -anonymization-map.json).">Replacement</span>
+                                                <vscode-text-field id="anonReplacementInput" class="full-width" placeholder="e.g. AWS_KEY"></vscode-text-field>
+                                            </div>
+                                            <div>
+                                                <span class="field-label" data-tooltip="Extensions separated by ', ' (leave empty for all extensions).">Extensions</span>
+                                                <vscode-text-field id="anonExtensionsInput" class="full-width" placeholder="e.g. env, properties, yaml"></vscode-text-field>
+                                            </div>
+                                        </div>
+                                        <div style="display: flex; gap: 6px; align-items: center;">
+                                            <vscode-button id="btn-anon-save" appearance="primary" style="font-size: 11px;">Add</vscode-button>
+                                            <vscode-button id="btn-anon-cancel" appearance="secondary" style="display: none; font-size: 11px;">Cancel</vscode-button>
+                                        </div>
+                                        <div style="max-height: 120px; overflow-y: auto;">
+                                            <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--vscode-font-family);">
+                                                <thead>
+                                                    <tr style="background: var(--vscode-editor-background); text-align: left;">
+                                                        <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Regex</th>
+                                                        <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Token</th>
+                                                        <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Exts</th>
+                                                        <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); width: 52px;">Actions</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="anonRulesTableBody"></tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block options-group-card options-group-span-3" id="block-options-ai-context">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-block-options-ai-context"></span>
+                                            <span class="options-group-title">🧠 AI Context &amp; Manifests</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-ai-context"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-ai-context" style="display: none;">
+                                        <div class="options-ai-context-row">
+                                            <div class="options-ai-context-chk">
+                                                <vscode-checkbox id="asciiTree" data-tooltip="Generate an ASCII directory tree into the dedicated AI context manifest file.">ASCII&nbsp;Tree</vscode-checkbox>
+                                            </div>
+                                            <div>
+                                                <span class="field-label" data-tooltip="Custom context header text exported to the dedicated AI context manifest (--header-text).">Header Text</span>
+                                                <vscode-text-field id="headerText" class="full-width" placeholder="e.g. Backend API - Order Service"></vscode-text-field>
+                                                <div class="field-hint">Short summary of the exported project/module written into the AI context manifest.</div>
+                                            </div>
+                                            <div>
+                                                <span class="field-label" data-tooltip="Path to a custom instructions file exported to the dedicated AI context manifest (--instruction-file).">Instruction File</span>
+                                                <vscode-text-field id="instructionFile" class="full-width" placeholder="e.g. AGENTS.md or /path/to/rules.md"></vscode-text-field>
+                                                <div class="field-hint">Path to a local file whose prompt/rules content is embedded in the AI context manifest.</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; margin: 10px 0;">
+                        <button id="btn-run" class="btn-run-custom" style="width: 200px; flex-shrink: 0;">
+                            <span class="codicon codicon-play"></span> RUN <br/> EXPORT
+                        </button>
+                        <div id="exchange-buttons-container" style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;"></div>
+                    </div>
+
+                    <vscode-panels>
+                        <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
+                        <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
+                        <vscode-panel-tab id="tab-terminal">TERMINAL</vscode-panel-tab>
+                        <vscode-panel-tab id="tab-help">HELP</vscode-panel-tab>
+                        <vscode-panel-view id="view-report">
+                            <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
+                                <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon-chevron-right codicon" id="icon-costEstimationSection"></span>
+                                            <span id="costEstimationTitle">💰 Cost Estimation (0 tokens)</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-costEstimationSection"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-costEstimationSection" style="display: none; padding-top: 10px;">
+                                        <table id="pricingTable" style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px; border: 1px solid var(--vscode-panel-border);">
+                                            <thead>
+                                                <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
+                                                    <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">LLM</th>
+                                                    <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Model</th>
+                                                    <th id="th-cost-tokens" style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Cost</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="pricingTableBody"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block" id="reportTableSection" style="display: none; margin-bottom: 15px; width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-reportTableSection"></span>
+                                            <span>📊 Export Report &amp; Tree View</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-reportTableSection"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-reportTableSection" style="padding-top: 10px;">
+                                        <div style="display: flex; width: 100%; border: 1px solid var(--vscode-panel-border); min-height: 400px; max-height: 600px; overflow: hidden; background: var(--vscode-editor-background);">
+                                            <div id="split-left-table" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px;">
+                                                <table id="reportTable" style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
+                                                    <thead>
+                                                        <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
+                                                            <th id="th-ext" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Extension ↕</th>
+                                                            <th id="th-exported" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Exported ↕</th>
+                                                            <th id="th-rejected" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Size Rejected ↕</th>
+                                                            <th id="th-excluded" style="padding: 6px; border-bottom: 1px solid var(--vscode-panel-border);">Excluded ↕</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody id="reportTableBody"></tbody>
+                                                    <tfoot id="reportTableFooter"></tfoot>
+                                                </table>
+                                            </div>
+                                            <div id="split-resizer"></div>
+                                            <div id="split-right-tree" style="flex: 1; overflow: auto; min-width: 150px; padding: 5px; border-left: 1px solid var(--vscode-panel-border);">
+                                                <div style="display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap;">
+                                                    <vscode-button id="btnTreeToggleMode" appearance="icon" class="tooltip-bottom icon-btn" aria-label="Tree view: standard (click to change)" data-tooltip="Tree view: standard (click to change)"><span class="codicon-list-flat codicon"></span></vscode-button>
+                                                    <vscode-text-field id="treeSearchInput" placeholder="Search files/extensions..."></vscode-text-field>
+                                                    <vscode-checkbox id="cbTreeRegexp">.*</vscode-checkbox>
+                                                    <vscode-button id="btnTreeClearSearch" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-clear-all codicon"></span></vscode-button>
+                                                    <div class="vertical-divider"></div>
+                                                    <vscode-button id="btnTreeExpandAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon codicon-expand-all"></span></vscode-button>
+                                                    <vscode-button id="btnTreeCollapseAll" appearance="icon" class="tooltip-bottom icon-btn"><span class="codicon-collapse-all codicon"></span></vscode-button>
+                                                    <div class="vertical-divider"></div>
+                                                    <vscode-button id="btnTreeExport" appearance="icon" class="tooltip-left icon-btn"><span class="codicon codicon-export"></span></vscode-button>
+                                                    <div class="vertical-divider"></div>
+                                                    <span style="font-size: 11px; white-space: nowrap; color: var(--vscode-descriptionForeground);" data-tooltip="Number of parent folder levels included when excluding a path from the tree (0–10).">Max parent exclusion level</span>
+                                                    <input type="number" id="treeMaxParentExclusionLevel" class="tree-spinner-input" min="0" max="10" value="0" />
+                                                    <div class="vertical-divider"></div>
+                                                    <vscode-button id="btnTreeSortName" appearance="icon" class="tooltip-left icon-btn tree-sort-btn active" data-dir="asc" data-tooltip="Sort folders and files by Name (ASC)"><span class="codicon codicon-case-sensitive"></span></vscode-button>
+                                                    <vscode-button id="btnTreeSortSize" appearance="icon" class="tooltip-left icon-btn tree-sort-btn" data-dir="desc" data-tooltip="Sort folders and files by Size (DESC)"><span class="codicon codicon-database"></span></vscode-button>
+                                                </div>
+
+                                                <vscode-panels id="tree-sub-panels">
+                                                    <vscode-panel-tab id="tab-tree-exported">📂 Exported Files</vscode-panel-tab>
+                                                    <vscode-panel-tab id="tab-tree-excluded">🚫 Excluded Paths</vscode-panel-tab>
+                                                    <vscode-panel-view id="view-tree-exported">
+                                                        <div id="view-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+                                                    </vscode-panel-view>
+                                                    <vscode-panel-view id="view-tree-excluded">
+                                                        <div id="view-excluded-tree-content" style="overflow-y: auto; max-height: 460px; width: 100%; font-family: var(--vscode-font-family); font-size: 11px;"></div>
+                                                    </vscode-panel-view>
+                                                </vscode-panels>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block" id="reportGraphSection" style="display: none; margin-bottom: 15px; width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-reportGraphSection"></span>
+                                            <span>🥧 Distribution (Pie Chart)</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-reportGraphSection"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-reportGraphSection" style="display: none; padding-top: 10px;">
+                                        <div class="chart-container"><canvas id="reportChart"></canvas></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </vscode-panel-view>
+
+                        <vscode-panel-view id="view-files">
+                            <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
+                                <div class="collapsible-block" id="section-reports-block" style="width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-section-reports-block"></span>
+                                            <span>📑 Reports</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-section-reports-block"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-section-reports-block">
+                                        <div id="reportsList" class="paths-list" style="max-height: 100px;"></div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block" id="section-exported-files" style="width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-section-exported-files"></span>
+                                            <span id="exportedFilesTitle">📂 Exported Files</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-section-exported-files"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-section-exported-files" style="padding-top: 5px;">
+                                        <div style="display: flex; gap: 10px; align-items: flex-end; margin-bottom: 10px; width: 100%;">
+                                            <div style="flex-grow: 1;">
+                                                <span class="field-label">File Name</span>
+                                                <vscode-text-field id="filterFileName" placeholder="Regex pattern" class="full-width"></vscode-text-field>
+                                            </div>
+                                            <div style="flex-grow: 1;">
+                                                <span class="field-label">File Content</span>
+                                                <vscode-text-field id="filterFileContent" placeholder="Regex pattern" class="full-width"></vscode-text-field>
+                                            </div>
+                                            <vscode-button id="btn-filter-files" appearance="primary">Filter</vscode-button>
+                                            <vscode-button id="btn-reset-filter" appearance="icon"><span class="codicon codicon-debug-restart"></span></vscode-button>
+                                        </div>
+                                        <div id="exportedFilesList" class="paths-list" style="margin-bottom: 15px;"></div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block" id="section-manifests-block" style="width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-section-manifests-block"></span>
+                                            <span>🧠 Manifests &amp; Auxiliary Files (AI Context, Anonymization Map, Trees)</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-section-manifests-block"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-section-manifests-block">
+                                        <div id="manifestsList" class="paths-list"></div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block" id="section-logs-block" style="width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-section-logs-block"></span>
+                                            <span>📝 Logs</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-section-logs-block"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-section-logs-block">
+                                        <div id="logsList" class="paths-list" style="max-height: 100px;"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </vscode-panel-view>
+
+                        <vscode-panel-view id="view-terminal">
+                            <div class="terminal-container" style="width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 0px;">
+                                <div class="collapsible-block" id="section-terminal-cmd" style="width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-section-terminal-cmd"></span>
+                                            <span>⚙️ Bash command run by the tool</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-section-terminal-cmd"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-section-terminal-cmd" style="padding-top: 5px;">
+                                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                                            <div class="terminal" id="terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 150px; height: 240px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                                                <vscode-button id="btn-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy terminal cmd to clipboard">
+                                                    <span class="codicon codicon-copy"></span>
+                                                </vscode-button>
+                                                <vscode-button id="btn-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download standalone export bundle (.zip) containing scripts and runnable .sh command">
+                                                    <span class="codicon codicon-cloud-download"></span>
+                                                </vscode-button>
+                                                <vscode-button id="btn-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Export standalone scripts and runnable .sh command as extracted files to a selected folder">
+                                                    <span class="codicon codicon-folder-library"></span>
+                                                </vscode-button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block" id="section-terminal-logs" style="width: 100%;">
+                                    <div class="collapsible-block-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-down" id="icon-section-terminal-logs"></span>
+                                            <span>🐍 Python script Logs</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-section-terminal-logs"></span>
+                                    </div>
+                                    <div class="collapsible-block-content" id="content-section-terminal-logs" style="padding-top: 5px;">
+                                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
+                                            <div class="terminal" id="terminal" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 150px; height: 240px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
+                                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
+                                                <vscode-button id="btn-copy-terminal-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy terminal logs to clipboard">
+                                                    <span class="codicon codicon-copy"></span>
+                                                </vscode-button>
+                                                <vscode-button id="btn-clear-terminal-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear terminal logs">
+                                                    <span class="codicon codicon-trash"></span>
+                                                </vscode-button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </vscode-panel-view>
+
+                        <vscode-panel-view id="view-help"></vscode-panel-view>
+                    </vscode-panels>
+                </div>
+            </vscode-panel-view>
+
+            <vscode-panel-view id="view-main-import">
+                <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
+                    <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
+                        <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
+                        <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">Export Reports Path</span>
+                        <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
+                        <vscode-button id="btn-import-refresh" appearance="icon" class="icon-btn" title="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
+                        <vscode-button id="btn-import-reveal-dir" appearance="icon" class="icon-btn" title="Reveal folder in VS Code Explorer" aria-label="Reveal folder in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
+                        <vscode-button id="btn-import-open-dir" appearance="icon" class="icon-btn" title="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                    </div>
+
+                    <div class="import-layout">
+                        <div class="import-sidebar">
+                            <div style="padding: 6px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3); display: flex; align-items: center; justify-content: space-between;">
+                                <span style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <span class="codicon codicon-file-submodule"></span>
+                                    <span>Export Reports <span id="import-reports-count">(0)</span></span>
+                                </span>
+                            </div>
+                            <div class="import-sidebar-toolbar">
+                                <vscode-text-field id="importReportsSearchInput" class="full-width" placeholder="Search configurations..."></vscode-text-field>
+                                <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" style="height: 24px; width: 24px;">
+                                    <span class="codicon codicon-arrow-down"></span>
+                                </vscode-button>
+                            </div>
+                            <div id="import-reports-list" style="flex: 1; overflow-y: auto;"></div>
+                        </div>
+                        <div id="import-report-detail" class="import-detail-pane">
+                            <div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">
+                                Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </vscode-panel-view>
+
+            <vscode-panel-view id="view-main-config">
+                <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;">
+                            <span class="codicon codicon-settings-gear"></span>
+                            <span>Plugin Settings &amp; Configuration</span>
+                        </div>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <vscode-dropdown id="cfg-saveScope" style="width: 130px;">
+                                <vscode-option value="workspace">Workspace</vscode-option>
+                                <vscode-option value="global">Global (User)</vscode-option>
+                            </vscode-dropdown>
+                            <vscode-button id="btn-config-save" appearance="primary"><span class="codicon codicon-save" style="margin-right: 4px;"></span>Save Settings</vscode-button>
+                            <vscode-button id="btn-config-refresh" appearance="icon" class="icon-btn" title="Reload settings"><span class="codicon codicon-refresh"></span></vscode-button>
+                            <vscode-button id="btn-config-open-vscode" appearance="secondary" title="Open native VS Code Settings">Open in VS Code Settings</vscode-button>
+                        </div>
+                    </div>
+
+                    <div id="config-status-msg" style="font-size: 12px; color: var(--vscode-descriptionForeground); min-height: 16px;"></div>
+
+                    <div class="options-groups-grid">
+                        <div class="options-group-card">
+                            <div class="options-group-title"><span class="codicon codicon-settings" style="vertical-align: middle; margin-right: 4px;"></span>General &amp; Import Defaults</div>
+                            <div class="options-fields-row">
+                                <div>
+                                    <span class="field-label">Default Output Format</span>
+                                    <vscode-dropdown id="cfg-defaultFormat" class="full-width">
+                                        <vscode-option value="yaml">YAML</vscode-option>
+                                        <vscode-option value="json">JSON</vscode-option>
+                                        <vscode-option value="xml">XML</vscode-option>
+                                        <vscode-option value="toml">TOML</vscode-option>
+                                        <vscode-option value="txt">TXT</vscode-option>
+                                        <vscode-option value="md">Markdown (MD)</vscode-option>
+                                    </vscode-dropdown>
+                                </div>
+                                <div>
+                                    <span class="field-label">Max File Size (KB)</span>
+                                    <vscode-text-field id="cfg-maxFileSizeKb" class="full-width" value="50"></vscode-text-field>
+                                </div>
+                            </div>
+                            <div class="options-fields-row">
+                                <div>
+                                    <span class="field-label">Default Import Target Path</span>
+                                    <vscode-text-field id="cfg-defaultImportPath" class="full-width" placeholder="${workspaceFolder}/import"></vscode-text-field>
+                                </div>
+                                <div>
+                                    <span class="field-label">Max Parent Exclusion Level (0–10)</span>
+                                    <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="0"></vscode-text-field>
+                                </div>
+                            </div>
+                            <div class="options-fields-row">
+                                <div>
+                                    <span class="field-label">Tooltip Delay (ms)</span>
+                                    <vscode-text-field id="cfg-tooltipDelay" class="full-width" value="400"></vscode-text-field>
+                                </div>
+                                <div>
+                                    <span class="field-label">Clipboard Timeout (ms)</span>
+                                    <vscode-text-field id="cfg-copyFilesToClipboardTimeout" class="full-width" value="10000"></vscode-text-field>
+                                </div>
+                            </div>
+                            <div>
+                                <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
+                                <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
+                            </div>
+                            <div>
+                                <span class="field-label">Notebook Base URL</span>
+                                <vscode-text-field id="cfg-notebookBaseUrl" class="full-width" placeholder="[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)"></vscode-text-field>
+                            </div>
+                            <div>
+                                <span class="field-label">Toggled Config Search Paths (one path per line)</span>
+                                <vscode-text-area id="cfg-toggledConfigSearchPaths" class="full-width" rows="3" resize="vertical" placeholder="${workspaceFolder}/${targetWorkspaceFolderName}&#10;~/.exported-files/save"></vscode-text-area>
+                                <div class="field-hint">Directories scanned for reports with <code>enable_toggled_config_in_workspace</code> enabled. Supports <code>${workspaceFolder}</code>, <code>${targetWorkspaceFolderName}</code>, and <code>~</code>.</div>
+                            </div>
+                        </div>
+
+                        <div class="options-group-card">
+                            <div class="options-group-title"><span class="codicon codicon-filter" style="vertical-align: middle; margin-right: 4px;"></span>Default Regex Filters</div>
+                            <div>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Include Paths Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-includePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
+                                <vscode-text-area id="cfg-includePathsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                            </div>
+                            <div>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Exclude Paths Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-excludePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
+                                <vscode-text-area id="cfg-excludePathsRegex" class="full-width" rows="3" resize="vertical"></vscode-text-area>
+                            </div>
+                            <div>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Include Extensions Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-includeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
+                                <vscode-text-area id="cfg-includeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                            </div>
+                            <div>
+                                <div class="filter-actions-header">
+                                    <span class="field-label">Exclude Extensions Regex</span>
+                                    <div class="filter-btn-group">
+                                        <vscode-button id="btn-explode-cfg-excludeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
+                                    </div>
+                                </div>
+                                <vscode-text-area id="cfg-excludeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </vscode-panel-view>
+        </vscode-panels>
+    </div>
+
+    <div id="global-cursor-tooltip"></div>
+    <script nonce="{{nonce}}" type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+import { bridge } from '../../js/core/vscode.bridge.js';
+import { escapeHtml } from '../../js/core/dom-safe.js';
+import { PopupExtensionConflict } from '../../js/components/popup-extension-conflict.js';
+
+export class ReportTableView {
+    constructor() {
+        this.currentData = null;
+        this.sortConfig = [
+            { column: 'exported', direction: 'desc' },
+            { column: 'rejected', direction: 'desc' },
+            { column: 'excluded', direction: 'desc' }
+        ];
+        this.lastClickedRow = null;
+    }
+
+    sort(event, column) {
+        const isShift = event.shiftKey;
+        const existingIndex = this.sortConfig.findIndex(s => s.column === column);
+
+        if (!isShift) {
+            if (existingIndex !== -1 && this.sortConfig[existingIndex].direction === 'desc') {
+                this.sortConfig = [{ column: column, direction: 'asc' }];
+            } else {
+                this.sortConfig = [{ column: column, direction: 'desc' }];
+            }
+        } else {
+            if (existingIndex !== -1) {
+                this.sortConfig[existingIndex].direction = this.sortConfig[existingIndex].direction === 'asc' ? 'desc' : 'asc';
+            } else {
+                this.sortConfig.push({ column: column, direction: 'desc' });
+            }
+        }
+        this.render(this.currentData);
+    }
+
+    handleRowClick(event, row) {
+        const tbody = document.getElementById('reportTableBody');
+        if (!tbody) return;
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+
+        if (event.metaKey || event.ctrlKey) {
+            row.classList.toggle('selected-row');
+            this.lastClickedRow = row;
+        } else if (event.shiftKey && this.lastClickedRow) {
+            rows.forEach(r => r.classList.remove('selected-row'));
+            const start = rows.indexOf(this.lastClickedRow);
+            const end = rows.indexOf(row);
+            const [min, max] = [Math.min(start, end), Math.max(start, end)];
+            for (let i = min; i <= max; i++) rows[i].classList.add('selected-row');
+        } else {
+            rows.forEach(r => r.classList.remove('selected-row'));
+            row.classList.add('selected-row');
+            this.lastClickedRow = row;
+        }
+    }
+
+    render(data) {
+        this.currentData = data;
+        const reportTableSection = document.getElementById('reportTableSection');
+        const reportGraphSection = document.getElementById('reportGraphSection');
+        const tbody = document.getElementById('reportTableBody');
+        const tfoot = document.getElementById('reportTableFooter');
+
+        if (!data || !data.metrics_per_extension) {
+            if (reportTableSection) reportTableSection.style.display = 'none';
+            if (reportGraphSection) reportGraphSection.style.display = 'none';
+            return;
+        }
+
+        if (reportTableSection) reportTableSection.style.display = 'block';
+        if (reportGraphSection) reportGraphSection.style.display = 'block';
+        if (tbody) tbody.innerHTML = '';
+
+        const headers = { ext: 'Extension', exported: 'Exported', rejected: 'Size Rejected', excluded: 'Excluded' };
+        for (const col in headers) {
+            const th = document.getElementById(`th-${col}`);
+            if (!th) continue;
+            const idx = this.sortConfig.findIndex(s => s.column === col);
+            let indicator = '↕';
+            if (idx !== -1) {
+                const dir = this.sortConfig[idx].direction === 'desc' ? '▼' : '▲';
+                indicator = `${dir}${this.sortConfig.length > 1 ? (idx + 1) : ''}`;
+            }
+            th.innerHTML = `<div style="display: flex; justify-content: space-between; align-items: center; width: 100%; cursor: pointer;">
+                                <span>${headers[col]}</span>
+                                <span>${indicator}</span>
+                            </div>`;
+            th.onclick = (e) => this.sort(e, col);
+        }
+
+        const metrics = data.metrics_per_extension;
+        const allExts = Object.keys(metrics);
+
+        allExts.sort((a, b) => {
+            for (const criteria of this.sortConfig) {
+                const mA = metrics[a];
+                const mB = metrics[b];
+                let cmp = 0;
+                if (criteria.column === 'ext') cmp = a.localeCompare(b);
+                else if (criteria.column === 'exported') cmp = mA.exported - mB.exported;
+                else if (criteria.column === 'rejected') cmp = (mA.size_rejected.count || 0) - (mB.size_rejected.count || 0);
+                else if (criteria.column === 'excluded') cmp = (mA.regex_excluded || 0) - (mB.regex_excluded || 0);
+
+                if (cmp !== 0) return criteria.direction === 'asc' ? cmp : -cmp;
+            }
+            return 0;
+        });
+
+        allExts.forEach(ext => {
+            const m = metrics[ext];
+            const row = document.createElement('tr');
+            row.onclick = (e) => this.handleRowClick(e, row);
+
+            const e = m.exported;
+            const r = m.size_rejected.count;
+            const x = m.regex_excluded;
+            let rowStyle = '';
+            if (x > 0 && e === 0 && r === 0) rowStyle = 'color: #f44336; background: rgba(244, 67, 54, 0.1);';
+            else if (r > 0 && e === 0 && x === 0) rowStyle = 'color: #ffc107; background: rgba(255, 193, 7, 0.1);';
+            row.setAttribute('style', rowStyle);
+
+            const rejText = r > 0
+                ? `${r} (<a href="#" class="rej-size-link tooltip-bottom" data-size="${escapeHtml(m.size_rejected.min)}" data-tooltip="Click to set Max File to ${escapeHtml(m.size_rejected.min)}" style="color: inherit; text-decoration: underline;">${escapeHtml(m.size_rejected.min)}</a> / <a href="#" class="rej-size-link tooltip-bottom" data-size="${escapeHtml(m.size_rejected.max)}" data-tooltip="Click to set Max File to ${escapeHtml(m.size_rejected.max)}" style="color: inherit; text-decoration: underline;">${escapeHtml(m.size_rejected.max)}</a>)`
+                : '-';
+            const excText = x > 0 ? x : '-';
+            const safeExt = escapeHtml(ext);
+
+            row.innerHTML = `<td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">
+                                <a href="#" class="ext-action-link" data-ext="${safeExt}" data-tooltip="Simple click add extension to &lt;strong&gt;&amp;quot;Include Exts&amp;quot;&lt;/strong&gt;&lt;br/&gt; Press Cmd/Ctrl + click add extension to &lt;strong&gt;&amp;quot;Exclude Exts&amp;quot;&lt;/strong&gt;" style="color: var(--vscode-textLink-foreground); text-decoration: underline; cursor: pointer;">${ext === 'no_ext' ? 'No Extension' : safeExt}</a>
+                             </td>
+                             <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${e > 0 ? e : '-'}</td>
+                             <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${r > 0 && !rowStyle ? 'color: #ffc107;' : ''}">${rejText}</td>
+                             <td style="padding: 3px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; ${x > 0 && !rowStyle ? 'color: #f44336;' : ''}">${excText}</td>`;
+
+            row.querySelector('.ext-action-link')?.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                const isExcludeRoute = event.metaKey || event.ctrlKey;
+                this.evaluateAndAppendExtension(ext, isExcludeRoute ? 'exc' : 'inc');
+            });
+
+            row.querySelectorAll('.rej-size-link').forEach(link => {
+                link.addEventListener('click', (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const sizeStr = link.getAttribute('data-size') || '';
+                    let valKb = 0;
+                    if (sizeStr.endsWith('MB')) {
+                        valKb = parseFloat(sizeStr) * 1024;
+                    } else if (sizeStr.endsWith('KB')) {
+                        valKb = parseFloat(sizeStr);
+                    }
+                    const maxFileEl = document.getElementById('maxFile');
+                    if (maxFileEl) {
+                        const valStr = Math.ceil(valKb).toString();
+                        maxFileEl.value = valStr;
+                        maxFileEl.dispatchEvent(new Event('input', { bubbles: true }));
+                        maxFileEl.dispatchEvent(new Event('change', { bubbles: true }));
+                        bridge.postMessage('showNotification', { type: 'info', text: `Max File Size has changed to ${valStr} (KB)` });
+                    }
+                });
+            });
+
+            if (tbody) tbody.appendChild(row);
+        });
+
+        const s = data.summary;
+        if (tfoot && s) {
+            tfoot.innerHTML = `<tr style="background: var(--vscode-sideBar-background); font-weight: bold; color: var(--vscode-foreground); font-family: inherit; font-size: inherit;">
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Total</td>
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border);">${s.total_exported || '-'}</td>
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #ffc107;">${s.total_size_rejected || '-'}</td>
+                <td style="padding: 6px; border: 1px solid var(--vscode-panel-border); color: #f44336;">${s.total_regex_excluded || '-'}</td>
+            </tr>`;
+        }
+    }
+
+    evaluateAndAppendExtension(ext, mode) {
+        const targetFieldId = mode === 'inc' ? 'incExts' : 'excExts';
+        const targetFieldName = mode === 'inc' ? 'Include Exts' : 'Exclude Exts';
+        const targetElement = document.getElementById(targetFieldId);
+        if (!targetElement) return;
+
+        const incElement = document.getElementById('incExts');
+        const excElement = document.getElementById('excExts');
+        const incValue = incElement ? incElement.value : '';
+        const excValue = excElement ? excElement.value : '';
+
+        const label = ext === 'no_ext' ? 'no_ext' : ext;
+        const generatedPattern = ext === 'no_ext' ? '^[^.]+$' : `.*\\.${ext}$`;
+
+        const checkLabelExists = (fieldContent, searchLabel) => {
+            if (!fieldContent) return false;
+            const escapedLabel = searchLabel.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+            return new RegExp(escapedLabel).test(fieldContent);
+        };
+
+        const existsInInc = checkLabelExists(incValue, label);
+        const existsInExc = checkLabelExists(excValue, label);
+
+        if (existsInInc || existsInExc) {
+            const conflictSource = existsInInc ? 'Include Exts' : 'Exclude Exts';
+            const conflictElement = existsInInc ? incElement : excElement;
+
+            PopupExtensionConflict.show(
+                [label],
+                conflictSource,
+                targetFieldName,
+                () => {
+                    this.executeRemove(conflictElement, generatedPattern);
+                    this.executeAppend(targetElement, generatedPattern);
+                },
+                () => {
+                    this.executeAppend(targetElement, generatedPattern);
+                }
+            );
+        } else {
+            this.executeAppend(targetElement, generatedPattern);
+        }
+    }
+
+    executeRemove(element, pattern) {
+        if (!element) return;
+        const lines = element.value.split('\n').map(l => l.trim()).filter(l => l !== pattern);
+        element.value = lines.join('\n');
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    executeAppend(element, pattern) {
+        const currentVal = element.value.trim();
+        element.value = currentVal === '' ? pattern : `${currentVal}\n${pattern}`;
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    clear() {
+        const tbody = document.getElementById('reportTableBody');
+        const tfoot = document.getElementById('reportTableFooter');
+        const reportTableSection = document.getElementById('reportTableSection');
+        const reportGraphSection = document.getElementById('reportGraphSection');
+
+        if (tbody) tbody.innerHTML = '';
+        if (tfoot) tfoot.innerHTML = '';
+        if (reportTableSection) reportTableSection.style.display = 'none';
+        if (reportGraphSection) reportGraphSection.style.display = 'none';
+    }
+}
