@@ -205,7 +205,7 @@
                 },
                 "filesExporter.excludePathsRegex": {
                     "type": "string",
-                    "default": ".*/node_modules/.*|.*/target/.*|.*/\\.git/.*|.*/dist/.*|.*/\\.idea/.*|.*/\\.vscode/.*|.*/\\.history/.*|.*/\\.exported-files/.*|.*/tests_workspace/.*,/\\.[^/]+",
+                    "default": ".*/node_modules/.*|.*/target/.*|.*/\\.git/.*|.*/dist/.*|.*/\\.idea/.*|.*/\\.vscode/.*|.*/\\.history/.*|.*/\\.exported-files/.*|.*/tests_workspace/.*|/\\.[^/]+",
                     "description": "Regex to exclude paths containing specific directories (e.g., node_modules, target, .git, dist, tests_workspace, /\\.[^/]+)."
                 },
                 "filesExporter.excludeExtensionsRegex": {
