@@ -18,7 +18,6 @@ export type WebviewInboundMessage =
   | { command: 'syncPaths'; paths?: string[] }
   | { command: 'updateHistoryViewMode'; mode: string }
   | { command: 'updateBlocLayout'; id?: string; blocLayout?: Record<string, 'Expanded' | 'Collapsed'> }
-  | { command: 'selectSourcePathsInExplorer'; paths?: string[] }
   | { command: 'copySourceFilesToClipboard'; paths?: string[] }
   | { command: 'runExport'; currentHistoryId?: string; data: Record<string, unknown> }
   | { command: 'killExport' }

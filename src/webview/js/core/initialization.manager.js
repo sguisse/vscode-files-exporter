@@ -643,7 +643,6 @@ export const InitializationManager = {
     document.getElementById('btn-reveal-history-folder')?.addEventListener('click', () => bridge.postMessage('revealHistoryInOS'));
     document.getElementById('btn-clear-history')?.addEventListener('click', () => bridge.postMessage('clearHistory', { selectedId: state.currentSelectedId }));
 
-    document.getElementById('btn-select-paths-explorer')?.addEventListener('click', SourcePathsManager.selectPathsInExplorer);
     document.getElementById('btn-copy-source-files')?.addEventListener('click', SourcePathsManager.copySourceFilesToClipboard);
     document.getElementById('btn-clear-paths')?.addEventListener('click', () => {
       SourcePathsManager.clearPaths();

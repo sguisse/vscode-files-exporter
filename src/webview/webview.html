@@ -81,8 +81,7 @@
                                 <vscode-text-area id="pathList" rows="4" resize="vertical" placeholder="Enter source paths (one per line)" style="flex-grow: 1; width: 100%; min-width: 0;"></vscode-text-area>
                                 <div class="source-paths-actions">
                                     <div class="source-paths-actions-row">
-                                        <vscode-button id="btn-select-paths-explorer" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal and select folders and files from Source Paths in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
-                                        <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy files from Source Paths directly to OS clipboard"><span class="codicon codicon-copy"></span></vscode-button>
+                                        <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy file paths listed in Source Paths directly to OS clipboard (folders are skipped)"><span class="codicon codicon-copy"></span></vscode-button>
                                     </div>
                                     <div class="source-paths-actions-row">
                                         <vscode-button id="btn-add-open-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Add all currently open files to source path selection"><span class="codicon-go-to-file codicon"></span></vscode-button>
@@ -242,7 +241,7 @@
                         </div>
                         <div class="collapsible-block-content" id="content-block-options">
                             <div class="options-groups-grid options-groups-grid-export">
-                                <div class="collapsible-block options-group-card options-group-span-3" id="block-options-format">
+                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-format">
                                     <div class="collapsible-block-header options-group-header">
                                         <div class="collapsible-title-group">
                                             <span class="codicon codicon-chevron-down" id="icon-block-options-format"></span>
@@ -273,6 +272,41 @@
                                             <div class="options-format-chk">
                                                 <vscode-checkbox id="generateTreeView" data-tooltip="Instruct the backend engine to build an isolated hierarchical JSON manifest describing all processed source components." checked>Tree&nbsp;View</vscode-checkbox>
                                             </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-content">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-block-options-content"></span>
+                                            <span class="options-group-title">🧹 Content Optimisation</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-content"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-content" style="display: none;">
+                                        <div class="options-row">
+                                            <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
+                                            <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
+                                            <vscode-checkbox id="compressContent" data-tooltip="Compress each final content part (after minify, line numbers, anonymization and splitting) with DEFLATE (ZIP algorithm) encoded as base64, only when it reduces size. Flagged per entry and restored automatically by files-importer.py (--compress).">Compress&nbsp;Content</vscode-checkbox>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-logging">
+                                    <div class="collapsible-block-header options-group-header">
+                                        <div class="collapsible-title-group">
+                                            <span class="codicon codicon-chevron-right" id="icon-block-options-logging"></span>
+                                            <span class="options-group-title">📋 Output &amp; Logging</span>
+                                        </div>
+                                        <span class="collapsible-summary-text" id="summary-block-options-logging"></span>
+                                    </div>
+                                    <div class="collapsible-block-content options-group-content" id="content-block-options-logging" style="display: none;">
+                                        <div class="options-row">
+                                            <vscode-checkbox id="copyGeneratedFilesToClipboard" data-tooltip="Automatically copy generated export files to the OS clipboard after each successful run.">Copy&nbsp;to&nbsp;clip</vscode-checkbox>
+                                            <vscode-checkbox id="generateLogConsole" data-tooltip="Enable standard output logging directly streaming into this extension terminal window view.">Log&nbsp;Console</vscode-checkbox>
+                                            <vscode-checkbox id="generateLogFile" data-tooltip="Instruct the exporter engine to save a physical log tracing history report in the destination directory.">Log&nbsp;File</vscode-checkbox>
+                                            <vscode-checkbox id="stdoutMode" data-tooltip="Pipe exported content directly to stdout without writing output files to disk (--stdout).">Stdout&nbsp;Mode</vscode-checkbox>
                                         </div>
                                     </div>
                                 </div>
@@ -320,24 +354,7 @@
                                     </div>
                                 </div>
 
-                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-content">
-                                    <div class="collapsible-block-header options-group-header">
-                                        <div class="collapsible-title-group">
-                                            <span class="codicon codicon-chevron-right" id="icon-block-options-content"></span>
-                                            <span class="options-group-title">🧹 Content Optimisation</span>
-                                        </div>
-                                        <span class="collapsible-summary-text" id="summary-block-options-content"></span>
-                                    </div>
-                                    <div class="collapsible-block-content options-group-content" id="content-block-options-content" style="display: none;">
-                                        <div class="options-row">
-                                            <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
-                                            <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
-                                            <vscode-checkbox id="compressContent" data-tooltip="Compress each final content part (after minify, line numbers, anonymization and splitting) with DEFLATE (ZIP algorithm) encoded as base64, only when it reduces size. Flagged per entry and restored automatically by files-importer.py (--compress).">Compress&nbsp;Content</vscode-checkbox>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-ai-context">
+                                <div class="collapsible-block options-group-card options-group-span-3" id="block-options-ai-context">
                                     <div class="collapsible-block-header options-group-header">
                                         <div class="collapsible-title-group">
                                             <span class="codicon codicon-chevron-right" id="icon-block-options-ai-context"></span>
@@ -360,24 +377,6 @@
                                                 <vscode-text-field id="instructionFile" class="full-width" placeholder="e.g. AGENTS.md or /path/to/rules.md"></vscode-text-field>
                                                 <div class="field-hint">Path to a local file whose prompt/rules content is embedded in the AI context manifest.</div>
                                             </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="collapsible-block options-group-card options-group-span-2" id="block-options-logging">
-                                    <div class="collapsible-block-header options-group-header">
-                                        <div class="collapsible-title-group">
-                                            <span class="codicon codicon-chevron-right" id="icon-block-options-logging"></span>
-                                            <span class="options-group-title">📋 Output &amp; Logging</span>
-                                        </div>
-                                        <span class="collapsible-summary-text" id="summary-block-options-logging"></span>
-                                    </div>
-                                    <div class="collapsible-block-content options-group-content" id="content-block-options-logging" style="display: none;">
-                                        <div class="options-row">
-                                            <vscode-checkbox id="copyGeneratedFilesToClipboard" data-tooltip="Automatically copy generated export files to the OS clipboard after each successful run.">Copy&nbsp;to&nbsp;clip</vscode-checkbox>
-                                            <vscode-checkbox id="generateLogConsole" data-tooltip="Enable standard output logging directly streaming into this extension terminal window view.">Log&nbsp;Console</vscode-checkbox>
-                                            <vscode-checkbox id="generateLogFile" data-tooltip="Instruct the exporter engine to save a physical log tracing history report in the destination directory.">Log&nbsp;File</vscode-checkbox>
-                                            <vscode-checkbox id="stdoutMode" data-tooltip="Pipe exported content directly to stdout without writing output files to disk (--stdout).">Stdout&nbsp;Mode</vscode-checkbox>
                                         </div>
                                     </div>
                                 </div>

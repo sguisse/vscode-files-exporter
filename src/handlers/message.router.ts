@@ -64,9 +64,6 @@ export class MessageRouter {
             case 'updateBlocLayout':
                 await this.handleUpdateBlocLayout(message);
                 break;
-            case 'selectSourcePathsInExplorer':
-                await this.handleSelectSourcePathsInExplorer(message);
-                break;
             case 'copySourceFilesToClipboard':
                 await this.handleCopySourceFilesToClipboard(message);
                 break;
@@ -206,103 +203,50 @@ export class MessageRouter {
         await this.historyService.updateBlocLayout(message.id, message.blocLayout, activeRepo);
     }
 
-    private async handleSelectSourcePathsInExplorer(message: any) {
-        const rawPaths: string[] = Array.isArray(message.paths) ? message.paths : [];
-        if (rawPaths.length === 0) {
-            vscode.window.showWarningMessage('No source paths defined.');
-            return;
-        }
-
-        const wsPath = this.configService.getWorkspaceRootPath();
-        const workspaceUris: vscode.Uri[] = [];
-        let skippedCount = 0;
-
-        for (const rawPath of rawPaths) {
-            const resolved = PathResolverService.resolvePath(rawPath, wsPath);
-            if (!resolved.rawPath || !fs.existsSync(resolved.resolvedPath)) {
-                skippedCount += 1;
-                continue;
-            }
-            const uri = vscode.Uri.file(resolved.resolvedPath);
-            if (!vscode.workspace.getWorkspaceFolder(uri)) {
-                skippedCount += 1;
-                continue;
-            }
-            workspaceUris.push(uri);
-        }
-
-        if (workspaceUris.length === 0) {
-            vscode.window.showWarningMessage('No existing workspace files or folders found in Source Paths.');
-            return;
-        }
-
-        await vscode.commands.executeCommand('workbench.view.explorer');
-        for (const uri of workspaceUris) {
-            await vscode.commands.executeCommand('revealInExplorer', uri);
-        }
-
-        if (skippedCount > 0) {
-            vscode.window.showInformationMessage(
-                `Revealed ${workspaceUris.length} workspace item(s) in VS Code Explorer (${skippedCount} path(s) skipped: missing or outside workspace).`
-            );
-        }
-    }
-
     private async handleCopySourceFilesToClipboard(message: any) {
         const rawPaths: string[] = Array.isArray(message.paths) ? message.paths : [];
         if (rawPaths.length === 0) {
-            vscode.window.showWarningMessage('No files or directories defined in Source Paths.');
+            vscode.window.showWarningMessage('No files defined in Source Paths.');
             return;
         }
 
         const wsPath = this.configService.getWorkspaceRootPath();
-        const rootPaths = rawPaths
-            .map(p => PathResolverService.resolvePath(p, wsPath))
-            .filter(info => Boolean(info.rawPath) && fs.existsSync(info.resolvedPath))
-            .map(info => info.resolvedPath);
+        const seenFiles = new Set<string>();
+        const absoluteFilePaths: string[] = [];
+        let totalSizeBytes = 0;
 
-        if (rootPaths.length === 0) {
-            vscode.window.showWarningMessage('No valid files or directories found in Source Paths.');
+        for (const rawPath of rawPaths) {
+            const info = PathResolverService.resolvePath(rawPath, wsPath);
+            if (!info.rawPath || !fs.existsSync(info.resolvedPath)) {
+                continue;
+            }
+            try {
+                const stat = fs.statSync(info.resolvedPath);
+                if (!stat.isFile()) {
+                    continue;
+                }
+                const canonical = path.resolve(info.resolvedPath);
+                if (!seenFiles.has(canonical)) {
+                    seenFiles.add(canonical);
+                    absoluteFilePaths.push(canonical);
+                    totalSizeBytes += stat.size;
+                }
+            } catch {
+                // Skip unreadable paths
+            }
+        }
+
+        if (absoluteFilePaths.length === 0) {
+            vscode.window.showWarningMessage('No direct file paths found in Source Paths (folders are skipped).');
             return;
         }
 
         await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
-            title: 'Scanning source paths for files...',
+            title: 'Copying files to clipboard...',
             cancellable: false
         }, async () => {
             try {
-                const seenFiles = new Set<string>();
-                const absoluteFilePaths: string[] = [];
-                let totalSizeBytes = 0;
-
-                const resolveFilesRecursively = (currentPath: string) => {
-                    if (!fs.existsSync(currentPath)) return;
-                    const stat = fs.statSync(currentPath);
-                    if (stat.isFile()) {
-                        const canonical = path.resolve(currentPath);
-                        if (!seenFiles.has(canonical)) {
-                            seenFiles.add(canonical);
-                            absoluteFilePaths.push(canonical);
-                            totalSizeBytes += stat.size;
-                        }
-                    } else if (stat.isDirectory()) {
-                        const children = fs.readdirSync(currentPath);
-                        for (const child of children) {
-                            resolveFilesRecursively(path.join(currentPath, child));
-                        }
-                    }
-                };
-
-                for (const rootPath of rootPaths) {
-                    resolveFilesRecursively(rootPath);
-                }
-
-                if (absoluteFilePaths.length === 0) {
-                    vscode.window.showWarningMessage('No files discovered within Source Paths.');
-                    return;
-                }
-
                 const FIVE_MEGABYTES = 5 * 1024 * 1024;
                 if (absoluteFilePaths.length > 50 || totalSizeBytes > FIVE_MEGABYTES) {
                     const formattedSize = totalSizeBytes >= 1024 * 1024

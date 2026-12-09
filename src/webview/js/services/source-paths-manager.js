@@ -26,11 +26,6 @@ export const SourcePathsManager = {
     hiddenInput.value = lineIndex.toString();
   },
 
-  selectPathsInExplorer() {
-    const paths = SourcePathsManager.getCurrentPaths();
-    bridge.postMessage('selectSourcePathsInExplorer', { paths });
-  },
-
   copySourceFilesToClipboard() {
     const paths = SourcePathsManager.getCurrentPaths();
     bridge.postMessage('copySourceFilesToClipboard', { paths });
