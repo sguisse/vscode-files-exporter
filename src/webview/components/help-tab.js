@@ -2,7 +2,7 @@ import { bridge } from '../js/core/vscode.bridge.js';
 
 export class HelpTab {
     constructor() {
-        this.containerId = 'view-help';
+        this.containerId = 'view-main-help';
     }
 
     render() {

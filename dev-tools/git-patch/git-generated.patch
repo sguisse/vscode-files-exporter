@@ -42,12 +42,13 @@ index 0000000..0000000
      <vscode-panel-view id="view-report">
          <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
              <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
-@@ -221,5 +220,3 @@
+@@ -220,6 +219,4 @@
              </div>
          </div>
      </vscode-panel-view>
 -
 -    <vscode-panel-view id="view-help"></vscode-panel-view>
+ </vscode-panels>
 diff --git a/src/webview/components/help-tab.js b/src/webview/components/help-tab.js
 index 0000000..0000000
 --- a/src/webview/components/help-tab.js
@@ -76,7 +77,7 @@ index 0000000..0000000
              <!-- END: components/webview/header-bar.html -->
 
              <!-- BEGIN: components/webview/tabs/export-tab.html -->
-@@ -403,7 +406,6 @@
+@@ -419,7 +422,6 @@
                          <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
                          <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
                          <vscode-panel-tab id="tab-terminal">TERMINAL</vscode-panel-tab>
@@ -84,7 +85,7 @@ index 0000000..0000000
                          <vscode-panel-view id="view-report">
                              <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
                                  <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
-@@ -622,8 +624,6 @@
+@@ -638,8 +640,6 @@
                                  </div>
                              </div>
                          </vscode-panel-view>
@@ -93,7 +94,7 @@ index 0000000..0000000
                      </vscode-panels>
                      <!-- END: components/webview/blocks/results-tabs.html -->
                  </div>
-@@ -785,7 +785,11 @@
+@@ -803,7 +803,11 @@
                  </div>
              </vscode-panel-view>
              <!-- END: components/webview/tabs/config-tab.html -->
