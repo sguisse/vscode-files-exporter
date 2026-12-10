@@ -125,6 +125,10 @@ export class NotebookService {
         return core.getNotebookUrl(notebookId, this.getBaseUrl());
     }
 
+    public getConfiguredBaseUrl(): string {
+        return this.getBaseUrl();
+    }
+
     /** Read-only: names of notebook sources matching `<filenameRoot>_*.<ext>` that a sync would delete. */
     public async listSourcesToDelete(
         notebookId: string,

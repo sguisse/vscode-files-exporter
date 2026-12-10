@@ -383,11 +383,19 @@ export class MessageRouter {
         const formData = message.data || {};
         const notebookId = typeof formData.notebookId === 'string' ? formData.notebookId.trim() : '';
         let notebookUrl: string | undefined;
+        let baseUrl = '';
+        let urlError: string | undefined;
         try {
+            baseUrl = this.notebookService?.getConfiguredBaseUrl() ?? '';
             notebookUrl = this.notebookService?.getNotebookUrl(notebookId);
-        } catch {
-            notebookUrl = undefined;
+        } catch (err: any) {
+            urlError = err?.message ?? String(err);
         }
+        postTerminalLog(
+            this.panel,
+            `\n📓 [Notebook Simulation] notebookId="${notebookId}" baseUrl="${baseUrl}" url="${notebookUrl ?? 'n/a'}"` +
+            (urlError ? ` error="${urlError}"` : '') + '\n'
+        );
         const post = (payload: Record<string, unknown>) =>
             this.panel.webview.postMessage({ command: 'notebookSimulationResult', notebookId, notebookUrl, ...payload });
 
