@@ -2,7 +2,7 @@
 'use strict';
 
 const path = require('path');
-const webviewHtmlBuilder = require('./scripts/build-webview-html.js');
+const webviewHtmlBuilder = require('./dev-tools/webview-builder/build-webview-html.js');
 
 const buildWebviewHtml = typeof webviewHtmlBuilder === 'function'
   ? webviewHtmlBuilder

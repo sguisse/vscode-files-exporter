@@ -1,10 +1,10 @@
-// scripts/build-webview-html.js
+// dev-tools/webview-builder/build-webview-html.js
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 
-const WEBVIEW_DIR = path.resolve(__dirname, '../src/webview');
+const WEBVIEW_DIR = path.resolve(__dirname, '../../src/webview');
 const TEMPLATE_PATH = path.join(WEBVIEW_DIR, 'webview.template.html');
 const OUTPUT_PATH = path.join(WEBVIEW_DIR, 'webview.html');
 const INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
@@ -55,7 +55,7 @@ function buildWebviewHtml({ isDev = false } = {}) {
     '<!--                                                                            -->',
     '<!-- Edit the source template and partials instead:                             -->',
     '<!--   - src/webview/webview.template.html                                      -->',
-    '<!--   - src/webview/partials/**                                                -->',
+    '<!--   - src/webview/components/webview/**                                      -->',
     '<!--                                                                            -->',
     '<!-- Rebuild via: npm run build:webview (or npm run compile / npm run package)  -->',
     '<!-- ========================================================================== -->',

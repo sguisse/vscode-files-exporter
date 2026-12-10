@@ -16,7 +16,7 @@ src/**/*.ts
 # Exclude webview HTML build sources and generator script from VSIX
 src/webview/webview.template.html
 src/webview/components/webview/**
-scripts/build-webview-html.js
+dev-tools/webview-builder/build-webview-html.js
 
 # Ignore config and build maps
 webpack.config.js
