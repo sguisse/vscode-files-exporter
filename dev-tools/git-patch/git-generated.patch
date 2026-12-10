@@ -1,108 +1,576 @@
-diff --git a/src/webview/components/webview/header-bar.html b/src/webview/components/webview/header-bar.html
-index 0000000..0000000
---- a/src/webview/components/webview/header-bar.html
-+++ b/src/webview/components/webview/header-bar.html
-@@ -21,3 +21,6 @@
- <vscode-panel-tab id="tab-main-config">
-     <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
- </vscode-panel-tab>
-+<vscode-panel-tab id="tab-main-help">
-+    <span class="codicon codicon-question" style="margin-right: 5px; vertical-align: middle;"></span>Help
-+</vscode-panel-tab>
-diff --git a/src/webview/components/webview/tabs/help-tab.html b/src/webview/components/webview/tabs/help-tab.html
+diff --git a/src/services/headless-export.service.ts b/src/services/headless-export.service.ts
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/webview/tabs/help-tab.html
-@@ -0,0 +1,1 @@
-+<vscode-panel-view id="view-main-help"></vscode-panel-view>
-diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
-index 0000000..0000000
---- a/src/webview/webview.template.html
-+++ b/src/webview/webview.template.html
-@@ -23,7 +23,9 @@
-             <!-- @include ./components/webview/tabs/import-tab.html -->
-
-             <!-- @include ./components/webview/tabs/config-tab.html -->
++++ b/src/services/headless-export.service.ts
+@@ -0,0 +1,164 @@
++import * as vscode from 'vscode';
++import * as path from 'path';
++import * as fs from 'fs';
++import * as crypto from 'crypto';
++import { ConfigService } from './config.service';
++import { ProcessRunnerService } from './process-runner.service';
++import { RichNotificationService } from './rich-notification.service';
 +
-+            <!-- @include ./components/webview/tabs/help-tab.html -->
-         </vscode-panels>
-     </div>
-
-     <div id="global-cursor-tooltip"></div>
-diff --git a/src/webview/components/webview/blocks/results-tabs.html b/src/webview/components/webview/blocks/results-tabs.html
++export interface HeadlessExportOptions {
++    scriptPath: string;
++    primaryUri?: vscode.Uri;
++    panel?: vscode.WebviewPanel;
++    formatOverride?: string;
++}
++
++export class HeadlessExportService {
++    constructor(
++        private readonly configService: ConfigService,
++        private readonly processRunner: ProcessRunnerService
++    ) {}
++
++    private async resolveHeadlessIndexedSubdir(baseDestDir: string, configMd5: string): Promise<string> {
++        await fs.promises.mkdir(baseDestDir, { recursive: true });
++        const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
++        const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
++
++        let maxIndex = 0;
++        for (const entry of entries) {
++            if (!entry.isDirectory()) {
++                continue;
++            }
++            const match = entry.name.match(folderPattern);
++            if (!match) {
++                continue;
++            }
++            const idx = parseInt(match[1], 10);
++            if (idx > maxIndex) {
++                maxIndex = idx;
++            }
++        }
++
++        const nextPrefix = String(maxIndex + 1).padStart(3, '0');
++        const targetSubdir = path.join(baseDestDir, `${nextPrefix}_${configMd5}`);
++        await fs.promises.mkdir(targetSubdir, { recursive: true });
++        return targetSubdir;
++    }
++
++    public async exportPaths(paths: string[], options: HeadlessExportOptions): Promise<void> {
++        if (paths.length === 0) return;
++
++        const primaryUri = options.primaryUri ?? vscode.Uri.file(paths[0]);
++
++        await vscode.window.withProgress({
++            location: vscode.ProgressLocation.Notification,
++            title: "Exporting selected paths...",
++            cancellable: false
++        }, async () => {
++            this.configService.ensureTargetFolderInGitignore(primaryUri);
++            const extensionConfig = this.configService.getConfiguration(primaryUri);
++            const script = options.scriptPath;
++            const activeWs = this.configService.getActiveWorkspaceRootPath(primaryUri);
++            const baseDestDir = this.configService.getDefaultExportDirPath(primaryUri);
++            const baseFilename = activeWs ? path.basename(activeWs) : 'export';
++            const format = options.formatOverride || extensionConfig.get<string>('defaultFormat') || 'yaml';
++            const maxFile = extensionConfig.get<number>('maxFileSizeKb') ?? 50;
++            const maxChunk = extensionConfig.get<number>('maxChunkSizeKb') ?? 0;
++            const groupByExt = extensionConfig.get<boolean>('splitChunkByFileExtension') ?? false;
++
++            const configMd5 = crypto
++                .createHash('md5')
++                .update(JSON.stringify({
++                    mode: 'paths-export',
++                    src: paths.map(p => path.resolve(p)),
++                    dest: baseDestDir,
++                    baseFilename,
++                    format: format.toLowerCase(),
++                    maxFile: String(maxFile),
++                    maxChunk: String(maxChunk),
++                    groupByExt
++                }))
++                .digest('hex');
++
++            try {
++                const destDir = await this.resolveHeadlessIndexedSubdir(baseDestDir, configMd5);
++
++                const args: string[] = [
++                    '--mode', 'paths-export',
++                    '--dest', destDir,
++                    '--base-filename', baseFilename,
++                    '--format', format,
++                    '--max-file', maxFile.toString(),
++                    '--max-chunk', maxChunk.toString()
++                ];
++
++                if (groupByExt) args.push('--group-ext');
++                args.push('--src', ...paths);
++
++                const { code, stdout, stderr } = await this.processRunner.executePython(
++                    script, args,
++                    () => {},
++                    () => {}
++                );
++
++                if (code === 0) {
++                    const lines = stdout.split('\n');
++                    let timestamp: string | undefined;
++
++                    for (let i = lines.length - 1; i >= 0; i--) {
++                        if (/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(lines[i].trim())) {
++                            timestamp = lines[i].trim();
++                            break;
++                        }
++                    }
++
++                    if (timestamp) {
++                        const reportPath = path.join(destDir, `${baseFilename}-${timestamp}-report.json`);
++
++                        if (fs.existsSync(reportPath)) {
++                            const reportContent = fs.readFileSync(reportPath, 'utf8');
++                            const reportData = JSON.parse(reportContent);
++
++                            if (reportData.configuration) {
++                                if (activeWs) {
++                                    reportData.configuration.workspace_folder_name = path.basename(activeWs);
++                                }
++                                reportData.configuration.config_md5 = configMd5;
++                                fs.writeFileSync(reportPath, JSON.stringify(reportData, null, 4), 'utf8');
++                            }
++
++                            const exportedCount = reportData.results?.summary?.total_exported || 0;
++                            const createdCount = reportData.results?.summary?.chunks_generated || 0;
++                            const generatedFiles: string[] = reportData.results?.generated_files?.exports || [];
++
++                            if (generatedFiles.length > 0) {
++                                const timeoutMs = extensionConfig.get<number>('copyFilesToClipboardTimeout') ?? 10000;
++                                await this.processRunner.copyFilesToClipboard(generatedFiles, timeoutMs).catch(err => {
++                                    vscode.window.showErrorMessage(`Failed to copy generated files to clipboard: ${err.message}`);
++                                });
++                            }
++
++                            const fallbackMessage = `✅ Export Pipeline Completed: Aggregated ${exportedCount} source file(s) into ${createdCount} output chunk(s). Generated files copied to clipboard!`;
++                            const notificationService = new RichNotificationService(options.panel);
++                            notificationService.show(
++                                fallbackMessage,
++                                {
++                                    type: "success",
++                                    position: "bottom-right",
++                                    header: "Export Pipeline Completed",
++                                    message: `
++                                        Successfully aggregated <b>${exportedCount}</b> source file(s) into <b>${createdCount}</b> output chunk(s).<br/><br/>
++                                        📋 <b>Generated files</b> have been successfully copied to your OS clipboard.<br/><br/>
++                                        📄 <b>Exported report file saved at:</b><br/>
++                                        <code>${reportPath}</code>
++                                    `,
++                                    actions: [
++                                        { label: "📋 Copy Source Paths", command: "copy_source_paths", data: { pathsToCopy: paths } },
++                                        { label: "📁 Open Report File", command: "open_report_file", data: { path: reportPath } },
++                                        { label: "Dismiss", command: "close_notification" }
++                                    ]
++                                },
++                                (command: string, payload: any) => {
++                                    if (command === "open_report_file" && payload?.path) {
++                                        vscode.workspace.openTextDocument(payload.path).then(
++                                            doc => vscode.window.showTextDocument(doc, vscode.ViewColumn.Active),
++                                            err => vscode.window.showErrorMessage(`Failed to open report file: ${err.message}`)
++                                        );
++                                    } else if (command === "copy_source_paths" && payload?.pathsToCopy) {
++                                        vscode.env.clipboard.writeText(payload.pathsToCopy.join('\n')).then(() => {
++                                            vscode.window.showInformationMessage("Source paths successfully copied to clipboard!");
++                                        });
++                                    }
++                                }
++                            );
++                        }
++                    } else {
++                        vscode.window.showErrorMessage(`Files Exporter: Could not extract completion timestamp.`);
++                    }
++                } else {
++                    vscode.window.showErrorMessage(`Files Exporter failed with code ${code}: ${stderr.trim()}`);
++                }
++            } catch (err: any) {
++                vscode.window.showErrorMessage(`Files Exporter Error: ${err.message}`);
++            }
++        });
++    }
++}
+diff --git a/src/commands/extension-commands.ts b/src/commands/extension-commands.ts
 index 0000000..0000000
---- a/src/webview/components/webview/blocks/results-tabs.html
-+++ b/src/webview/components/webview/blocks/results-tabs.html
-@@ -2,7 +2,6 @@
-     <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
-     <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
-     <vscode-panel-tab id="tab-terminal">TERMINAL</vscode-panel-tab>
--    <vscode-panel-tab id="tab-help">HELP</vscode-panel-tab>
-     <vscode-panel-view id="view-report">
-         <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
-             <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
-@@ -220,6 +219,4 @@
-             </div>
-         </div>
-     </vscode-panel-view>
+--- a/src/commands/extension-commands.ts
++++ b/src/commands/extension-commands.ts
+@@ -1,15 +1,14 @@
+ import * as vscode from 'vscode';
+ import * as path from 'path';
+ import * as fs from 'fs';
+-import * as crypto from 'crypto';
+ import { ExporterWebviewPanel } from '../webview/webview.panel';
+ import { ExtensionState } from '../interfaces/export.interface';
+ import { ConfigService } from '../services/config.service';
+ import { ProcessRunnerService } from '../services/process-runner.service';
+-import { RichNotificationService } from '../services/rich-notification.service';
+ import { ContextMenuImporterHandler } from '../handlers/context-menu-importer.handler';
+ import { ExplorerNativeActionsHandler } from '../handlers/explorer-native-actions.handler';
++import { HeadlessExportService } from '../services/headless-export.service';
+
+ export function registerCommands(
+     context: vscode.ExtensionContext,
+@@ -17,16 +16,24 @@
+     configService: ConfigService,
+     processRunner: ProcessRunnerService
+ ) {
+     const contextMenuImporter = new ContextMenuImporterHandler(context, configService, processRunner);
++    const headlessExportService = new HeadlessExportService(configService, processRunner);
+
+     const openCmd = vscode.commands.registerCommand('files-exporter.openTool', () => handleOpenTool(webviewPanelManager));
+     const addCmd = vscode.commands.registerCommand('files-exporter.addFromExplorer', (uri: vscode.Uri, selectedUris: vscode.Uri[]) => handleAddFromExplorer(uri, selectedUris, state, webviewPanelManager));
+     const excludeCmd = vscode.commands.registerCommand('files-exporter.ExcludeFromExplorer', (uri: vscode.Uri, selectedUris: vscode.Uri[]) => handleExcludeFromExplorer(uri, selectedUris, webviewPanelManager));
+
+     // Command attached to the Explorer Context menu for Headless Exports
+-    const exportPathsCmd = vscode.commands.registerCommand('files-exporter.exportSelectedPaths', (uri: vscode.Uri, selectedUris: vscode.Uri[]) =>
+-        handleHeadlessExportSelectedPaths(uri, selectedUris, context, configService, processRunner, webviewPanelManager)
+-    );
++    const exportPathsCmd = vscode.commands.registerCommand('files-exporter.exportSelectedPaths', (uri: vscode.Uri, selectedUris: vscode.Uri[]) => {
++        const uris = selectedUris || (uri ? [uri] : []);
++        const paths = uris.map(u => u.fsPath).filter(Boolean);
++        if (paths.length === 0) return;
++        return headlessExportService.exportPaths(paths, {
++            primaryUri: uris[0],
++            scriptPath: configService.getPythonScriptPath(context.extensionPath),
++            panel: webviewPanelManager.panel
++        });
++    });
+
+     // Command to recursively copy selected file/folder entities straight to clipboard
+     const copyFilesCmd = vscode.commands.registerCommand('files-exporter.copySelectedFilesToClipboard', (uri: vscode.Uri, selectedUris: vscode.Uri[]) =>
+@@ -86,34 +93,6 @@
+     });
+ }
+
+-async function resolveHeadlessIndexedSubdir(baseDestDir: string, configMd5: string): Promise<string> {
+-    await fs.promises.mkdir(baseDestDir, { recursive: true });
+-    const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
+-    const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
 -
--    <vscode-panel-view id="view-help"></vscode-panel-view>
- </vscode-panels>
-diff --git a/src/webview/components/help-tab.js b/src/webview/components/help-tab.js
+-    let maxIndex = 0;
+-    for (const entry of entries) {
+-        if (!entry.isDirectory()) {
+-            continue;
+-        }
+-        const match = entry.name.match(folderPattern);
+-        if (!match) {
+-            continue;
+-        }
+-        const idx = parseInt(match[1], 10);
+-        if (idx > maxIndex) {
+-            maxIndex = idx;
+-        }
+-    }
+-
+-    const nextPrefix = String(maxIndex + 1).padStart(3, '0');
+-    const targetSubdir = path.join(baseDestDir, `${nextPrefix}_${configMd5}`);
+-    await fs.promises.mkdir(targetSubdir, { recursive: true });
+-    return targetSubdir;
+-}
+-
+ // Handler implementing recursive filesystem discovery, threshold guardrails, and clipboard sync
+ async function handleCopySelectedFilesToClipboard(
+     uri: vscode.Uri,
+@@ -191,152 +170,3 @@
+         }
+     });
+ }
+-
+-async function handleHeadlessExportSelectedPaths(
+-    uri: vscode.Uri,
+-    selectedUris: vscode.Uri[],
+-    context: vscode.ExtensionContext,
+-    configService: ConfigService,
+-    processRunner: ProcessRunnerService,
+-    webviewPanelManager: ExporterWebviewPanel
+-) {
+-    const uris = selectedUris || (uri ? [uri] : []);
+-    const paths = uris.map(u => u.fsPath).filter(Boolean);
+-
+-    if (paths.length === 0) return;
+-
+-    const primaryUri = uris[0];
+-
+-    vscode.window.withProgress({
+-        location: vscode.ProgressLocation.Notification,
+-        title: "Exporting selected paths...",
+-        cancellable: false
+-    }, async () => {
+-        configService.ensureTargetFolderInGitignore(primaryUri);
+-        const extensionConfig = configService.getConfiguration(primaryUri);
+-        const script = configService.getPythonScriptPath(context.extensionPath);
+-        const activeWs = configService.getActiveWorkspaceRootPath(primaryUri);
+-        const baseDestDir = configService.getDefaultExportDirPath(primaryUri);
+-        const baseFilename = activeWs ? path.basename(activeWs) : 'export';
+-        const format = extensionConfig.get<string>('defaultFormat') || 'yaml';
+-        const maxFile = extensionConfig.get<number>('maxFileSizeKb') ?? 50;
+-        const maxChunk = extensionConfig.get<number>('maxChunkSizeKb') ?? 0;
+-        const groupByExt = extensionConfig.get<boolean>('splitChunkByFileExtension') ?? false;
+-
+-        const configMd5 = crypto
+-            .createHash('md5')
+-            .update(JSON.stringify({
+-                mode: 'paths-export',
+-                src: paths.map(p => path.resolve(p)),
+-                dest: baseDestDir,
+-                baseFilename,
+-                format: format.toLowerCase(),
+-                maxFile: String(maxFile),
+-                maxChunk: String(maxChunk),
+-                groupByExt
+-            }))
+-            .digest('hex');
+-
+-        try {
+-            const destDir = await resolveHeadlessIndexedSubdir(baseDestDir, configMd5);
+-
+-            const args: string[] = [
+-                '--mode', 'paths-export',
+-                '--dest', destDir,
+-                '--base-filename', baseFilename,
+-                '--format', format,
+-                '--max-file', maxFile.toString(),
+-                '--max-chunk', maxChunk.toString()
+-            ];
+-
+-            if (groupByExt) args.push('--group-ext');
+-            args.push('--src', ...paths);
+-
+-            const { code, stdout, stderr } = await processRunner.executePython(
+-                script, args,
+-                () => {},
+-                () => {}
+-            );
+-
+-            if (code === 0) {
+-                const lines = stdout.split('\n');
+-                let timestamp: string | undefined;
+-
+-                for (let i = lines.length - 1; i >= 0; i--) {
+-                    if (/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(lines[i].trim())) {
+-                        timestamp = lines[i].trim();
+-                        break;
+-                    }
+-                }
+-
+-                if (timestamp) {
+-                    const reportPath = path.join(destDir, `${baseFilename}-${timestamp}-report.json`);
+-
+-                    if (fs.existsSync(reportPath)) {
+-                        const reportContent = fs.readFileSync(reportPath, 'utf8');
+-                        const reportData = JSON.parse(reportContent);
+-
+-                        if (reportData.configuration) {
+-                            if (activeWs) {
+-                                reportData.configuration.workspace_folder_name = path.basename(activeWs);
+-                            }
+-                            reportData.configuration.config_md5 = configMd5;
+-                            fs.writeFileSync(reportPath, JSON.stringify(reportData, null, 4), 'utf8');
+-                        }
+-
+-                        const exportedCount = reportData.results?.summary?.total_exported || 0;
+-                        const createdCount = reportData.results?.summary?.chunks_generated || 0;
+-                        const generatedFiles: string[] = reportData.results?.generated_files?.exports || [];
+-
+-                        if (generatedFiles.length > 0) {
+-                            const timeoutMs = extensionConfig.get<number>('copyFilesToClipboardTimeout') ?? 10000;
+-                            await processRunner.copyFilesToClipboard(generatedFiles, timeoutMs).catch(err => {
+-                                vscode.window.showErrorMessage(`Failed to copy generated files to clipboard: ${err.message}`);
+-                            });
+-                        }
+-
+-                        const fallbackMessage = `✅ Export Pipeline Completed: Aggregated ${exportedCount} source file(s) into ${createdCount} output chunk(s). Generated files copied to clipboard!`;
+-                        const notificationService = new RichNotificationService(webviewPanelManager.panel);
+-                        notificationService.show(
+-                            fallbackMessage,
+-                            {
+-                                type: "success",
+-                                position: "bottom-right",
+-                                header: "Export Pipeline Completed",
+-                                message: `
+-                                    Successfully aggregated <b>${exportedCount}</b> source file(s) into <b>${createdCount}</b> output chunk(s).<br/><br/>
+-                                    📋 <b>Generated files</b> have been successfully copied to your OS clipboard.<br/><br/>
+-                                    📄 <b>Exported report file saved at:</b><br/>
+-                                    <code>${reportPath}</code>
+-                                `,
+-                                actions: [
+-                                    { label: "📋 Copy Source Paths", command: "copy_source_paths", data: { pathsToCopy: paths } },
+-                                    { label: "📁 Open Report File", command: "open_report_file", data: { path: reportPath } },
+-                                    { label: "Dismiss", command: "close_notification" }
+-                                ]
+-                            },
+-                            (command: string, payload: any) => {
+-                                if (command === "open_report_file" && payload?.path) {
+-                                    vscode.workspace.openTextDocument(payload.path).then(
+-                                        doc => vscode.window.showTextDocument(doc, vscode.ViewColumn.Active),
+-                                        err => vscode.window.showErrorMessage(`Failed to open report file: ${err.message}`)
+-                                    );
+-                                } else if (command === "copy_source_paths" && payload?.pathsToCopy) {
+-                                    vscode.env.clipboard.writeText(payload.pathsToCopy.join('\n')).then(() => {
+-                                        vscode.window.showInformationMessage("Source paths successfully copied to clipboard!");
+-                                    });
+-                                }
+-                            }
+-                        );
+-                    }
+-                } else {
+-                    vscode.window.showErrorMessage(`Files Exporter: Could not extract completion timestamp.`);
+-                }
+-            } else {
+-                vscode.window.showErrorMessage(`Files Exporter failed with code ${code}: ${stderr.trim()}`);
+-            }
+-        } catch (err: any) {
+-            vscode.window.showErrorMessage(`Files Exporter Error: ${err.message}`);
+-        }
+-    });
+-}
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
 index 0000000..0000000
---- a/src/webview/components/help-tab.js
-+++ b/src/webview/components/help-tab.js
-@@ -1,8 +1,8 @@
- import { bridge } from '../js/core/vscode.bridge.js';
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -19,6 +19,7 @@
+   | { command: 'updateHistoryViewMode'; mode: string }
+   | { command: 'updateBlocLayout'; id?: string; blocLayout?: Record<string, 'Expanded' | 'Collapsed'> }
+   | { command: 'copySourceFilesToClipboard'; paths?: string[] }
++  | { command: 'copySourceFilesAsYaml'; paths?: string[] }
+   | { command: 'runExport'; currentHistoryId?: string; data: Record<string, unknown> }
+   | { command: 'killExport' }
+   | { command: 'openPathAtCursor'; path?: string; lineNum?: number }
+diff --git a/src/handlers/message.router.ts b/src/handlers/message.router.ts
+index 0000000..0000000
+--- a/src/handlers/message.router.ts
++++ b/src/handlers/message.router.ts
+@@ -15,10 +15,12 @@
+ import { FileSystemService } from '../services/file-system.service';
+ import { PathResolverService } from '../services/path-resolver.service';
+ import { NotebookService } from '../services/notebook.service';
++import { HeadlessExportService } from '../services/headless-export.service';
 
- export class HelpTab {
-     constructor() {
--        this.containerId = 'view-help';
-+        this.containerId = 'view-main-help';
+ export class MessageRouter {
+     private exportHandler!: ExportHandler;
+     private historyCommandHandler!: HistoryCommandHandler;
++    private headlessExportService!: HeadlessExportService;
+     private gitService = new GitService();
+     private fileSystemService = new FileSystemService();
+     private cachedImportTreeRoot: any = null;
+@@ -35,6 +37,7 @@
+     ) {
+         this.exportHandler = new ExportHandler(this.panel, this.orchestrator, this.historyService, this.configService);
+         this.historyCommandHandler = new HistoryCommandHandler(this.panel, this.historyService, this.configService);
++        this.headlessExportService = new HeadlessExportService(this.configService, this.processRunner);
      }
 
-     render() {
+     public async handleMessage(message: any) {
+@@ -67,6 +70,9 @@
+             case 'copySourceFilesToClipboard':
+                 await this.handleCopySourceFilesToClipboard(message);
+                 break;
++            case 'copySourceFilesAsYaml':
++                await this.handleCopySourceFilesAsYaml(message);
++                break;
+             case 'runExport': {
+                 const change = await this.exportHandler.handleRunExport(message);
+                 const synced = await this.autoSyncNotebook(message.data);
+@@ -273,6 +279,47 @@
+         });
+     }
+
++    private async handleCopySourceFilesAsYaml(message: any) {
++        const rawPaths: string[] = Array.isArray(message.paths) ? message.paths : [];
++        if (rawPaths.length === 0) {
++            vscode.window.showWarningMessage('No files defined in Source Paths.');
++            return;
++        }
++
++        const wsPath = this.configService.getWorkspaceRootPath();
++        const seenFiles = new Set<string>();
++        const absoluteFilePaths: string[] = [];
++
++        for (const rawPath of rawPaths) {
++            const info = PathResolverService.resolvePath(rawPath, wsPath);
++            if (!info.rawPath || !fs.existsSync(info.resolvedPath)) {
++                continue;
++            }
++            try {
++                const stat = fs.statSync(info.resolvedPath);
++                if (!stat.isFile()) {
++                    continue;
++                }
++                const canonical = path.resolve(info.resolvedPath);
++                if (!seenFiles.has(canonical)) {
++                    seenFiles.add(canonical);
++                    absoluteFilePaths.push(canonical);
++                }
++            } catch {
++                // Skip unreadable paths
++            }
++        }
++
++        if (absoluteFilePaths.length === 0) {
++            vscode.window.showWarningMessage('No direct file paths found in Source Paths (folders are skipped).');
++            return;
++        }
++
++        await this.headlessExportService.exportPaths(absoluteFilePaths, {
++            primaryUri: vscode.Uri.file(absoluteFilePaths[0]),
++            scriptPath: this.orchestrator.getPythonScriptPath(),
++            panel: this.panel,
++            formatOverride: 'yaml'
++        });
++    }
++
+     private async handleRevealInWorkspaceOrFinder(targetPath: string) {
+         const uri = vscode.Uri.file(targetPath);
+         if (!fs.existsSync(targetPath)) {
+diff --git a/src/webview/components/webview/blocks/source-paths.html b/src/webview/components/webview/blocks/source-paths.html
+index 0000000..0000000
+--- a/src/webview/components/webview/blocks/source-paths.html
++++ b/src/webview/components/webview/blocks/source-paths.html
+@@ -12,6 +12,7 @@
+             <div class="source-paths-actions">
+                 <div class="source-paths-actions-row">
+                     <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy file paths listed in Source Paths directly to OS clipboard (folders are skipped)"><span class="codicon codicon-copy"></span></vscode-button>
++                    <vscode-button id="btn-copy-source-files-yaml" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Export files listed in Source Paths as YAML and copy generated file(s) to OS clipboard (folders are skipped)"><span class="codicon codicon-export"></span></vscode-button>
+                 </div>
+                 <div class="source-paths-actions-row">
+                     <vscode-button id="btn-add-open-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Add all currently open files to source path selection"><span class="codicon-go-to-file codicon"></span></vscode-button>
 diff --git a/src/webview/webview.html b/src/webview/webview.html
 index 0000000..0000000
 --- a/src/webview/webview.html
 +++ b/src/webview/webview.html
-@@ -50,6 +50,9 @@
-             <vscode-panel-tab id="tab-main-config">
-                 <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
-             </vscode-panel-tab>
-+            <vscode-panel-tab id="tab-main-help">
-+                <span class="codicon codicon-question" style="margin-right: 5px; vertical-align: middle;"></span>Help
-+            </vscode-panel-tab>
-             <!-- END: components/webview/header-bar.html -->
+@@ -100,6 +100,7 @@
+                                 <div class="source-paths-actions">
+                                     <div class="source-paths-actions-row">
+                                         <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy file paths listed in Source Paths directly to OS clipboard (folders are skipped)"><span class="codicon codicon-copy"></span></vscode-button>
++                                        <vscode-button id="btn-copy-source-files-yaml" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Export files listed in Source Paths as YAML and copy generated file(s) to OS clipboard (folders are skipped)"><span class="codicon codicon-export"></span></vscode-button>
+                                     </div>
+                                     <div class="source-paths-actions-row">
+                                         <vscode-button id="btn-add-open-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Add all currently open files to source path selection"><span class="codicon-go-to-file codicon"></span></vscode-button>
+diff --git a/src/webview/js/services/source-paths-manager.js b/src/webview/js/services/source-paths-manager.js
+index 0000000..0000000
+--- a/src/webview/js/services/source-paths-manager.js
++++ b/src/webview/js/services/source-paths-manager.js
+@@ -31,6 +31,11 @@
+     bridge.postMessage('copySourceFilesToClipboard', { paths });
+   },
 
-             <!-- BEGIN: components/webview/tabs/export-tab.html -->
-@@ -419,7 +422,6 @@
-                         <vscode-panel-tab id="tab-report">REPORT</vscode-panel-tab>
-                         <vscode-panel-tab id="tab-files">FILES</vscode-panel-tab>
-                         <vscode-panel-tab id="tab-terminal">TERMINAL</vscode-panel-tab>
--                        <vscode-panel-tab id="tab-help">HELP</vscode-panel-tab>
-                         <vscode-panel-view id="view-report">
-                             <div style="width: 100%; display: flex; flex-direction: column; gap: 0px;">
-                                 <div class="collapsible-block" id="costEstimationSection" style="display: none; margin-bottom: 15px; width: 100%;">
-@@ -638,8 +640,6 @@
-                                 </div>
-                             </div>
-                         </vscode-panel-view>
--
--                        <vscode-panel-view id="view-help"></vscode-panel-view>
-                     </vscode-panels>
-                     <!-- END: components/webview/blocks/results-tabs.html -->
-                 </div>
-@@ -803,7 +803,11 @@
-                 </div>
-             </vscode-panel-view>
-             <!-- END: components/webview/tabs/config-tab.html -->
++  copySourceFilesAsYaml() {
++    const paths = SourcePathsManager.getCurrentPaths();
++    bridge.postMessage('copySourceFilesAsYaml', { paths });
++  },
 +
-+            <!-- BEGIN: components/webview/tabs/help-tab.html -->
-+            <vscode-panel-view id="view-main-help"></vscode-panel-view>
-+            <!-- END: components/webview/tabs/help-tab.html -->
-         </vscode-panels>
-     </div>
+   clearPaths() {
+     state.selectedPaths = [];
+     const pathEl = document.getElementById('pathList');
+diff --git a/src/webview/js/core/initialization/event-bindings.js b/src/webview/js/core/initialization/event-bindings.js
+index 0000000..0000000
+--- a/src/webview/js/core/initialization/event-bindings.js
++++ b/src/webview/js/core/initialization/event-bindings.js
+@@ -158,6 +158,7 @@
 
-     <div id="global-cursor-tooltip"></div>
+ export function bindSourcePathsEvents() {
+   document.getElementById('btn-copy-source-files')?.addEventListener('click', SourcePathsManager.copySourceFilesToClipboard);
++  document.getElementById('btn-copy-source-files-yaml')?.addEventListener('click', SourcePathsManager.copySourceFilesAsYaml);
+   document.getElementById('btn-clear-paths')?.addEventListener('click', () => {
+     SourcePathsManager.clearPaths();
+     setTimeout(window.forceGlobalSummariesUpdate, 20);

@@ -31,6 +31,11 @@ export const SourcePathsManager = {
     bridge.postMessage('copySourceFilesToClipboard', { paths });
   },
 
+  copySourceFilesAsYaml() {
+    const paths = SourcePathsManager.getCurrentPaths();
+    bridge.postMessage('copySourceFilesAsYaml', { paths });
+  },
+
   clearPaths() {
     state.selectedPaths = [];
     const pathEl = document.getElementById('pathList');

@@ -15,10 +15,12 @@ import { GitService } from '../services/git.service';
 import { FileSystemService } from '../services/file-system.service';
 import { PathResolverService } from '../services/path-resolver.service';
 import { NotebookService } from '../services/notebook.service';
+import { HeadlessExportService } from '../services/headless-export.service';
 
 export class MessageRouter {
     private exportHandler!: ExportHandler;
     private historyCommandHandler!: HistoryCommandHandler;
+    private headlessExportService!: HeadlessExportService;
     private gitService = new GitService();
     private fileSystemService = new FileSystemService();
     private cachedImportTreeRoot: any = null;
@@ -35,6 +37,7 @@ export class MessageRouter {
     ) {
         this.exportHandler = new ExportHandler(this.panel, this.orchestrator, this.historyService, this.configService);
         this.historyCommandHandler = new HistoryCommandHandler(this.panel, this.historyService, this.configService);
+        this.headlessExportService = new HeadlessExportService(this.configService, this.processRunner);
     }
 
     public async handleMessage(message: any) {
@@ -66,6 +69,9 @@ export class MessageRouter {
                 break;
             case 'copySourceFilesToClipboard':
                 await this.handleCopySourceFilesToClipboard(message);
+                break;
+            case 'copySourceFilesAsYaml':
+                await this.handleCopySourceFilesAsYaml(message);
                 break;
             case 'runExport': {
                 const change = await this.exportHandler.handleRunExport(message);
@@ -270,6 +276,50 @@ export class MessageRouter {
             } catch (err: any) {
                 vscode.window.showErrorMessage(`Clipboard pipeline error: ${err.message}`);
             }
+        });
+    }
+
+    private async handleCopySourceFilesAsYaml(message: any) {
+        const rawPaths: string[] = Array.isArray(message.paths) ? message.paths : [];
+        if (rawPaths.length === 0) {
+            vscode.window.showWarningMessage('No files defined in Source Paths.');
+            return;
+        }
+
+        const wsPath = this.configService.getWorkspaceRootPath();
+        const seenFiles = new Set<string>();
+        const absoluteFilePaths: string[] = [];
+
+        for (const rawPath of rawPaths) {
+            const info = PathResolverService.resolvePath(rawPath, wsPath);
+            if (!info.rawPath || !fs.existsSync(info.resolvedPath)) {
+                continue;
+            }
+            try {
+                const stat = fs.statSync(info.resolvedPath);
+                if (!stat.isFile()) {
+                    continue;
+                }
+                const canonical = path.resolve(info.resolvedPath);
+                if (!seenFiles.has(canonical)) {
+                    seenFiles.add(canonical);
+                    absoluteFilePaths.push(canonical);
+                }
+            } catch {
+                // Skip unreadable paths
+            }
+        }
+
+        if (absoluteFilePaths.length === 0) {
+            vscode.window.showWarningMessage('No direct file paths found in Source Paths (folders are skipped).');
+            return;
+        }
+
+        await this.headlessExportService.exportPaths(absoluteFilePaths, {
+            primaryUri: vscode.Uri.file(absoluteFilePaths[0]),
+            scriptPath: this.orchestrator.getPythonScriptPath(),
+            panel: this.panel,
+            formatOverride: 'yaml'
         });
     }
 

@@ -19,6 +19,7 @@ export type WebviewInboundMessage =
   | { command: 'updateHistoryViewMode'; mode: string }
   | { command: 'updateBlocLayout'; id?: string; blocLayout?: Record<string, 'Expanded' | 'Collapsed'> }
   | { command: 'copySourceFilesToClipboard'; paths?: string[] }
+  | { command: 'copySourceFilesAsYaml'; paths?: string[] }
   | { command: 'runExport'; currentHistoryId?: string; data: Record<string, unknown> }
   | { command: 'killExport' }
   | { command: 'openPathAtCursor'; path?: string; lineNum?: number }

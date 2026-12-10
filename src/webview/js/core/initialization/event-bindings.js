@@ -158,6 +158,7 @@ export function bindHistoryEvents() {
 
 export function bindSourcePathsEvents() {
   document.getElementById('btn-copy-source-files')?.addEventListener('click', SourcePathsManager.copySourceFilesToClipboard);
+  document.getElementById('btn-copy-source-files-yaml')?.addEventListener('click', SourcePathsManager.copySourceFilesAsYaml);
   document.getElementById('btn-clear-paths')?.addEventListener('click', () => {
     SourcePathsManager.clearPaths();
     setTimeout(window.forceGlobalSummariesUpdate, 20);
