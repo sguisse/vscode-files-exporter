@@ -69,6 +69,41 @@ export class FileSystemService {
         }
     }
 
+    public countPathsByType(paths: string[], workspaceRoot: string): { folders: number; files: number } {
+        let folders = 0;
+        let files = 0;
+        const seen = new Set<string>();
+        for (const rawPath of paths) {
+            const cleaned = String(rawPath || '').replace(/^['"]|['"]$/g, '').trim();
+            if (!cleaned) {
+                continue;
+            }
+            if (!workspaceRoot && !path.isAbsolute(cleaned) && !cleaned.startsWith('~')) {
+                continue;
+            }
+            const resolvedInfo = PathResolverService.resolvePath(rawPath, workspaceRoot);
+            if (!resolvedInfo.rawPath) {
+                continue;
+            }
+            const canonical = path.resolve(resolvedInfo.resolvedPath);
+            if (seen.has(canonical)) {
+                continue;
+            }
+            try {
+                const stat = fs.statSync(canonical);
+                seen.add(canonical);
+                if (stat.isDirectory()) {
+                    folders++;
+                } else if (stat.isFile()) {
+                    files++;
+                }
+            } catch {
+                // Skip non-existent or unreadable paths
+            }
+        }
+        return { folders, files };
+    }
+
     public getInvalidPaths(paths: string[], workspaceRoot: string): string[] {
         const invalidPaths: string[] = [];
         for (const rawPath of paths) {

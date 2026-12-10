@@ -41,7 +41,18 @@ export const SourcePathsManager = {
     const pathEl = document.getElementById('pathList');
     if (pathEl) pathEl.value = '';
     bridge.postMessage('clearPaths');
+    this.updatePathCounts({ folders: 0, files: 0 });
     UIController.checkSyncStatus();
+  },
+
+  updatePathCounts(counts) {
+    const el = document.getElementById('source-paths-counts');
+    if (!el) return;
+    const folders = Number(counts?.folders) || 0;
+    const files = Number(counts?.files) || 0;
+    const folderLabel = folders === 1 ? 'folder' : 'folders';
+    const fileLabel = files === 1 ? 'file' : 'files';
+    el.textContent = `(${folders} ${folderLabel} / ${files} ${fileLabel})`;
   },
 
   addOpenFiles() {

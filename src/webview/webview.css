@@ -63,6 +63,7 @@ vscode-panels { margin-top: 10px; min-height: 500px; border-top: 1px solid var(-
 
 .collapsible-block-header { font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 5px; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; user-select: none; }
 .collapsible-title-group { display: flex; align-items: center; gap: 6px; }
+.source-paths-counts { font-size: 11px; font-weight: normal; color: var(--vscode-descriptionForeground); align-self: flex-end; padding-bottom: 3px; }
 .collapsible-summary-text { font-size: 11px; font-weight: normal; color: var(--vscode-descriptionForeground); font-style: italic; padding-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 65%; }
 #summary-block-destination { white-space: normal; overflow-wrap: anywhere; }
 .collapsible-block-content { margin-bottom: 15px; }

@@ -115,6 +115,7 @@ export const HandlerManager = {
 
     handleCheckPathsResult(message, tabs) {
         state.invalidPathsPayload = message.invalidPaths || [];
+        SourcePathsManager.updatePathCounts(message.pathCounts);
         ValidatorService.executeFieldValidation('pathList', false, true);
         SourcePathsManager.refreshExcludedWarning();
     },

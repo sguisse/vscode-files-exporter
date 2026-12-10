@@ -1690,8 +1690,10 @@ export class MessageRouter {
     private async handleCheckPaths(message: any) {
         try {
             const wsPath = this.configService.getWorkspaceRootPath();
-            const invalidPaths = this.fileSystemService.getInvalidPaths(message.paths || [], wsPath);
-            this.panel.webview.postMessage({ command: 'checkPathsResult', invalidPaths });
+            const paths = message.paths || [];
+            const invalidPaths = this.fileSystemService.getInvalidPaths(paths, wsPath);
+            const pathCounts = this.fileSystemService.countPathsByType(paths, wsPath);
+            this.panel.webview.postMessage({ command: 'checkPathsResult', invalidPaths, pathCounts });
         } catch (e) { console.error(e); }
     }
 

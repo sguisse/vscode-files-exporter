@@ -88,6 +88,11 @@ export const ValidatorService = {
         const validator = this.validators[id];
         if (!validator) return true;
 
+        if (id === 'pathList' && !silentMode && !skipBackend) {
+            const paths = el.value.split(/[\n,;]/).map(p => p.trim()).filter(p => p);
+            bridge.postMessage('checkPaths', { paths });
+        }
+
         const errorMsg = validator(el.value);
         if (errorMsg) {
             if (!silentMode) {
@@ -98,10 +103,6 @@ export const ValidatorService = {
             if (id === 'pathList') state.pathListInvalid = true;
             return false;
         } else {
-            if (id === 'pathList' && !silentMode && !skipBackend) {
-                const paths = el.value.split(/[\n,;]/).map(p => p.trim()).filter(p => p);
-                if (paths.length > 0) bridge.postMessage('checkPaths', { paths });
-            }
             el.classList.remove('field-invalid');
             if (el.hasAttribute('data-orig-tooltip')) {
                 const originalTooltip = el.getAttribute('data-orig-tooltip');
