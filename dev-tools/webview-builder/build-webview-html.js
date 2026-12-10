@@ -9,7 +9,7 @@ const TEMPLATE_PATH = path.join(WEBVIEW_DIR, 'webview.template.html');
 const OUTPUT_PATH = path.join(WEBVIEW_DIR, 'webview.html');
 const INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
 
-function resolveIncludes(filePath, stack = new Set(), dependencies = new Set(), isDev = false) {
+function resolveIncludes(filePath, stack = new Set(), dependencies = new Set()) {
   const absPath = path.resolve(filePath);
 
   if (stack.has(absPath)) {
@@ -27,16 +27,13 @@ function resolveIncludes(filePath, stack = new Set(), dependencies = new Set(), 
 
   const resolved = raw.replace(INCLUDE_REGEX, (_match, indent, relTarget) => {
     const targetPath = path.resolve(dir, relTarget);
-    const childContent = resolveIncludes(targetPath, stack, dependencies, isDev);
+    const childContent = resolveIncludes(targetPath, stack, dependencies);
     const trimmedChild = childContent.replace(/\n+$/, '');
     const indented = trimmedChild
       .split('\n')
       .map((line) => (line.length > 0 ? `${indent}${line}` : line))
       .join('\n');
 
-    if (!isDev) {
-      return indented;
-    }
     const label = path.relative(WEBVIEW_DIR, targetPath).replace(/\\/g, '/');
     return `${indent}<!-- BEGIN: ${label} -->\n${indented}\n${indent}<!-- END: ${label} -->`;
   });
@@ -45,9 +42,9 @@ function resolveIncludes(filePath, stack = new Set(), dependencies = new Set(), 
   return resolved;
 }
 
-function buildWebviewHtml({ isDev = false } = {}) {
+function buildWebviewHtml() {
   const dependencies = new Set();
-  const body = resolveIncludes(TEMPLATE_PATH, new Set(), dependencies, isDev);
+  const body = resolveIncludes(TEMPLATE_PATH, new Set(), dependencies);
   const banner = [
     '<!-- ========================================================================== -->',
     '<!-- AUTO-GENERATED FILE — DO NOT MODIFY DIRECTLY!                              -->',
@@ -73,10 +70,9 @@ function buildWebviewHtml({ isDev = false } = {}) {
 }
 
 if (require.main === module) {
-  const isDev = process.argv.includes('--dev');
   const isWatch = process.argv.includes('--watch');
 
-  buildWebviewHtml({ isDev });
+  buildWebviewHtml();
 
   if (isWatch) {
     let timer = null;
@@ -88,7 +84,7 @@ if (require.main === module) {
       clearTimeout(timer);
       timer = setTimeout(() => {
         try {
-          buildWebviewHtml({ isDev });
+          buildWebviewHtml();
         } catch (err) {
           console.error(`[webview-html] Build error: ${err.message}`);
         }

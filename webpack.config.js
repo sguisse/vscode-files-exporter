@@ -13,8 +13,7 @@ class WebviewHtmlBuilderPlugin {
     let htmlDeps = [];
 
     compiler.hooks.beforeCompile.tap('WebviewHtmlBuilderPlugin', () => {
-      const isDev = compiler.options.mode !== 'production';
-      const result = buildWebviewHtml({ isDev });
+      const result = buildWebviewHtml();
       htmlDeps = result.dependencies;
     });
 
