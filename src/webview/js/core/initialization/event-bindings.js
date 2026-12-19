@@ -133,6 +133,7 @@ export function bindHistoryEvents() {
       notebook: getCheck('notebook'),
       notebookId: getVal('notebookId'),
       notebookAutoSync: getCheck('notebookAutoSync'),
+      notebookHeadlessSync: getCheck('notebookHeadlessSync'),
       includeTimestampInFilename: getCheck('includeTimestampInFilename'),
       anonymizeRules: AnonymizationManager.getRules(),
       splitFileMaxLines: getVal('splitFileMaxLines'),
@@ -157,6 +158,7 @@ export function bindHistoryEvents() {
 }
 
 export function bindSourcePathsEvents() {
+  document.getElementById('btn-sort-source-paths')?.addEventListener('click', SourcePathsManager.sortPaths);
   document.getElementById('btn-copy-source-files')?.addEventListener('click', SourcePathsManager.copySourceFilesToClipboard);
   document.getElementById('btn-copy-source-files-yaml')?.addEventListener('click', SourcePathsManager.copySourceFilesAsYaml);
   document.getElementById('btn-clear-paths')?.addEventListener('click', () => {
@@ -175,6 +177,7 @@ export function bindSourcePathsEvents() {
     targetTextarea.addEventListener('click', SourcePathsManager.saveActiveTextareaCursorIndex);
   }
 
+  document.getElementById('btn-reveal-cursor-line')?.addEventListener('click', SourcePathsManager.revealPathAtCursor);
   document.getElementById('btn-open-cursor-line')?.addEventListener('click', SourcePathsManager.openPathAtCursor);
 }
 
@@ -234,6 +237,7 @@ export function bindDestinationAndNotebookEvents() {
   document.getElementById('btn-clear-dest')?.addEventListener('click', DestinationManager.clearDestDirectory);
 
   document.getElementById('notebookAutoSync')?.addEventListener('change', () => UIController.syncNotebookFields());
+  document.getElementById('notebookHeadlessSync')?.addEventListener('change', () => UIController.checkSyncStatus());
   document.getElementById('btn-notebook-export-script')?.addEventListener('click', () => {
     bridge.postMessage('exportNotebookAutonomousScript', { data: UIController.getExportFormData() });
   });
@@ -334,7 +338,7 @@ export function bindObservedFormFields() {
     'generateTreeView', 'generateLogConsole', 'generateLogFile',
     'useGitignore', 'minify', 'lineNumbers', 'asciiTree', 'compressContent',
     'headerText', 'instructionFile', 'stdoutMode',
-    'overrideExistingExport', 'includeTimestampInFilename', 'notebook', 'notebookId', 'notebookAutoSync',
+    'overrideExistingExport', 'includeTimestampInFilename', 'notebook', 'notebookId', 'notebookAutoSync', 'notebookHeadlessSync',
     'splitFileMaxLines', 'splitFileMaxKb', 'splitFilePattern'
   ];
   observedFields.forEach(id => {

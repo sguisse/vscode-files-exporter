@@ -93,6 +93,9 @@ export class MessageRouter {
             case 'openPathAtCursor':
                 await this.handleOpenPathAtCursor(message);
                 break;
+            case 'revealSourcePathAtCursor':
+                await this.handleRevealSourcePathAtCursor(message);
+                break;
             case 'duplicateHistory': await this.historyCommandHandler.handleDuplicateHistory(message); break;
             case 'addNewConfigProfile': await this.historyCommandHandler.handleAddNewConfigProfile(message); break;
             case 'toggleFreezeHistory':
@@ -355,7 +358,8 @@ export class MessageRouter {
         }
         const sync = () => this.notebookService!.replaceSources(
             notebookId, lastExport.directory, 'txt', lastExport.baseFilename,
-            live ? (event) => live({ ...event }) : undefined
+            live ? (event) => live({ ...event }) : undefined,
+            !!formData?.notebookHeadlessSync
         );
         try {
             const result = live
@@ -416,6 +420,7 @@ export class MessageRouter {
                 filenameRoot: baseFilename,
                 ext: 'txt',
                 outputDir,
+                headless: !!formData.notebookHeadlessSync,
             });
             const choice = await vscode.window.showInformationMessage(
                 `Notebook sync script exported: ${zipPath}`,
@@ -473,7 +478,13 @@ export class MessageRouter {
         post({ stage: 'notebook', filesToPush, exportDir: lastExport.directory, filenameRoot: lastExport.baseFilename });
 
         try {
-            const sourcesToDelete = await this.notebookService.listSourcesToDelete(notebookId, lastExport.baseFilename, 'txt');
+            const sourcesToDelete = await this.notebookService.listSourcesToDelete(
+                notebookId,
+                lastExport.baseFilename,
+                'txt',
+                undefined,
+                !!formData.notebookHeadlessSync
+            );
             post({
                 stage: 'done',
                 exportDir: lastExport.directory,
@@ -1632,6 +1643,27 @@ export class MessageRouter {
         } catch (err: any) {
             vscode.window.showErrorMessage(`Failed to resolve workspace item: ${err.message}`);
         }
+    }
+
+    private async handleRevealSourcePathAtCursor(message: any) {
+        const { path: rawPath, lineNum } = message;
+
+        if (!rawPath || !rawPath.trim()) {
+            vscode.window.showErrorMessage(`No path defined on line n° ${lineNum}`);
+            return;
+        }
+
+        const wsPath = this.configService.getWorkspaceRootPath();
+        const resolvedInfo = PathResolverService.resolvePath(rawPath, wsPath);
+        if (!resolvedInfo.rawPath) return;
+
+        const cleanPath = resolvedInfo.resolvedPath;
+        if (!fs.existsSync(cleanPath)) {
+            vscode.window.showWarningMessage(`The path '${rawPath}' at line n° ${lineNum} does not exist`);
+            return;
+        }
+
+        await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(cleanPath));
     }
 
     private async handleOpenBrowserTab(url: string) {

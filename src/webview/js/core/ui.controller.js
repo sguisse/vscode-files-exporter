@@ -23,6 +23,11 @@ export const UIController = {
     });
     const autoSync = document.getElementById('notebookAutoSync');
     if (autoSync) autoSync.disabled = !enabled;
+    const headlessSync = document.getElementById('notebookHeadlessSync');
+    if (headlessSync) {
+      headlessSync.disabled = !enabled || !autoSync?.checked;
+      if (headlessSync.disabled) headlessSync.checked = false;
+    }
     const simulateBtn = document.getElementById('btn-notebook-simulate');
     const showAutoSyncActions = enabled && !!autoSync?.checked ? '' : 'none';
     if (simulateBtn) simulateBtn.style.display = showAutoSyncActions;
@@ -206,6 +211,7 @@ export const UIController = {
       notebook: !!document.getElementById('notebook')?.checked,
       notebookId: document.getElementById('notebookId')?.value || '',
       notebookAutoSync: !!document.getElementById('notebookAutoSync')?.checked,
+      notebookHeadlessSync: !!document.getElementById('notebookHeadlessSync')?.checked,
       includeTimestampInFilename: document.getElementById('includeTimestampInFilename')?.checked !== false,
       anonymizeRules: AnonymizationManager.getRules(),
       splitFileMaxLines: document.getElementById('splitFileMaxLines')?.value || '0',
@@ -326,6 +332,7 @@ export const UIController = {
       notebook: getCheck('notebook'),
       notebookId: getVal('notebookId'),
       notebookAutoSync: getCheck('notebookAutoSync'),
+      notebookHeadlessSync: getCheck('notebookHeadlessSync'),
       includeTimestampInFilename: getCheck('includeTimestampInFilename'),
       anonymizeRules: JSON.stringify(AnonymizationManager.getRules()),
       splitFileMaxLines: getVal('splitFileMaxLines') || '0',
@@ -357,6 +364,7 @@ export const UIController = {
       notebook: !!currentConfig.notebook,
       notebookId: currentConfig.notebookId || '',
       notebookAutoSync: !!currentConfig.notebookAutoSync,
+      notebookHeadlessSync: !!currentConfig.notebookHeadlessSync,
       includeTimestampInFilename: currentConfig.includeTimestampInFilename !== false,
       anonymizeRules: JSON.stringify(currentConfig.anonymizeRules || []),
       splitFileMaxLines: currentConfig.splitFileMaxLines || '0',

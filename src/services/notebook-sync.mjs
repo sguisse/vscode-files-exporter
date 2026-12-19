@@ -13,6 +13,7 @@ const { values } = parseArgs({
         ext: { type: 'string', default: 'txt' },
         'profile-dir': { type: 'string' },
         'dry-run': { type: 'boolean', default: false },
+        headless: { type: 'boolean', default: false },
     },
     strict: true,
 });
@@ -43,6 +44,7 @@ try {
         ext: values.ext,
         filenameRoot: values['filename-root'],
         dryRun: values['dry-run'],
+        headless: values.headless,
         log: (message) => console.log(message),
     });
     console.log(`\nReport saved to: ${result.reportPath}`);

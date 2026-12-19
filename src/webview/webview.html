@@ -100,6 +100,12 @@
                                 <vscode-text-area id="pathList" rows="4" resize="vertical" placeholder="Enter source paths (one per line)" style="flex-grow: 1; width: 100%; min-width: 0;"></vscode-text-area>
                                 <div class="source-paths-actions">
                                     <div class="source-paths-actions-row">
+                                        <vscode-button id="btn-sort-source-paths" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Sort Source Paths by path (case-insensitive)" style="height: 24px; width: 24px;">
+                                            <span style="display: inline-flex; flex-direction: column; height: 16px; line-height: 8px;">
+                                                <span class="codicon codicon-arrow-up" style="font-size: 10px;"></span>
+                                                <span class="codicon codicon-arrow-down" style="font-size: 10px;"></span>
+                                            </span>
+                                        </vscode-button>
                                         <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy file paths listed in Source Paths directly to OS clipboard (folders are skipped)"><span class="codicon codicon-copy"></span></vscode-button>
                                         <vscode-button id="btn-copy-source-files-yaml" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Export files listed in Source Paths as YAML and copy generated file(s) to OS clipboard (folders are skipped)"><span class="codicon codicon-export"></span></vscode-button>
                                     </div>
@@ -109,6 +115,7 @@
                                         <vscode-button id="btn-add-error-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Identify and extract absolute references from raw crash logs / trace contexts"><span class="codicon codicon-bug"></span></vscode-button>
                                     </div>
                                     <div class="source-paths-actions-row">
+                                        <vscode-button id="btn-reveal-cursor-line" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal path defined by current text cursor line in VS Code Explorer"><span class="codicon codicon-list-tree"></span></vscode-button>
                                         <vscode-button id="btn-open-cursor-line" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Open path defined by current text cursor line index selection context"><span class="codicon codicon-link-external"></span></vscode-button>
                                         <vscode-button id="btn-clear-paths" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Clear current source paths selection"><span class="codicon-clear-all codicon"></span></vscode-button>
                                     </div>
@@ -246,6 +253,7 @@
                             <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">
                                  <vscode-checkbox id="notebook" data-tooltip="Use notebook-compatible output settings."><img src="{{notebookIcon}}" alt="" style="width: 16px; height: 16px; vertical-align: middle;"> Notebook</vscode-checkbox>
                                 <vscode-checkbox id="notebookAutoSync" data-tooltip="<b>Auto Sync</b><br/>After each successful <b>Run Export</b>, automatically replace the notebook sources matching <code>&lt;Base Filename&gt;_*.txt</code> with the newly exported TXT files.<br/>Chrome opens with your SSO profile to delete the old sources and upload the new ones.<br/>A YAML update report is saved in the <code>notebook/</code> sub-folder of the export folder.">Auto&nbsp;Sync</vscode-checkbox>
+                                 <vscode-checkbox id="notebookHeadlessSync" data-tooltip="<b>Headless Sync</b><br/>Run Notebook Auto Sync in headless Chrome and show synchronization progress in the Notebook simulation popup.">Headless&nbsp;Sync</vscode-checkbox>
                                 <vscode-button id="btn-notebook-simulate" appearance="secondary" style="display: none;" data-tooltip="Simulate the Auto Sync (read-only): runs the export, then lists the notebook sources that would be deleted and the files that would replace them. Nothing is modified in the notebook."><span slot="start" class="codicon codicon-beaker"></span>Simulate</vscode-button>
                                 <vscode-button id="btn-notebook-export-script" appearance="secondary" style="display: none;" data-tooltip="Export notebook_autonomous_sync.zip to the destination folder: a shell script with the current Notebook settings that runs the same Auto Sync without this extension (Node.js 20+ required)."><span slot="start" class="codicon codicon-package"></span>Export script</vscode-button>
                                 <span class="field-label" style="margin-bottom: 0; white-space: nowrap;" data-tooltip="The Gemini Notebook ID used in url param to open directly the notebook.">Notebook ID</span>

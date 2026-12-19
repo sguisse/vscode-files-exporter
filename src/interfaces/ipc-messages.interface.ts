@@ -23,6 +23,7 @@ export type WebviewInboundMessage =
   | { command: 'runExport'; currentHistoryId?: string; data: Record<string, unknown> }
   | { command: 'killExport' }
   | { command: 'openPathAtCursor'; path?: string; lineNum?: number }
+  | { command: 'revealSourcePathAtCursor'; path?: string; lineNum?: number }
   | { command: 'duplicateHistory'; id?: string }
   | { command: 'addNewConfigProfile'; duplicateConfig?: Record<string, unknown>; customName?: string }
   | { command: 'toggleFreezeHistory'; id?: string; frozen: boolean }

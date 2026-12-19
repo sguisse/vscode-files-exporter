@@ -21,6 +21,7 @@ export interface AutonomousSyncConfig {
     filenameRoot: string;
     ext: string;
     outputDir: string;
+    headless?: boolean;
 }
 
 export interface NotebookSyncEvent {
@@ -134,7 +135,8 @@ export class NotebookService {
         notebookId: string,
         filenameRoots: string | string[],
         ext = 'txt',
-        sourcePath?: string
+        sourcePath?: string,
+        headless = false
     ): Promise<string[]> {
         return this.runExclusive(() => core.listSourcesToDelete({
             chromium: this.loadChromium(),
@@ -144,6 +146,7 @@ export class NotebookService {
             filenameRoots,
             ext,
             sourcePath,
+            headless,
             log: this.log,
         }));
     }
@@ -159,7 +162,8 @@ export class NotebookService {
         sourcePath: string,
         ext = 'txt',
         filenameRoot?: string,
-        onEvent?: (event: NotebookSyncEvent) => void
+        onEvent?: (event: NotebookSyncEvent) => void,
+        headless = false
     ): Promise<NotebookSyncResult> {
         return this.runExclusive(() => {
             this.controller = new AbortController();
@@ -171,6 +175,7 @@ export class NotebookService {
                 sourcePath,
                 ext,
                 filenameRoot,
+                headless,
                 log: this.log,
                 onEvent,
                 signal: this.controller.signal,
@@ -215,6 +220,7 @@ export class NotebookService {
             `FILENAME_ROOT=${shellQuote(config.filenameRoot.trim())}`,
             `EXT=${shellQuote(config.ext.replace(/^\./, '').toLowerCase())}`,
             `PROFILE_DIR=${shellQuote(this.getProfileDir())}`,
+            `HEADLESS=${config.headless ? '"--headless"' : '""'}`,
             '',
             'cd "$(dirname "$0")"',
             'command -v node >/dev/null 2>&1 || { echo "Error: Node.js 20+ is required (https://nodejs.org)." >&2; exit 1; }',
@@ -237,6 +243,7 @@ export class NotebookService {
             '    --filename-root "$FILENAME_ROOT" \\',
             '    --ext "$EXT" \\',
             '    --profile-dir "$PROFILE_DIR" \\',
+            '    $HEADLESS \\',
             '    $DRY_RUN',
             '',
         ].join('\n');

@@ -66,9 +66,19 @@ export const SourcePathsManager = {
   },
 
   openPathAtCursor() {
+    const { path: lineContent, lineNum } = SourcePathsManager.getPathAtCursor();
+    bridge.postMessage('openPathAtCursor', { path: lineContent, lineNum });
+  },
+
+  revealPathAtCursor() {
+    const { path: lineContent, lineNum } = SourcePathsManager.getPathAtCursor();
+    bridge.postMessage('revealSourcePathAtCursor', { path: lineContent, lineNum });
+  },
+
+  getPathAtCursor() {
     const textarea = document.getElementById('pathList');
     const hiddenInput = document.getElementById('hiddenPathListCursorIndex');
-    if (!textarea || !hiddenInput) return;
+    if (!textarea || !hiddenInput) return { path: '', lineNum: 1 };
 
     const text = textarea.value || '';
     const lines = text.split('\n');
@@ -78,7 +88,30 @@ export const SourcePathsManager = {
     if (savedLineIndex > lines.length) savedLineIndex = lines.length;
 
     const lineContent = (lines[savedLineIndex - 1] || '').trim();
-    bridge.postMessage('openPathAtCursor', { path: lineContent, lineNum: savedLineIndex });
+    return { path: lineContent, lineNum: savedLineIndex };
+  },
+
+  sortPaths() {
+    const textarea = document.getElementById('pathList');
+    const button = document.getElementById('btn-sort-source-paths');
+    if (!textarea || !button) return;
+
+    const currentDir = button.getAttribute('data-dir');
+    const nextDir = currentDir === 'asc' ? 'desc' : 'asc';
+    const lines = textarea.value.split('\n').map(p => p.trim()).filter(Boolean);
+    const direction = nextDir === 'asc' ? 1 : -1;
+    lines.sort((a, b) =>
+      direction * (a.localeCompare(b, undefined, { sensitivity: 'base' }) ||
+        a.localeCompare(b))
+    );
+
+    textarea.value = lines.join('\n');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    textarea.dispatchEvent(new Event('change', { bubbles: true }));
+    button.setAttribute('data-dir', nextDir);
+    button.innerHTML = `<span class="codicon codicon-arrow-${nextDir === 'asc' ? 'up' : 'down'}"></span>`;
+    button.setAttribute('data-tooltip', `Source Paths sorted ${nextDir.toUpperCase()} (case-insensitive)`);
+    UIController.checkSyncStatus();
   },
 
   // Source paths are matched against exclusion rules using normalized absolute paths.

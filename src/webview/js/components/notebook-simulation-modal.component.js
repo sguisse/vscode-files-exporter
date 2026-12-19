@@ -116,7 +116,7 @@ function restoreTooltip() {
 }
 
 export const NotebookSimulationModalComponent = {
-    open(notebookId) {
+    open(notebookId, options = {}) {
         this.close();
         running = false;
         simulationDone = false;
@@ -130,8 +130,8 @@ export const NotebookSimulationModalComponent = {
             <div class="nb-sim-header">
                 <img src="assets/brands/gemini-notebook.svg" alt="" class="nb-sim-logo">
                 <div>
-                    <div id="nb-sim-title" class="nb-sim-title">Notebook Auto Sync — Simulation</div>
-                    <div class="nb-sim-subtitle">Read-only preview · Notebook ID <code>${escapeHtml(notebookId || '—')}</code></div>
+                    <div id="nb-sim-title" class="nb-sim-title">Notebook Auto Sync${options.live ? '' : ' — Simulation'}</div>
+                    <div class="nb-sim-subtitle">${options.live ? 'Headless live sync' : 'Read-only preview'} · Notebook ID <code>${escapeHtml(notebookId || '—')}</code></div>
                 </div>
             </div>
             <div id="nb-sim-banner" class="nb-sim-banner" role="status" hidden></div>
@@ -205,6 +205,16 @@ export const NotebookSimulationModalComponent = {
         updateProgress();
         refreshButtons();
         dialog.showModal();
+        if (options.live && options.data) {
+            setRunning(true);
+            setStatus('Starting export...');
+            progress = { total: 0, done: 0 };
+            updateProgress();
+            bridge.postMessage('runExportWithNotebookSync', {
+                currentHistoryId: state.currentSelectedId,
+                data: options.data
+            });
+        }
     },
 
     close() {

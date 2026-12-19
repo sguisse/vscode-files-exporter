@@ -12,6 +12,12 @@
             <vscode-text-area id="pathList" rows="4" resize="vertical" placeholder="Enter source paths (one per line)" style="flex-grow: 1; width: 100%; min-width: 0;"></vscode-text-area>
             <div class="source-paths-actions">
                 <div class="source-paths-actions-row">
+                    <vscode-button id="btn-sort-source-paths" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Sort Source Paths by path (case-insensitive)" style="height: 24px; width: 24px;">
+                        <span style="display: inline-flex; flex-direction: column; height: 16px; line-height: 8px;">
+                            <span class="codicon codicon-arrow-up" style="font-size: 10px;"></span>
+                            <span class="codicon codicon-arrow-down" style="font-size: 10px;"></span>
+                        </span>
+                    </vscode-button>
                     <vscode-button id="btn-copy-source-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy file paths listed in Source Paths directly to OS clipboard (folders are skipped)"><span class="codicon codicon-copy"></span></vscode-button>
                     <vscode-button id="btn-copy-source-files-yaml" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Export files listed in Source Paths as YAML and copy generated file(s) to OS clipboard (folders are skipped)"><span class="codicon codicon-export"></span></vscode-button>
                 </div>
@@ -21,6 +27,7 @@
                     <vscode-button id="btn-add-error-files" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Identify and extract absolute references from raw crash logs / trace contexts"><span class="codicon codicon-bug"></span></vscode-button>
                 </div>
                 <div class="source-paths-actions-row">
+                    <vscode-button id="btn-reveal-cursor-line" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal path defined by current text cursor line in VS Code Explorer"><span class="codicon codicon-list-tree"></span></vscode-button>
                     <vscode-button id="btn-open-cursor-line" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Open path defined by current text cursor line index selection context"><span class="codicon codicon-link-external"></span></vscode-button>
                     <vscode-button id="btn-clear-paths" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Clear current source paths selection"><span class="codicon-clear-all codicon"></span></vscode-button>
                 </div>

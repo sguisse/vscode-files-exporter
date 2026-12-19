@@ -118,13 +118,13 @@ async function saveDebugScreenshot(page, debugDir) {
  * Opens the notebook in a persistent Chrome profile (keeps the Google SSO login), runs `action(page)`
  * with a global deadline, and always closes Chrome afterwards.
  */
-export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, log = (_message) => {}, action }) {
+export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, headless = false, log = (_message) => {}, action }) {
     await fs.promises.mkdir(profileDir, { recursive: true });
     log(`Opening notebook ${notebookUrl} (complete the SSO login in Chrome if prompted)...`);
     // Omit --enable-automation and --disable-blink-features to avoid Google SSO blocks and Chrome's unsupported-flag banner.
     const context = await chromium.launchPersistentContext(profileDir, {
         channel: 'chrome',
-        headless: false,
+        headless,
         chromiumSandbox: true,
         ignoreDefaultArgs: ['--enable-automation'],
     });
@@ -212,16 +212,41 @@ async function deleteSourceByName(page, name, log) {
         .click({ timeout: 10000 });
     await page.getByRole('menuitem', { name: /Remove|Delete|Supprimer/i }).first().click({ timeout: 10000 });
 
-    const confirmBtn = page.getByRole('dialog').getByRole('button', { name: /Delete|Remove|Supprimer/i }).first();
-    if (await confirmBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await confirmBtn.click();
+    let confirmBtn = null;
+    const confirmDeadline = Date.now() + 15000;
+    while (Date.now() < confirmDeadline && !confirmBtn) {
+        for (const dialog of await page.getByRole('dialog').all()) {
+            if (!await dialog.isVisible().catch(() => false)) continue;
+            const button = dialog.getByRole('button', {
+                name: /Delete|Remove|Supprimer|Confirm|Confirmer|Continue|Continuer/i
+            }).first();
+            if (await button.isVisible({ timeout: 500 }).catch(() => false)
+                && await button.isEnabled({ timeout: 500 }).catch(() => false)) {
+                confirmBtn = button;
+                break;
+            }
+        }
+        if (!confirmBtn) await page.waitForTimeout(250);
     }
 
-    await sourceLabel.waitFor({ state: 'detached', timeout: 15000 })
-        .catch(() => sourceLabel.waitFor({ state: 'hidden', timeout: 15000 }));
+    if (!confirmBtn) {
+        throw new Error(`Deletion confirmation did not appear for "${name}" within 15 seconds.`);
+    }
+    await confirmBtn.click({ timeout: 10000 });
+
+    let removed = false;
+    try {
+        await sourceLabel.waitFor({ state: 'detached', timeout: 30000 });
+        removed = true;
+    } catch {
+        removed = !(await sourceLabel.isVisible({ timeout: 1000 }).catch(() => true));
+    }
+    if (!removed) {
+        throw new Error(`Source "${name}" remained visible after clicking the deletion confirmation.`);
+    }
     // Let the list re-render and any dialog/menu animation finish before the next row.
-    await page.getByRole('dialog').first().waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
-    await page.waitForTimeout(500);
+    await page.getByRole('dialog').first().waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(1500);
     log(`Deleted source "${name}".`);
 }
 
@@ -284,7 +309,7 @@ async function uploadFile(page, filePath, log) {
 }
 
 /** Read-only: names of notebook sources matching `<filenameRoot>_*.<ext>`. */
-export async function listSourcesToDelete({ chromium, profileDir, notebookId, baseUrl, filenameRoots, ext = 'txt', sourcePath, log = (_message) => {} }) {
+export async function listSourcesToDelete({ chromium, profileDir, notebookId, baseUrl, filenameRoots, ext = 'txt', sourcePath, headless = false, log = (_message) => {} }) {
     const roots = (Array.isArray(filenameRoots) ? filenameRoots : [filenameRoots]).map((r) => r.trim()).filter(Boolean);
     if (roots.length === 0) {
         throw new Error('At least one filename root is required.');
@@ -295,6 +320,7 @@ export async function listSourcesToDelete({ chromium, profileDir, notebookId, ba
         profileDir,
         notebookUrl: getNotebookUrl(notebookId, baseUrl),
         debugDir: resolveDebugDir(sourcePath),
+        headless,
         log,
         action: (page) => listMatchingSources(page, patterns, log),
     });
@@ -322,7 +348,7 @@ export function writeSyncReport({ reportDir, notebookId, notebookUrl, sourcePath
  * report in `<sourceDir>/notebook/`. Debug screenshots on error are written to `<sourceDir>/notebook/debug/`.
  * With `dryRun`, the notebook is only read and nothing is changed.
  */
-export async function runNotebookSync({ chromium, profileDir, notebookId, baseUrl, sourcePath, ext = 'txt', filenameRoot, dryRun = false, log = (_message) => {}, onEvent = (_event) => {}, signal = /** @type {AbortSignal | undefined} */ (undefined) }) {
+export async function runNotebookSync({ chromium, profileDir, notebookId, baseUrl, sourcePath, ext = 'txt', filenameRoot, dryRun = false, headless = false, log = (_message) => {}, onEvent = (_event) => {}, signal = /** @type {AbortSignal | undefined} */ (undefined) }) {
     const throwIfStopped = () => {
         if (signal?.aborted) throw new Error('Stopped by user.');
     };
@@ -344,6 +370,7 @@ export async function runNotebookSync({ chromium, profileDir, notebookId, baseUr
         profileDir,
         notebookUrl,
         debugDir,
+        headless,
         log,
         action: async (page) => {
             const toRemove = (await listMatchingSources(page, patterns, log)).slice(0, MAX_DELETIONS);

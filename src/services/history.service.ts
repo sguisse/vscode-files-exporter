@@ -337,6 +337,7 @@ export class HistoryService {
       notebook: !!formData.notebook,
       notebookId: formData.notebookId || '',
       notebookAutoSync: !!formData.notebookAutoSync,
+      notebookHeadlessSync: !!formData.notebookHeadlessSync,
       includeTimestampInFilename: formData.includeTimestampInFilename !== false,
       anonymizeRules: Array.isArray(formData.anonymizeRules) ? formData.anonymizeRules : [],
       splitFileMaxLines: String(formData.splitFileMaxLines ?? '0'),

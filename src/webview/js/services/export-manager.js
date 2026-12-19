@@ -3,6 +3,7 @@ import { state } from '../core/state.manager.js';
 import { ValidatorService } from './validator.service.js';
 import { ModalComponent } from '../components/modal.component.js';
 import { UIController } from '../core/ui.controller.js';
+import { NotebookSimulationModalComponent } from '../components/notebook-simulation-modal.component.js';
 
 export const ExportManager = {
     setRunButtonLoading() {
@@ -64,9 +65,15 @@ export const ExportManager = {
             this.setRunButtonLoading();
             if (window.terminalTab) window.terminalTab.append("⏳ Starting export process...\n");
 
+            const data = UIController.getExportFormData(pathsArray);
+            if (data.notebook && data.notebookAutoSync && data.notebookHeadlessSync) {
+                NotebookSimulationModalComponent.open(data.notebookId, { live: true, data });
+                return;
+            }
+
             bridge.postMessage('runExport', {
                 currentHistoryId: state.currentSelectedId,
-                data: UIController.getExportFormData(pathsArray)
+                data
             });
         }, () => {
             if (window.terminalTab) window.terminalTab.append("\n🚫 Operation aborted by user: Target path safely bypassed via layout guardrail definitions.\n");
