@@ -133,7 +133,7 @@ export function bindHistoryEvents() {
       notebook: getCheck('notebook'),
       notebookId: getVal('notebookId'),
       notebookAutoSync: getCheck('notebookAutoSync'),
-      notebookHeadlessSync: getCheck('notebookHeadlessSync'),
+      notebookAutoSyncHeadless: getCheck('notebookHeadlessSync'),
       includeTimestampInFilename: getCheck('includeTimestampInFilename'),
       anonymizeRules: AnonymizationManager.getRules(),
       splitFileMaxLines: getVal('splitFileMaxLines'),
@@ -252,6 +252,13 @@ export function bindDestinationAndNotebookEvents() {
     bridge.postMessage('simulateNotebookSync', { currentHistoryId: state.currentSelectedId, data });
   });
   document.getElementById('notebook')?.addEventListener('change', () => {
+    const notebook = document.getElementById('notebook');
+    if (notebook?.checked) {
+      const autoSync = document.getElementById('notebookAutoSync');
+      const headlessSync = document.getElementById('notebookHeadlessSync');
+      if (autoSync) autoSync.checked = true;
+      if (headlessSync) headlessSync.checked = true;
+    }
     UIController.syncNotebookFields();
     HandlerManager.buildExchangeButtons();
     UIController.checkSyncStatus();

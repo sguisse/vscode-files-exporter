@@ -112,7 +112,7 @@ export const HistoryManager = {
     setCheck('notebook', !!cfg.notebook);
     setVal('notebookId', cfg.notebookId);
     setCheck('notebookAutoSync', !!cfg.notebookAutoSync);
-    setCheck('notebookHeadlessSync', !!cfg.notebookHeadlessSync);
+    setCheck('notebookHeadlessSync', !!cfg.notebookAutoSyncHeadless);
     UIController.syncNotebookFields();
     window.updateExchangeButtons?.();
 

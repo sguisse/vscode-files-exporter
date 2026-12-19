@@ -66,7 +66,7 @@ export const ExportManager = {
             if (window.terminalTab) window.terminalTab.append("⏳ Starting export process...\n");
 
             const data = UIController.getExportFormData(pathsArray);
-            if (data.notebook && data.notebookAutoSync && data.notebookHeadlessSync) {
+            if (data.notebook && data.notebookAutoSync && data.notebookAutoSyncHeadless) {
                 NotebookSimulationModalComponent.open(data.notebookId, { live: true, data });
                 return;
             }

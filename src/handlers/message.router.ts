@@ -359,7 +359,7 @@ export class MessageRouter {
         const sync = () => this.notebookService!.replaceSources(
             notebookId, lastExport.directory, 'txt', lastExport.baseFilename,
             live ? (event) => live({ ...event }) : undefined,
-            !!formData?.notebookHeadlessSync
+            !!formData?.notebookAutoSyncHeadless
         );
         try {
             const result = live
@@ -420,7 +420,7 @@ export class MessageRouter {
                 filenameRoot: baseFilename,
                 ext: 'txt',
                 outputDir,
-                headless: !!formData.notebookHeadlessSync,
+                headless: !!formData.notebookAutoSyncHeadless,
             });
             const choice = await vscode.window.showInformationMessage(
                 `Notebook sync script exported: ${zipPath}`,
@@ -483,7 +483,7 @@ export class MessageRouter {
                 lastExport.baseFilename,
                 'txt',
                 undefined,
-                !!formData.notebookHeadlessSync
+                !!formData.notebookAutoSyncHeadless
             );
             post({
                 stage: 'done',

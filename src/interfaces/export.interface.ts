@@ -38,7 +38,7 @@ export interface ExportConfig {
   notebook?: boolean;
   notebookId?: string;
   notebookAutoSync?: boolean;
-  notebookHeadlessSync?: boolean;
+  notebookAutoSyncHeadless?: boolean;
   includeTimestampInFilename?: boolean;
   anonymizeRules?: AnonymizeRule[];
   splitFileMaxLines?: string;
