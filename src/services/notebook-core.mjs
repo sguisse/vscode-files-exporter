@@ -118,29 +118,52 @@ async function saveDebugScreenshot(page, debugDir) {
  * Opens the notebook in a persistent Chrome profile (keeps the Google SSO login), runs `action(page)`
  * with a global deadline, and always closes Chrome afterwards.
  */
-export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, headless = false, log = (_message) => {}, action }) {
+export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, headless = false, signal = /** @type {AbortSignal | undefined} */ (undefined), log = (_message) => {}, action }) {
     await fs.promises.mkdir(profileDir, { recursive: true });
     log(`Opening notebook ${notebookUrl} (complete the SSO login in Chrome if prompted)...`);
     // Omit --enable-automation and --disable-blink-features to avoid Google SSO blocks and Chrome's unsupported-flag banner.
-    const context = await chromium.launchPersistentContext(profileDir, {
-        channel: 'chrome',
-        headless,
-        chromiumSandbox: true,
-        ignoreDefaultArgs: ['--enable-automation'],
-    });
-    // Hides navigator.webdriver for Google SSO without triggering Chrome's unsupported-flag banner.
-    await context.addInitScript(() => {
-        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    });
-    let deadlineTimer;
+    let context;
     try {
-        context.setDefaultTimeout(ACTION_TIMEOUT_MS);
-        const firstPage = context.pages()[0] || await context.newPage();
-        await firstPage.goto(notebookUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
-        log('If Google asks you to sign in, complete it in the Chrome window and keep it open (waiting up to 5 minutes)...');
-        const page = await waitForNotebookPage(context, new URL(notebookUrl));
-        // The notebook keeps connections open, so "networkidle" never settles: wait for the DOM instead.
-        await page.waitForLoadState('domcontentloaded').catch(() => {});
+        context = await chromium.launchPersistentContext(profileDir, {
+            channel: 'chrome',
+            headless,
+            chromiumSandbox: true,
+            ignoreDefaultArgs: ['--enable-automation'],
+        });
+    } catch (err) {
+        if (signal?.aborted) throw new Error('Stopped by user.');
+        if (/ProcessSingleton|SingletonLock/i.test(String(err?.message))) {
+            throw new Error(`The Notebook Chrome profile is in use: ${profileDir}. Stop the other Notebook sync or simulation, including in other VS Code windows, then retry. Do not remove the profile lock while Chrome is running.`, { cause: err });
+        }
+        throw err;
+    }
+    let deadlineTimer;
+    let onAbort;
+    try {
+        const stopped = new Promise((_, reject) => {
+            onAbort = () => reject(new Error('Stopped by user.'));
+            if (signal?.aborted) onAbort();
+            else signal?.addEventListener('abort', onAbort, { once: true });
+        });
+        const page = await Promise.race([
+            (async () => {
+                // Hides navigator.webdriver for Google SSO without triggering Chrome's unsupported-flag banner.
+                await context.addInitScript(() => {
+                    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                });
+                context.setDefaultTimeout(ACTION_TIMEOUT_MS);
+                const firstPage = context.pages()[0] || await context.newPage();
+                await firstPage.goto(notebookUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
+                log(headless
+                    ? 'Waiting for the notebook. If sign-in is required, disable Headless Sync and sign in first.'
+                    : 'If Google asks you to sign in, complete it in the Chrome window and keep it open (waiting up to 5 minutes)...');
+                const found = await waitForNotebookPage(context, new URL(notebookUrl));
+                await found.waitForLoadState('domcontentloaded').catch(() => {});
+                return found;
+            })(),
+            stopped,
+        ]);
+        if (signal?.aborted) throw new Error('Stopped by user.');
         log(`Notebook page reached: ${page.url()}`);
         page.setDefaultTimeout(ACTION_TIMEOUT_MS);
 
@@ -152,14 +175,16 @@ export async function withNotebookSession({ chromium, profileDir, notebookUrl, d
             );
         });
         try {
-            return await Promise.race([action(page), deadline]);
+            return await Promise.race([action(page), deadline, stopped]);
         } catch (err) {
+            if (signal?.aborted) throw new Error('Stopped by user.');
             const debugPath = await saveDebugScreenshot(page, debugDir);
             throw new Error(`${err.message}${debugPath ? ` (page screenshot: ${debugPath})` : ''}`);
         }
     } finally {
+        signal?.removeEventListener('abort', onAbort);
         clearTimeout(deadlineTimer);
-        await context.close().catch(() => {});
+        await context.close();
     }
 }
 
@@ -309,7 +334,7 @@ async function uploadFile(page, filePath, log) {
 }
 
 /** Read-only: names of notebook sources matching `<filenameRoot>_*.<ext>`. */
-export async function listSourcesToDelete({ chromium, profileDir, notebookId, baseUrl, filenameRoots, ext = 'txt', sourcePath, headless = false, log = (_message) => {} }) {
+export async function listSourcesToDelete({ chromium, profileDir, notebookId, baseUrl, filenameRoots, ext = 'txt', sourcePath, headless = false, signal = /** @type {AbortSignal | undefined} */ (undefined), log = (_message) => {} }) {
     const roots = (Array.isArray(filenameRoots) ? filenameRoots : [filenameRoots]).map((r) => r.trim()).filter(Boolean);
     if (roots.length === 0) {
         throw new Error('At least one filename root is required.');
@@ -321,8 +346,13 @@ export async function listSourcesToDelete({ chromium, profileDir, notebookId, ba
         notebookUrl: getNotebookUrl(notebookId, baseUrl),
         debugDir: resolveDebugDir(sourcePath),
         headless,
+        signal,
         log,
-        action: (page) => listMatchingSources(page, patterns, log),
+        action: async (page) => {
+            const sources = await listMatchingSources(page, patterns, log);
+            if (signal?.aborted) throw new Error('Stopped by user.');
+            return sources;
+        },
     });
 }
 
@@ -371,9 +401,11 @@ export async function runNotebookSync({ chromium, profileDir, notebookId, baseUr
         notebookUrl,
         debugDir,
         headless,
+        signal,
         log,
         action: async (page) => {
             const toRemove = (await listMatchingSources(page, patterns, log)).slice(0, MAX_DELETIONS);
+            throwIfStopped();
             const toUpload = filesToPush.map((f) => path.basename(f));
             log(`Sources to remove (${toRemove.length}):${toRemove.length ? '\n' + toRemove.map((n) => `  - ${n}`).join('\n') : ' (none)'}`);
             onEvent({ type: 'plan', remove: toRemove, upload: toUpload });
@@ -382,6 +414,7 @@ export async function runNotebookSync({ chromium, profileDir, notebookId, baseUr
             for (const name of toRemove) {
                 throwIfStopped();
                 if (!dryRun) await deleteSourceByName(page, name, log);
+                throwIfStopped();
                 removed.push(name);
                 if (!dryRun) onEvent({ type: 'removed', name });
             }
@@ -395,6 +428,7 @@ export async function runNotebookSync({ chromium, profileDir, notebookId, baseUr
                     added.push(path.basename(filePath));
                 } else {
                     added.push(await uploadFile(page, filePath, log));
+                    throwIfStopped();
                     onEvent({ type: 'uploaded', name: path.basename(filePath) });
                 }
             }
@@ -402,6 +436,7 @@ export async function runNotebookSync({ chromium, profileDir, notebookId, baseUr
         },
     });
 
+    throwIfStopped();
     const reportPath = writeSyncReport({
         reportDir,
         notebookId,

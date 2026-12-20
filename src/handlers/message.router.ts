@@ -23,6 +23,8 @@ export class MessageRouter {
     private headlessExportService!: HeadlessExportService;
     private gitService = new GitService();
     private fileSystemService = new FileSystemService();
+    private notebookOperation?: AbortController;
+    private checkingNotebookChrome = false;
     private cachedImportTreeRoot: any = null;
     private cachedImportExtTreeRoot: any = null;
 
@@ -136,14 +138,39 @@ export class MessageRouter {
                 await this.handleOpenNotebook(message.data);
                 break;
             case 'simulateNotebookSync':
-                await this.handleSimulateNotebookSync(message);
+            case 'runExportWithNotebookSync': {
+                if (this.notebookOperation) {
+                    vscode.window.showWarningMessage('Another Notebook operation is already running.');
+                    break;
+                }
+                const controller = new AbortController();
+                this.notebookOperation = controller;
+                try {
+                    if (message.command === 'simulateNotebookSync') {
+                        await this.handleSimulateNotebookSync(message, controller.signal);
+                    } else {
+                        await this.handleRunExportWithNotebookSync(message, controller.signal);
+                    }
+                } catch (err: any) {
+                    if (message.command === 'simulateNotebookSync') {
+                        this.panel.webview.postMessage({ command: 'notebookSimulationResult', error: `Notebook simulation failed: ${err.message}` });
+                    } else {
+                        this.panel.webview.postMessage({ command: 'notebookSyncEvent', type: 'error', message: `Notebook sync failed: ${err.message}` });
+                    }
+                    this.panel.webview.postMessage({ command: 'exportFinished' });
+                } finally {
+                    if (this.notebookOperation === controller) this.notebookOperation = undefined;
+                    this.panel.webview.postMessage({ command: 'notebookSyncEvent', type: 'finished' });
+                }
                 break;
-            case 'runExportWithNotebookSync':
-                await this.handleRunExportWithNotebookSync(message);
-                break;
+            }
             case 'stopNotebookSync':
+                this.notebookOperation?.abort();
                 this.notebookService?.abort();
                 this.exportHandler.handleKillExport();
+                break;
+            case 'clearNotebookChromeSession':
+                await this.handleClearNotebookChromeSession();
                 break;
             case 'exportNotebookAutonomousScript':
                 await this.handleExportNotebookAutonomousScript(message);
@@ -155,6 +182,7 @@ export class MessageRouter {
                     } catch (err: any) {
                         vscode.window.showErrorMessage(`Failed to launch external user browser session: ${err.message}`);
                     }
+
                 } else {
                     await this.handleOpenBrowserTab(message.url);
                 }
@@ -201,6 +229,37 @@ export class MessageRouter {
             case 'killErrorAnalysis':
                 this.handleKillErrorAnalysis();
                 break;
+        }
+    }
+
+    private async handleClearNotebookChromeSession(): Promise<void> {
+        if (this.checkingNotebookChrome) return;
+        this.checkingNotebookChrome = true;
+        try {
+            if (!this.notebookService) throw new Error('Notebook service is unavailable.');
+            const session = await this.notebookService.findChromeSession();
+            if (!session) {
+                vscode.window.showInformationMessage('No automated Chrome session was detected for the Notebook profile. If a browser is starting, wait and check again before syncing.');
+                return;
+            }
+            const choice = await vscode.window.showWarningMessage(
+                'Stop the Chrome session using the Notebook profile?',
+                {
+                    modal: true,
+                    detail: `PID: ${session.pid}\nMode: ${session.headless ? 'Headless' : 'Visible'}\nStarted: ${session.started}\nProfile: ${session.profile}\n\nThis automated Chrome process may belong to another application or window. Stopping it can interrupt a sync and leave Notebook changes partially applied.${process.platform === 'win32' ? ' Windows terminates the process immediately.' : ''}`
+                },
+                'Stop Chrome session'
+            );
+            if (choice !== 'Stop Chrome session') return;
+            const stopped = await this.notebookService.terminateChromeSession(session);
+            vscode.window.showInformationMessage(stopped
+                ? `Chrome session ${session.pid} stopped. You can try the Notebook sync again.`
+                : 'The Chrome session ended before it could be stopped.');
+        } catch (err) {
+            vscode.window.showErrorMessage(`Could not clear the Notebook Chrome session: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+            this.checkingNotebookChrome = false;
+            this.panel.webview.postMessage({ command: 'notebookChromeSessionCheckFinished' });
         }
     }
 
@@ -385,7 +444,7 @@ export class MessageRouter {
             const stopped = /Stopped by user/.test(err.message);
             postTerminalLog(this.panel, `\n❌ Notebook sync ${stopped ? 'stopped' : 'failed'}: ${err.message}\n`);
             if (live) {
-                live({ type: stopped ? 'stopped' : 'error', message: err.message });
+                live({ type: stopped ? 'stopped' : 'error', message: stopped ? 'Stopped by user. Notebook sources may have been partially updated.' : err.message });
             } else {
                 vscode.window.showErrorMessage(`Notebook sync failed: ${err.message}`);
             }
@@ -393,11 +452,21 @@ export class MessageRouter {
         }
     }
 
-    private async handleRunExportWithNotebookSync(message: any) {
+    private async handleRunExportWithNotebookSync(message: any, signal: AbortSignal) {
         const live = (event: Record<string, unknown>) =>
             this.panel.webview.postMessage({ command: 'notebookSyncEvent', ...event });
         live({ type: 'status', text: 'Exporting files...' });
-        await this.exportHandler.handleRunExport(message);
+        try {
+            await this.exportHandler.handleRunExport(message, signal);
+        } catch (err: any) {
+            live({ type: signal.aborted ? 'stopped' : 'error', message: signal.aborted ? 'Stopped by user.' : `Export failed: ${err.message}` });
+            this.panel.webview.postMessage({ command: 'exportFinished' });
+            return;
+        }
+        if (signal.aborted) {
+            live({ type: 'stopped', message: 'Stopped by user. The notebook was not changed.' });
+            return;
+        }
         await this.autoSyncNotebook(message.data, live);
     }
 
@@ -434,7 +503,7 @@ export class MessageRouter {
         }
     }
 
-    private async handleSimulateNotebookSync(message: any) {
+    private async handleSimulateNotebookSync(message: any, signal: AbortSignal) {
         const formData = message.data || {};
         const notebookId = typeof formData.notebookId === 'string' ? formData.notebookId.trim() : '';
         let notebookUrl: string | undefined;
@@ -461,7 +530,17 @@ export class MessageRouter {
         }
 
         post({ stage: 'export' });
-        await this.exportHandler.handleRunExport({ ...message, data: { ...formData, notebookAutoSync: false } });
+        try {
+            await this.exportHandler.handleRunExport({ ...message, data: { ...formData, notebookAutoSync: false } }, signal);
+        } catch (err: any) {
+            post(signal.aborted ? { stage: 'stopped' } : { error: `Notebook simulation export failed: ${err.message}` });
+            this.panel.webview.postMessage({ command: 'exportFinished' });
+            return;
+        }
+        if (signal.aborted) {
+            post({ stage: 'stopped' });
+            return;
+        }
         const lastExport = this.orchestrator.lastExport;
         if (!lastExport) {
             post({ error: 'The export failed or was cancelled: no new files to compare.' });
@@ -493,7 +572,9 @@ export class MessageRouter {
                 sourcesToDelete
             });
         } catch (err: any) {
-            post({ error: `Unable to read the notebook: ${err.message}`, filesToPush, exportDir: lastExport.directory, filenameRoot: lastExport.baseFilename });
+            post(signal.aborted
+                ? { stage: 'stopped' }
+                : { error: `Unable to read the notebook: ${err.message}`, filesToPush, exportDir: lastExport.directory, filenameRoot: lastExport.baseFilename });
         }
     }
 

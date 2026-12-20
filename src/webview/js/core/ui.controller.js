@@ -28,9 +28,9 @@ export const UIController = {
       headlessSync.disabled = !enabled || !autoSync?.checked;
       if (headlessSync.disabled) headlessSync.checked = false;
     }
-    const simulateBtn = document.getElementById('btn-notebook-simulate');
+    const interactiveBtn = document.getElementById('btn-notebook-interactive');
     const showAutoSyncActions = enabled && !!autoSync?.checked ? '' : 'none';
-    if (simulateBtn) simulateBtn.style.display = showAutoSyncActions;
+    if (interactiveBtn) interactiveBtn.style.display = showAutoSyncActions;
     const exportScriptBtn = document.getElementById('btn-notebook-export-script');
     if (exportScriptBtn) exportScriptBtn.style.display = showAutoSyncActions;
     this.syncOpenNotebookLink();

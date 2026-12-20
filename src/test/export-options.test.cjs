@@ -323,6 +323,8 @@ test('Notebook locks the required values and unlocks them when deselected', () =
         uiModule._compile(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, filename);
         const fields = {
             notebook: { checked: true },
+            notebookAutoSync: { checked: true },
+            'btn-notebook-interactive': { style: {} },
             overrideExistingExport: { checked: false },
             format: { value: 'yaml' },
             includeTimestampInFilename: { checked: true },
@@ -330,6 +332,7 @@ test('Notebook locks the required values and unlocks them when deselected', () =
         };
         global.document = { getElementById: id => fields[id] };
         uiModule.exports.UIController.syncNotebookFields();
+        assert.equal(fields['btn-notebook-interactive'].style.display, '');
         assert.deepEqual(
             [fields.overrideExistingExport.checked, fields.format.value, fields.includeTimestampInFilename.checked, fields.compressContent.checked],
             [true, 'txt', false, false]
@@ -339,6 +342,7 @@ test('Notebook locks the required values and unlocks them when deselected', () =
         }
         fields.notebook.checked = false;
         uiModule.exports.UIController.syncNotebookFields();
+        assert.equal(fields['btn-notebook-interactive'].style.display, 'none');
         for (const id of ['overrideExistingExport', 'format', 'includeTimestampInFilename', 'compressContent']) {
             assert.equal(fields[id].disabled, false);
         }

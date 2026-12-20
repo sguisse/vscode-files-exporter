@@ -12,18 +12,18 @@ export class ExportHandler {
         private configService: ConfigService
     ) {}
 
-    public async handleRunExport(message: any) {
+    public async handleRunExport(message: any, signal?: AbortSignal) {
         const repoRun = this.configService.getRepoName();
         const result = await this.historyService.saveHistory(message.data, message.currentHistoryId, repoRun);
         this.panel.webview.postMessage({ command: 'updateHistory', history: result.history, selectedId: result.selectedId, skipFieldSync: true });
+        if (signal?.aborted) throw new Error('Stopped by user.');
         return this.orchestrator.run(message.data);
     }
 
     public handleKillExport() {
         const killed = this.orchestrator.cancelActiveExport();
-        postTerminalLog(this.panel, `\n🛑 Export process killed manually via interface selection parameters.\n`);
-        postTerminalLog(this.panel, 'Export aborted.\n');
         if (killed) {
+            postTerminalLog(this.panel, '\n🛑 Export stopped by user.\n');
             vscode.window.showWarningMessage("Export Process Terminated Successfully.");
         }
     }

@@ -284,7 +284,7 @@
                 "filesExporter.notebookChromeProfileDir": {
                     "type": "string",
                     "default": "",
-                    "description": "Chrome user-data directory used by Notebook Auto Sync / Simulate (keeps your Google SSO login). Leave empty to use the extension's private profile; sign in once in the Chrome window that opens."
+                    "description": "Chrome user-data directory used by Notebook Auto Sync / Simulate (keeps your Google SSO login). Leave empty to use the extension's private profile. Disable Headless Sync to sign in, and use only one Notebook operation per profile at a time."
                 },
                 "filesExporter.exchange": {
                     "type": "array",

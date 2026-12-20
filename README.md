@@ -57,6 +57,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 * **Bilingual Emoji Completion:** Type `::` in any editable text field or text area in the extension UI to open an offline, categorized emoji picker. Search the included catalogue by English or French names (accents optional), use arrow keys and Enter or click to select. Selection replaces the `::` completion and copies the emoji to the clipboard; Escape cancels without changing your text.
 * **Unified Split-Pane Analysis:** Export Report table, Cost Estimation table, Pie Chart distribution, and Interactive Tree View (folders, grouped by extension, or grouped by file size).
 * **Smart Filter Simulator:** Validates regex rules in real time directly against the Python backend engine.
+* **Notebook Chrome Recovery:** In the Notebook sync popup, **Clear Chrome Session** checks the configured profile and asks for confirmation before stopping an identifiable automated Chrome session. An interrupted sync may leave partial changes. Unverifiable or stale locks are reported rather than removed.
 * **Intelligent Conflict Resolution:** Detects contradictions between `Include` and `Exclude` extension rules and offers safe resolution.
 * **Upstream Git Diff & Error Stack Ingestion:** Add modified files since the last commit or extract file paths from Java, Python, or Browser stack traces.
 * **Headless Background Exporting:** Trigger silent exports directly from the VS Code Explorer context menu with automatic OS clipboard staging.

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { chromium as PlaywrightChromium } from 'playwright-core';
+import { findNotebookChromeSession, terminateNotebookChromeSession, type NotebookChromeSession } from './notebook-chrome-session.service';
 // Webpack bundles this ES module; TypeScript's CommonJS emit cannot `import` it, so type it explicitly.
 const core = require('./notebook-core.mjs') as typeof import('./notebook-core.mjs', { with: { 'resolution-mode': 'import' } });
 
@@ -130,6 +131,17 @@ export class NotebookService {
         return this.getBaseUrl();
     }
 
+    public findChromeSession(): Promise<NotebookChromeSession | undefined> {
+        return findNotebookChromeSession(this.getProfileDir());
+    }
+
+    public terminateChromeSession(session: NotebookChromeSession): Promise<boolean> {
+        if (path.resolve(this.getProfileDir()) !== session.profile) {
+            throw new Error('The configured Notebook profile changed; no process was terminated.');
+        }
+        return terminateNotebookChromeSession(session);
+    }
+
     /** Read-only: names of notebook sources matching `<filenameRoot>_*.<ext>` that a sync would delete. */
     public async listSourcesToDelete(
         notebookId: string,
@@ -138,17 +150,21 @@ export class NotebookService {
         sourcePath?: string,
         headless = false
     ): Promise<string[]> {
-        return this.runExclusive(() => core.listSourcesToDelete({
-            chromium: this.loadChromium(),
-            profileDir: this.getProfileDir(),
-            notebookId,
-            baseUrl: this.getBaseUrl(),
-            filenameRoots,
-            ext,
-            sourcePath,
-            headless,
-            log: this.log,
-        }));
+        return this.runExclusive(() => {
+            this.controller = new AbortController();
+            return core.listSourcesToDelete({
+                chromium: this.loadChromium(),
+                profileDir: this.getProfileDir(),
+                notebookId,
+                baseUrl: this.getBaseUrl(),
+                filenameRoots,
+                ext,
+                sourcePath,
+                headless,
+                signal: this.controller.signal,
+                log: this.log,
+            });
+        });
     }
 
     /** Read-only: local files (sorted absolute paths) that a sync would upload. */
@@ -183,7 +199,7 @@ export class NotebookService {
         });
     }
 
-    /** Stops a running sync between files; the notebook is left as it is at that point. */
+    /** Stops the active browser session; an interrupted sync may leave partial changes. */
     public abort(): void {
         this.controller?.abort();
     }

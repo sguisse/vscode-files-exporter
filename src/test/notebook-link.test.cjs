@@ -25,6 +25,271 @@ function loadModule(filename, dependencies) {
     return loaded.exports;
 }
 
+test('simulation reports export failures so its progress dialog can close', async () => {
+    const messages = [];
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), {
+        vscode: {},
+        '../services/output-log.service': { postTerminalLog() {} }
+    });
+    const router = Object.create(MessageRouter.prototype);
+    router.panel = { webview: { postMessage: message => messages.push(message) } };
+    router.notebookService = {
+        getConfiguredBaseUrl: () => 'https://example.test',
+        getNotebookUrl: () => 'https://example.test/notebook'
+    };
+    router.exportHandler = { handleRunExport: async () => { throw new Error('export failed'); } };
+    await router.handleMessage({ command: 'simulateNotebookSync', data: { notebookId: 'test' } });
+    assert.match(messages.find(message => message.error).error, /export failed/);
+    assert.ok(messages.some(message => message.command === 'exportFinished'));
+    assert.equal(messages.at(-1).type, 'finished');
+});
+
+test('stopping either Notebook export prevents starting the Notebook phase', async () => {
+    for (const command of ['simulateNotebookSync', 'runExportWithNotebookSync']) {
+        const messages = [];
+        const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), {
+            vscode: {},
+            '../services/output-log.service': { postTerminalLog() {} }
+        });
+        const router = Object.create(MessageRouter.prototype);
+        router.panel = { webview: { postMessage: message => messages.push(message) } };
+        let killed = 0;
+        let aborted = 0;
+        let startedSync = false;
+        let finishExport;
+        router.notebookService = {
+            getConfiguredBaseUrl: () => 'https://example.test',
+            getNotebookUrl: () => 'https://example.test/notebook',
+            abort: () => { aborted++; },
+            listFilesToPush: () => { startedSync = true; return []; },
+            replaceSources: async () => { startedSync = true; }
+        };
+        router.orchestrator = { lastExport: { directory: '/old-export', baseFilename: 'test' } };
+        router.exportHandler = {
+            handleRunExport: () => new Promise(resolve => { finishExport = resolve; }),
+            handleKillExport: () => { killed++; }
+        };
+        const operation = router.handleMessage({ command, data: { notebookId: 'test', notebook: true, notebookAutoSync: true } });
+        await router.handleMessage({ command: 'stopNotebookSync' });
+        finishExport();
+        await operation;
+        assert.equal(killed, 1);
+        assert.equal(aborted, 1);
+        assert.equal(startedSync, false);
+        assert.ok(messages.some(message => message.stage === 'stopped' || message.type === 'stopped'));
+        assert.equal(messages.at(-1).type, 'finished');
+    }
+});
+
+test('unexpected Notebook operation failures report an error before completion', async () => {
+    const messages = [];
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), { vscode: {} });
+    const router = Object.create(MessageRouter.prototype);
+    router.panel = { webview: { postMessage: message => messages.push(message) } };
+    router.handleSimulateNotebookSync = async () => { throw new Error('unexpected'); };
+    await router.handleMessage({ command: 'simulateNotebookSync' });
+    assert.match(messages.find(message => message.error).error, /unexpected/);
+    assert.equal(messages.at(-1).type, 'finished');
+    assert.equal(router.notebookOperation, undefined);
+});
+
+test('stopping during history save prevents the Python export from starting', async () => {
+    const { ExportHandler } = loadModule(path.resolve(__dirname, '../handlers/export.handler.ts'), {
+        vscode: {},
+        '../services/output-log.service': { postTerminalLog() {} }
+    });
+    let finishSave;
+    let started = false;
+    const handler = new ExportHandler(
+        { webview: { postMessage() {} } },
+        { run: () => { started = true; } },
+        { saveHistory: () => new Promise(resolve => { finishSave = resolve; }) },
+        { getRepoName: () => 'test' }
+    );
+    const controller = new AbortController();
+    const operation = handler.handleRunExport({ data: {} }, controller.signal);
+    controller.abort();
+    finishSave({ history: [], selectedId: 'test' });
+    await assert.rejects(operation, /Stopped by user/);
+    assert.equal(started, false);
+});
+
+test('the export task kill terminates its active child process', { timeout: 5000 }, async () => {
+    const { ProcessRunnerService } = loadModule(path.resolve(__dirname, '../services/process-runner.service.ts'), {
+        './clipboard/clipboard.service': { ClipboardService: class {} }
+    });
+    const runner = new ProcessRunnerService();
+    runner.resolvePythonCommand = () => ({
+        cmd: process.execPath,
+        prefixArgs: ['-e', "process.stdout.write('ready'); setInterval(() => {}, 1000)", '--']
+    });
+    let killed = false;
+    try {
+        const result = await runner.executePython(process.execPath, [], () => {
+            killed = runner.killActiveTask('export-run');
+        }, () => {}, 'export-run');
+        assert.equal(killed, true);
+        assert.ok(result.signal || result.code !== 0);
+    } finally {
+        runner.killActiveTask('export-run');
+    }
+});
+
+test('Notebook Close remains disabled until the entire operation finishes', () => {
+    const messages = [];
+    const elements = new Map();
+    const element = () => ({
+        style: {}, dataset: {}, listeners: {},
+        addEventListener(type, handler) { this.listeners[type] = handler; }
+    });
+    for (const id of ['btn-nb-sync-run', 'btn-nb-sync-stop', 'nb-sync-stop-label', 'btn-nb-sync-close',
+        'btn-nb-sync-open', 'btn-nb-sync-clear-chrome', 'nb-sync-progress-bar', 'nb-sync-progress-text', 'nb-sync-status']) {
+        elements.set(`#${id}`, element());
+    }
+    elements.set('.nb-sync-header', element());
+    const dialog = {
+        ...element(),
+        setAttribute() {},
+        querySelector: selector => elements.get(selector),
+        showModal() { this.open = true; },
+        close() { this.open = false; },
+        remove() {}
+    };
+    const originalDocument = global.document;
+    global.document = {
+        activeElement: null,
+        createElement: () => dialog,
+        getElementById: id => id === 'notebook-sync-modal-dialog' ? dialog : null,
+        body: { appendChild() {}, contains: () => true }
+    };
+    try {
+        const { NotebookSyncModalComponent } = loadModule(path.resolve(__dirname, '../webview/js/components/notebook-sync-modal.component.js'), {
+            '../core/vscode.bridge.js': { bridge: { postMessage: command => messages.push(command) } },
+            '../core/state.manager.js': { state: {} },
+            '../core/ui.controller.js': { UIController: {} },
+            '../core/dom-safe.js': { escapeHtml: String },
+            './popup-modal-utils.js': { PopupModalUtils: { makeResizable() {} } }
+        });
+        NotebookSyncModalComponent.open('test');
+        const close = elements.get('#btn-nb-sync-close');
+        assert.equal(close.disabled, true);
+        assert.equal(NotebookSyncModalComponent.open('test'), false);
+        NotebookSyncModalComponent.close();
+        assert.equal(dialog.open, true);
+        close.listeners.click();
+        let cancelled = false;
+        dialog.listeners.cancel({ preventDefault: () => { cancelled = true; } });
+        assert.equal(cancelled, true);
+        assert.equal(dialog.open, true);
+        const stop = elements.get('#btn-nb-sync-stop');
+        stop.listeners.click();
+        stop.listeners.click();
+        assert.deepEqual(messages, ['stopNotebookSync']);
+        const clearChrome = elements.get('#btn-nb-sync-clear-chrome');
+        clearChrome.listeners.click();
+        clearChrome.listeners.click();
+        assert.equal(clearChrome.disabled, true);
+        assert.deepEqual(messages, ['stopNotebookSync', 'clearNotebookChromeSession']);
+        NotebookSyncModalComponent.handleChromeSessionCheckFinished();
+        assert.equal(clearChrome.disabled, false);
+        assert.equal(stop.disabled, true);
+        assert.equal(elements.get('#nb-sync-stop-label').textContent, 'STOPPING...');
+        NotebookSyncModalComponent.handleResult({ stage: 'stopped' });
+        assert.equal(close.disabled, true);
+        NotebookSyncModalComponent.handleSyncEvent({ type: 'finished' });
+        assert.equal(close.disabled, false);
+        assert.equal(stop.style.display, 'none');
+        assert.equal(elements.get('#btn-nb-sync-run').disabled, true);
+        NotebookSyncModalComponent.close();
+        assert.equal(dialog.open, false);
+
+        NotebookSyncModalComponent.open('test');
+        NotebookSyncModalComponent.handleResult({ stage: 'done' });
+        assert.equal(close.disabled, true);
+        NotebookSyncModalComponent.handleSyncEvent({ type: 'finished' });
+        assert.equal(close.disabled, false);
+
+        NotebookSyncModalComponent.open('test', { live: true, data: {} });
+        NotebookSyncModalComponent.handleSyncEvent({ type: 'done', removed: 1, added: 1, reportPath: 'report' });
+        assert.equal(close.disabled, true);
+        NotebookSyncModalComponent.handleSyncEvent({ type: 'finished' });
+        assert.equal(close.disabled, false);
+    } finally {
+        global.document = originalDocument;
+    }
+});
+
+test('Interactive button opens the sync popup and starts the preview', () => {
+    const messages = [];
+    let clicked;
+    let opened;
+    const button = { addEventListener: (event, handler) => { if (event === 'click') clicked = handler; } };
+    const originalDocument = global.document;
+    const originalWindow = global.window;
+    global.document = { getElementById: id => id === 'btn-notebook-interactive' ? button : null };
+    global.window = {};
+    try {
+        const { bindDestinationAndNotebookEvents } = loadModule(path.resolve(__dirname, '../webview/js/core/initialization/event-bindings.js'), {
+            '../../components/notebook-sync-modal.component.js': { NotebookSyncModalComponent: { open: id => { opened = id; return true; } } },
+            '../vscode.bridge.js': { bridge: { postMessage: (command, data) => messages.push({ command, ...data }) } },
+            '../state.manager.js': { state: { currentSelectedId: 'history' } },
+            '../ui.controller.js': { UIController: { getExportFormData: () => ({ notebookId: 'notebook' }) } },
+            '../../services/destination-manager.js': { DestinationManager: {} },
+            '../../services/export-manager.js': { ExportManager: { setRunButtonLoading() {} } },
+            './collapsible-layout.js': { expandExportSections() {} }
+        });
+        bindDestinationAndNotebookEvents();
+        clicked();
+        assert.equal(opened, 'notebook');
+        assert.deepEqual(messages, [{ command: 'simulateNotebookSync', currentHistoryId: 'history', data: { notebookId: 'notebook' } }]);
+    } finally {
+        global.document = originalDocument;
+        global.window = originalWindow;
+    }
+});
+
+test('Chrome session recovery confirms the identified session and reports absence and errors', async () => {
+    const infos = [];
+    const errors = [];
+    const confirmations = [];
+    const messages = [];
+    let response;
+    let session;
+    let stopped = 0;
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), {
+        vscode: { window: {
+            showInformationMessage: message => infos.push(message),
+            showErrorMessage: message => errors.push(message),
+            showWarningMessage: async (message, options) => { confirmations.push({ message, options }); return response; }
+        } }
+    });
+    const router = Object.create(MessageRouter.prototype);
+    router.panel = { webview: { postMessage: message => messages.push(message) } };
+    router.notebookService = {
+        findChromeSession: async () => session,
+        terminateChromeSession: async () => { stopped++; return true; }
+    };
+    await router.handleMessage({ command: 'clearNotebookChromeSession' });
+    assert.match(infos.at(-1), /No automated Chrome session/);
+    assert.equal(confirmations.length, 0);
+
+    session = { pid: 123, started: 'yesterday', profile: '/profile', headless: true };
+    await router.handleMessage({ command: 'clearNotebookChromeSession' });
+    assert.equal(stopped, 0);
+    assert.match(confirmations.at(-1).options.detail, /PID: 123[\s\S]*Headless[\s\S]*\/profile/);
+    assert.match(confirmations.at(-1).options.detail, /another application[\s\S]*partially applied/);
+    response = 'Stop Chrome session';
+    await router.handleMessage({ command: 'clearNotebookChromeSession' });
+    assert.equal(stopped, 1);
+    assert.match(infos.at(-1), /123 stopped/);
+
+    router.notebookService.findChromeSession = async () => { throw new Error('unverifiable lock'); };
+    await router.handleMessage({ command: 'clearNotebookChromeSession' });
+    assert.match(errors.at(-1), /unverifiable lock/);
+    assert.equal(stopped, 1);
+    assert.ok(messages.every(message => message.command === 'notebookChromeSessionCheckFinished'));
+});
+
 test('notebook link uses the configured base URL and validates inputs', async () => {
     const opened = [];
     const errors = [];

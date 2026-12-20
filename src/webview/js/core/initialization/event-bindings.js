@@ -1,5 +1,5 @@
 import { ErrorFilesModalComponent } from '../../components/error-files-modal.component.js';
-import { NotebookSimulationModalComponent } from '../../components/notebook-simulation-modal.component.js';
+import { NotebookSyncModalComponent } from '../../components/notebook-sync-modal.component.js';
 import { bridge } from '../vscode.bridge.js';
 import { state, normalizeBlocLayout } from '../state.manager.js';
 import { ValidatorService } from '../../services/validator.service.js';
@@ -241,12 +241,12 @@ export function bindDestinationAndNotebookEvents() {
   document.getElementById('btn-notebook-export-script')?.addEventListener('click', () => {
     bridge.postMessage('exportNotebookAutonomousScript', { data: UIController.getExportFormData() });
   });
-  document.getElementById('btn-notebook-simulate')?.addEventListener('click', () => {
+  document.getElementById('btn-notebook-interactive')?.addEventListener('click', () => {
     const runBtn = document.getElementById('btn-run');
     if (runBtn?.classList.contains('loading')) return;
     expandExportSections();
     const data = UIController.getExportFormData();
-    NotebookSimulationModalComponent.open(data.notebookId);
+    if (!NotebookSyncModalComponent.open(data.notebookId)) return;
     if (window.terminalTab) window.terminalTab.clear();
     ExportManager.setRunButtonLoading();
     bridge.postMessage('simulateNotebookSync', { currentHistoryId: state.currentSelectedId, data });

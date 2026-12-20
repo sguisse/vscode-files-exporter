@@ -41,6 +41,7 @@ export type WebviewInboundMessage =
   | { command: 'openFinder'; path?: string }
   | { command: 'openBrowserTab'; url: string; openInVSCode?: boolean }
   | { command: 'openNotebook'; data: Record<string, unknown> }
+  | { command: 'clearNotebookChromeSession' }
   | { command: 'showNotification'; type: 'info' | 'warn' | 'error'; text: string }
   | { command: 'richNotificationCallback'; actionCommand: string; data?: Record<string, unknown> }
   | { command: 'simulateFilters'; input: string; incPaths?: string; excPaths?: string; incExts?: string; excExts?: string }

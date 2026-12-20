@@ -3,7 +3,7 @@ import { state } from '../core/state.manager.js';
 import { ValidatorService } from './validator.service.js';
 import { ModalComponent } from '../components/modal.component.js';
 import { UIController } from '../core/ui.controller.js';
-import { NotebookSimulationModalComponent } from '../components/notebook-simulation-modal.component.js';
+import { NotebookSyncModalComponent } from '../components/notebook-sync-modal.component.js';
 
 export const ExportManager = {
     setRunButtonLoading() {
@@ -67,7 +67,7 @@ export const ExportManager = {
 
             const data = UIController.getExportFormData(pathsArray);
             if (data.notebook && data.notebookAutoSync && data.notebookAutoSyncHeadless) {
-                NotebookSimulationModalComponent.open(data.notebookId, { live: true, data });
+                if (!NotebookSyncModalComponent.open(data.notebookId, { live: true, data })) this.resetRunButton();
                 return;
             }
 

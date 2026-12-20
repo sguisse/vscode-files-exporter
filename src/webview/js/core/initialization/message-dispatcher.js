@@ -1,4 +1,4 @@
-import { NotebookSimulationModalComponent } from '../../components/notebook-simulation-modal.component.js';
+import { NotebookSyncModalComponent } from '../../components/notebook-sync-modal.component.js';
 import { bridge } from '../vscode.bridge.js';
 import { UIController } from '../ui.controller.js';
 import { ExportManager } from '../../services/export-manager.js';
@@ -34,8 +34,9 @@ export function dispatchWebviewMessage(message, tabs, isModifierPressed) {
     case 'updateFileExtsCategoryGroups': HandlerManager.handleUpdateFileExtsCategoryGroups(message, tabs, isModifierPressed); break;
     case 'updateHistory': HandlerManager.handleUpdateHistory(message, tabs); break;
     case 'exportFinished': ExportManager.resetRunButton(); break;
-    case 'notebookSimulationResult': NotebookSimulationModalComponent.handleResult(message); break;
-    case 'notebookSyncEvent': NotebookSimulationModalComponent.handleSyncEvent(message); break;
+    case 'notebookSimulationResult': NotebookSyncModalComponent.handleResult(message); break;
+    case 'notebookSyncEvent': NotebookSyncModalComponent.handleSyncEvent(message); break;
+    case 'notebookChromeSessionCheckFinished': NotebookSyncModalComponent.handleChromeSessionCheckFinished(); break;
     case 'terminalLog': HandlerManager.handleTerminalLog(message, tabs); break;
     case 'updateCommand': HandlerManager.handleUpdateCommand(message, tabs); break;
     case 'updateExportReport':
