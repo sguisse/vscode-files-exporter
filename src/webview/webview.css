@@ -12,6 +12,10 @@ body { height: 100vh; padding: 0px 10px 10px 10px; display: flex; flex-direction
 .import-report-compressed .codicon { color: inherit; }
 .import-report-item.selected-row .import-report-meta,
 .import-report-item.selected-row .import-report-meta span { color: var(--vscode-list-activeSelectionForeground) !important; opacity: 0.9; }
+.import-report-delete { position: absolute; top: 3px; right: 4px; width: 24px; height: 24px; border: 0; border-radius: 3px; background: transparent; color: var(--vscode-errorForeground, #f44336); cursor: pointer; }
+.import-report-delete:hover { background: var(--vscode-toolbar-hoverBackground); }
+.import-report-delete:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.import-report-delete:disabled { opacity: 0.5; cursor: default; }
 th { cursor: pointer; }
 #exportedFilesList, #manifestsList { resize: vertical; overflow: auto; min-height: 80px; max-height: 400px; }
 .field-label { display: inline-block; margin-bottom: 4px; }

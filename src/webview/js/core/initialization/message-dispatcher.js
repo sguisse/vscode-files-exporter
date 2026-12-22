@@ -19,6 +19,7 @@ export function dispatchWebviewMessage(message, tabs, isModifierPressed) {
     case 'pluginSettingsResult': tabs.configTab?.renderSettings(message); break;
     case 'gitignorePatternsResult': HandlerManager.handleGitignorePatternsResult(message); break;
     case 'exportReportsListResult': tabs.importTab?.renderReportsList(message); break;
+    case 'exportReportRemovalResult': tabs.importTab?.handleReportRemovalResult(message); break;
     case 'exportReportDetailResult': tabs.importTab?.renderReportDetail(message); break;
     case 'importTreeChildrenResult': tabs.importTab?.appendTreeChildren(message); break;
     case 'updateImportCommand': tabs.importTab?.updateImportCommand(message.text); break;

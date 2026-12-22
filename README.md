@@ -15,6 +15,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 ### 📤 Export & 📥 Import Top-Level Tabs
 * **Export Tab:** Full configuration workspace for source paths, regex & `.gitignore` filters, destination management, formatting, anonymization, and live execution.
 * **Import Tab:** Scans your export directory (with a 1-click toggle between the local workspace export folder and `USER_HOME/.exported-files/save`), lists `*-report.json` files ordered most recent first with custom icons, and lets you inspect reports smartly:
+  * Remove an indexed export folder and its contents with the red trash icon; it moves to the OS Trash without a confirmation. Removal is restricted to the current Git workspace.
   * Summary KPIs (Exported Files, Chunks, Estimated Tokens, Size Rejected, Excluded).
   * Read-only, vertically resizable Sources viewer.
   * Collapsible **Exported Tree View** (lazy-loaded by folder or grouped by extension), **Generated Export Files**, and **Metrics by Extension**.

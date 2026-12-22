@@ -12,6 +12,7 @@ export type WebviewInboundMessage =
   | { command: 'openExtensionSettings' }
   | { command: 'loadGitignorePatterns'; paths?: string[] }
   | { command: 'listExportReports'; destDir?: string }
+  | { command: 'removeExportReport'; reportPath: string }
   | { command: 'loadExportReport'; reportPath?: string; pageSize?: number; viewMode?: 'standard' | 'extension' }
   | { command: 'loadImportTreeChildren'; nodePath?: string[]; offset?: number; limit?: number; viewMode?: 'standard' | 'extension' }
   | { command: 'extractExportReport'; reportPath?: string; mode?: 'workspace' | 'custom'; reverseAnonymize?: boolean }

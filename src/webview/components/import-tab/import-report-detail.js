@@ -12,6 +12,14 @@ export class ImportReportDetailView {
         this.currentImportCommand = '';
     }
 
+    showEmpty() {
+        this.currentImportCommand = '';
+        const detailEl = document.getElementById('import-report-detail');
+        if (detailEl) {
+            detailEl.innerHTML = '<div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.</div>';
+        }
+    }
+
     showLoading() {
         const detailEl = document.getElementById('import-report-detail');
         if (detailEl) {

@@ -11,6 +11,7 @@ export class ImportReportsSidebar {
         this.reports = [];
         this.sortDir = 'desc';
         this.searchQuery = '';
+        this.pendingRemovals = new Set();
     }
 
     buildIconHtml(iconSpec, fallback = '<span class="codicon codicon-file-code"></span>') {
@@ -170,7 +171,8 @@ export class ImportReportsSidebar {
             return `
                 <div class="import-report-item ${isSelected ? 'selected-row' : ''}"
                      data-path="${escapeAttr(r.filePath)}"
-                     style="padding: 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
+                     style="position: relative; padding: 8px 34px 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
+                    <button type="button" class="import-report-delete" title="Move this export folder and its contents to Trash" aria-label="Remove export ${escapeAttr(r.fileName)}" ${this.pendingRemovals.has(r.filePath) ? 'disabled' : ''}><span class="codicon codicon-trash"></span></button>
                     <div class="${r.compressed ? 'import-report-compressed' : ''}" style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${escapeHtml(r.fileName)}</span></div>
                     <div class="import-report-meta">
                         <span><span class="codicon codicon-history" style="font-size: 11px; vertical-align: middle;"></span> ${escapeHtml(r.modifiedAt)}</span>
@@ -181,6 +183,14 @@ export class ImportReportsSidebar {
         }).join('');
 
         listEl.querySelectorAll('.import-report-item').forEach((item) => {
+            item.querySelector('.import-report-delete')?.addEventListener('click', (event) => {
+                event.stopPropagation();
+                const filePath = item.getAttribute('data-path');
+                if (!filePath || this.pendingRemovals.has(filePath)) return;
+                this.pendingRemovals.add(filePath);
+                event.currentTarget.disabled = true;
+                bridge.postMessage('removeExportReport', { reportPath: filePath });
+            });
             item.addEventListener('click', () => {
                 const filePath = item.getAttribute('data-path');
                 if (!filePath) return;
@@ -190,5 +200,17 @@ export class ImportReportsSidebar {
                 this.onSelectReport?.(filePath);
             });
         });
+    }
+
+    handleRemovalResult({ reportPath, removedPaths }) {
+        this.pendingRemovals.delete(reportPath);
+        if (Array.isArray(removedPaths)) {
+            this.reports = this.reports.filter(report => !removedPaths.includes(report.filePath));
+            if (removedPaths.includes(this.selectedReportPath)) {
+                this.selectedReportPath = '';
+                this.onSelectReport?.('');
+            }
+        }
+        this.renderSortedReportsItems();
     }
 }

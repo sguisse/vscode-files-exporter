@@ -29,7 +29,15 @@ export class ImportTab {
         this.sidebar.renderReportsList(payload);
     }
 
+    handleReportRemovalResult(payload) {
+        this.sidebar.handleRemovalResult(payload);
+    }
+
     loadReport(reportPath) {
+        if (!reportPath) {
+            this.detailView.showEmpty();
+            return;
+        }
         this.detailView.showLoading();
         bridge.postMessage('loadExportReport', {
             reportPath,
@@ -51,6 +59,7 @@ export class ImportTab {
     }
 
     renderReportDetail(payload) {
+        if (payload.reportPath && payload.reportPath !== this.sidebar.selectedReportPath) return;
         this.treeViewMode = payload.viewMode === 'extension' ? 'extension' : 'standard';
         this.lazyTree.setTreeViewMode(this.treeViewMode);
 

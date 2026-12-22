@@ -27,6 +27,7 @@ export class MessageRouter {
     private checkingNotebookChrome = false;
     private cachedImportTreeRoot: any = null;
     private cachedImportExtTreeRoot: any = null;
+    private listedExportReports = new Map<string, string>();
 
     constructor(
         private panel: vscode.WebviewPanel,
@@ -58,6 +59,7 @@ export class MessageRouter {
                 break;
             case 'loadGitignorePatterns': await this.handleLoadGitignorePatterns(message); break;
             case 'listExportReports': await this.handleListExportReports(message); break;
+            case 'removeExportReport': await this.handleRemoveExportReport(message); break;
             case 'loadExportReport': await this.handleLoadExportReport(message); break;
             case 'loadImportTreeChildren': await this.handleLoadImportTreeChildren(message); break;
             case 'extractExportReport': await this.handleExtractExportReport(message); break;
@@ -1282,11 +1284,38 @@ export class MessageRouter {
             console.error('Failed to list export reports:', err);
         }
 
+        this.listedExportReports = new Map(reports.map(report => [report.filePath, targetDir]));
         this.panel.webview.postMessage({
             command: 'exportReportsListResult',
             destDir: targetDir,
             reports
         });
+    }
+
+    private async handleRemoveExportReport(message: any): Promise<void> {
+        const reportPath = typeof message.reportPath === 'string' ? message.reportPath : '';
+        try {
+            const listDir = this.listedExportReports.get(reportPath);
+            if (!listDir) throw new Error('The report is not in the current report list. Refresh and try again.');
+            const exportDir = path.dirname(reportPath);
+            if (path.dirname(exportDir) !== listDir || !/^\d{3,}_[a-f0-9]{32}$/i.test(path.basename(exportDir))) {
+                throw new Error('Only indexed export folders inside the reports directory can be removed.');
+            }
+            const workspaceRoot = this.configService.getWorkspaceRootPath();
+            const validation = PathResolverService.validateSafeRemoval(exportDir, workspaceRoot);
+            if (!validation.allowed) throw new Error(validation.reason || 'Removal blocked by the workspace safety guardrail.');
+            if (!fs.lstatSync(exportDir).isDirectory() || !fs.lstatSync(reportPath).isFile()
+                || fs.realpathSync(exportDir) === fs.realpathSync(workspaceRoot)) {
+                throw new Error('The export folder or report changed; refresh and try again.');
+            }
+            const removedPaths = [...this.listedExportReports.keys()].filter(file => path.dirname(file) === exportDir);
+            await vscode.workspace.fs.delete(vscode.Uri.file(exportDir), { recursive: true, useTrash: true });
+            for (const file of removedPaths) this.listedExportReports.delete(file);
+            this.panel.webview.postMessage({ command: 'exportReportRemovalResult', reportPath, removedPaths });
+        } catch (err) {
+            vscode.window.showErrorMessage(`Failed to remove export: ${err instanceof Error ? err.message : String(err)}`);
+            this.panel.webview.postMessage({ command: 'exportReportRemovalResult', reportPath });
+        }
     }
 
     private buildExtensionTreeRoot(rootNode: any): any {
@@ -1359,6 +1388,7 @@ export class MessageRouter {
         if (!reportPath || !fs.existsSync(reportPath)) {
             this.panel.webview.postMessage({
                 command: 'exportReportDetailResult',
+                reportPath,
                 error: `Report file not found: ${reportPath}`
             });
             return;
@@ -1445,6 +1475,7 @@ export class MessageRouter {
         } catch (err: any) {
             this.panel.webview.postMessage({
                 command: 'exportReportDetailResult',
+                reportPath,
                 error: `Failed to parse report: ${err.message}`
             });
         }
