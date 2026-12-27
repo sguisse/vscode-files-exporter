@@ -1,13 +1,274 @@
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
+new file mode 100644
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -60,7 +60,7 @@
-
- .collapsible-block-header { font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 5px; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; user-select: none; }
- .collapsible-title-group { display: flex; align-items: center; gap: 6px; }
--.source-paths-counts { font-size: 11px; font-weight: normal; color: var(--vscode-descriptionForeground); }
-+.source-paths-counts { font-size: 11px; font-weight: normal; color: var(--vscode-descriptionForeground); align-self: flex-end; padding-bottom: 1px; }
- .collapsible-summary-text { font-size: 11px; font-weight: normal; color: var(--vscode-descriptionForeground); font-style: italic; padding-left: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 65%; }
- #summary-block-destination { white-space: normal; overflow-wrap: anywhere; }
- .collapsible-block-content { margin-bottom: 15px; }
+--- /dev/null
++++ b/assets/ai-chat/targets.yaml
+@@ -0,0 +1,59 @@
++defaultTargetId: "google-gemini"
++targets:
++  - id: "google-gemini"
++    name: "Google Gemini"
++    baseUrl: "https://gemini.google.com/app"
++    newChatUrl: "https://gemini.google.com/app"
++    skillsUrl: "https://gemini.google.com/skills"
++    timing:
++      stabilityMs: 1400
++      responseTimeoutMs: 300000
++      signInTimeoutMs: 300000
++    selectors:
++      input:
++        - 'rich-textarea [contenteditable="true"]'
++        - 'div.ql-editor[contenteditable="true"]'
++        - '[role="textbox"][contenteditable="true"]'
++        - 'textarea'
++      sendButton:
++        - 'button[aria-label*="Send" i]'
++        - 'button[aria-label*="Envoyer" i]'
++        - 'button.send-button'
++        - 'button[data-test-id="send-button"]'
++      stopButton:
++        - 'button[aria-label*="Stop" i]'
++        - 'button[aria-label*="Arrêter" i]'
++        - 'button.stop-button'
++      newChatButton:
++        - 'button[aria-label*="New chat" i]'
++        - 'button[aria-label*="Nouvelle discussion" i]'
++        - 'a[href="/app"]'
++      responseContainer:
++        - 'model-response .markdown'
++        - 'model-response message-content'
++        - 'model-response'
++        - '.model-response-text'
++      copyResponseButton:
++        - 'button[aria-label*="Copy" i]'
++        - 'button[aria-label*="Copier" i]'
++      sessionTitle:
++        - '[data-test-id="conversation-title"]'
++        - '.conversation-title'
++      skillListItem:
++        - '[data-test-id*="skill"]'
++        - 'a[href*="/skills"]'
++        - '[role="listitem"]'
++      skillNameField:
++        - 'input[aria-label*="Name" i]'
++        - 'input[aria-label*="Nom" i]'
++        - 'input[name="name"]'
++        - '[data-test-id="skill-name"]'
++      skillDescriptionField:
++        - 'textarea[aria-label*="Description" i]'
++        - 'textarea[name="description"]'
++        - '[data-test-id="skill-description"]'
++      skillInstructionsField:
++        - 'textarea[aria-label*="Instruction" i]'
++        - '[contenteditable="true"][aria-label*="Instruction" i]'
++        - 'textarea[name="instructions"]'
++        - '[data-test-id="skill-instructions"]'
+diff --git a/assets/ai-chat/contexts.yaml b/assets/ai-chat/contexts.yaml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/assets/ai-chat/contexts.yaml
+@@ -0,0 +1,23 @@
++defaultId: "codebase-sync-bmad"
++items:
++  - id: "codebase-sync-bmad"
++    label: "Codebase Sync + BMAD Method"
++    content: |-
++      01 - SDLC + BMAD Method: notebook contains the customized BMAD skills and architecture guardrails.
++      Codebase Sync: notebook contains the current repository source files exported via Files Exporter.
++      Follow repository conventions, AGENTS.md invariants, and SOLID architecture.
++  - id: "codebase-sync-only"
++    label: "Codebase Sync Only"
++    content: |-
++      Codebase Sync: notebook or attached export manifest contains the current repository source files.
++      Inspect exact verbatim source lines before proposing modifications.
++  - id: "bug-investigation"
++    label: "Bug Investigation & Root Cause"
++    content: |-
++      Codebase Sync: attached files / notebook contain the relevant repository source files.
++      Analyze root cause first, keep changes minimal and regression-free, and preserve existing tests.
++  - id: "refactor-architecture"
++    label: "Architecture & Refactoring"
++    content: |-
++      Codebase Sync: attached files / notebook contain the repository modules to refactor.
++      Apply SOLID principles, keep modules small and cohesive, and preserve all public contracts.
+diff --git a/assets/ai-chat/outputs.yaml b/assets/ai-chat/outputs.yaml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/assets/ai-chat/outputs.yaml
+@@ -0,0 +1,15 @@
++defaultId: "git-patch-manifest"
++items:
++  - id: "git-patch-manifest"
++    label: "Unified Git Patch (.patch) + Commit"
++    content: |-
++      Generate a unified diff (.patch) using git-patch-manifest skill.
++      If any required source file is missing or truncated, list missing paths using missing-files-list skill instead of guessing.
++  - id: "missing-files-list"
++    label: "Missing Files List Only"
++    content: |-
++      List only the missing or incomplete relative file paths needed for this task using missing-files-list skill.
++  - id: "bmad-party-review"
++    label: "BMAD Party Mode & Elicitation"
++    content: |-
++      Challenge these requirements using BMAD Party Mode and Advanced Elicitation, propose concrete improvements, then list any missing files needed via missing-files-list skill before generating a patch.
+diff --git a/assets/ai-chat/validators.yaml b/assets/ai-chat/validators.yaml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/assets/ai-chat/validators.yaml
+@@ -0,0 +1,93 @@
++validators:
++  - id: "typescript-typecheck"
++    label: "TypeScript (tsc)"
++    enabled: true
++    extensions:
++      - ".ts"
++      - ".tsx"
++    detectFiles:
++      - "tsconfig.json"
++    command: "npx"
++    args:
++      - "--no-install"
++      - "tsc"
++      - "--noEmit"
++    timeoutMs: 120000
++  - id: "node-compile"
++    label: "Project Compile (npm)"
++    enabled: true
++    extensions:
++      - ".ts"
++      - ".tsx"
++      - ".js"
++      - ".jsx"
++      - ".html"
++      - ".css"
++    detectFiles:
++      - "package.json"
++    requirePackageScript: "compile"
++    command: "npm"
++    args:
++      - "run"
++      - "compile"
++    timeoutMs: 180000
++  - id: "python-syntax"
++    label: "Python Syntax (py_compile)"
++    enabled: true
++    extensions:
++      - ".py"
++    command: "python3"
++    args:
++      - "-m"
++      - "py_compile"
++      - "${changedFiles}"
++    timeoutMs: 60000
++  - id: "python-ruff"
++    label: "Python Lint (ruff)"
++    enabled: true
++    extensions:
++      - ".py"
++    detectFiles:
++      - "pyproject.toml"
++      - "ruff.toml"
++    optionalTool: true
++    command: "ruff"
++    args:
++      - "check"
++      - "${changedFiles}"
++    timeoutMs: 60000
++  - id: "java-maven"
++    label: "Java Compile (Maven)"
++    enabled: true
++    extensions:
++      - ".java"
++    detectFiles:
++      - "pom.xml"
++    command: "mvn"
++    args:
++      - "-q"
++      - "test-compile"
++    timeoutMs: 180000
++  - id: "java-gradle"
++    label: "Java Compile (Gradle)"
++    enabled: true
++    extensions:
++      - ".java"
++    detectFiles:
++      - "build.gradle"
++      - "build.gradle.kts"
++    command: "./gradlew"
++    args:
++      - "testClasses"
++    timeoutMs: 180000
++  - id: "json-syntax"
++    label: "JSON Validation"
++    enabled: true
++    extensions:
++      - ".json"
++    command: "node"
++    args:
++      - "-e"
++      - "const fs=require('fs');for(const f of process.argv.slice(1)){JSON.parse(fs.readFileSync(f,'utf8'));}"
++      - "${changedFiles}"
++    timeoutMs: 30000
+diff --git a/assets/ai-chat/skills/git-patch-manifest-builder.yaml b/assets/ai-chat/skills/git-patch-manifest-builder.yaml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/assets/ai-chat/skills/git-patch-manifest-builder.yaml
+@@ -0,0 +1,28 @@
++name: "git-patch-manifest"
++description: "Generate clean, reliable unified Git diff patches (```diff) compatible with git apply from a linked Notebook, uploaded files, or pasted source code. Supports multi-phase chunking and bulk-deletion handling for large manifests. Use whenever the user asks for a Git patch, unified diff, .patch file, git apply manifest, or diff-based code refactoring and modifications."
++instructions: |-
++  # git-patch-manifest
++
++  Inspect the exact target source files from the session context (linked Notebook, uploaded files, or pasted code) and generate strict, apply-safe Git unified diff patches wrapped in backtick diff fences (` ```diff `) that avoid common `git apply` failures.
++
++  ## Steps
++
++  ### Phase 1: Verbatim Source Verification & Scope Sizing
++  1. Locate the exact, up-to-date verbatim content of every file to be modified before drafting any diff hunk.
++  2. Never draft a unified diff from a partial summary, truncated snippet, or memory. If a required file is missing or truncated, stop and ask for the exact file using `missing-files-list`.
++  3. Split large patches (>5-6 files or >350-450 diff lines) into sequential self-contained phases (`Phase X / N`), finishing each file cleanly.
++  4. Separate creations/modifications from bulk deletions (>5 deleted files); offer a `git rm` command for bulk deletions.
++
++  ### Phase 2: Reliable Unified Diff Authoring
++  1. Use standard `diff --git a/<path> b/<path>` headers with workspace-relative POSIX paths (`new file mode 100644`, `deleted file mode 100644`, `index 0000000..0000000`).
++  2. Use small, focused hunks with up to 3 unchanged context lines before and after each change. Never end a hunk with 0 trailing context lines unless editing the literal last line of the file.
++  3. Every empty context line inside a hunk must be a single space (` `). Never insert blank separator lines before the next `@@` or `diff --git` header.
++  4. Copy `-` and ` ` lines character-for-character verbatim from the source file; never edit comments on context lines or leak refactored tokens into `-` lines.
++  5. Verify hunk line counts `@@ -a,b +c,d @@` match exact context + removed (`b`) and context + added (`d`) lines.
++  6. Never emit truncation placeholders (`// ... rest of code`).
++
++  ### Phase 3: Output Structure
++  1. Wrap the patch in triple-backtick diff fences (` ```diff `), or 4-backtick diff fences when the diff content itself contains triple backticks. Never use tilde fences (`~~~~diff`).
++  2. Emit the diff block first with no preamble so it can be applied directly via `git apply --recount --ignore-whitespace --verbose <file.patch>`.
++  3. Immediately after the closing fence, append a Conventional Commits message inside a plain ` ```text ` block (subject + concise bulleted body), free of citation or span tags.
++  4. For multi-phase patches, add a concise `Phase X / N` progress line and invite the user to reply "Continue".
+diff --git a/assets/ai-chat/skills/missing-files-list-builder.yaml b/assets/ai-chat/skills/missing-files-list-builder.yaml
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/assets/ai-chat/skills/missing-files-list-builder.yaml
+@@ -0,0 +1,20 @@
++name: "missing-files-list"
++description: "Format requests for missing or incomplete project files as a clean, one-per-line list of relative file paths (never folders). Use whenever files are missing, truncated, or needed from a codebase, Notebook, repository, or local workspace so the user can copy-paste them directly into a file exporter or selector."
++instructions: |-
++  # missing-files-list
++
++  Format every request for missing, truncated, or unindexed project files as a plain, newline-separated list of individual relative file paths. This layout lets the user copy and paste the list directly into file export tools (such as Files Exporter) without manual reformatting.
++
++  ## Steps
++
++  1. Identify every individual file required to complete the user's request that is missing or incomplete in the current context. Never list folder or directory paths—always enumerate each specific file path needed.
++  2. Normalize each path to a clean relative file path from the project root, removing any leading `./` prefix or machine-specific root directories.
++  3. Output the file paths inside a single plain text fenced code block (`text`), strictly one file path per line, with no bullets, numbering, commentary, or inline descriptions inside the block.
++  4. Place any brief explanation of why the files are needed outside the code block so the block remains ready for one-click copy-paste.
++
++  ## Gotchas
++
++  - Never list folders or directories; always explicitly list every individual file path needed with its filename and extension.
++  - Avoid bullet points (`-`, `*`) or numbered prefixes (`1.`) inside the file list.
++  - Avoid leading `./` or absolute machine paths unless explicitly requested.
++  - Keep all paths in one consolidated code block.

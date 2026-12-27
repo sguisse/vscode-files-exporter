@@ -1,0 +1,28 @@
+name: "git-patch-manifest"
+description: "Generate clean, reliable unified Git diff patches (```diff) compatible with git apply from a linked Notebook, uploaded files, or pasted source code. Supports multi-phase chunking and bulk-deletion handling for large manifests. Use whenever the user asks for a Git patch, unified diff, .patch file, git apply manifest, or diff-based code refactoring and modifications."
+instructions: |-
+  # git-patch-manifest
+
+  Inspect the exact target source files from the session context (linked Notebook, uploaded files, or pasted code) and generate strict, apply-safe Git unified diff patches wrapped in backtick diff fences (` ```diff `) that avoid common `git apply` failures.
+
+  ## Steps
+
+  ### Phase 1: Verbatim Source Verification & Scope Sizing
+  1. Locate the exact, up-to-date verbatim content of every file to be modified before drafting any diff hunk.
+  2. Never draft a unified diff from a partial summary, truncated snippet, or memory. If a required file is missing or truncated, stop and ask for the exact file using `missing-files-list`.
+  3. Split large patches (>5-6 files or >350-450 diff lines) into sequential self-contained phases (`Phase X / N`), finishing each file cleanly.
+  4. Separate creations/modifications from bulk deletions (>5 deleted files); offer a `git rm` command for bulk deletions.
+
+  ### Phase 2: Reliable Unified Diff Authoring
+  1. Use standard `diff --git a/<path> b/<path>` headers with workspace-relative POSIX paths (`new file mode 100644`, `deleted file mode 100644`, `index 0000000..0000000`).
+  2. Use small, focused hunks with up to 3 unchanged context lines before and after each change. Never end a hunk with 0 trailing context lines unless editing the literal last line of the file.
+  3. Every empty context line inside a hunk must be a single space (` `). Never insert blank separator lines before the next `@@` or `diff --git` header.
+  4. Copy `-` and ` ` lines character-for-character verbatim from the source file; never edit comments on context lines or leak refactored tokens into `-` lines.
+  5. Verify hunk line counts `@@ -a,b +c,d @@` match exact context + removed (`b`) and context + added (`d`) lines.
+  6. Never emit truncation placeholders (`// ... rest of code`).
+
+  ### Phase 3: Output Structure
+  1. Wrap the patch in triple-backtick diff fences (` ```diff `), or 4-backtick diff fences when the diff content itself contains triple backticks. Never use tilde fences (`~~~~diff`).
+  2. Emit the diff block first with no preamble so it can be applied directly via `git apply --recount --ignore-whitespace --verbose <file.patch>`.
+  3. Immediately after the closing fence, append a Conventional Commits message inside a plain ` ```text ` block (subject + concise bulleted body), free of citation or span tags.
+  4. For multi-phase patches, add a concise `Phase X / N` progress line and invite the user to reply "Continue".

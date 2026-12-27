@@ -1,0 +1,15 @@
+defaultId: "git-patch-manifest"
+items:
+  - id: "git-patch-manifest"
+    label: "Unified Git Patch (.patch) + Commit"
+    content: |-
+      Generate a unified diff (.patch) using git-patch-manifest skill.
+      If any required source file is missing or truncated, list missing paths using missing-files-list skill instead of guessing.
+  - id: "missing-files-list"
+    label: "Missing Files List Only"
+    content: |-
+      List only the missing or incomplete relative file paths needed for this task using missing-files-list skill.
+  - id: "bmad-party-review"
+    label: "BMAD Party Mode & Elicitation"
+    content: |-
+      Challenge these requirements using BMAD Party Mode and Advanced Elicitation, propose concrete improvements, then list any missing files needed via missing-files-list skill before generating a patch.

@@ -1,0 +1,23 @@
+defaultId: "codebase-sync-bmad"
+items:
+  - id: "codebase-sync-bmad"
+    label: "Codebase Sync + BMAD Method"
+    content: |-
+      01 - SDLC + BMAD Method: notebook contains the customized BMAD skills and architecture guardrails.
+      Codebase Sync: notebook contains the current repository source files exported via Files Exporter.
+      Follow repository conventions, AGENTS.md invariants, and SOLID architecture.
+  - id: "codebase-sync-only"
+    label: "Codebase Sync Only"
+    content: |-
+      Codebase Sync: notebook or attached export manifest contains the current repository source files.
+      Inspect exact verbatim source lines before proposing modifications.
+  - id: "bug-investigation"
+    label: "Bug Investigation & Root Cause"
+    content: |-
+      Codebase Sync: attached files / notebook contain the relevant repository source files.
+      Analyze root cause first, keep changes minimal and regression-free, and preserve existing tests.
+  - id: "refactor-architecture"
+    label: "Architecture & Refactoring"
+    content: |-
+      Codebase Sync: attached files / notebook contain the repository modules to refactor.
+      Apply SOLID principles, keep modules small and cohesive, and preserve all public contracts.

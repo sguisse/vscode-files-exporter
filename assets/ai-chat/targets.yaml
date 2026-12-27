@@ -1,0 +1,59 @@
+defaultTargetId: "google-gemini"
+targets:
+  - id: "google-gemini"
+    name: "Google Gemini"
+    baseUrl: "https://gemini.google.com/app"
+    newChatUrl: "https://gemini.google.com/app"
+    skillsUrl: "https://gemini.google.com/skills"
+    timing:
+      stabilityMs: 1400
+      responseTimeoutMs: 300000
+      signInTimeoutMs: 300000
+    selectors:
+      input:
+        - 'rich-textarea [contenteditable="true"]'
+        - 'div.ql-editor[contenteditable="true"]'
+        - '[role="textbox"][contenteditable="true"]'
+        - 'textarea'
+      sendButton:
+        - 'button[aria-label*="Send" i]'
+        - 'button[aria-label*="Envoyer" i]'
+        - 'button.send-button'
+        - 'button[data-test-id="send-button"]'
+      stopButton:
+        - 'button[aria-label*="Stop" i]'
+        - 'button[aria-label*="Arrêter" i]'
+        - 'button.stop-button'
+      newChatButton:
+        - 'button[aria-label*="New chat" i]'
+        - 'button[aria-label*="Nouvelle discussion" i]'
+        - 'a[href="/app"]'
+      responseContainer:
+        - 'model-response .markdown'
+        - 'model-response message-content'
+        - 'model-response'
+        - '.model-response-text'
+      copyResponseButton:
+        - 'button[aria-label*="Copy" i]'
+        - 'button[aria-label*="Copier" i]'
+      sessionTitle:
+        - '[data-test-id="conversation-title"]'
+        - '.conversation-title'
+      skillListItem:
+        - '[data-test-id*="skill"]'
+        - 'a[href*="/skills"]'
+        - '[role="listitem"]'
+      skillNameField:
+        - 'input[aria-label*="Name" i]'
+        - 'input[aria-label*="Nom" i]'
+        - 'input[name="name"]'
+        - '[data-test-id="skill-name"]'
+      skillDescriptionField:
+        - 'textarea[aria-label*="Description" i]'
+        - 'textarea[name="description"]'
+        - '[data-test-id="skill-description"]'
+      skillInstructionsField:
+        - 'textarea[aria-label*="Instruction" i]'
+        - '[contenteditable="true"][aria-label*="Instruction" i]'
+        - 'textarea[name="instructions"]'
+        - '[data-test-id="skill-instructions"]'

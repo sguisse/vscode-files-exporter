@@ -1,0 +1,93 @@
+validators:
+  - id: "typescript-typecheck"
+    label: "TypeScript (tsc)"
+    enabled: true
+    extensions:
+      - ".ts"
+      - ".tsx"
+    detectFiles:
+      - "tsconfig.json"
+    command: "npx"
+    args:
+      - "--no-install"
+      - "tsc"
+      - "--noEmit"
+    timeoutMs: 120000
+  - id: "node-compile"
+    label: "Project Compile (npm)"
+    enabled: true
+    extensions:
+      - ".ts"
+      - ".tsx"
+      - ".js"
+      - ".jsx"
+      - ".html"
+      - ".css"
+    detectFiles:
+      - "package.json"
+    requirePackageScript: "compile"
+    command: "npm"
+    args:
+      - "run"
+      - "compile"
+    timeoutMs: 180000
+  - id: "python-syntax"
+    label: "Python Syntax (py_compile)"
+    enabled: true
+    extensions:
+      - ".py"
+    command: "python3"
+    args:
+      - "-m"
+      - "py_compile"
+      - "${changedFiles}"
+    timeoutMs: 60000
+  - id: "python-ruff"
+    label: "Python Lint (ruff)"
+    enabled: true
+    extensions:
+      - ".py"
+    detectFiles:
+      - "pyproject.toml"
+      - "ruff.toml"
+    optionalTool: true
+    command: "ruff"
+    args:
+      - "check"
+      - "${changedFiles}"
+    timeoutMs: 60000
+  - id: "java-maven"
+    label: "Java Compile (Maven)"
+    enabled: true
+    extensions:
+      - ".java"
+    detectFiles:
+      - "pom.xml"
+    command: "mvn"
+    args:
+      - "-q"
+      - "test-compile"
+    timeoutMs: 180000
+  - id: "java-gradle"
+    label: "Java Compile (Gradle)"
+    enabled: true
+    extensions:
+      - ".java"
+    detectFiles:
+      - "build.gradle"
+      - "build.gradle.kts"
+    command: "./gradlew"
+    args:
+      - "testClasses"
+    timeoutMs: 180000
+  - id: "json-syntax"
+    label: "JSON Validation"
+    enabled: true
+    extensions:
+      - ".json"
+    command: "node"
+    args:
+      - "-e"
+      - "const fs=require('fs');for(const f of process.argv.slice(1)){JSON.parse(fs.readFileSync(f,'utf8'));}"
+      - "${changedFiles}"
+    timeoutMs: 30000

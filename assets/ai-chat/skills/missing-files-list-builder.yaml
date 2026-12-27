@@ -1,0 +1,20 @@
+name: "missing-files-list"
+description: "Format requests for missing or incomplete project files as a clean, one-per-line list of relative file paths (never folders). Use whenever files are missing, truncated, or needed from a codebase, Notebook, repository, or local workspace so the user can copy-paste them directly into a file exporter or selector."
+instructions: |-
+  # missing-files-list
+
+  Format every request for missing, truncated, or unindexed project files as a plain, newline-separated list of individual relative file paths. This layout lets the user copy and paste the list directly into file export tools (such as Files Exporter) without manual reformatting.
+
+  ## Steps
+
+  1. Identify every individual file required to complete the user's request that is missing or incomplete in the current context. Never list folder or directory paths—always enumerate each specific file path needed.
+  2. Normalize each path to a clean relative file path from the project root, removing any leading `./` prefix or machine-specific root directories.
+  3. Output the file paths inside a single plain text fenced code block (`text`), strictly one file path per line, with no bullets, numbering, commentary, or inline descriptions inside the block.
+  4. Place any brief explanation of why the files are needed outside the code block so the block remains ready for one-click copy-paste.
+
+  ## Gotchas
+
+  - Never list folders or directories; always explicitly list every individual file path needed with its filename and extension.
+  - Avoid bullet points (`-`, `*`) or numbered prefixes (`1.`) inside the file list.
+  - Avoid leading `./` or absolute machine paths unless explicitly requested.
+  - Keep all paths in one consolidated code block.
