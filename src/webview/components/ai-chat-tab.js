@@ -1,0 +1,859 @@
+import { bridge } from '../js/core/vscode.bridge.js';
+import { escapeHtml, escapeAttr } from '../js/core/dom-safe.js';
+
+const BACKTICKS_3 = String.fromCharCode(96).repeat(3);
+
+export class AiChatTab {
+    constructor() {
+        this.bundle = null;
+        this.currentRepo = '';
+        this.activeSession = null;
+        this.activeHistoryId = '';
+        this.activeSkillModalId = '';
+        this.lastParsed = null;
+        this.lastErrorContextForChat = '';
+        this.lastMissingFiles = [];
+        this.pendingContinueAfterApply = false;
+        this.isBusy = false;
+        this.initialized = false;
+    }
+
+    el(id) {
+        return document.getElementById(id);
+    }
+
+    init() {
+        if (this.initialized) {
+            return;
+        }
+        this.initialized = true;
+        this.bindToolbarEvents();
+        this.bindPromptEvents();
+        this.bindResultEvents();
+        this.bindHistoryEvents();
+        this.bindSkillModalEvents();
+        this.initSplitPane();
+        this.refreshActionButtons();
+        bridge.postMessage('aiChatLoadConfig');
+    }
+
+    bindToolbarEvents() {
+        this.el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
+        });
+        this.el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatReloadConfig');
+        });
+        this.el('btn-ai-chat-skill-patch')?.addEventListener('click', () => {
+            this.openSkillModal('git-patch-manifest-builder');
+        });
+        this.el('btn-ai-chat-skill-missing')?.addEventListener('click', () => {
+            this.openSkillModal('missing-files-list-builder');
+        });
+        this.el('btn-ai-chat-close-browser')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatCloseBrowser');
+        });
+        this.el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
+        });
+        this.el('btn-ai-chat-toggle-history')?.addEventListener('click', () => {
+            const panel = this.el('ai-chat-history-panel');
+            if (!panel) return;
+            panel.hidden = !panel.hidden;
+            if (!panel.hidden) {
+                this.searchHistory();
+            }
+        });
+        this.el('btn-ai-chat-open-session')?.addEventListener('click', () => {
+            if (this.activeSession?.sessionUrl) {
+                bridge.postMessage('aiChatOpenSessionUrl', { url: this.activeSession.sessionUrl });
+            }
+        });
+        this.el('tab-main-ai-chat')?.addEventListener('click', () => {
+            if (!this.bundle) {
+                bridge.postMessage('aiChatLoadConfig');
+            }
+        });
+    }
+
+    bindPromptEvents() {
+        this.el('ai-chat-context-select')?.addEventListener('change', (e) => {
+            this.applySelectedPreset('contexts', e.target.value);
+        });
+        this.el('ai-chat-output-select')?.addEventListener('change', (e) => {
+            this.applySelectedPreset('outputs', e.target.value);
+        });
+        this.el('btn-ai-chat-save-context-preset')?.addEventListener('click', () => {
+            this.saveCurrentPreset('contexts');
+        });
+        this.el('btn-ai-chat-save-output-preset')?.addEventListener('click', () => {
+            this.saveCurrentPreset('outputs');
+        });
+        this.el('btn-ai-chat-open-contexts-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenConfigFile', { kind: 'contexts' });
+        });
+        this.el('btn-ai-chat-open-outputs-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenConfigFile', { kind: 'outputs' });
+        });
+        this.el('btn-ai-chat-copy-prompt')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatCopyPrompt', { request: this.collectPromptRequest() });
+        });
+        this.el('btn-ai-chat-run-playwright')?.addEventListener('click', () => {
+            this.runPrompt();
+        });
+        this.el('btn-ai-chat-stop-run')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatStopRun');
+        });
+        this.el('ai-chat-expected-text')?.addEventListener('keydown', (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault();
+                this.runPrompt();
+            }
+        });
+    }
+
+    bindResultEvents() {
+        const patchEl = this.el('ai-chat-patch-output');
+        const commitEl = this.el('ai-chat-commit-message');
+
+        patchEl?.addEventListener('input', () => this.refreshActionButtons());
+        commitEl?.addEventListener('input', () => this.refreshActionButtons());
+
+        patchEl?.addEventListener('paste', () => {
+            setTimeout(() => {
+                const raw = patchEl.value || '';
+                if (raw.includes(BACKTICKS_3) || /^diff --git /m.test(raw)) {
+                    this.parseCurrentResponse(true);
+                }
+            }, 30);
+        });
+
+        this.el('btn-ai-chat-parse-result')?.addEventListener('click', () => {
+            this.parseCurrentResponse(true);
+        });
+        this.el('btn-ai-chat-preview-diff')?.addEventListener('click', () => {
+            const patchText = (this.el('ai-chat-patch-output')?.value || '').trim();
+            if (!patchText) {
+                bridge.postMessage('showNotification', { type: 'warn', text: 'Patch block is empty.' });
+                return;
+            }
+            bridge.postMessage('aiChatPreviewDiff', { patchText });
+        });
+        this.el('btn-ai-chat-apply-only')?.addEventListener('click', () => {
+            this.applyPatch(false);
+        });
+        this.el('btn-ai-chat-apply-commit')?.addEventListener('click', () => {
+            this.applyPatch(true);
+        });
+        this.el('btn-ai-chat-revert-patch')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatRevertLastPatch');
+        });
+        this.el('btn-ai-chat-fix-error')?.addEventListener('click', () => {
+            this.sendErrorBackToChat();
+        });
+        this.el('btn-ai-chat-add-missing-files')?.addEventListener('click', () => {
+            if (this.lastMissingFiles.length > 0) {
+                bridge.postMessage('aiChatAddMissingFilesToExport', {
+                    paths: this.lastMissingFiles,
+                    autoRunExport: false
+                });
+            }
+        });
+        this.el('btn-ai-chat-add-missing-and-switch')?.addEventListener('click', () => {
+            if (this.lastMissingFiles.length > 0) {
+                bridge.postMessage('aiChatAddMissingFilesToExport', {
+                    paths: this.lastMissingFiles,
+                    autoRunExport: true
+                });
+            }
+        });
+        this.el('btn-ai-chat-apply-continue')?.addEventListener('click', () => {
+            const commitMsg = (this.el('ai-chat-commit-message')?.value || '').trim();
+            this.pendingContinueAfterApply = true;
+            this.applyPatch(Boolean(commitMsg));
+        });
+    }
+
+    bindHistoryEvents() {
+        const triggerSearch = () => this.searchHistory();
+        this.el('btn-ai-chat-history-search')?.addEventListener('click', triggerSearch);
+        ['ai-chat-history-query', 'ai-chat-history-session'].forEach((id) => {
+            this.el(id)?.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    triggerSearch();
+                }
+            });
+        });
+        ['ai-chat-history-date', 'ai-chat-history-time-from', 'ai-chat-history-time-to', 'ai-chat-history-repo'].forEach((id) => {
+            this.el(id)?.addEventListener('change', triggerSearch);
+        });
+        this.el('btn-ai-chat-history-open-file')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenConfigFile', { kind: 'history' });
+        });
+        this.el('btn-ai-chat-history-clear')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatClearHistory');
+        });
+    }
+
+    bindSkillModalEvents() {
+        const dialog = this.el('ai-chat-skill-modal');
+        const closeModal = () => {
+            if (dialog?.open) {
+                dialog.close();
+            }
+            this.activeSkillModalId = '';
+        };
+
+        this.el('btn-ai-chat-skill-close')?.addEventListener('click', closeModal);
+        dialog?.addEventListener('click', (e) => {
+            if (e.target === dialog) {
+                closeModal();
+            }
+        });
+        this.el('btn-ai-chat-skill-save')?.addEventListener('click', () => {
+            if (!this.activeSkillModalId) return;
+            bridge.postMessage('aiChatSaveSkill', {
+                skillId: this.activeSkillModalId,
+                name: this.el('ai-chat-skill-name')?.value || '',
+                description: this.el('ai-chat-skill-description')?.value || '',
+                instructions: this.el('ai-chat-skill-instructions')?.value || ''
+            });
+        });
+        this.el('btn-ai-chat-skill-copy')?.addEventListener('click', () => {
+            if (!this.activeSkillModalId) return;
+            bridge.postMessage('aiChatCopySkill', { skillId: this.activeSkillModalId });
+        });
+        this.el('btn-ai-chat-skill-open')?.addEventListener('click', () => {
+            if (!this.activeSkillModalId) return;
+            bridge.postMessage('aiChatOpenConfigFile', { kind: 'skill', skillId: this.activeSkillModalId });
+        });
+        this.el('btn-ai-chat-skill-sync')?.addEventListener('click', () => {
+            if (!this.activeSkillModalId || this.isBusy) return;
+            this.setBusy(true, 'Syncing local YAML from Gemini Skill...');
+            bridge.postMessage('aiChatSyncSkillFromTarget', {
+                targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
+                skillId: this.activeSkillModalId,
+                headless: !!this.el('ai-chat-headless')?.checked
+            });
+        });
+    }
+
+    initSplitPane() {
+        const resizer = this.el('ai-chat-split-resizer');
+        const left = this.el('ai-chat-split-left');
+        const container = resizer?.parentElement;
+        if (!resizer || !left || !container) {
+            return;
+        }
+
+        let dragging = false;
+        resizer.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            dragging = true;
+            resizer.setPointerCapture(e.pointerId);
+            e.preventDefault();
+        });
+        resizer.addEventListener('pointermove', (e) => {
+            if (!dragging) return;
+            const rect = container.getBoundingClientRect();
+            if (rect.width <= 0) return;
+            const pct = ((e.clientX - rect.left) / rect.width) * 100;
+            const clamped = Math.max(25, Math.min(75, pct));
+            left.style.width = `${clamped.toFixed(1)}%`;
+        });
+        const stopDrag = () => {
+            dragging = false;
+        };
+        resizer.addEventListener('pointerup', stopDrag);
+        resizer.addEventListener('pointercancel', stopDrag);
+    }
+
+    openSkillModal(skillId) {
+        const skill = this.bundle?.skills?.[skillId];
+        if (!skill) {
+            bridge.postMessage('aiChatLoadConfig');
+            return;
+        }
+        this.activeSkillModalId = skillId;
+        this.el('ai-chat-skill-modal-title').textContent = `Skill Preset: ${skillId}`;
+        this.el('ai-chat-skill-modal-path').textContent = `${skill.filePath}${skill.isOverridden ? ' (local override)' : ' (bundled default)'}`;
+        this.el('ai-chat-skill-name').value = skill.name || '';
+        this.el('ai-chat-skill-description').value = skill.description || '';
+        this.el('ai-chat-skill-instructions').value = skill.instructions || '';
+        const dialog = this.el('ai-chat-skill-modal');
+        if (dialog && !dialog.open) {
+            dialog.showModal();
+        }
+    }
+
+    populateSelect(selectEl, items, selectedId, labelKey = 'label') {
+        if (!selectEl) return;
+        selectEl.innerHTML = '';
+        (items || []).forEach((item) => {
+            const opt = document.createElement('option');
+            opt.value = item.id;
+            opt.textContent = item[labelKey] || item.id;
+            if (item.id === selectedId) {
+                opt.selected = true;
+            }
+            selectEl.appendChild(opt);
+        });
+    }
+
+    applySelectedPreset(kind, presetId) {
+        const doc = kind === 'outputs' ? this.bundle?.outputsDoc : this.bundle?.contextsDoc;
+        const textarea = this.el(kind === 'outputs' ? 'ai-chat-output-text' : 'ai-chat-context-text');
+        if (!doc || !textarea) return;
+        const found = (doc.items || []).find((item) => item.id === presetId);
+        if (found) {
+            textarea.value = found.content || '';
+        }
+    }
+
+    saveCurrentPreset(kind) {
+        const doc = kind === 'outputs' ? this.bundle?.outputsDoc : this.bundle?.contextsDoc;
+        const selectEl = this.el(kind === 'outputs' ? 'ai-chat-output-select' : 'ai-chat-context-select');
+        const textarea = this.el(kind === 'outputs' ? 'ai-chat-output-text' : 'ai-chat-context-text');
+        if (!doc || !selectEl || !textarea) return;
+
+        const selectedId = selectEl.value;
+        const items = (doc.items || []).map((item) =>
+            item.id === selectedId ? { ...item, content: textarea.value } : item
+        );
+        bridge.postMessage('aiChatSavePresets', {
+            kind,
+            doc: {
+                defaultId: doc.defaultId || selectedId,
+                items
+            }
+        });
+    }
+
+    collectPromptRequest(overrideExpected) {
+        const injectSkills = [];
+        if (this.el('ai-chat-inject-skill-patch')?.checked) {
+            injectSkills.push('git-patch-manifest-builder');
+        }
+        if (this.el('ai-chat-inject-skill-missing')?.checked) {
+            injectSkills.push('missing-files-list-builder');
+        }
+
+        return {
+            targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
+            contextPresetId: this.el('ai-chat-context-select')?.value || '',
+            contextText: this.el('ai-chat-context-text')?.value || '',
+            expectedText: overrideExpected !== undefined ? overrideExpected : (this.el('ai-chat-expected-text')?.value || ''),
+            outputPresetId: this.el('ai-chat-output-select')?.value || '',
+            outputText: this.el('ai-chat-output-text')?.value || '',
+            newSession: !!this.el('ai-chat-new-session')?.checked,
+            sessionName: this.el('ai-chat-session-name')?.value || '',
+            sessionUrl: this.activeSession?.sessionUrl || '',
+            headless: !!this.el('ai-chat-headless')?.checked,
+            injectSkills
+        };
+    }
+
+    runPrompt(overrideExpected) {
+        if (this.isBusy) return;
+        const request = this.collectPromptRequest(overrideExpected);
+        if (!request.contextText.trim() && !request.expectedText.trim() && !request.outputText.trim()) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'Fill at least one prompt block before sending.' });
+            return;
+        }
+        this.hideErrorBanner();
+        this.setBusy(true, 'Launching Playwright prompt run...');
+        bridge.postMessage('aiChatRunPrompt', { request });
+    }
+
+    parseCurrentResponse(saveToHistory) {
+        const rawResponse = this.el('ai-chat-patch-output')?.value || '';
+        bridge.postMessage('aiChatParseResponse', {
+            rawResponse,
+            saveToHistory: Boolean(saveToHistory),
+            historyId: this.activeHistoryId || undefined,
+            request: this.collectPromptRequest()
+        });
+    }
+
+    applyPatch(commitAfterValidation) {
+        if (this.isBusy) return;
+        const patchText = (this.el('ai-chat-patch-output')?.value || '').trim();
+        const commitMessage = (this.el('ai-chat-commit-message')?.value || '').trim();
+
+        if (!patchText) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'Git patch block is empty.' });
+            return;
+        }
+        if (commitAfterValidation && !commitMessage) {
+            bridge.postMessage('showNotification', {
+                type: 'warn',
+                text: 'Commit message in the footer block must be filled before committing.'
+            });
+            this.el('ai-chat-commit-message')?.focus();
+            return;
+        }
+
+        this.hideErrorBanner();
+        this.setBusy(true, commitAfterValidation ? 'Applying, validating & committing...' : 'Applying & validating...');
+        bridge.postMessage('aiChatApplyPatch', {
+            patchText,
+            commitMessage,
+            commitAfterValidation,
+            historyId: this.activeHistoryId || undefined
+        });
+    }
+
+    sendErrorBackToChat() {
+        if (!this.lastErrorContextForChat || this.isBusy) return;
+        const newSessionEl = this.el('ai-chat-new-session');
+        if (newSessionEl) {
+            newSessionEl.checked = false;
+        }
+        const expectedEl = this.el('ai-chat-expected-text');
+        if (expectedEl) {
+            expectedEl.value = this.lastErrorContextForChat;
+        }
+        this.runPrompt(this.lastErrorContextForChat);
+    }
+
+    collectHistoryFilter() {
+        const repoChoice = this.el('ai-chat-history-repo')?.value || 'current';
+        return {
+            query: this.el('ai-chat-history-query')?.value || '',
+            sessionName: this.el('ai-chat-history-session')?.value || '',
+            date: this.el('ai-chat-history-date')?.value || '',
+            timeFrom: this.el('ai-chat-history-time-from')?.value || '',
+            timeTo: this.el('ai-chat-history-time-to')?.value || '',
+            repo: repoChoice === 'all' ? 'all' : this.currentRepo,
+            limit: 150
+        };
+    }
+
+    searchHistory() {
+        bridge.postMessage('aiChatSearchHistory', { filter: this.collectHistoryFilter() });
+    }
+
+    setBusy(busy, statusText) {
+        this.isBusy = busy;
+        const sendBtn = this.el('btn-ai-chat-run-playwright');
+        const stopBtn = this.el('btn-ai-chat-stop-run');
+        if (sendBtn) {
+            sendBtn.disabled = busy;
+            sendBtn.classList.toggle('loading', busy);
+        }
+        if (stopBtn) {
+            stopBtn.hidden = !busy;
+        }
+        if (statusText) {
+            this.setStatus(statusText);
+        }
+        this.refreshActionButtons();
+    }
+
+    setStatus(text) {
+        const statusEl = this.el('ai-chat-status-text');
+        if (statusEl) {
+            statusEl.textContent = text || 'Ready';
+            statusEl.title = text || '';
+        }
+    }
+
+    refreshActionButtons() {
+        const hasPatch = Boolean((this.el('ai-chat-patch-output')?.value || '').trim());
+        const hasCommit = Boolean((this.el('ai-chat-commit-message')?.value || '').trim());
+
+        const previewBtn = this.el('btn-ai-chat-preview-diff');
+        const applyOnlyBtn = this.el('btn-ai-chat-apply-only');
+        const applyCommitBtn = this.el('btn-ai-chat-apply-commit');
+
+        if (previewBtn) previewBtn.disabled = this.isBusy || !hasPatch;
+        if (applyOnlyBtn) applyOnlyBtn.disabled = this.isBusy || !hasPatch;
+        if (applyCommitBtn) applyCommitBtn.disabled = this.isBusy || !hasPatch || !hasCommit;
+    }
+
+    updateDaemonStatus(daemonStatus) {
+        const pill = this.el('ai-chat-daemon-pill');
+        if (!pill || !daemonStatus) return;
+        if (daemonStatus.running) {
+            pill.textContent = `Chrome: Warm (${daemonStatus.openPages || 1} tab${daemonStatus.openPages === 1 ? '' : 's'})`;
+            pill.className = 'ai-chat-pill ai-chat-pill-warm';
+        } else {
+            pill.textContent = 'Chrome: Idle';
+            pill.className = 'ai-chat-pill ai-chat-pill-idle';
+        }
+    }
+
+    updateActiveSession(session) {
+        this.activeSession = session || null;
+        const openBtn = this.el('btn-ai-chat-open-session');
+        const nameEl = this.el('ai-chat-session-name');
+        const turnBadge = this.el('ai-chat-turn-badge');
+
+        if (openBtn) {
+            openBtn.disabled = !session?.sessionUrl;
+        }
+        if (nameEl && session?.sessionName) {
+            nameEl.value = session.sessionName;
+        }
+        if (turnBadge) {
+            const turns = Number(session?.turnCount || 0);
+            if (turns > 0) {
+                turnBadge.hidden = false;
+                turnBadge.textContent = turns >= 6 ? `Turn ${turns} — consider New Session` : `Turn ${turns}`;
+                turnBadge.className = turns >= 6 ? 'ai-chat-pill ai-chat-pill-warn' : 'ai-chat-pill ai-chat-pill-muted';
+            } else {
+                turnBadge.hidden = true;
+            }
+        }
+    }
+
+    showErrorBanner(message) {
+        const banner = this.el('ai-chat-error-banner');
+        if (!banner) return;
+        banner.textContent = message;
+        banner.hidden = false;
+    }
+
+    hideErrorBanner() {
+        const banner = this.el('ai-chat-error-banner');
+        if (banner) {
+            banner.textContent = '';
+            banner.hidden = true;
+        }
+        const fixBtn = this.el('btn-ai-chat-fix-error');
+        if (fixBtn) {
+            fixBtn.hidden = true;
+        }
+    }
+
+    renderParsedOutput(parsed) {
+        if (!parsed) return;
+        this.lastParsed = parsed;
+
+        const patchEl = this.el('ai-chat-patch-output');
+        const commitEl = this.el('ai-chat-commit-message');
+
+        if (patchEl) {
+            patchEl.value = parsed.patchText || parsed.rawResponse || '';
+        }
+        if (commitEl && parsed.commitMessage) {
+            commitEl.value = parsed.commitMessage;
+        }
+
+        this.lastMissingFiles = Array.isArray(parsed.missingFiles) ? parsed.missingFiles : [];
+        const missingBanner = this.el('ai-chat-missing-files-banner');
+        const missingText = this.el('ai-chat-missing-files-text');
+        if (missingBanner && missingText) {
+            if (this.lastMissingFiles.length > 0) {
+                missingText.textContent = `Detected ${this.lastMissingFiles.length} missing file path(s) requested by the LLM.`;
+                missingBanner.hidden = false;
+            } else {
+                missingBanner.hidden = true;
+            }
+        }
+
+        const phaseBanner = this.el('ai-chat-phase-banner');
+        const phaseText = this.el('ai-chat-phase-text');
+        if (phaseBanner && phaseText) {
+            if (parsed.phaseMarker?.hasNext) {
+                phaseText.textContent = `Multi-phase patch detected: Phase ${parsed.phaseMarker.current} / ${parsed.phaseMarker.total}.`;
+                phaseBanner.hidden = false;
+            } else {
+                phaseBanner.hidden = true;
+            }
+        }
+
+        this.renderAffectedFiles(parsed.affectedFiles || []);
+        this.refreshActionButtons();
+    }
+
+    renderAffectedFiles(files) {
+        const strip = this.el('ai-chat-meta-strip');
+        const filesEl = this.el('ai-chat-affected-files');
+        const valsEl = this.el('ai-chat-validation-results');
+        if (!strip || !filesEl) return;
+
+        filesEl.innerHTML = '';
+        if (files.length > 0) {
+            const label = document.createElement('span');
+            label.className = 'ai-chat-hint-inline';
+            label.textContent = `Files (${files.length}):`;
+            filesEl.appendChild(label);
+            files.forEach((file) => {
+                const chip = document.createElement('span');
+                chip.className = 'ai-chat-file-chip';
+                chip.textContent = file;
+                filesEl.appendChild(chip);
+            });
+        }
+        strip.hidden = files.length === 0 && (!valsEl || valsEl.children.length === 0);
+    }
+
+    renderValidators(validators) {
+        const strip = this.el('ai-chat-meta-strip');
+        const valsEl = this.el('ai-chat-validation-results');
+        const filesEl = this.el('ai-chat-affected-files');
+        if (!strip || !valsEl) return;
+
+        valsEl.innerHTML = '';
+        (validators || []).forEach((v) => {
+            const pill = document.createElement('span');
+            const cls = v.status === 'passed'
+                ? 'ai-chat-pill-warm'
+                : (v.status === 'failed' ? 'ai-chat-pill-error' : 'ai-chat-pill-idle');
+            const symbol = v.status === 'passed' ? '✓' : (v.status === 'failed' ? '✗' : '–');
+            pill.className = `ai-chat-pill ${cls}`;
+            pill.textContent = `${v.label} ${symbol}`;
+            pill.title = v.reason || v.output || v.commandDisplay || '';
+            valsEl.appendChild(pill);
+        });
+        strip.hidden = valsEl.children.length === 0 && (!filesEl || filesEl.children.length === 0);
+    }
+
+    renderHistoryList(entries) {
+        const listEl = this.el('ai-chat-history-list');
+        if (!listEl) return;
+
+        if (!Array.isArray(entries) || entries.length === 0) {
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No matching AI Chat execution history entries.</div>';
+            return;
+        }
+
+        listEl.innerHTML = entries.map((entry) => {
+            const preview = (entry.expectedText || entry.commitMessage || '(no prompt text)').split('\n')[0].slice(0, 110);
+            const statusClass = entry.status === 'committed' || entry.status === 'validated'
+                ? 'ai-chat-pill-warm'
+                : (entry.status === 'error' ? 'ai-chat-pill-error' : 'ai-chat-pill-idle');
+            const shaBadge = entry.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : '';
+            return `
+                <div class="ai-chat-history-item" data-history-id="${escapeAttr(entry.id)}">
+                    <div class="ai-chat-history-item-main">
+                        <div class="ai-chat-history-item-title">${escapeHtml(preview)}</div>
+                        <div class="ai-chat-history-item-meta">
+                            <span>${escapeHtml(entry.dateKey)} ${escapeHtml(entry.timeKey)}</span>
+                            <span>${escapeHtml(entry.sessionName || entry.targetName || '')}</span>
+                            <span>${escapeHtml(entry.repo || '')}</span>
+                            <span class="ai-chat-pill ${statusClass}">${escapeHtml(entry.status || '')}</span>
+                            ${shaBadge}
+                        </div>
+                    </div>
+                    <div class="ai-chat-history-item-actions">
+                        ${entry.sessionUrl ? `<vscode-button appearance="icon" class="icon-btn ai-chat-hist-open-url" data-url="${escapeAttr(entry.sessionUrl)}" title="Open Gemini session URL"><span class="codicon codicon-link-external"></span></vscode-button>` : ''}
+                        <vscode-button appearance="icon" class="icon-btn ai-chat-hist-delete" data-id="${escapeAttr(entry.id)}" title="Delete entry"><span class="codicon codicon-trash"></span></vscode-button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        const entryMap = new Map(entries.map((e) => [e.id, e]));
+        listEl.querySelectorAll('.ai-chat-history-item').forEach((row) => {
+            row.addEventListener('click', (e) => {
+                if (e.target.closest('.ai-chat-hist-open-url') || e.target.closest('.ai-chat-hist-delete')) {
+                    return;
+                }
+                const selected = entryMap.get(row.dataset.historyId);
+                if (selected) {
+                    this.restoreHistoryEntry(selected);
+                }
+            });
+        });
+        listEl.querySelectorAll('.ai-chat-hist-open-url').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                bridge.postMessage('aiChatOpenSessionUrl', { url: btn.dataset.url });
+            });
+        });
+        listEl.querySelectorAll('.ai-chat-hist-delete').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                bridge.postMessage('aiChatDeleteHistoryEntry', {
+                    id: btn.dataset.id,
+                    filter: this.collectHistoryFilter()
+                });
+            });
+        });
+    }
+
+    restoreHistoryEntry(entry) {
+        this.activeHistoryId = entry.id || '';
+        if (entry.targetId && this.el('ai-chat-target-select')) {
+            this.el('ai-chat-target-select').value = entry.targetId;
+        }
+        if (entry.contextPresetId && this.el('ai-chat-context-select')) {
+            this.el('ai-chat-context-select').value = entry.contextPresetId;
+        }
+        if (entry.outputPresetId && this.el('ai-chat-output-select')) {
+            this.el('ai-chat-output-select').value = entry.outputPresetId;
+        }
+        if (this.el('ai-chat-context-text')) this.el('ai-chat-context-text').value = entry.contextText || '';
+        if (this.el('ai-chat-expected-text')) this.el('ai-chat-expected-text').value = entry.expectedText || '';
+        if (this.el('ai-chat-output-text')) this.el('ai-chat-output-text').value = entry.outputText || '';
+        if (this.el('ai-chat-patch-output')) this.el('ai-chat-patch-output').value = entry.patchText || entry.rawResponse || '';
+        if (this.el('ai-chat-commit-message')) this.el('ai-chat-commit-message').value = entry.commitMessage || '';
+        if (this.el('ai-chat-session-name')) this.el('ai-chat-session-name').value = entry.sessionName || '';
+        if (this.el('ai-chat-new-session')) this.el('ai-chat-new-session').checked = false;
+
+        if (entry.sessionUrl) {
+            this.updateActiveSession({
+                targetId: entry.targetId,
+                sessionUrl: entry.sessionUrl,
+                sessionName: entry.sessionName,
+                turnCount: 0
+            });
+        }
+        this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
+        this.refreshActionButtons();
+    }
+
+    handleMessage(message) {
+        switch (message.command) {
+            case 'aiChatSettingsChanged':
+                bridge.postMessage('aiChatLoadConfig');
+                break;
+            case 'aiChatConfigLoaded': {
+                const firstLoad = !this.bundle;
+                this.bundle = message.bundle;
+                this.currentRepo = message.currentRepo || '';
+                this.populateSelect(
+                    this.el('ai-chat-target-select'),
+                    this.bundle?.targetsDoc?.targets || [],
+                    this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId,
+                    'name'
+                );
+                const prevCtxId = this.el('ai-chat-context-select')?.value || this.bundle?.contextsDoc?.defaultId;
+                const prevOutId = this.el('ai-chat-output-select')?.value || this.bundle?.outputsDoc?.defaultId;
+                this.populateSelect(this.el('ai-chat-context-select'), this.bundle?.contextsDoc?.items || [], prevCtxId, 'label');
+                this.populateSelect(this.el('ai-chat-output-select'), this.bundle?.outputsDoc?.items || [], prevOutId, 'label');
+
+                if (firstLoad || !(this.el('ai-chat-context-text')?.value || '').trim()) {
+                    this.applySelectedPreset('contexts', this.el('ai-chat-context-select')?.value);
+                }
+                if (firstLoad || !(this.el('ai-chat-output-text')?.value || '').trim()) {
+                    this.applySelectedPreset('outputs', this.el('ai-chat-output-select')?.value);
+                }
+                if (firstLoad && this.el('ai-chat-headless')) {
+                    this.el('ai-chat-headless').checked = Boolean(this.bundle?.headless);
+                }
+                if (this.el('btn-ai-chat-revert-patch')) {
+                    this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
+                }
+                this.updateDaemonStatus(message.daemonStatus);
+                if (message.activeSession) {
+                    this.updateActiveSession(message.activeSession);
+                }
+                if (Array.isArray(message.history)) {
+                    this.renderHistoryList(message.history);
+                }
+                this.refreshActionButtons();
+                break;
+            }
+            case 'aiChatRunStatus':
+                this.setStatus(message.text);
+                break;
+            case 'aiChatPromptCopied':
+                this.activeHistoryId = message.historyEntry?.id || '';
+                this.setStatus('Prompt copied to clipboard.');
+                if (!this.el('ai-chat-history-panel')?.hidden) {
+                    this.searchHistory();
+                }
+                break;
+            case 'aiChatRunResult': {
+                this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
+                this.activeHistoryId = message.historyEntry?.id || '';
+                this.updateDaemonStatus(message.daemonStatus);
+                this.updateActiveSession(message.activeSession);
+                if (this.el('ai-chat-new-session')) {
+                    this.el('ai-chat-new-session').checked = false;
+                }
+                this.renderParsedOutput(message.result?.parsed);
+                this.renderValidators([]);
+                if (!this.el('ai-chat-history-panel')?.hidden) {
+                    this.searchHistory();
+                }
+                break;
+            }
+            case 'aiChatRunError':
+                this.pendingContinueAfterApply = false;
+                this.setBusy(false, 'Playwright run failed.');
+                this.updateDaemonStatus(message.daemonStatus);
+                this.showErrorBanner(message.error || 'Playwright execution failed.');
+                break;
+            case 'aiChatResponseParsed':
+                if (message.historyEntry?.id) {
+                    this.activeHistoryId = message.historyEntry.id;
+                }
+                this.renderParsedOutput(message.parsed);
+                this.setStatus(`Parsed response (${message.parsed?.responseKind || 'text'}).`);
+                break;
+            case 'aiChatPatchResult': {
+                const res = message.result || {};
+                this.setBusy(false, res.committed
+                    ? `Committed (${res.commitSha || 'HEAD'}).`
+                    : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
+                if (this.el('btn-ai-chat-revert-patch')) {
+                    this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
+                }
+                this.renderAffectedFiles(res.affectedFiles || []);
+                this.renderValidators(res.validators || []);
+
+                if (res.error) {
+                    this.pendingContinueAfterApply = false;
+                    this.showErrorBanner(res.error);
+                    this.lastErrorContextForChat = res.errorContextForChat || '';
+                    const fixBtn = this.el('btn-ai-chat-fix-error');
+                    if (fixBtn) {
+                        fixBtn.hidden = !this.lastErrorContextForChat;
+                    }
+                } else {
+                    this.hideErrorBanner();
+                    this.lastErrorContextForChat = '';
+                    if (this.pendingContinueAfterApply && res.applied && res.allValidatorsPassed) {
+                        this.pendingContinueAfterApply = false;
+                        const newSessionEl = this.el('ai-chat-new-session');
+                        if (newSessionEl) newSessionEl.checked = false;
+                        this.runPrompt('Continue');
+                    }
+                }
+                if (!this.el('ai-chat-history-panel')?.hidden) {
+                    this.searchHistory();
+                }
+                break;
+            }
+            case 'aiChatPatchReverted':
+                this.hideErrorBanner();
+                this.setStatus('Reverted last patch from recovery snapshot.');
+                break;
+            case 'aiChatSkillSaved':
+                if (message.skill) {
+                    this.setStatus(`Saved local skill YAML: ${message.skill.name}`);
+                }
+                break;
+            case 'aiChatSkillSynced':
+                this.setBusy(false, `Synced local skill "${message.skill?.name || ''}" from Gemini Skills.`);
+                this.updateDaemonStatus(message.daemonStatus);
+                if (message.skill && this.activeSkillModalId === message.skill.id) {
+                    this.el('ai-chat-skill-name').value = message.skill.name || '';
+                    this.el('ai-chat-skill-description').value = message.skill.description || '';
+                    this.el('ai-chat-skill-instructions').value = message.skill.instructions || '';
+                    this.el('ai-chat-skill-modal-path').textContent = `${message.skill.filePath} (synced from Gemini)`;
+                }
+                break;
+            case 'aiChatHistoryResults':
+                this.renderHistoryList(message.entries || []);
+                break;
+            case 'aiChatBrowserStatus':
+                this.updateDaemonStatus(message.daemonStatus);
+                break;
+            case 'aiChatMissingFilesAdded':
+                if (message.autoRunExport) {
+                    const panels = document.getElementById('main-mode-panels');
+                    if (panels) {
+                        panels.setAttribute('activeid', 'tab-main-export');
+                    }
+                    document.getElementById('tab-main-export')?.click();
+                }
+                break;
+        }
+    }
+}

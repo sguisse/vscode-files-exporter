@@ -65,6 +65,7 @@ export const InitializationManager = {
     window.terminalTab = tabs.terminalTab;
     window.importTab = tabs.importTab;
     window.configTab = tabs.configTab;
+    window.aiChatTab = tabs.aiChatTab;
     window.updateBaseFilenameIconPreview = (val) => updateBaseFilenameIconPreview(val);
     window.updateExchangeButtons = () => HandlerManager.buildExchangeButtons();
     window.applyBlocLayout = (layout) => applyBlocLayout(layout);
@@ -75,6 +76,7 @@ export const InitializationManager = {
     if (tabs.helpTab) tabs.helpTab.render();
     if (tabs.importTab) tabs.importTab.init();
     if (tabs.configTab) tabs.configTab.init();
+    if (tabs.aiChatTab) tabs.aiChatTab.init();
     AnonymizationManager.init();
 
     initCollapsibleBlocks();
@@ -95,6 +97,10 @@ export const InitializationManager = {
   },
 
   handleMessage(message, tabs) {
+    if (tabs.aiChatTab && typeof message?.command === 'string' && message.command.startsWith('aiChat')) {
+      tabs.aiChatTab.handleMessage(message);
+      return;
+    }
     dispatchWebviewMessage(message, tabs, isModifierPressed);
   }
 };

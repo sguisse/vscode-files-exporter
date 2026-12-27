@@ -6,6 +6,7 @@ import { TerminalTab } from './components/terminal-tab.js';
 import { HelpTab } from './components/help-tab.js';
 import { ImportTab } from './components/import-tab.js';
 import { ConfigTab } from './components/config-tab.js';
+import { AiChatTab } from './components/ai-chat-tab.js';
 import { SplitPane } from './js/components/split-pane.js';
 import { EmojiPicker } from './js/components/emoji-picker.js';
 
@@ -16,7 +17,8 @@ const tabs = {
     terminalTab: new TerminalTab(),
     helpTab: new HelpTab(),
     importTab: new ImportTab(),
-    configTab: new ConfigTab()
+    configTab: new ConfigTab(),
+    aiChatTab: new AiChatTab()
 };
 
 window.addEventListener('message', (event) => {
