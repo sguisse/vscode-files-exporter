@@ -286,6 +286,53 @@
                     "default": "",
                     "description": "Chrome user-data directory used by Notebook Auto Sync / Simulate (keeps your Google SSO login). Leave empty to use the extension's private profile. Disable Headless Sync to sign in, and use only one Notebook operation per profile at a time."
                 },
+                "filesExporter.aiChat.targetsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining AI Chat web targets (default: Google Gemini bundled config). Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.contextsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining predefined <context> prompt templates for the AI Chat tab. Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.outputsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining predefined <output> prompt templates for the AI Chat tab. Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.skillsConfigDir": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional directory path containing reusable AI Chat skill YAML files (git-patch-manifest-builder.yaml, missing-files-list-builder.yaml). Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.validatorsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining polyglot pre-commit validation rules by file extension (ts/tsx, py, java, json, etc.). Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.historyPath": {
+                    "type": "string",
+                    "default": "~/files-exporter/.files-exporter-ai-chat-history.jsonl",
+                    "description": "Path to the JSONL execution history file for AI Chat prompts and responses."
+                },
+                "filesExporter.aiChat.chromeIdleTimeoutMinutes": {
+                    "type": "number",
+                    "default": 30,
+                    "minimum": 1,
+                    "maximum": 480,
+                    "description": "Idle timeout in minutes before the warm persistent Chrome browser daemon closes automatically."
+                },
+                "filesExporter.aiChat.headless": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Run AI Chat Playwright automation in headless mode (disable to complete Google SSO sign-in interactively)."
+                },
+                "filesExporter.aiChat.patchTempFilePath": {
+                    "type": "string",
+                    "default": "dev-tools/git-patch/git-generated.patch",
+                    "description": "Workspace-relative or absolute path where the latest applied git patch is mirrored for auditability and CLI fallback."
+                },
                 "filesExporter.exchange": {
                     "type": "array",
                     "description": "A list of custom exchange tools and links.",

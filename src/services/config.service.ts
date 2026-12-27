@@ -229,6 +229,70 @@ export class ConfigService {
         }
     }
 
+    public resolveConfiguredPath(rawPath: string | undefined, fallbackPath: string, resourceUri?: vscode.Uri): string {
+        const trimmed = String(rawPath || '').trim();
+        if (!trimmed) {
+            return fallbackPath;
+        }
+        const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
+        const targetFolderName = this.getTargetWorkspaceFolderName();
+        const homeDir = os.homedir();
+
+        let resolved = trimmed
+            .replace(/\$\{workspaceFolder\}/g, activeWs || homeDir)
+            .replace(/\$\{targetWorkspaceFolderName\}/g, targetFolderName);
+
+        if (resolved === '~') {
+            resolved = homeDir;
+        } else if (resolved.startsWith('~/') || resolved.startsWith('~\\')) {
+            resolved = path.join(homeDir, resolved.slice(2));
+        }
+
+        if (!path.isAbsolute(resolved)) {
+            return path.resolve(activeWs || homeDir, resolved);
+        }
+        return path.normalize(resolved);
+    }
+
+    public getAiChatRawConfigSetting(key: string, resourceUri?: vscode.Uri): string {
+        return (this.getConfiguration(resourceUri).get<string>(`aiChat.${key}`) || '').trim();
+    }
+
+    public getAiChatHistoryPath(resourceUri?: vscode.Uri): string {
+        const raw = this.getConfiguration(resourceUri).get<string>('aiChat.historyPath')
+            || '~/files-exporter/.files-exporter-ai-chat-history.jsonl';
+        return this.resolveConfiguredPath(
+            raw,
+            path.join(os.homedir(), 'files-exporter', '.files-exporter-ai-chat-history.jsonl'),
+            resourceUri
+        );
+    }
+
+    public getAiChatChromeIdleTimeoutMs(resourceUri?: vscode.Uri): number {
+        const minutes = this.getConfiguration(resourceUri).get<number>('aiChat.chromeIdleTimeoutMinutes') ?? 30;
+        const clamped = Math.max(1, Math.min(480, Number.isFinite(minutes) ? minutes : 30));
+        return clamped * 60 * 1000;
+    }
+
+    public getAiChatHeadless(resourceUri?: vscode.Uri): boolean {
+        return this.getConfiguration(resourceUri).get<boolean>('aiChat.headless') ?? false;
+    }
+
+    public getAiChatPatchTempFilePath(resourceUri?: vscode.Uri): string {
+        const raw = this.getConfiguration(resourceUri).get<string>('aiChat.patchTempFilePath')
+            || 'dev-tools/git-patch/git-generated.patch';
+        const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
+        const fallback = activeWs
+            ? path.join(activeWs, 'dev-tools', 'git-patch', 'git-generated.patch')
+            : path.join(os.tmpdir(), 'files-exporter-git-generated.patch');
+        return this.resolveConfiguredPath(raw, fallback, resourceUri);
+    }
+
+    public getChromeProfileDir(globalStoragePath: string, resourceUri?: vscode.Uri): string {
+        const configured = this.getConfiguration(resourceUri).get<string>('notebookChromeProfileDir', '').trim();
+        return configured || path.join(globalStoragePath, 'chrome-sso-profile');
+    }
+
     public getFileExtsCategoryGroups(): any[] {
         const config = this.getConfiguration();
         return config.get<any[]>('fileExtsCategoryGroups') ||
