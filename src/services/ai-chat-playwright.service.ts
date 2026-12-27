@@ -365,7 +365,7 @@ export class AiChatPlaywrightService {
         this.activeController = controller;
         const combinedSignal = options.signal || controller.signal;
 
-        const skillsUrl = target.skillsUrl || '[https://gemini.google.com/skills](https://gemini.google.com/skills)';
+        const skillsUrl = target.skillsUrl || 'https://gemini.google.com/skills';
         const page = await this.browserDaemon.getOrCreatePage(`ai-chat-skill:${target.id}`, {
             profileDir: options.profileDir,
             headless: options.headless,

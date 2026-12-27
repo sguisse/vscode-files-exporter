@@ -362,7 +362,14 @@ export class AiChatPatchService {
         );
 
         await fs.promises.mkdir(path.dirname(params.tempPatchPath), { recursive: true });
-        await fs.promises.writeFile(params.tempPatchPath, `${cleanPatch}\n`, 'utf8'); + +        params.onLog?.('🧪 Checking patch with git apply --check...'); +        const checkRes = await this.runProcess( +            'git', +            ['apply', '--check', '--recount', '--ignore-whitespace', '--verbose', '-'], +            params.workspaceRoot, +            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
+        await fs.promises.writeFile(params.tempPatchPath, `${cleanPatch}\n`, 'utf8');
+
+        params.onLog?.('🧪 Checking patch with git apply --check...');
+        const checkRes = await this.runProcess(
+            'git',
+            ['apply', '--check', '--recount', '--ignore-whitespace', '--verbose', '-'],
+            params.workspaceRoot,
+            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
         );
         if (checkRes.code !== 0) {
             const errText = [checkRes.stderr, checkRes.stdout].filter(Boolean).join('\n').trim();
@@ -383,7 +390,13 @@ export class AiChatPatchService {
         }
 
         const snapshotPath = await this.createRecoverySnapshot(params.workspaceRoot, affectedFiles);
-        params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`); + +        const applyRes = await this.runProcess( +            'git', +            ['apply', '--recount', '--ignore-whitespace', '--verbose', '-'], +            params.workspaceRoot, +            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
+        params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`);
+
+        const applyRes = await this.runProcess(
+            'git',
+            ['apply', '--recount', '--ignore-whitespace', '--verbose', '-'],
+            params.workspaceRoot,
+            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
         );
         if (applyRes.code !== 0) {
             const errText = [applyRes.stderr, applyRes.stdout].filter(Boolean).join('\n').trim();
@@ -458,7 +471,15 @@ export class AiChatPatchService {
                 tempPatchPath: params.tempPatchPath,
                 validators,
                 allValidatorsPassed: true,
-                error: `git add failed: ${addRes.stderr \vert{}\vert{} addRes.stdout}` +            }; +        } + +        const commitRes = await this.runProcess( +            'git', +            ['commit', '-F', '-'], +            params.workspaceRoot, +            { stdin: `${commitMsg}\n`, timeoutMs: 30000 }
+                error: `git add failed: ${addRes.stderr || addRes.stdout}`
+            };
+        }
+
+        const commitRes = await this.runProcess(
+            'git',
+            ['commit', '-F', '-'],
+            params.workspaceRoot,
+            { stdin: `${commitMsg}\n`, timeoutMs: 30000 }
         );
         if (commitRes.code !== 0) {
             return {

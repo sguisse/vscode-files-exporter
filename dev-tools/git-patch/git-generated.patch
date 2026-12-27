@@ -1,266 +1,55 @@
-diff --git a/src/services/browser-daemon.service.ts b/src/services/browser-daemon.service.ts
+diff --git a/src/services/ai-chat-patch.service.ts b/src/services/ai-chat-patch.service.ts
 index 0000000..0000000
---- a/src/services/browser-daemon.service.ts
-+++ b/src/services/browser-daemon.service.ts
-@@ -1,6 +1,39 @@
- import * as fs from 'fs';
- import * as path from 'path';
--import type { BrowserContext, Page, chromium as PlaywrightChromium } from 'playwright-core';
+--- a/src/services/ai-chat-patch.service.ts
++++ b/src/services/ai-chat-patch.service.ts
+@@ -349,4 +349,11 @@
+         await fs.promises.mkdir(path.dirname(params.tempPatchPath), { recursive: true });
+-        await fs.promises.writeFile(params.tempPatchPath, `${cleanPatch}\n`, 'utf8'); + +        params.onLog?.('🧪 Checking patch with git apply --check...'); +        const checkRes = await this.runProcess( +            'git', +            ['apply', '--check', '--recount', '--ignore-whitespace', '--verbose', '-'], +            params.workspaceRoot, +            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
++        await fs.promises.writeFile(params.tempPatchPath, `${cleanPatch}\n`, 'utf8');
 +
-+export interface PlaywrightLocatorLike {
-+    first(): PlaywrightLocatorLike;
-+    nth(index: number): PlaywrightLocatorLike;
-+    count(): Promise<number>;
-+    isVisible(): Promise<boolean>;
-+    isEnabled(): Promise<boolean>;
-+    click(): Promise<void>;
-+    fill(value: string): Promise<void>;
-+    innerText(): Promise<string>;
-+    evaluate<R>(pageFunction: (element: any) => R): Promise<R>;
-+}
++        params.onLog?.('🧪 Checking patch with git apply --check...');
++        const checkRes = await this.runProcess(
++            'git',
++            ['apply', '--check', '--recount', '--ignore-whitespace', '--verbose', '-'],
++            params.workspaceRoot,
++            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
+         );
+         if (checkRes.code !== 0) {
+@@ -369,4 +376,10 @@
+         const snapshotPath = await this.createRecoverySnapshot(params.workspaceRoot, affectedFiles);
+-        params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`); + +        const applyRes = await this.runProcess( +            'git', +            ['apply', '--recount', '--ignore-whitespace', '--verbose', '-'], +            params.workspaceRoot, +            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
++        params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`);
 +
-+export interface PlaywrightPageLike {
-+    isClosed(): boolean;
-+    close(): Promise<void>;
-+    url(): string;
-+    title(): Promise<string>;
-+    goto(url: string, options?: { waitUntil?: string }): Promise<unknown>;
-+    waitForTimeout(timeout: number): Promise<void>;
-+    screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
-+    locator(selector: string): PlaywrightLocatorLike;
-+    getByText(text: string, options?: { exact?: boolean }): PlaywrightLocatorLike;
-+    keyboard: {
-+        press(key: string): Promise<void>;
-+        insertText(text: string): Promise<void>;
-+    };
-+}
++        const applyRes = await this.runProcess(
++            'git',
++            ['apply', '--recount', '--ignore-whitespace', '--verbose', '-'],
++            params.workspaceRoot,
++            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
+         );
+         if (applyRes.code !== 0) {
+@@ -435,5 +448,13 @@
+                 validators,
+                 allValidatorsPassed: true,
+-                error: `git add failed: ${addRes.stderr \vert{}\vert{} addRes.stdout}` +            }; +        } + +        const commitRes = await this.runProcess( +            'git', +            ['commit', '-F', '-'], +            params.workspaceRoot, +            { stdin: `${commitMsg}\n`, timeoutMs: 30000 }
++                error: `git add failed: ${addRes.stderr || addRes.stdout}`
++            };
++        }
 +
-+export interface PlaywrightContextLike {
-+    pages(): PlaywrightPageLike[];
-+    newPage(): Promise<PlaywrightPageLike>;
-+    close(): Promise<void>;
-+    on(event: 'close', listener: () => void): void;
-+}
-+
-+export interface PlaywrightChromiumLike {
-+    launchPersistentContext(userDataDir: string, options?: Record<string, unknown>): Promise<PlaywrightContextLike>;
-+}
-
- declare const __non_webpack_require__: NodeRequire | undefined;
-@@ -24,13 +57,13 @@
-  * AI Chat tabs and coordinated with Notebook Sync to prevent SingletonLock conflicts.
-  */
- export class BrowserDaemonService {
--    private context?: BrowserContext;
-+    private context?: PlaywrightContextLike;
-     private activeProfileDir = '';
-     private activeHeadless = false;
--    private pages = new Map<string, Page>();
-+    private pages = new Map<string, PlaywrightPageLike>();
-     private idleTimer?: NodeJS.Timeout;
-     private idleTimeoutMs = 30 * 60 * 1000;
--    private launchPromise?: Promise<BrowserContext>;
-+    private launchPromise?: Promise<PlaywrightContextLike>;
-
-     constructor(private readonly log: Logger = () => {}) {}
-@@ -44,10 +77,10 @@
-         };
-     }
-
--    private loadChromium(): typeof PlaywrightChromium {
-+    private loadChromium(): PlaywrightChromiumLike {
-         try {
-             const req = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
--            return (req('playwright-core') as typeof import('playwright-core')).chromium;
-+            return (req('playwright-core') as { chromium: PlaywrightChromiumLike }).chromium;
-         } catch (err: unknown) {
-             const msg = err instanceof Error ? err.message : String(err);
-             throw new Error(`Playwright is unavailable (requires VS Code with Node 20+): ${msg}`);
-@@ -70,7 +103,7 @@
-         this.idleTimer.unref?.();
-     }
-
--    public async acquireContext(options: BrowserDaemonAcquireOptions): Promise<BrowserContext> {
-+    public async acquireContext(options: BrowserDaemonAcquireOptions): Promise<PlaywrightContextLike> {
-         const resolvedProfile = path.resolve(options.profileDir);
-         if (this.context) {
-             if (this.activeProfileDir === resolvedProfile && this.activeHeadless === options.headless) {
-@@ -90,7 +123,7 @@
-                 args: ['--disable-blink-features=AutomationControlled']
-             };
-
--            let ctx: BrowserContext;
-+            let ctx: PlaywrightContextLike;
-             try {
-                 ctx = await chromium.launchPersistentContext(resolvedProfile, {
-                     ...baseLaunch,
-@@ -128,7 +161,7 @@
-     public async getOrCreatePage(
-         key: string,
-         options: BrowserDaemonAcquireOptions & { forceNew?: boolean }
--    ): Promise<Page> {
-+    ): Promise<PlaywrightPageLike> {
-         const ctx = await this.acquireContext(options);
-         const existing = this.pages.get(key);
++        const commitRes = await this.runProcess(
++            'git',
++            ['commit', '-F', '-'],
++            params.workspaceRoot,
++            { stdin: `${commitMsg}\n`, timeoutMs: 30000 }
+         );
+         if (commitRes.code !== 0) {
 diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
 --- a/src/services/ai-chat-playwright.service.ts
 +++ b/src/services/ai-chat-playwright.service.ts
-@@ -1,13 +1,16 @@
- import * as fs from 'fs';
- import * as path from 'path';
--import type { Locator, Page } from 'playwright-core';
- import {
-     AiChatPlaywrightRunResult,
-     AiChatPromptRequest,
-     AiChatSkillDefinition,
-     AiChatTargetConfig
- } from '../interfaces/ai-chat.interface';
--import { BrowserDaemonService } from './browser-daemon.service';
-+import {
-+    BrowserDaemonService,
-+    PlaywrightLocatorLike,
-+    PlaywrightPageLike
-+} from './browser-daemon.service';
- import { parseAiChatResponse } from './ai-chat-response-parser.util';
+@@ -361,5 +361,5 @@
+         const combinedSignal = options.signal || controller.signal;
 
- export interface AiChatPlaywrightOptions {
-@@ -42,7 +45,7 @@
-         }
-     }
-
--    private async findFirstVisible(page: Page, selectors: string[], timeoutMs = 4000): Promise<Locator | null> {
-+    private async findFirstVisible(page: PlaywrightPageLike, selectors: string[], timeoutMs = 4000): Promise<PlaywrightLocatorLike | null> {
-         const deadline = Date.now() + timeoutMs;
-         while (Date.now() < deadline) {
-             for (const selector of selectors) {
-@@ -61,11 +64,11 @@
-     }
-
-     private async waitForAuthAndReady(
--        page: Page,
-+        page: PlaywrightPageLike,
-         target: AiChatTargetConfig,
-         readySelectors: string[],
-         options: AiChatPlaywrightOptions
--    ): Promise<Locator> {
-+    ): Promise<PlaywrightLocatorLike> {
-         const deadline = Date.now() + target.timing.signInTimeoutMs;
-         let notifiedSignIn = false;
-         while (Date.now() < deadline) {
-@@ -88,7 +91,7 @@
-         throw new Error(`Timed out waiting for ${target.name} UI to become ready. Check selectors in targets.yaml or sign in.`);
-     }
-
--    private async captureDebugScreenshot(page: Page, debugDir: string, prefix: string): Promise<string | undefined> {
-+    private async captureDebugScreenshot(page: PlaywrightPageLike, debugDir: string, prefix: string): Promise<string | undefined> {
-         try {
-             await fs.promises.mkdir(debugDir, { recursive: true });
-             const filePath = path.join(debugDir, `${prefix}-${Date.now()}.png`);
-@@ -99,7 +102,7 @@
-         }
-     }
-
--    private async countResponses(page: Page, selectors: string[]): Promise<number> {
-+    private async countResponses(page: PlaywrightPageLike, selectors: string[]): Promise<number> {
-         for (const selector of selectors) {
-             try {
-                 const count = await page.locator(selector).count();
-@@ -113,7 +116,7 @@
-         return 0;
-     }
-
--    private async extractLatestResponseMarkdown(page: Page, selectors: string[]): Promise<string> {
-+    private async extractLatestResponseMarkdown(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
-         for (const selector of selectors) {
-             try {
-                 const list = page.locator(selector);
-@@ -122,24 +125,26 @@
-                     continue;
-                 }
-                 const latest = list.nth(count - 1);
--                const extracted = await latest.evaluate((root) => {
-+                const extracted = await latest.evaluate((root: any): string => {
-                     const parts: string[] = [];
--                    const walk = (node: Node) => {
--                        if (node.nodeType === Node.TEXT_NODE) {
-+                    const walk = (node: any): void => {
-+                        if (!node) {
-+                            return;
-+                        }
-+                        if (node.nodeType === 3) {
-                             parts.push(node.textContent || '');
-                             return;
-                         }
--                        if (node.nodeType !== Node.ELEMENT_NODE) {
-+                        if (node.nodeType !== 1) {
-                             return;
-                         }
--                        const el = node as HTMLElement;
--                        const tag = el.tagName.toLowerCase();
-+                        const tag = String(node.tagName || '').toLowerCase();
-                         if (tag === 'pre') {
--                            const codeEl = el.querySelector('code');
--                            const className = codeEl?.className || '';
-+                            const codeEl = typeof node.querySelector === 'function' ? node.querySelector('code') : null;
-+                            const className = String(codeEl?.className || '');
-                             const langMatch = className.match(/language-([a-zA-Z0-9_-]+)/);
-                             const lang = langMatch ? langMatch[1] : '';
--                            const codeText = (codeEl ? codeEl.innerText : el.innerText).replace(/\r\n/g, '\n').replace(/\n$/, '');
-+                            const codeText = String(codeEl ? codeEl.innerText : node.innerText || '').replace(/\r\n/g, '\n').replace(/\n$/, '');
-                             const fence = codeText.includes('```') ? '````' : '```';
-                             parts.push(`\n${fence}${lang}\n${codeText}\n${fence}\n`);
-                             return;
-@@ -149,7 +154,8 @@
-                             return;
-                         }
-                         const isBlock = /^(p|div|li|h[1-6]|blockquote|tr)$/.test(tag);
--                        for (const child of Array.from(el.childNodes)) {
-+                        const children = node.childNodes ? Array.from(node.childNodes) : [];
-+                        for (const child of children) {
-                             walk(child);
-                         }
-                         if (isBlock) {
-@@ -169,7 +175,7 @@
-         return '';
-     }
-
--    private async readSessionTitle(page: Page, target: AiChatTargetConfig, fallbackName?: string): Promise<string> {
-+    private async readSessionTitle(page: PlaywrightPageLike, target: AiChatTargetConfig, fallbackName?: string): Promise<string> {
-         for (const selector of target.selectors.sessionTitle) {
-             try {
-                 const loc = page.locator(selector).first();
-@@ -242,7 +248,7 @@
-
-             options.onStatus?.(`Injecting prompt into ${target.name}...`);
-             await inputLocator.click();
--            const tagName = await inputLocator.evaluate((el) => el.tagName.toLowerCase());
-+            const tagName = await inputLocator.evaluate((el: any): string => String(el?.tagName || '').toLowerCase());
-             if (tagName === 'textarea' || tagName === 'input') {
-                 await inputLocator.fill(assembledPrompt);
-             } else {
-@@ -322,19 +328,19 @@
-         }
-     }
-
--    private async readFieldValue(page: Page, selectors: string[]): Promise<string> {
-+    private async readFieldValue(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
-         for (const selector of selectors) {
-             try {
-                 const loc = page.locator(selector).first();
-                 if (!(await loc.isVisible())) {
-                     continue;
-                 }
--                const value = await loc.evaluate((el) => {
--                    const tag = el.tagName.toLowerCase();
-+                const value = await loc.evaluate((el: any): string => {
-+                    const tag = String(el?.tagName || '').toLowerCase();
-                     if (tag === 'input' || tag === 'textarea') {
--                        return (el as HTMLInputElement | HTMLTextAreaElement).value || '';
-+                        return String(el?.value || '');
-                     }
--                    return (el as HTMLElement).innerText || el.textContent || '';
-+                    return String(el?.innerText || el?.textContent || '');
-                 });
-                 if (value.trim()) {
-                     return value.replace(/\r\n/g, '\n').trim();
+-        const skillsUrl = target.skillsUrl || '[https://gemini.google.com/skills](https://gemini.google.com/skills)';
++        const skillsUrl = target.skillsUrl || 'https://gemini.google.com/skills';
+         const page = await this.browserDaemon.getOrCreatePage(`ai-chat-skill:${target.id}`, {
+             profileDir: options.profileDir,
