@@ -1,874 +1,389 @@
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+diff --git a/src/webview/components/webview/header-bar.html b/src/webview/components/webview/header-bar.html
+index 0000000..0000000
+--- a/src/webview/components/webview/header-bar.html
++++ b/src/webview/components/webview/header-bar.html
+@@ -15,6 +15,9 @@
+ <vscode-panel-tab id="tab-main-export">
+     <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
+ </vscode-panel-tab>
++<vscode-panel-tab id="tab-main-ai-chat">
++    <span class="codicon codicon-comment-discussion" style="margin-right: 5px; vertical-align: middle;"></span>AI Chat
++</vscode-panel-tab>
+ <vscode-panel-tab id="tab-main-import">
+     <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
+ </vscode-panel-tab>
+diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
+index 0000000..0000000
+--- a/src/webview/webview.template.html
++++ b/src/webview/webview.template.html
+@@ -18,6 +18,8 @@
+             <!-- @include ./components/webview/header-bar.html -->
+
+             <!-- @include ./components/webview/tabs/export-tab.html -->
++
++            <!-- @include ./components/webview/tabs/ai-chat-tab.html -->
+
+             <!-- @include ./components/webview/tabs/import-tab.html -->
+
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -0,0 +1,464 @@
-+import * as vscode from 'vscode';
-+import * as fs from 'fs';
-+import * as path from 'path';
-+import {
-+    AiChatHistorySearchFilter,
-+    AiChatPresetsDocument,
-+    AiChatPromptRequest,
-+    AiChatSkillId
-+} from '../interfaces/ai-chat.interface';
-+import { ExtensionState } from '../interfaces/export.interface';
-+import { ConfigService } from '../services/config.service';
-+import { AiChatConfigService, AI_CHAT_SKILL_IDS } from '../services/ai-chat-config.service';
-+import { AiChatHistoryService } from '../services/ai-chat-history.service';
-+import { BrowserDaemonService } from '../services/browser-daemon.service';
-+import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
-+import { AiChatPatchService } from '../services/ai-chat-patch.service';
-+import { assembleAiChatPrompt, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
-+import { PathResolverService } from '../services/path-resolver.service';
-+import { postTerminalLog } from '../services/output-log.service';
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -0,0 +1,229 @@
++<vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
++    <div class="ai-chat-root">
++        <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
++        <div class="ai-chat-toolbar">
++            <div class="ai-chat-toolbar-group">
++                <label class="ai-chat-inline-label" for="ai-chat-target-select">
++                    <span class="codicon codicon-globe"></span> Target
++                </label>
++                <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
++                <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
++                    <span class="codicon codicon-go-to-file"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-reload-config" appearance="icon" class="icon-btn" data-tooltip="Reload all AI Chat YAML configuration files">
++                    <span class="codicon codicon-refresh"></span>
++                </vscode-button>
++            </div>
 +
-+interface ActiveSessionInfo {
-+    targetId: string;
-+    sessionUrl: string;
-+    sessionName: string;
-+    turnCount: number;
-+}
++            <div class="vertical-divider"></div>
 +
-+export class AiChatHandler {
-+    private readonly aiConfigService: AiChatConfigService;
-+    private readonly aiHistoryService: AiChatHistoryService;
-+    private readonly playwrightService: AiChatPlaywrightService;
-+    private readonly patchService: AiChatPatchService;
-+    private activeSession?: ActiveSessionInfo;
-+    private busy = false;
++            <div class="ai-chat-toolbar-group">
++                <span class="ai-chat-inline-label"><span class="codicon codicon-sparkle"></span> Skills</span>
++                <vscode-button id="btn-ai-chat-skill-patch" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
++                    <span class="codicon codicon-diff" style="margin-right: 4px;"></span>git-patch-manifest-builder
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-skill-missing" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
++                    <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
++                </vscode-button>
++            </div>
 +
-+    constructor(
-+        private readonly context: vscode.ExtensionContext,
-+        private readonly panel: vscode.WebviewPanel,
-+        private readonly configService: ConfigService,
-+        private readonly state: ExtensionState,
-+        private readonly browserDaemon: BrowserDaemonService
-+    ) {
-+        this.aiConfigService = new AiChatConfigService(
-+            this.configService,
-+            this.context.extensionPath,
-+            this.context.globalStorageUri.fsPath
-+        );
-+        this.aiHistoryService = new AiChatHistoryService(() => this.configService.getAiChatHistoryPath());
-+        this.playwrightService = new AiChatPlaywrightService(this.browserDaemon);
-+        this.patchService = new AiChatPatchService();
-+    }
++            <div class="ai-chat-toolbar-spacer"></div>
 +
-+    public async handleMessage(message: any): Promise<boolean> {
-+        switch (message.command) {
-+            case 'aiChatLoadConfig':
-+            case 'aiChatReloadConfig':
-+                await this.handleLoadConfig(message.command === 'aiChatReloadConfig');
-+                return true;
-+            case 'aiChatOpenConfigFile':
-+                await this.handleOpenConfigFile(message);
-+                return true;
-+            case 'aiChatSavePresets':
-+                await this.handleSavePresets(message);
-+                return true;
-+            case 'aiChatSaveSkill':
-+                await this.handleSaveSkill(message);
-+                return true;
-+            case 'aiChatCopySkill':
-+                await this.handleCopySkill(message);
-+                return true;
-+            case 'aiChatSyncSkillFromTarget':
-+                await this.handleSyncSkillFromTarget(message);
-+                return true;
-+            case 'aiChatCopyPrompt':
-+                await this.handleCopyPrompt(message);
-+                return true;
-+            case 'aiChatRunPrompt':
-+                await this.handleRunPrompt(message);
-+                return true;
-+            case 'aiChatStopRun':
-+                this.playwrightService.abort();
-+                this.postStatus('Stopping active Playwright run...');
-+                return true;
-+            case 'aiChatParseResponse':
-+                await this.handleParseResponse(message);
-+                return true;
-+            case 'aiChatPreviewDiff':
-+                await this.handlePreviewDiff(message);
-+                return true;
-+            case 'aiChatApplyPatch':
-+                await this.handleApplyPatch(message);
-+                return true;
-+            case 'aiChatRevertLastPatch':
-+                await this.handleRevertLastPatch();
-+                return true;
-+            case 'aiChatSearchHistory':
-+                await this.handleSearchHistory(message);
-+                return true;
-+            case 'aiChatDeleteHistoryEntry':
-+                await this.handleDeleteHistoryEntry(message);
-+                return true;
-+            case 'aiChatClearHistory':
-+                await this.handleClearHistory();
-+                return true;
-+            case 'aiChatCloseBrowser':
-+                await this.handleCloseBrowser();
-+                return true;
-+            case 'aiChatOpenSessionUrl':
-+                await this.handleOpenSessionUrl(message);
-+                return true;
-+            case 'aiChatAddMissingFilesToExport':
-+                await this.handleAddMissingFilesToExport(message);
-+                return true;
-+            default:
-+                return false;
-+        }
-+    }
++            <div class="ai-chat-toolbar-group">
++                <span id="ai-chat-daemon-pill" class="ai-chat-pill ai-chat-pill-idle" data-tooltip="Warm persistent Chrome daemon status">Chrome: Idle</span>
++                <vscode-button id="btn-ai-chat-close-browser" appearance="icon" class="icon-btn" data-tooltip="Close warm persistent Chrome browser daemon">
++                    <span class="codicon codicon-debug-disconnect"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
++                    <span class="codicon codicon-checklist"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-toggle-history" appearance="secondary" data-tooltip="Search and replay previous AI Chat prompt executions">
++                    <span class="codicon codicon-history" style="margin-right: 4px;"></span>History
++                </vscode-button>
++            </div>
++        </div>
 +
-+    private getProfileDir(): string {
-+        return this.configService.getChromeProfileDir(this.context.globalStorageUri.fsPath);
-+    }
++        <!-- Session Control Bar -->
++        <div class="ai-chat-session-bar">
++            <div class="ai-chat-session-left">
++                <span class="codicon codicon-comment"></span>
++                <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
++                <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
++                    <span class="codicon codicon-link-external"></span>
++                </vscode-button>
++                <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
++            </div>
++            <div class="ai-chat-session-right">
++                <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
++                    <input id="ai-chat-new-session" type="checkbox" />
++                    <span>New chat session</span>
++                </label>
++                <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
++                    <input id="ai-chat-headless" type="checkbox" />
++                    <span>Headless</span>
++                </label>
++                <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
++            </div>
++        </div>
 +
-+    private getDebugDir(): string {
-+        return path.join(this.context.globalStorageUri.fsPath, 'ai-chat-debug');
-+    }
++        <!-- Searchable History Drawer -->
++        <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
++            <div class="ai-chat-history-filters">
++                <input id="ai-chat-history-query" type="text" class="ai-chat-input" placeholder="Search text, prompt, commit, patch, SHA..." />
++                <input id="ai-chat-history-session" type="text" class="ai-chat-input" placeholder="Session name..." />
++                <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
++                <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
++                <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />
++                <select id="ai-chat-history-repo" class="ai-chat-select ai-chat-input-compact" aria-label="Repository scope">
++                    <option value="current">Current Repo</option>
++                    <option value="all">All Repos</option>
++                </select>
++                <vscode-button id="btn-ai-chat-history-search" appearance="secondary">Search</vscode-button>
++                <vscode-button id="btn-ai-chat-history-open-file" appearance="icon" class="icon-btn" data-tooltip="Open JSONL history file in VS Code">
++                    <span class="codicon codicon-go-to-file"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
++                    <span class="codicon codicon-trash"></span>
++                </vscode-button>
++            </div>
++            <div id="ai-chat-history-list" class="ai-chat-history-list">
++                <div class="ai-chat-empty-hint">No AI Chat execution history recorded yet.</div>
++            </div>
++        </section>
 +
-+    private postStatus(text: string): void {
-+        this.panel.webview.postMessage({ command: 'aiChatRunStatus', text });
-+    }
++        <!-- Main Split-Pane Workspace -->
++        <div class="ai-chat-workspace">
++            <!-- Left Pane: 3-Block Prompt Constitution -->
++            <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
++                <div class="ai-chat-block">
++                    <div class="ai-chat-block-header">
++                        <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
++                        <div class="ai-chat-block-controls">
++                            <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
++                            <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
++                                <span class="codicon codicon-save"></span>
++                            </vscode-button>
++                            <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
++                                <span class="codicon codicon-go-to-file"></span>
++                            </vscode-button>
++                        </div>
++                    </div>
++                    <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
++                </div>
 +
-+    private resolveSkillId(raw: unknown): AiChatSkillId {
-+        const candidate = String(raw || '').trim() as AiChatSkillId;
-+        if (AI_CHAT_SKILL_IDS.includes(candidate)) {
-+            return candidate;
-+        }
-+        throw new Error(`Unsupported AI Chat skill id: ${String(raw)}`);
-+    }
++                <div class="ai-chat-block ai-chat-block-grow">
++                    <div class="ai-chat-block-header">
++                        <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
++                        <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
++                    </div>
++                    <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
++                </div>
 +
-+    private buildAssembledPrompt(request: AiChatPromptRequest): string {
-+        const injected = Array.isArray(request.injectSkills)
-+            ? request.injectSkills
-+                .filter((id): id is AiChatSkillId => AI_CHAT_SKILL_IDS.includes(id))
-+                .map((id) => this.aiConfigService.loadSkill(id))
-+            : [];
-+        return assembleAiChatPrompt({
-+            contextText: request.contextText || '',
-+            expectedText: request.expectedText || '',
-+            outputText: request.outputText || '',
-+            injectedSkills: injected
-+        });
-+    }
++                <div class="ai-chat-block">
++                    <div class="ai-chat-block-header">
++                        <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
++                        <div class="ai-chat-block-controls">
++                            <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
++                            <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
++                                <span class="codicon codicon-save"></span>
++                            </vscode-button>
++                            <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
++                                <span class="codicon codicon-go-to-file"></span>
++                            </vscode-button>
++                        </div>
++                    </div>
++                    <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
++                </div>
 +
-+    private async handleLoadConfig(notifyReload: boolean): Promise<void> {
-+        try {
-+            const bundle = this.aiConfigService.loadBundle();
-+            const currentRepo = this.configService.getRepoName();
-+            const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
-+            this.panel.webview.postMessage({
-+                command: 'aiChatConfigLoaded',
-+                bundle,
-+                daemonStatus: this.browserDaemon.getStatus(),
-+                hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
-+                currentRepo,
-+                activeSession: this.activeSession || null,
-+                history: recentHistory
-+            });
-+            if (notifyReload) {
-+                vscode.window.showInformationMessage('AI Chat YAML configurations reloaded.');
-+            }
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to load AI Chat configuration: ${msg}`);
-+        }
-+    }
++                <div class="ai-chat-left-footer">
++                    <div class="ai-chat-inject-skills">
++                        <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
++                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
++                            <span>Embed patch skill</span>
++                        </label>
++                        <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
++                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
++                            <span>Embed missing-files skill</span>
++                        </label>
++                    </div>
++                    <div class="ai-chat-run-actions">
++                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
++                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
++                        </vscode-button>
++                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
++                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
++                        </button>
++                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
++                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
++                        </button>
++                    </div>
++                </div>
++            </div>
 +
-+    private async handleOpenConfigFile(message: any): Promise<void> {
-+        try {
-+            const kind = String(message.kind || '');
-+            let targetPath = '';
-+            if (kind === 'targets' || kind === 'contexts' || kind === 'outputs' || kind === 'validators') {
-+                targetPath = await this.aiConfigService.ensureWritableConfigFile(kind);
-+            } else if (kind === 'skill') {
-+                const skillId = this.resolveSkillId(message.skillId);
-+                targetPath = await this.aiConfigService.ensureWritableSkillFile(skillId);
-+            } else if (kind === 'history') {
-+                targetPath = this.aiHistoryService.getHistoryFilePath();
-+                if (!fs.existsSync(targetPath)) {
-+                    await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
-+                    await fs.promises.writeFile(targetPath, '', 'utf8');
-+                }
-+            } else {
-+                throw new Error(`Unknown configuration file kind: ${kind}`);
-+            }
++            <div id="ai-chat-split-resizer" class="ai-chat-split-resizer" role="separator" aria-orientation="vertical"></div>
 +
-+            const doc = await vscode.workspace.openTextDocument(targetPath);
-+            await vscode.window.showTextDocument(doc);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to open AI Chat file: ${msg}`);
-+        }
-+    }
++            <!-- Right Pane: Captured / Pasted LLM Result (Patch Block + Locked Commit Footer) -->
++            <div id="ai-chat-split-right" class="ai-chat-pane ai-chat-pane-right">
++                <div class="ai-chat-block-header ai-chat-result-header">
++                    <span class="ai-chat-block-title"><span class="codicon codicon-git-compare"></span> Git Patch / LLM Response</span>
++                    <div class="ai-chat-block-controls">
++                        <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
++                            <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
++                        </vscode-button>
++                        <vscode-button id="btn-ai-chat-preview-diff" appearance="secondary" data-tooltip="Dry-run patch and preview changes in VS Code native Diff Editor">
++                            <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Preview Diff
++                        </vscode-button>
++                        <vscode-button id="btn-ai-chat-revert-patch" appearance="secondary" data-tooltip="Restore files from the last pre-apply recovery snapshot" disabled>
++                            <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Revert
++                        </vscode-button>
++                        <vscode-button id="btn-ai-chat-fix-error" appearance="secondary" class="ai-chat-fix-btn" hidden data-tooltip="Send the apply/validation error back to the active chat session for a fix patch">
++                            <span class="codicon codicon-wrench" style="margin-right: 4px;"></span>Fix in Chat
++                        </vscode-button>
++                    </div>
++                </div>
 +
-+    private async handleSavePresets(message: any): Promise<void> {
-+        try {
-+            const kind = message.kind === 'outputs' ? 'outputs' : 'contexts';
-+            const doc = message.doc as AiChatPresetsDocument;
-+            await this.aiConfigService.savePresets(kind, doc);
-+            await this.handleLoadConfig(false);
-+            vscode.window.showInformationMessage(`Saved AI Chat ${kind} YAML presets.`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to save presets: ${msg}`);
-+        }
-+    }
++                <!-- Smart Contextual Banners -->
++                <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
++                    <span id="ai-chat-missing-files-text"></span>
++                    <div class="ai-chat-banner-actions">
++                        <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
++                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="primary">Add &amp; Open Export</vscode-button>
++                    </div>
++                </div>
++                <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
++                    <span id="ai-chat-phase-text"></span>
++                    <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
++                </div>
++                <div id="ai-chat-error-banner" class="ai-chat-banner ai-chat-banner-error" hidden></div>
 +
-+    private async handleSaveSkill(message: any): Promise<void> {
-+        try {
-+            const skillId = this.resolveSkillId(message.skillId);
-+            const saved = await this.aiConfigService.saveSkill(skillId, {
-+                name: String(message.name || ''),
-+                description: String(message.description || ''),
-+                instructions: String(message.instructions || '')
-+            });
-+            await this.handleLoadConfig(false);
-+            this.panel.webview.postMessage({ command: 'aiChatSkillSaved', skill: saved });
-+            vscode.window.showInformationMessage(`Saved skill "${saved.name}" to ${path.basename(saved.filePath)}.`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to save skill YAML: ${msg}`);
-+        }
-+    }
++                <!-- Affected Files & Polyglot Validation Pills -->
++                <div id="ai-chat-meta-strip" class="ai-chat-meta-strip" hidden>
++                    <div id="ai-chat-affected-files" class="ai-chat-affected-files"></div>
++                    <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
++                </div>
 +
-+    private async handleCopySkill(message: any): Promise<void> {
-+        try {
-+            const skillId = this.resolveSkillId(message.skillId);
-+            const skill = this.aiConfigService.loadSkill(skillId);
-+            const text = [
-+                `## Name`,
-+                skill.name,
-+                '',
-+                `## Description`,
-+                skill.description,
-+                '',
-+                `## Instructions`,
-+                skill.instructions
-+            ].join('\n');
-+            await vscode.env.clipboard.writeText(text);
-+            vscode.window.showInformationMessage(`Copied skill "${skill.name}" (name, description, instructions) to clipboard.`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to copy skill: ${msg}`);
-+        }
-+    }
++                <!-- Main Result Block: Git Patch -->
++                <div class="ai-chat-patch-wrapper">
++                    <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
++                </div>
 +
-+    private async handleSyncSkillFromTarget(message: any): Promise<void> {
-+        if (this.busy) {
-+            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            return;
-+        }
-+        this.busy = true;
-+        try {
-+            const skillId = this.resolveSkillId(message.skillId);
-+            const target = this.aiConfigService.getTargetById(String(message.targetId || ''));
-+            if (!target) {
-+                throw new Error('No AI Chat target configured.');
-+            }
-+            const currentSkill = this.aiConfigService.loadSkill(skillId);
-+            const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
++                <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
++                <div class="ai-chat-commit-footer">
++                    <div class="ai-chat-commit-footer-header">
++                        <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
++                        <span id="ai-chat-commit-hint" class="ai-chat-hint-inline">Required to commit (kept uncommitted on validation error)</span>
++                    </div>
++                    <div class="ai-chat-commit-footer-body">
++                        <textarea id="ai-chat-commit-message" class="ai-chat-textarea ai-chat-textarea-commit" rows="3" placeholder="feat(scope): concise Conventional Commit message..."></textarea>
++                        <div class="ai-chat-commit-actions">
++                            <vscode-button id="btn-ai-chat-apply-only" appearance="secondary" data-tooltip="Apply patch to disk and run polyglot validators without committing">
++                                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Apply &amp; Validate
++                            </vscode-button>
++                            <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
++                                <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
++                            </button>
++                        </div>
++                    </div>
++                </div>
++            </div>
++        </div>
++    </div>
 +
-+            this.postStatus(`Pulling "${currentSkill.name}" from ${target.name} Skills...`);
-+            const pulled = await this.playwrightService.syncSkillFromTarget(target, currentSkill, {
-+                profileDir: this.getProfileDir(),
-+                headless,
-+                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
-+                debugDir: this.getDebugDir(),
-+                onStatus: (text) => this.postStatus(text)
-+            });
++    <!-- Reusable Skill Preset Modal -->
++    <dialog id="ai-chat-skill-modal" class="vfe-modal ai-chat-skill-modal" aria-labelledby="ai-chat-skill-modal-title">
++        <div class="ai-chat-modal-header">
++            <div>
++                <div id="ai-chat-skill-modal-title" class="ai-chat-modal-title">Skill Preset</div>
++                <div id="ai-chat-skill-modal-path" class="ai-chat-modal-subtitle"></div>
++            </div>
++            <vscode-button id="btn-ai-chat-skill-close" appearance="icon" class="icon-btn" aria-label="Close skill dialog">
++                <span class="codicon codicon-close"></span>
++            </vscode-button>
++        </div>
++        <div class="ai-chat-modal-body">
++            <label class="field-label" for="ai-chat-skill-name"><strong>name</strong></label>
++            <input id="ai-chat-skill-name" type="text" class="ai-chat-input full-width" />
 +
-+            const saved = await this.aiConfigService.saveSkill(skillId, {
-+                name: pulled.name,
-+                description: pulled.description,
-+                instructions: pulled.instructions
-+            });
-+            postTerminalLog(this.panel, `\n🤖 [AI Chat] Synced local YAML skill "${saved.name}" from ${pulled.sourceUrl}\n`);
-+            await this.handleLoadConfig(false);
-+            this.panel.webview.postMessage({
-+                command: 'aiChatSkillSynced',
-+                skill: saved,
-+                sourceUrl: pulled.sourceUrl,
-+                daemonStatus: this.browserDaemon.getStatus()
-+            });
-+            vscode.window.showInformationMessage(`Updated local skill "${saved.name}" from ${target.name}.`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
-+            vscode.window.showErrorMessage(`Skill sync failed: ${msg}`);
-+        } finally {
-+            this.busy = false;
-+        }
-+    }
++            <label class="field-label" for="ai-chat-skill-description" style="margin-top: 8px;"><strong>description</strong></label>
++            <textarea id="ai-chat-skill-description" class="ai-chat-textarea full-width" rows="3"></textarea>
 +
-+    private async handleCopyPrompt(message: any): Promise<void> {
-+        try {
-+            const request = (message.request || {}) as AiChatPromptRequest;
-+            const assembledPrompt = this.buildAssembledPrompt(request);
-+            if (!assembledPrompt.trim()) {
-+                vscode.window.showWarningMessage('Prompt is empty. Fill at least one block before copying.');
-+                return;
-+            }
-+            await vscode.env.clipboard.writeText(assembledPrompt);
-+
-+            const target = this.aiConfigService.getTargetById(request.targetId);
-+            const repo = this.configService.getRepoName();
-+            const entry = await this.aiHistoryService.append({
-+                repo,
-+                targetId: target?.id || request.targetId || 'google-gemini',
-+                targetName: target?.name || 'Google Gemini',
-+                sessionName: request.sessionName?.trim() || this.activeSession?.sessionName || 'Clipboard Prompt',
-+                sessionUrl: request.sessionUrl?.trim() || this.activeSession?.sessionUrl || target?.baseUrl || '',
-+                isNewSession: Boolean(request.newSession),
-+                executionMode: 'clipboard',
-+                contextPresetId: request.contextPresetId || '',
-+                contextText: request.contextText || '',
-+                expectedText: request.expectedText || '',
-+                outputPresetId: request.outputPresetId || '',
-+                outputText: request.outputText || '',
-+                assembledPrompt,
-+                rawResponse: '',
-+                patchText: '',
-+                commitMessage: '',
-+                status: 'copied'
-+            });
-+
-+            this.panel.webview.postMessage({
-+                command: 'aiChatPromptCopied',
-+                historyEntry: entry,
-+                assembledPrompt
-+            });
-+            vscode.window.showInformationMessage('Prompt copied to clipboard and saved to AI Chat history.');
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to copy prompt: ${msg}`);
-+        }
-+    }
-+
-+    private async handleRunPrompt(message: any): Promise<void> {
-+        if (this.busy) {
-+            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            return;
-+        }
-+        this.busy = true;
-+        const request = (message.request || {}) as AiChatPromptRequest;
-+        const assembledPrompt = this.buildAssembledPrompt(request);
-+        if (!assembledPrompt.trim()) {
-+            this.busy = false;
-+            vscode.window.showWarningMessage('Prompt is empty. Fill at least one block before sending.');
-+            return;
-+        }
-+
-+        const target = this.aiConfigService.getTargetById(request.targetId);
-+        if (!target) {
-+            this.busy = false;
-+            vscode.window.showErrorMessage('No AI Chat target configured in targets.yaml.');
-+            return;
-+        }
-+
-+        const repo = this.configService.getRepoName();
-+        const historyEntry = await this.aiHistoryService.append({
-+            repo,
-+            targetId: target.id,
-+            targetName: target.name,
-+            sessionName: request.sessionName?.trim() || (request.newSession ? 'New Session' : (this.activeSession?.sessionName || target.name)),
-+            sessionUrl: request.newSession ? (target.newChatUrl || target.baseUrl) : (request.sessionUrl || this.activeSession?.sessionUrl || target.baseUrl),
-+            isNewSession: Boolean(request.newSession),
-+            executionMode: 'playwright',
-+            contextPresetId: request.contextPresetId || '',
-+            contextText: request.contextText || '',
-+            expectedText: request.expectedText || '',
-+            outputPresetId: request.outputPresetId || '',
-+            outputText: request.outputText || '',
-+            assembledPrompt,
-+            rawResponse: '',
-+            patchText: '',
-+            commitMessage: '',
-+            status: 'sent'
-+        });
-+
-+        try {
-+            const headless = typeof request.headless === 'boolean' ? request.headless : this.configService.getAiChatHeadless();
-+            const effectiveRequest: AiChatPromptRequest = {
-+                ...request,
-+                sessionUrl: request.newSession ? undefined : (request.sessionUrl || this.activeSession?.sessionUrl)
-+            };
-+
-+            const result = await this.playwrightService.sendPrompt(target, effectiveRequest, assembledPrompt, {
-+                profileDir: this.getProfileDir(),
-+                headless,
-+                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
-+                debugDir: this.getDebugDir(),
-+                onStatus: (text) => this.postStatus(text)
-+            });
-+
-+            this.activeSession = {
-+                targetId: result.targetId,
-+                sessionUrl: result.sessionUrl,
-+                sessionName: result.sessionName,
-+                turnCount: result.turnCount
-+            };
-+
-+            const updated = await this.aiHistoryService.update(historyEntry.id, {
-+                sessionName: result.sessionName,
-+                sessionUrl: result.sessionUrl,
-+                rawResponse: result.rawResponse,
-+                patchText: result.parsed.patchText,
-+                commitMessage: result.parsed.commitMessage,
-+                status: 'received'
-+            });
-+
-+            postTerminalLog(
-+                this.panel,
-+                `\n🤖 [AI Chat] Response received from ${result.targetName} (${(result.durationMs / 1000).toFixed(1)}s, turn ${result.turnCount}, kind=${result.parsed.responseKind}).\n`
-+            );
-+
-+            this.panel.webview.postMessage({
-+                command: 'aiChatRunResult',
-+                result,
-+                historyEntry: updated || historyEntry,
-+                activeSession: this.activeSession,
-+                daemonStatus: this.browserDaemon.getStatus()
-+            });
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
-+            await this.aiHistoryService.update(historyEntry.id, {
-+                status: 'error',
-+                errorMessage: msg
-+            });
-+            postTerminalLog(this.panel, `\n❌ [AI Chat] Playwright execution failed: ${msg}\n`);
-+            this.panel.webview.postMessage({
-+                command: 'aiChatRunError',
-+                error: `${msg} (Prompt copied to clipboard as fallback.)`,
-+                historyId: historyEntry.id,
-+                daemonStatus: this.browserDaemon.getStatus()
-+            });
-+        } finally {
-+            this.busy = false;
-+        }
-+    }
-+
-+    private async handleParseResponse(message: any): Promise<void> {
-+        const rawResponse = String(message.rawResponse || '');
-+        const parsed = parseAiChatResponse(rawResponse);
-+        let historyEntry = undefined;
-+
-+        if (message.saveToHistory && rawResponse.trim()) {
-+            const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
-+            if (historyId) {
-+                historyEntry = await this.aiHistoryService.update(historyId, {
-+                    rawResponse,
-+                    patchText: parsed.patchText,
-+                    commitMessage: parsed.commitMessage,
-+                    status: 'received'
-+                });
-+            } else if (message.request) {
-+                const req = message.request as AiChatPromptRequest;
-+                const target = this.aiConfigService.getTargetById(req.targetId);
-+                historyEntry = await this.aiHistoryService.append({
-+                    repo: this.configService.getRepoName(),
-+                    targetId: target?.id || req.targetId || 'google-gemini',
-+                    targetName: target?.name || 'Google Gemini',
-+                    sessionName: req.sessionName?.trim() || this.activeSession?.sessionName || 'Manual Paste',
-+                    sessionUrl: req.sessionUrl?.trim() || this.activeSession?.sessionUrl || target?.baseUrl || '',
-+                    isNewSession: Boolean(req.newSession),
-+                    executionMode: 'manual-paste',
-+                    contextPresetId: req.contextPresetId || '',
-+                    contextText: req.contextText || '',
-+                    expectedText: req.expectedText || '',
-+                    outputPresetId: req.outputPresetId || '',
-+                    outputText: req.outputText || '',
-+                    assembledPrompt: this.buildAssembledPrompt(req),
-+                    rawResponse,
-+                    patchText: parsed.patchText,
-+                    commitMessage: parsed.commitMessage,
-+                    status: 'received'
-+                });
-+            }
-+        }
-+
-+        this.panel.webview.postMessage({
-+            command: 'aiChatResponseParsed',
-+            parsed,
-+            historyEntry
-+        });
-+    }
-+
-+    private async handlePreviewDiff(message: any): Promise<void> {
-+        try {
-+            const workspaceRoot = this.configService.getWorkspaceRootPath();
-+            const files = await this.patchService.previewDiff(String(message.patchText || ''), workspaceRoot);
-+            vscode.window.showInformationMessage(`Opened diff preview for ${files.length} file(s).`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Diff preview failed: ${msg}`);
-+        }
-+    }
-+
-+    private async handleApplyPatch(message: any): Promise<void> {
-+        try {
-+            const workspaceRoot = this.configService.getWorkspaceRootPath();
-+            const { doc: validatorsDoc } = this.aiConfigService.loadValidators();
-+            const tempPatchPath = this.configService.getAiChatPatchTempFilePath();
-+            const commitAfterValidation = message.commitAfterValidation !== false;
-+            const patchText = String(message.patchText || '');
-+            const commitMessage = String(message.commitMessage || '');
-+            const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
-+
-+            this.postStatus(commitAfterValidation ? 'Applying patch, validating & committing...' : 'Applying patch & running validators...');
-+            const result = await this.patchService.applyAndCommit({
-+                patchText,
-+                commitMessage,
-+                commitAfterValidation,
-+                workspaceRoot,
-+                tempPatchPath,
-+                validators: validatorsDoc.validators,
-+                onLog: (line) => {
-+                    postTerminalLog(this.panel, `${line}\n`);
-+                    this.postStatus(line);
-+                }
-+            });
-+
-+            const validationSummary = result.validators
-+                .map((v) => `${v.label}:${v.status}`)
-+                .join(', ');
-+
-+            if (historyId) {
-+                await this.aiHistoryService.update(historyId, {
-+                    patchText,
-+                    commitMessage,
-+                    validationSummary,
-+                    commitSha: result.commitSha,
-+                    status: result.committed
-+                        ? 'committed'
-+                        : (result.applied && result.allValidatorsPassed ? 'validated' : 'error'),
-+                    errorMessage: result.error
-+                });
-+            }
-+
-+            this.panel.webview.postMessage({
-+                command: 'aiChatPatchResult',
-+                result,
-+                hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
-+            });
-+
-+            if (result.committed) {
-+                vscode.window.showInformationMessage(
-+                    `Patch applied, validated, and committed${result.commitSha ? ` (${result.commitSha})` : ''}.`
-+                );
-+            } else if (result.applied && result.allValidatorsPassed) {
-+                vscode.window.showInformationMessage(`Patch applied and validated (${result.affectedFiles.length} file(s), uncommitted).`);
-+            } else if (result.error) {
-+                vscode.window.showWarningMessage(result.error);
-+            }
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.panel.webview.postMessage({
-+                command: 'aiChatPatchResult',
-+                result: {
-+                    applied: false,
-+                    committed: false,
-+                    affectedFiles: [],
-+                    validators: [],
-+                    allValidatorsPassed: false,
-+                    error: msg
-+                },
-+                hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
-+            });
-+            vscode.window.showErrorMessage(`Patch action failed: ${msg}`);
-+        }
-+    }
-+
-+    private async handleRevertLastPatch(): Promise<void> {
-+        try {
-+            const confirm = await vscode.window.showWarningMessage(
-+                'Revert the last AI Chat patch using its recovery snapshot? Existing files will be restored and newly added files removed.',
-+                { modal: true },
-+                'Revert Patch'
-+            );
-+            if (confirm !== 'Revert Patch') {
-+                return;
-+            }
-+            const workspaceRoot = this.configService.getWorkspaceRootPath();
-+            const res = await this.patchService.revertLastPatch(workspaceRoot);
-+            vscode.window.showInformationMessage(
-+                `Reverted last AI Chat patch: restored ${res.restoredCount} file(s), removed ${res.removedNewCount} new file(s).`
-+            );
-+            this.panel.webview.postMessage({ command: 'aiChatPatchReverted', result: res });
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Revert failed: ${msg}`);
-+        }
-+    }
-+
-+    private async handleSearchHistory(message: any): Promise<void> {
-+        const filter = (message.filter || {}) as AiChatHistorySearchFilter;
-+        const entries = await this.aiHistoryService.search(filter);
-+        this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries });
-+    }
-+
-+    private async handleDeleteHistoryEntry(message: any): Promise<void> {
-+        const id = String(message.id || '');
-+        if (id) {
-+            await this.aiHistoryService.deleteEntry(id);
-+        }
-+        const entries = await this.aiHistoryService.search((message.filter || {}) as AiChatHistorySearchFilter);
-+        this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries });
-+    }
-+
-+    private async handleClearHistory(): Promise<void> {
-+        const confirm = await vscode.window.showWarningMessage(
-+            'Clear all AI Chat execution history entries?',
-+            { modal: true },
-+            'Clear History'
-+        );
-+        if (confirm !== 'Clear History') {
-+            return;
-+        }
-+        await this.aiHistoryService.clearAll();
-+        this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries: [] });
-+    }
-+
-+    private async handleCloseBrowser(): Promise<void> {
-+        await this.browserDaemon.dispose();
-+        this.panel.webview.postMessage({
-+            command: 'aiChatBrowserStatus',
-+            daemonStatus: this.browserDaemon.getStatus()
-+        });
-+        vscode.window.showInformationMessage('Warm AI Chat Chrome session closed.');
-+    }
-+
-+    private async handleOpenSessionUrl(message: any): Promise<void> {
-+        const rawUrl = String(message.url || this.activeSession?.sessionUrl || '').trim();
-+        if (!rawUrl) {
-+            vscode.window.showWarningMessage('No session URL available to open.');
-+            return;
-+        }
-+        try {
-+            await vscode.env.openExternal(vscode.Uri.parse(rawUrl));
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to open session URL: ${msg}`);
-+        }
-+    }
-+
-+    private async handleAddMissingFilesToExport(message: any): Promise<void> {
-+        const rawPaths: string[] = Array.isArray(message.paths) ? message.paths.map(String) : [];
-+        const wsPath = this.configService.getWorkspaceRootPath();
-+        let addedCount = 0;
-+        const resolvedPaths: string[] = [];
-+
-+        for (const p of rawPaths) {
-+            const info = PathResolverService.resolvePath(p, wsPath);
-+            if (!info.rawPath) {
-+                continue;
-+            }
-+            resolvedPaths.push(info.resolvedPath);
-+            if (!this.state.selectedPaths.includes(info.resolvedPath)) {
-+                this.state.selectedPaths.push(info.resolvedPath);
-+                addedCount++;
-+            }
-+        }
-+
-+        this.panel.webview.postMessage({ command: 'updatePaths', paths: this.state.selectedPaths });
-+        this.panel.webview.postMessage({
-+            command: 'aiChatMissingFilesAdded',
-+            addedCount,
-+            paths: resolvedPaths,
-+            autoRunExport: Boolean(message.autoRunExport)
-+        });
-+        vscode.window.showInformationMessage(
-+            `Added ${addedCount} missing file(s) to Export Source Paths (${resolvedPaths.length} total detected).`
-+        );
-+    }
-+}
-diff --git a/src/handlers/message.router.ts b/src/handlers/message.router.ts
++            <label class="field-label" for="ai-chat-skill-instructions" style="margin-top: 8px;"><strong>instructions</strong></label>
++            <textarea id="ai-chat-skill-instructions" class="ai-chat-textarea ai-chat-textarea-code full-width" rows="14"></textarea>
++        </div>
++        <div class="ai-chat-modal-actions">
++            <vscode-button id="btn-ai-chat-skill-sync" appearance="secondary" data-tooltip="Pull latest name, description, and instructions from Google Gemini Skills (not Gems) into local YAML">
++                <span class="codicon codicon-cloud-download" style="margin-right: 4px;"></span>Sync from Gemini Skill
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-skill-copy" appearance="secondary" data-tooltip="Copy skill blocks to clipboard for manual paste">
++                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Skill
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-skill-open" appearance="secondary" data-tooltip="Open local YAML skill file in VS Code editor">
++                <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open YAML
++            </vscode-button>
++            <div class="ai-chat-toolbar-spacer"></div>
++            <vscode-button id="btn-ai-chat-skill-save" appearance="primary">
++                <span class="codicon codicon-save" style="margin-right: 4px;"></span>Save YAML
++            </vscode-button>
++        </div>
++    </dialog>
++</vscode-panel-view>
+diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
---- a/src/handlers/message.router.ts
-+++ b/src/handlers/message.router.ts
-@@ -16,6 +16,7 @@
- import { PathResolverService } from '../services/path-resolver.service';
- import { NotebookService } from '../services/notebook.service';
- import { HeadlessExportService } from '../services/headless-export.service';
-+import { AiChatHandler } from './ai-chat.handler';
-
- export class MessageRouter {
-     private exportHandler!: ExportHandler;
-@@ -36,7 +37,8 @@
-         private orchestrator: ExportOrchestratorService,
-         private state: ExtensionState,
-         private processRunner: ProcessRunnerService,
--        private notebookService?: NotebookService
-+        private notebookService?: NotebookService,
-+        private aiChatHandler?: AiChatHandler
-     ) {
-         this.exportHandler = new ExportHandler(this.panel, this.orchestrator, this.historyService, this.configService);
-         this.historyCommandHandler = new HistoryCommandHandler(this.panel, this.historyService, this.configService);
-@@ -44,6 +46,12 @@
-     }
-
-     public async handleMessage(message: any) {
-+        if (this.aiChatHandler && typeof message?.command === 'string' && message.command.startsWith('aiChat')) {
-+            const handled = await this.aiChatHandler.handleMessage(message);
-+            if (handled) {
-+                return;
-+            }
-+        }
-         switch (message.command) {
-             case 'checkPaths': await this.handleCheckPaths(message); break;
-             case 'checkOverrideStatus': await this.handleCheckOverrideStatus(message); break;
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
-index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -50,7 +50,27 @@
-   | { command: 'revealInExplorer'; path?: string }
-   | { command: 'revealInWorkspaceOrFinder'; path: string }
-   | { command: 'analyzeErrorStack'; stackType: string; content: string; includeOutWorkspace?: boolean }
--  | { command: 'killErrorAnalysis' };
-+  | { command: 'killErrorAnalysis' }
-+  | { command: 'aiChatLoadConfig' }
-+  | { command: 'aiChatReloadConfig' }
-+  | { command: 'aiChatOpenConfigFile'; kind: string; skillId?: string }
-+  | { command: 'aiChatSavePresets'; kind: 'contexts' | 'outputs'; doc: Record<string, unknown> }
-+  | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
-+  | { command: 'aiChatCopySkill'; skillId: string }
-+  | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
-+  | { command: 'aiChatCopyPrompt'; request: Record<string, unknown> }
-+  | { command: 'aiChatRunPrompt'; request: Record<string, unknown> }
-+  | { command: 'aiChatStopRun' }
-+  | { command: 'aiChatParseResponse'; rawResponse: string; saveToHistory?: boolean; historyId?: string; request?: Record<string, unknown> }
-+  | { command: 'aiChatPreviewDiff'; patchText: string }
-+  | { command: 'aiChatApplyPatch'; patchText: string; commitMessage: string; commitAfterValidation?: boolean; historyId?: string }
-+  | { command: 'aiChatRevertLastPatch' }
-+  | { command: 'aiChatSearchHistory'; filter?: Record<string, unknown> }
-+  | { command: 'aiChatDeleteHistoryEntry'; id: string; filter?: Record<string, unknown> }
-+  | { command: 'aiChatClearHistory' }
-+  | { command: 'aiChatCloseBrowser' }
-+  | { command: 'aiChatOpenSessionUrl'; url?: string }
-+  | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
-
- export interface WebviewOutboundMessage {
-   command: string;
-diff --git a/src/webview/webview.panel.ts b/src/webview/webview.panel.ts
-index 0000000..0000000
---- a/src/webview/webview.panel.ts
-+++ b/src/webview/webview.panel.ts
-@@ -11,6 +11,8 @@
- import { MessageRouter } from '../handlers/message.router';
- import { NotebookService } from '../services/notebook.service';
- import { postTerminalLog } from '../services/output-log.service';
-+import { BrowserDaemonService } from '../services/browser-daemon.service';
-+import { AiChatHandler } from '../handlers/ai-chat.handler';
-
- const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
-
-@@ -24,7 +26,8 @@
-         private readonly configService: ConfigService,
-         private readonly historyService: HistoryService,
-         private readonly processRunner: ProcessRunnerService,
--        private readonly state: ExtensionState
-+        private readonly state: ExtensionState,
-+        private readonly browserDaemon: BrowserDaemonService = new BrowserDaemonService()
-     ) {
-         this.rebuildWebviewHtmlIfDev();
-     }
-@@ -95,6 +98,9 @@
-             if (e.affectsConfiguration('filesExporter.targetWorkspaceFolderName')) {
-                 this.configService.ensureTargetFolderInGitignore();
-             }
-+            if (e.affectsConfiguration('filesExporter.aiChat')) {
-+                this._panel?.webview.postMessage({ command: 'aiChatSettingsChanged' });
-+            }
-         });
-
-         this.pinPanelIfEnabled();
-@@ -234,9 +240,28 @@
-             (text) => postTerminalLog(panel, `${text}\n`),
--            () => path.join(this.context.extensionPath, 'src', 'services')
-+            () => path.join(this.context.extensionPath, 'src', 'services'),
-+            () => this.browserDaemon.releaseProfile(
-+                this.configService.getChromeProfileDir(this.context.globalStorageUri.fsPath)
-+            )
-         );
--        const router = new MessageRouter(this._panel, this.historyService, this.configService, orchestrator, this.state, this.processRunner, notebookService);
-+        const aiChatHandler = new AiChatHandler(
-+            this.context,
-+            this._panel,
-+            this.configService,
-+            this.state,
-+            this.browserDaemon
-+        );
-+        const router = new MessageRouter(
-+            this._panel,
-+            this.historyService,
-+            this.configService,
-+            orchestrator,
-+            this.state,
-+            this.processRunner,
-+            notebookService,
-+            aiChatHandler
-+        );
-
-         this._panel.webview.onDidReceiveMessage(async (msg) => {
-             if (msg.command === 'webviewReady') {
-diff --git a/src/extension.ts b/src/extension.ts
-index 0000000..0000000
---- a/src/extension.ts
-+++ b/src/extension.ts
-@@ -10,6 +10,9 @@
- import { WorkspaceKitsTreeProvider } from './views/workspace-kits-tree.provider';
- import { StatusBarManager } from './views/status-bar.manager';
- import { getOutputChannel } from './services/output-log.service';
-+import { BrowserDaemonService } from './services/browser-daemon.service';
-+
-+let activeBrowserDaemon: BrowserDaemonService | undefined;
-
- export function activate(context: vscode.ExtensionContext) {
-     const configService = new ConfigService();
-@@ -20,6 +23,10 @@
-     const toggleService = new WorkspaceToggleService();
-     const statusBarManager = new StatusBarManager();
-     const diffPreviewProvider = new DiffPreviewProvider();
-+    const browserDaemon = new BrowserDaemonService((message) => {
-+        getOutputChannel().appendLine(message);
-+    });
-+    activeBrowserDaemon = browserDaemon;
-
-     const state: ExtensionState = { selectedPaths: [] };
-
-@@ -28,7 +35,8 @@
-         configService,
-         historyService,
-         processRunner,
--        state
-+        state,
-+        browserDaemon
-     );
-
-     registerCommands(context, webviewPanelManager, state, configService, processRunner);
-@@ -122,7 +130,8 @@
-         refreshKitsCmd,
-         toggleKitCmd,
-         quickPickKitCmd,
--        restoreSnapshotCmd
-+        restoreSnapshotCmd,
-+        { dispose: () => { void browserDaemon.dispose(); } }
-     );
-
-     // Kick off background discovery so the Status Bar pill populates automatically
-@@ -136,4 +145,8 @@
-     };
- }
-
--export function deactivate() {}
-+export async function deactivate(): Promise<void> {
-+    const daemon = activeBrowserDaemon;
-+    activeBrowserDaemon = undefined;
-+    await daemon?.dispose();
-+}
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -228,4 +228,74 @@
+ .nb-sync-run { width: 200px; flex-shrink: 0; }
+ .nb-sync-stop { width: 110px; flex-shrink: 0; background: #b71c1c; color: #ffffff; }
+ .nb-sync-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++/* AI Chat Tab */
++.ai-chat-root { display: flex; flex-direction: column; gap: 8px; width: 100%; height: calc(100vh - 64px); min-height: 560px; }
++.ai-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
++.ai-chat-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
++.ai-chat-toolbar-spacer { flex: 1; min-width: 8px; }
++.ai-chat-inline-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
++.ai-chat-select, .ai-chat-input { background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
++.ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
++.ai-chat-target-select { min-width: 150px; }
++.ai-chat-preset-select { max-width: 220px; min-width: 140px; }
++.ai-chat-input-compact { width: auto; min-width: 110px; }
++.ai-chat-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; border: 1px solid var(--vscode-panel-border); }
++.ai-chat-pill-idle { background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); }
++.ai-chat-pill-warm { background: rgba(76, 175, 80, 0.16); color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
++.ai-chat-pill-warn { background: rgba(204, 167, 0, 0.16); color: var(--vscode-editorWarning-foreground, #cca700); border-color: var(--vscode-editorWarning-foreground, #cca700); }
++.ai-chat-pill-error { background: rgba(244, 67, 54, 0.16); color: var(--vscode-errorForeground, #f48771); border-color: var(--vscode-errorForeground, #f48771); }
++.ai-chat-pill-muted { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
++.ai-chat-session-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); font-size: 12px; }
++.ai-chat-session-left, .ai-chat-session-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
++.ai-chat-session-input { min-width: 220px; }
++.ai-chat-checkbox-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12px; user-select: none; }
++.ai-chat-status-text { font-size: 11px; color: var(--vscode-descriptionForeground); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.ai-chat-history-panel { border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); padding: 8px; display: flex; flex-direction: column; gap: 8px; max-height: 240px; }
++.ai-chat-history-panel[hidden] { display: none; }
++.ai-chat-history-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
++.ai-chat-history-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 60px; }
++.ai-chat-history-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); cursor: pointer; font-size: 12px; }
++.ai-chat-history-item:hover { background: var(--vscode-list-hoverBackground); }
++.ai-chat-history-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
++.ai-chat-history-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.ai-chat-history-item-meta { font-size: 11px; color: var(--vscode-descriptionForeground); display: flex; gap: 8px; flex-wrap: wrap; }
++.ai-chat-history-item-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
++.ai-chat-empty-hint { padding: 14px; text-align: center; font-size: 12px; color: var(--vscode-descriptionForeground); }
++.ai-chat-workspace { display: flex; flex: 1; min-height: 0; width: 100%; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow: hidden; background: var(--vscode-editor-background); }
++.ai-chat-pane { display: flex; flex-direction: column; min-width: 280px; min-height: 0; padding: 10px; gap: 8px; }
++.ai-chat-pane-left { width: 48%; overflow-y: auto; }
++.ai-chat-pane-right { flex: 1; overflow: hidden; }
++.ai-chat-split-resizer { width: 4px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.15s; }
++.ai-chat-split-resizer:hover { background: var(--vscode-focusBorder); }
++.ai-chat-block { display: flex; flex-direction: column; gap: 4px; }
++.ai-chat-block-grow { flex: 1; min-height: 140px; }
++.ai-chat-block-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
++.ai-chat-block-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
++.ai-chat-block-controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
++.ai-chat-hint-inline { font-size: 11px; color: var(--vscode-descriptionForeground); }
++.ai-chat-textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
++.ai-chat-textarea-expected { flex: 1; min-height: 120px; }
++.ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
++.ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }
++.ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
++.ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
++.ai-chat-stop-btn { background: #b71c1c; border-color: #d32f2f; }
++.ai-chat-commit-btn { background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%); border-color: #43a047; }
++.ai-chat-commit-btn:hover:not(:disabled) { background: linear-gradient(135deg, #388e3c 0%, #2e7d32 100%); box-shadow: 0 3px 8px rgba(46, 125, 50, 0.45); }
++.ai-chat-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 4px; font-size: 12px; flex-wrap: wrap; }
++.ai-chat-banner[hidden] { display: none; }
++.ai-chat-banner-info { background: var(--vscode-inputValidation-infoBackground, rgba(33, 150, 243, 0.12)); border: 1px solid var(--vscode-inputValidation-infoBorder, #2196f3); }
++.ai-chat-banner-error { background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12)); border: 1px solid var(--vscode-inputValidation-errorBorder, #f44336); color: var(--vscode-errorForeground, #f48771); white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
++.ai-chat-banner-actions { display: flex; gap: 6px; }
++.ai-chat-meta-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
++.ai-chat-meta-strip[hidden] { display: none; }
++.ai-chat-affected-files, .ai-chat-validation-results { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
++.ai-chat-file-chip { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-family: var(--vscode-editor-font-family, monospace); }
++.ai-chat-patch-wrapper { flex: 1; min-height: 140px; display: flex; }
++.ai-chat-textarea-patch { flex: 1; height: 100%; resize: none; }
++.ai-chat-commit-footer { flex-shrink: 0; border-top: 2px solid var(--vscode-panel-border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; }
++.ai-chat-commit-footer-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
++.ai-chat-commit-footer-body { display: flex; gap: 8px; align-items: stretch; }
++.ai-chat-textarea-commit { flex: 1; min-height: 62px; max-height: 120px; resize: vertical; }
++.ai-chat-commit-actions { display: flex; flex-direction: column; gap: 6px; justify-content: space-between; flex-shrink: 0; }
++.ai-chat-skill-modal { width: 760px; max-height: 86vh; display: none; flex-direction: column; gap: 10px; }
++.ai-chat-skill-modal[open] { display: flex; }
++.ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
++.ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
++.ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }
++.ai-chat-modal-body { display: flex; flex-direction: column; overflow-y: auto; flex: 1; }
++.ai-chat-modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; }
+ .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
+ .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }

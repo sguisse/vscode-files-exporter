@@ -44,6 +44,9 @@
             <vscode-panel-tab id="tab-main-export">
                 <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
             </vscode-panel-tab>
+            <vscode-panel-tab id="tab-main-ai-chat">
+                <span class="codicon codicon-comment-discussion" style="margin-right: 5px; vertical-align: middle;"></span>AI Chat
+            </vscode-panel-tab>
             <vscode-panel-tab id="tab-main-import">
                 <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
             </vscode-panel-tab>
@@ -654,6 +657,278 @@
                 </div>
             </vscode-panel-view>
             <!-- END: components/webview/tabs/export-tab.html -->
+
+            <!-- BEGIN: components/webview/tabs/ai-chat-tab.html -->
+            <vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
+                <div class="ai-chat-root">
+                    <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
+                    <div class="ai-chat-toolbar">
+                        <div class="ai-chat-toolbar-group">
+                            <label class="ai-chat-inline-label" for="ai-chat-target-select">
+                                <span class="codicon codicon-globe"></span> Target
+                            </label>
+                            <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
+                            <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
+                                <span class="codicon codicon-go-to-file"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-reload-config" appearance="icon" class="icon-btn" data-tooltip="Reload all AI Chat YAML configuration files">
+                                <span class="codicon codicon-refresh"></span>
+                            </vscode-button>
+                        </div>
+
+                        <div class="vertical-divider"></div>
+
+                        <div class="ai-chat-toolbar-group">
+                            <span class="ai-chat-inline-label"><span class="codicon codicon-sparkle"></span> Skills</span>
+                            <vscode-button id="btn-ai-chat-skill-patch" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
+                                <span class="codicon codicon-diff" style="margin-right: 4px;"></span>git-patch-manifest-builder
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-skill-missing" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
+                                <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
+                            </vscode-button>
+                        </div>
+
+                        <div class="ai-chat-toolbar-spacer"></div>
+
+                        <div class="ai-chat-toolbar-group">
+                            <span id="ai-chat-daemon-pill" class="ai-chat-pill ai-chat-pill-idle" data-tooltip="Warm persistent Chrome daemon status">Chrome: Idle</span>
+                            <vscode-button id="btn-ai-chat-close-browser" appearance="icon" class="icon-btn" data-tooltip="Close warm persistent Chrome browser daemon">
+                                <span class="codicon codicon-debug-disconnect"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
+                                <span class="codicon codicon-checklist"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-toggle-history" appearance="secondary" data-tooltip="Search and replay previous AI Chat prompt executions">
+                                <span class="codicon codicon-history" style="margin-right: 4px;"></span>History
+                            </vscode-button>
+                        </div>
+                    </div>
+
+                    <!-- Session Control Bar -->
+                    <div class="ai-chat-session-bar">
+                        <div class="ai-chat-session-left">
+                            <span class="codicon codicon-comment"></span>
+                            <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
+                            <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
+                                <span class="codicon codicon-link-external"></span>
+                            </vscode-button>
+                            <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
+                        </div>
+                        <div class="ai-chat-session-right">
+                            <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
+                                <input id="ai-chat-new-session" type="checkbox" />
+                                <span>New chat session</span>
+                            </label>
+                            <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
+                                <input id="ai-chat-headless" type="checkbox" />
+                                <span>Headless</span>
+                            </label>
+                            <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
+                        </div>
+                    </div>
+
+                    <!-- Searchable History Drawer -->
+                    <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
+                        <div class="ai-chat-history-filters">
+                            <input id="ai-chat-history-query" type="text" class="ai-chat-input" placeholder="Search text, prompt, commit, patch, SHA..." />
+                            <input id="ai-chat-history-session" type="text" class="ai-chat-input" placeholder="Session name..." />
+                            <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
+                            <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
+                            <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />
+                            <select id="ai-chat-history-repo" class="ai-chat-select ai-chat-input-compact" aria-label="Repository scope">
+                                <option value="current">Current Repo</option>
+                                <option value="all">All Repos</option>
+                            </select>
+                            <vscode-button id="btn-ai-chat-history-search" appearance="secondary">Search</vscode-button>
+                            <vscode-button id="btn-ai-chat-history-open-file" appearance="icon" class="icon-btn" data-tooltip="Open JSONL history file in VS Code">
+                                <span class="codicon codicon-go-to-file"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
+                                <span class="codicon codicon-trash"></span>
+                            </vscode-button>
+                        </div>
+                        <div id="ai-chat-history-list" class="ai-chat-history-list">
+                            <div class="ai-chat-empty-hint">No AI Chat execution history recorded yet.</div>
+                        </div>
+                    </section>
+
+                    <!-- Main Split-Pane Workspace -->
+                    <div class="ai-chat-workspace">
+                        <!-- Left Pane: 3-Block Prompt Constitution -->
+                        <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
+                            <div class="ai-chat-block">
+                                <div class="ai-chat-block-header">
+                                    <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
+                                    <div class="ai-chat-block-controls">
+                                        <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
+                                        <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
+                                            <span class="codicon codicon-save"></span>
+                                        </vscode-button>
+                                        <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
+                                            <span class="codicon codicon-go-to-file"></span>
+                                        </vscode-button>
+                                    </div>
+                                </div>
+                                <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
+                            </div>
+
+                            <div class="ai-chat-block ai-chat-block-grow">
+                                <div class="ai-chat-block-header">
+                                    <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
+                                    <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
+                                </div>
+                                <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
+                            </div>
+
+                            <div class="ai-chat-block">
+                                <div class="ai-chat-block-header">
+                                    <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
+                                    <div class="ai-chat-block-controls">
+                                        <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
+                                        <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
+                                            <span class="codicon codicon-save"></span>
+                                        </vscode-button>
+                                        <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
+                                            <span class="codicon codicon-go-to-file"></span>
+                                        </vscode-button>
+                                    </div>
+                                </div>
+                                <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
+                            </div>
+
+                            <div class="ai-chat-left-footer">
+                                <div class="ai-chat-inject-skills">
+                                    <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
+                                        <input id="ai-chat-inject-skill-patch" type="checkbox" />
+                                        <span>Embed patch skill</span>
+                                    </label>
+                                    <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
+                                        <input id="ai-chat-inject-skill-missing" type="checkbox" />
+                                        <span>Embed missing-files skill</span>
+                                    </label>
+                                </div>
+                                <div class="ai-chat-run-actions">
+                                    <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
+                                        <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+                                    </vscode-button>
+                                    <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
+                                        <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
+                                    </button>
+                                    <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
+                                        <span class="codicon codicon-debug-stop"></span><span>Stop</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="ai-chat-split-resizer" class="ai-chat-split-resizer" role="separator" aria-orientation="vertical"></div>
+
+                        <!-- Right Pane: Captured / Pasted LLM Result (Patch Block + Locked Commit Footer) -->
+                        <div id="ai-chat-split-right" class="ai-chat-pane ai-chat-pane-right">
+                            <div class="ai-chat-block-header ai-chat-result-header">
+                                <span class="ai-chat-block-title"><span class="codicon codicon-git-compare"></span> Git Patch / LLM Response</span>
+                                <div class="ai-chat-block-controls">
+                                    <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
+                                        <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
+                                    </vscode-button>
+                                    <vscode-button id="btn-ai-chat-preview-diff" appearance="secondary" data-tooltip="Dry-run patch and preview changes in VS Code native Diff Editor">
+                                        <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Preview Diff
+                                    </vscode-button>
+                                    <vscode-button id="btn-ai-chat-revert-patch" appearance="secondary" data-tooltip="Restore files from the last pre-apply recovery snapshot" disabled>
+                                        <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Revert
+                                    </vscode-button>
+                                    <vscode-button id="btn-ai-chat-fix-error" appearance="secondary" class="ai-chat-fix-btn" hidden data-tooltip="Send the apply/validation error back to the active chat session for a fix patch">
+                                        <span class="codicon codicon-wrench" style="margin-right: 4px;"></span>Fix in Chat
+                                    </vscode-button>
+                                </div>
+                            </div>
+
+                            <!-- Smart Contextual Banners -->
+                            <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+                                <span id="ai-chat-missing-files-text"></span>
+                                <div class="ai-chat-banner-actions">
+                                    <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
+                                    <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="primary">Add &amp; Open Export</vscode-button>
+                                </div>
+                            </div>
+                            <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+                                <span id="ai-chat-phase-text"></span>
+                                <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
+                            </div>
+                            <div id="ai-chat-error-banner" class="ai-chat-banner ai-chat-banner-error" hidden></div>
+
+                            <!-- Affected Files & Polyglot Validation Pills -->
+                            <div id="ai-chat-meta-strip" class="ai-chat-meta-strip" hidden>
+                                <div id="ai-chat-affected-files" class="ai-chat-affected-files"></div>
+                                <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
+                            </div>
+
+                            <!-- Main Result Block: Git Patch -->
+                            <div class="ai-chat-patch-wrapper">
+                                <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
+                            </div>
+
+                            <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
+                            <div class="ai-chat-commit-footer">
+                                <div class="ai-chat-commit-footer-header">
+                                    <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
+                                    <span id="ai-chat-commit-hint" class="ai-chat-hint-inline">Required to commit (kept uncommitted on validation error)</span>
+                                </div>
+                                <div class="ai-chat-commit-footer-body">
+                                    <textarea id="ai-chat-commit-message" class="ai-chat-textarea ai-chat-textarea-commit" rows="3" placeholder="feat(scope): concise Conventional Commit message..."></textarea>
+                                    <div class="ai-chat-commit-actions">
+                                        <vscode-button id="btn-ai-chat-apply-only" appearance="secondary" data-tooltip="Apply patch to disk and run polyglot validators without committing">
+                                            <span class="codicon codicon-check" style="margin-right: 4px;"></span>Apply &amp; Validate
+                                        </vscode-button>
+                                        <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
+                                            <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Reusable Skill Preset Modal -->
+                <dialog id="ai-chat-skill-modal" class="vfe-modal ai-chat-skill-modal" aria-labelledby="ai-chat-skill-modal-title">
+                    <div class="ai-chat-modal-header">
+                        <div>
+                            <div id="ai-chat-skill-modal-title" class="ai-chat-modal-title">Skill Preset</div>
+                            <div id="ai-chat-skill-modal-path" class="ai-chat-modal-subtitle"></div>
+                        </div>
+                        <vscode-button id="btn-ai-chat-skill-close" appearance="icon" class="icon-btn" aria-label="Close skill dialog">
+                            <span class="codicon codicon-close"></span>
+                        </vscode-button>
+                    </div>
+                    <div class="ai-chat-modal-body">
+                        <label class="field-label" for="ai-chat-skill-name"><strong>name</strong></label>
+                        <input id="ai-chat-skill-name" type="text" class="ai-chat-input full-width" />
+
+                        <label class="field-label" for="ai-chat-skill-description" style="margin-top: 8px;"><strong>description</strong></label>
+                        <textarea id="ai-chat-skill-description" class="ai-chat-textarea full-width" rows="3"></textarea>
+
+                        <label class="field-label" for="ai-chat-skill-instructions" style="margin-top: 8px;"><strong>instructions</strong></label>
+                        <textarea id="ai-chat-skill-instructions" class="ai-chat-textarea ai-chat-textarea-code full-width" rows="14"></textarea>
+                    </div>
+                    <div class="ai-chat-modal-actions">
+                        <vscode-button id="btn-ai-chat-skill-sync" appearance="secondary" data-tooltip="Pull latest name, description, and instructions from Google Gemini Skills (not Gems) into local YAML">
+                            <span class="codicon codicon-cloud-download" style="margin-right: 4px;"></span>Sync from Gemini Skill
+                        </vscode-button>
+                        <vscode-button id="btn-ai-chat-skill-copy" appearance="secondary" data-tooltip="Copy skill blocks to clipboard for manual paste">
+                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Skill
+                        </vscode-button>
+                        <vscode-button id="btn-ai-chat-skill-open" appearance="secondary" data-tooltip="Open local YAML skill file in VS Code editor">
+                            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open YAML
+                        </vscode-button>
+                        <div class="ai-chat-toolbar-spacer"></div>
+                        <vscode-button id="btn-ai-chat-skill-save" appearance="primary">
+                            <span class="codicon codicon-save" style="margin-right: 4px;"></span>Save YAML
+                        </vscode-button>
+                    </div>
+                </dialog>
+            </vscode-panel-view>
+            <!-- END: components/webview/tabs/ai-chat-tab.html -->
 
             <!-- BEGIN: components/webview/tabs/import-tab.html -->
             <vscode-panel-view id="view-main-import">
