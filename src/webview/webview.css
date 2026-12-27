@@ -106,6 +106,21 @@ vscode-panels { margin-top: 10px; min-height: 500px; border-top: 1px solid var(-
 #main-mode-panels::part(tablist),
 #main-mode-panels::part(end) { position: sticky; top: 0; z-index: 20; background: var(--vscode-editor-background); align-self: stretch; }
 #main-mode-panels::part(tablist) { width: 100%; align-content: end; }
+#main-mode-panels::part(tabpanel) { overflow: visible; }
+#view-main-export { overflow: visible; }
+#view-main-export .export-tab-layout { width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px; }
+#view-main-export #block-history {
+    position: sticky;
+    top: var(--export-sticky-top, 39px);
+    z-index: 15;
+    background: var(--vscode-editor-background);
+    padding: 6px 0 4px 0;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+#view-main-export #block-history > .collapsible-block-header { margin-bottom: 6px; }
+#view-main-export #block-history > .collapsible-block-content { margin-bottom: 4px; }
 .import-home-dir { --input-background: var(--vscode-inputValidation-infoBackground) !important; --background-color: var(--vscode-inputValidation-infoBackground) !important; outline: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder)) !important; border-radius: 2px; }
 .import-home-dir::part(control), .import-home-dir::part(root) { background-color: var(--vscode-inputValidation-infoBackground) !important; }
 .import-layout { display: flex; gap: 12px; width: 100%; min-height: 540px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow: hidden; background: var(--vscode-editor-background); }

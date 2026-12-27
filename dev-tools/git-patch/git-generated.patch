@@ -1,389 +1,89 @@
-diff --git a/src/webview/components/webview/header-bar.html b/src/webview/components/webview/header-bar.html
+diff --git a/src/webview/components/webview/tabs/export-tab.html b/src/webview/components/webview/tabs/export-tab.html
 index 0000000..0000000
---- a/src/webview/components/webview/header-bar.html
-+++ b/src/webview/components/webview/header-bar.html
-@@ -15,6 +15,9 @@
- <vscode-panel-tab id="tab-main-export">
-     <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
- </vscode-panel-tab>
-+<vscode-panel-tab id="tab-main-ai-chat">
-+    <span class="codicon codicon-comment-discussion" style="margin-right: 5px; vertical-align: middle;"></span>AI Chat
-+</vscode-panel-tab>
- <vscode-panel-tab id="tab-main-import">
-     <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
- </vscode-panel-tab>
-diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
+--- a/src/webview/components/webview/tabs/export-tab.html
++++ b/src/webview/components/webview/tabs/export-tab.html
+@@ -1,3 +1,3 @@
+ <vscode-panel-view id="view-main-export">
+-    <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
++    <div class="export-tab-layout" style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
+         <!-- @include ../blocks/history.html -->
+diff --git a/src/webview/js/core/initialization/collapsible-layout.js b/src/webview/js/core/initialization/collapsible-layout.js
 index 0000000..0000000
---- a/src/webview/webview.template.html
-+++ b/src/webview/webview.template.html
-@@ -18,6 +18,8 @@
-             <!-- @include ./components/webview/header-bar.html -->
+--- a/src/webview/js/core/initialization/collapsible-layout.js
++++ b/src/webview/js/core/initialization/collapsible-layout.js
+@@ -72,9 +72,50 @@
+ export function expandExportSections() {
+   setBlockCollapsed(document.getElementById('reportTableSection'), false, false);
+   setBlockCollapsed(document.getElementById('section-terminal-cmd'), false, false);
+ }
 
-             <!-- @include ./components/webview/tabs/export-tab.html -->
++function syncExportStickyTop() {
++  const panels = document.getElementById('main-mode-panels');
++  if (!panels) return;
++  const tablist = panels.shadowRoot?.querySelector('[part="tablist"]');
++  const toolbar = document.getElementById('workspace-toggles-toolbar');
++  const tabEl = document.getElementById('tab-main-export');
++  const height = Math.max(
++    tablist?.getBoundingClientRect().height || 0,
++    toolbar?.getBoundingClientRect().height || 0,
++    tabEl?.getBoundingClientRect().height || 0
++  );
++  if (height > 0) {
++    panels.style.setProperty('--export-sticky-top', `${Math.floor(height)}px`);
++  }
++}
 +
-+            <!-- @include ./components/webview/tabs/ai-chat-tab.html -->
++function initStickyExportHistoryOffset() {
++  syncExportStickyTop();
++  requestAnimationFrame(syncExportStickyTop);
++  window.addEventListener('resize', syncExportStickyTop);
++
++  if (typeof ResizeObserver === 'function') {
++    const observer = new ResizeObserver(syncExportStickyTop);
++    const toolbar = document.getElementById('workspace-toggles-toolbar');
++    if (toolbar) observer.observe(toolbar);
++
++    const observeTablist = () => {
++      const tablist = document.getElementById('main-mode-panels')?.shadowRoot?.querySelector('[part="tablist"]');
++      if (tablist) observer.observe(tablist);
++      syncExportStickyTop();
++    };
++
++    if (typeof customElements?.whenDefined === 'function') {
++      customElements.whenDefined('vscode-panels').then(observeTablist);
++    } else {
++      observeTablist();
++    }
++  }
++}
++
+ export function initCollapsibleBlocks() {
+   state.blocLayout = normalizeBlocLayout(DEFAULT_BLOC_LAYOUT);
++  initStickyExportHistoryOffset();
 
-             <!-- @include ./components/webview/tabs/import-tab.html -->
-
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -0,0 +1,229 @@
-+<vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
-+    <div class="ai-chat-root">
-+        <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
-+        <div class="ai-chat-toolbar">
-+            <div class="ai-chat-toolbar-group">
-+                <label class="ai-chat-inline-label" for="ai-chat-target-select">
-+                    <span class="codicon codicon-globe"></span> Target
-+                </label>
-+                <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
-+                <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
-+                    <span class="codicon codicon-go-to-file"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-reload-config" appearance="icon" class="icon-btn" data-tooltip="Reload all AI Chat YAML configuration files">
-+                    <span class="codicon codicon-refresh"></span>
-+                </vscode-button>
-+            </div>
-+
-+            <div class="vertical-divider"></div>
-+
-+            <div class="ai-chat-toolbar-group">
-+                <span class="ai-chat-inline-label"><span class="codicon codicon-sparkle"></span> Skills</span>
-+                <vscode-button id="btn-ai-chat-skill-patch" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
-+                    <span class="codicon codicon-diff" style="margin-right: 4px;"></span>git-patch-manifest-builder
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-skill-missing" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
-+                    <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
-+                </vscode-button>
-+            </div>
-+
-+            <div class="ai-chat-toolbar-spacer"></div>
-+
-+            <div class="ai-chat-toolbar-group">
-+                <span id="ai-chat-daemon-pill" class="ai-chat-pill ai-chat-pill-idle" data-tooltip="Warm persistent Chrome daemon status">Chrome: Idle</span>
-+                <vscode-button id="btn-ai-chat-close-browser" appearance="icon" class="icon-btn" data-tooltip="Close warm persistent Chrome browser daemon">
-+                    <span class="codicon codicon-debug-disconnect"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
-+                    <span class="codicon codicon-checklist"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-toggle-history" appearance="secondary" data-tooltip="Search and replay previous AI Chat prompt executions">
-+                    <span class="codicon codicon-history" style="margin-right: 4px;"></span>History
-+                </vscode-button>
-+            </div>
-+        </div>
-+
-+        <!-- Session Control Bar -->
-+        <div class="ai-chat-session-bar">
-+            <div class="ai-chat-session-left">
-+                <span class="codicon codicon-comment"></span>
-+                <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
-+                <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
-+                    <span class="codicon codicon-link-external"></span>
-+                </vscode-button>
-+                <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
-+            </div>
-+            <div class="ai-chat-session-right">
-+                <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
-+                    <input id="ai-chat-new-session" type="checkbox" />
-+                    <span>New chat session</span>
-+                </label>
-+                <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
-+                    <input id="ai-chat-headless" type="checkbox" />
-+                    <span>Headless</span>
-+                </label>
-+                <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
-+            </div>
-+        </div>
-+
-+        <!-- Searchable History Drawer -->
-+        <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
-+            <div class="ai-chat-history-filters">
-+                <input id="ai-chat-history-query" type="text" class="ai-chat-input" placeholder="Search text, prompt, commit, patch, SHA..." />
-+                <input id="ai-chat-history-session" type="text" class="ai-chat-input" placeholder="Session name..." />
-+                <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
-+                <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
-+                <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />
-+                <select id="ai-chat-history-repo" class="ai-chat-select ai-chat-input-compact" aria-label="Repository scope">
-+                    <option value="current">Current Repo</option>
-+                    <option value="all">All Repos</option>
-+                </select>
-+                <vscode-button id="btn-ai-chat-history-search" appearance="secondary">Search</vscode-button>
-+                <vscode-button id="btn-ai-chat-history-open-file" appearance="icon" class="icon-btn" data-tooltip="Open JSONL history file in VS Code">
-+                    <span class="codicon codicon-go-to-file"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
-+                    <span class="codicon codicon-trash"></span>
-+                </vscode-button>
-+            </div>
-+            <div id="ai-chat-history-list" class="ai-chat-history-list">
-+                <div class="ai-chat-empty-hint">No AI Chat execution history recorded yet.</div>
-+            </div>
-+        </section>
-+
-+        <!-- Main Split-Pane Workspace -->
-+        <div class="ai-chat-workspace">
-+            <!-- Left Pane: 3-Block Prompt Constitution -->
-+            <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
-+                <div class="ai-chat-block">
-+                    <div class="ai-chat-block-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
-+                        <div class="ai-chat-block-controls">
-+                            <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
-+                            <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
-+                                <span class="codicon codicon-save"></span>
-+                            </vscode-button>
-+                            <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
-+                                <span class="codicon codicon-go-to-file"></span>
-+                            </vscode-button>
-+                        </div>
-+                    </div>
-+                    <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
-+                </div>
-+
-+                <div class="ai-chat-block ai-chat-block-grow">
-+                    <div class="ai-chat-block-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
-+                        <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
-+                    </div>
-+                    <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
-+                </div>
-+
-+                <div class="ai-chat-block">
-+                    <div class="ai-chat-block-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
-+                        <div class="ai-chat-block-controls">
-+                            <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
-+                            <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
-+                                <span class="codicon codicon-save"></span>
-+                            </vscode-button>
-+                            <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
-+                                <span class="codicon codicon-go-to-file"></span>
-+                            </vscode-button>
-+                        </div>
-+                    </div>
-+                    <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
-+                </div>
-+
-+                <div class="ai-chat-left-footer">
-+                    <div class="ai-chat-inject-skills">
-+                        <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
-+                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
-+                            <span>Embed patch skill</span>
-+                        </label>
-+                        <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
-+                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
-+                            <span>Embed missing-files skill</span>
-+                        </label>
-+                    </div>
-+                    <div class="ai-chat-run-actions">
-+                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-+                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-+                        </vscode-button>
-+                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
-+                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
-+                        </button>
-+                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
-+                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
-+                        </button>
-+                    </div>
-+                </div>
-+            </div>
-+
-+            <div id="ai-chat-split-resizer" class="ai-chat-split-resizer" role="separator" aria-orientation="vertical"></div>
-+
-+            <!-- Right Pane: Captured / Pasted LLM Result (Patch Block + Locked Commit Footer) -->
-+            <div id="ai-chat-split-right" class="ai-chat-pane ai-chat-pane-right">
-+                <div class="ai-chat-block-header ai-chat-result-header">
-+                    <span class="ai-chat-block-title"><span class="codicon codicon-git-compare"></span> Git Patch / LLM Response</span>
-+                    <div class="ai-chat-block-controls">
-+                        <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
-+                            <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
-+                        </vscode-button>
-+                        <vscode-button id="btn-ai-chat-preview-diff" appearance="secondary" data-tooltip="Dry-run patch and preview changes in VS Code native Diff Editor">
-+                            <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Preview Diff
-+                        </vscode-button>
-+                        <vscode-button id="btn-ai-chat-revert-patch" appearance="secondary" data-tooltip="Restore files from the last pre-apply recovery snapshot" disabled>
-+                            <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Revert
-+                        </vscode-button>
-+                        <vscode-button id="btn-ai-chat-fix-error" appearance="secondary" class="ai-chat-fix-btn" hidden data-tooltip="Send the apply/validation error back to the active chat session for a fix patch">
-+                            <span class="codicon codicon-wrench" style="margin-right: 4px;"></span>Fix in Chat
-+                        </vscode-button>
-+                    </div>
-+                </div>
-+
-+                <!-- Smart Contextual Banners -->
-+                <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-+                    <span id="ai-chat-missing-files-text"></span>
-+                    <div class="ai-chat-banner-actions">
-+                        <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
-+                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="primary">Add &amp; Open Export</vscode-button>
-+                    </div>
-+                </div>
-+                <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-+                    <span id="ai-chat-phase-text"></span>
-+                    <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
-+                </div>
-+                <div id="ai-chat-error-banner" class="ai-chat-banner ai-chat-banner-error" hidden></div>
-+
-+                <!-- Affected Files & Polyglot Validation Pills -->
-+                <div id="ai-chat-meta-strip" class="ai-chat-meta-strip" hidden>
-+                    <div id="ai-chat-affected-files" class="ai-chat-affected-files"></div>
-+                    <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
-+                </div>
-+
-+                <!-- Main Result Block: Git Patch -->
-+                <div class="ai-chat-patch-wrapper">
-+                    <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
-+                </div>
-+
-+                <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
-+                <div class="ai-chat-commit-footer">
-+                    <div class="ai-chat-commit-footer-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
-+                        <span id="ai-chat-commit-hint" class="ai-chat-hint-inline">Required to commit (kept uncommitted on validation error)</span>
-+                    </div>
-+                    <div class="ai-chat-commit-footer-body">
-+                        <textarea id="ai-chat-commit-message" class="ai-chat-textarea ai-chat-textarea-commit" rows="3" placeholder="feat(scope): concise Conventional Commit message..."></textarea>
-+                        <div class="ai-chat-commit-actions">
-+                            <vscode-button id="btn-ai-chat-apply-only" appearance="secondary" data-tooltip="Apply patch to disk and run polyglot validators without committing">
-+                                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Apply &amp; Validate
-+                            </vscode-button>
-+                            <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
-+                                <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
-+                            </button>
-+                        </div>
-+                    </div>
-+                </div>
-+            </div>
-+        </div>
-+    </div>
-+
-+    <!-- Reusable Skill Preset Modal -->
-+    <dialog id="ai-chat-skill-modal" class="vfe-modal ai-chat-skill-modal" aria-labelledby="ai-chat-skill-modal-title">
-+        <div class="ai-chat-modal-header">
-+            <div>
-+                <div id="ai-chat-skill-modal-title" class="ai-chat-modal-title">Skill Preset</div>
-+                <div id="ai-chat-skill-modal-path" class="ai-chat-modal-subtitle"></div>
-+            </div>
-+            <vscode-button id="btn-ai-chat-skill-close" appearance="icon" class="icon-btn" aria-label="Close skill dialog">
-+                <span class="codicon codicon-close"></span>
-+            </vscode-button>
-+        </div>
-+        <div class="ai-chat-modal-body">
-+            <label class="field-label" for="ai-chat-skill-name"><strong>name</strong></label>
-+            <input id="ai-chat-skill-name" type="text" class="ai-chat-input full-width" />
-+
-+            <label class="field-label" for="ai-chat-skill-description" style="margin-top: 8px;"><strong>description</strong></label>
-+            <textarea id="ai-chat-skill-description" class="ai-chat-textarea full-width" rows="3"></textarea>
-+
-+            <label class="field-label" for="ai-chat-skill-instructions" style="margin-top: 8px;"><strong>instructions</strong></label>
-+            <textarea id="ai-chat-skill-instructions" class="ai-chat-textarea ai-chat-textarea-code full-width" rows="14"></textarea>
-+        </div>
-+        <div class="ai-chat-modal-actions">
-+            <vscode-button id="btn-ai-chat-skill-sync" appearance="secondary" data-tooltip="Pull latest name, description, and instructions from Google Gemini Skills (not Gems) into local YAML">
-+                <span class="codicon codicon-cloud-download" style="margin-right: 4px;"></span>Sync from Gemini Skill
-+            </vscode-button>
-+            <vscode-button id="btn-ai-chat-skill-copy" appearance="secondary" data-tooltip="Copy skill blocks to clipboard for manual paste">
-+                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Skill
-+            </vscode-button>
-+            <vscode-button id="btn-ai-chat-skill-open" appearance="secondary" data-tooltip="Open local YAML skill file in VS Code editor">
-+                <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open YAML
-+            </vscode-button>
-+            <div class="ai-chat-toolbar-spacer"></div>
-+            <vscode-button id="btn-ai-chat-skill-save" appearance="primary">
-+                <span class="codicon codicon-save" style="margin-right: 4px;"></span>Save YAML
-+            </vscode-button>
-+        </div>
-+    </dialog>
-+</vscode-panel-view>
+   ALL_COLLAPSIBLE_BLOCKS.forEach(blockId => {
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -228,4 +228,74 @@
- .nb-sync-run { width: 200px; flex-shrink: 0; }
- .nb-sync-stop { width: 110px; flex-shrink: 0; background: #b71c1c; color: #ffffff; }
- .nb-sync-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+/* AI Chat Tab */
-+.ai-chat-root { display: flex; flex-direction: column; gap: 8px; width: 100%; height: calc(100vh - 64px); min-height: 560px; }
-+.ai-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
-+.ai-chat-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-+.ai-chat-toolbar-spacer { flex: 1; min-width: 8px; }
-+.ai-chat-inline-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
-+.ai-chat-select, .ai-chat-input { background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
-+.ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
-+.ai-chat-target-select { min-width: 150px; }
-+.ai-chat-preset-select { max-width: 220px; min-width: 140px; }
-+.ai-chat-input-compact { width: auto; min-width: 110px; }
-+.ai-chat-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; border: 1px solid var(--vscode-panel-border); }
-+.ai-chat-pill-idle { background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); }
-+.ai-chat-pill-warm { background: rgba(76, 175, 80, 0.16); color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
-+.ai-chat-pill-warn { background: rgba(204, 167, 0, 0.16); color: var(--vscode-editorWarning-foreground, #cca700); border-color: var(--vscode-editorWarning-foreground, #cca700); }
-+.ai-chat-pill-error { background: rgba(244, 67, 54, 0.16); color: var(--vscode-errorForeground, #f48771); border-color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-pill-muted { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-+.ai-chat-session-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); font-size: 12px; }
-+.ai-chat-session-left, .ai-chat-session-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-session-input { min-width: 220px; }
-+.ai-chat-checkbox-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12px; user-select: none; }
-+.ai-chat-status-text { font-size: 11px; color: var(--vscode-descriptionForeground); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.ai-chat-history-panel { border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); padding: 8px; display: flex; flex-direction: column; gap: 8px; max-height: 240px; }
-+.ai-chat-history-panel[hidden] { display: none; }
-+.ai-chat-history-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-+.ai-chat-history-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 60px; }
-+.ai-chat-history-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); cursor: pointer; font-size: 12px; }
-+.ai-chat-history-item:hover { background: var(--vscode-list-hoverBackground); }
-+.ai-chat-history-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-+.ai-chat-history-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.ai-chat-history-item-meta { font-size: 11px; color: var(--vscode-descriptionForeground); display: flex; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-history-item-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-+.ai-chat-empty-hint { padding: 14px; text-align: center; font-size: 12px; color: var(--vscode-descriptionForeground); }
-+.ai-chat-workspace { display: flex; flex: 1; min-height: 0; width: 100%; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow: hidden; background: var(--vscode-editor-background); }
-+.ai-chat-pane { display: flex; flex-direction: column; min-width: 280px; min-height: 0; padding: 10px; gap: 8px; }
-+.ai-chat-pane-left { width: 48%; overflow-y: auto; }
-+.ai-chat-pane-right { flex: 1; overflow: hidden; }
-+.ai-chat-split-resizer { width: 4px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.15s; }
-+.ai-chat-split-resizer:hover { background: var(--vscode-focusBorder); }
-+.ai-chat-block { display: flex; flex-direction: column; gap: 4px; }
-+.ai-chat-block-grow { flex: 1; min-height: 140px; }
-+.ai-chat-block-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-block-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
-+.ai-chat-block-controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-+.ai-chat-hint-inline { font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.ai-chat-textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
-+.ai-chat-textarea-expected { flex: 1; min-height: 120px; }
-+.ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
-+.ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }
-+.ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
-+.ai-chat-stop-btn { background: #b71c1c; border-color: #d32f2f; }
-+.ai-chat-commit-btn { background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%); border-color: #43a047; }
-+.ai-chat-commit-btn:hover:not(:disabled) { background: linear-gradient(135deg, #388e3c 0%, #2e7d32 100%); box-shadow: 0 3px 8px rgba(46, 125, 50, 0.45); }
-+.ai-chat-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 4px; font-size: 12px; flex-wrap: wrap; }
-+.ai-chat-banner[hidden] { display: none; }
-+.ai-chat-banner-info { background: var(--vscode-inputValidation-infoBackground, rgba(33, 150, 243, 0.12)); border: 1px solid var(--vscode-inputValidation-infoBorder, #2196f3); }
-+.ai-chat-banner-error { background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12)); border: 1px solid var(--vscode-inputValidation-errorBorder, #f44336); color: var(--vscode-errorForeground, #f48771); white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
-+.ai-chat-banner-actions { display: flex; gap: 6px; }
-+.ai-chat-meta-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
-+.ai-chat-meta-strip[hidden] { display: none; }
-+.ai-chat-affected-files, .ai-chat-validation-results { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-+.ai-chat-file-chip { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-family: var(--vscode-editor-font-family, monospace); }
-+.ai-chat-patch-wrapper { flex: 1; min-height: 140px; display: flex; }
-+.ai-chat-textarea-patch { flex: 1; height: 100%; resize: none; }
-+.ai-chat-commit-footer { flex-shrink: 0; border-top: 2px solid var(--vscode-panel-border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; }
-+.ai-chat-commit-footer-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-+.ai-chat-commit-footer-body { display: flex; gap: 8px; align-items: stretch; }
-+.ai-chat-textarea-commit { flex: 1; min-height: 62px; max-height: 120px; resize: vertical; }
-+.ai-chat-commit-actions { display: flex; flex-direction: column; gap: 6px; justify-content: space-between; flex-shrink: 0; }
-+.ai-chat-skill-modal { width: 760px; max-height: 86vh; display: none; flex-direction: column; gap: 10px; }
-+.ai-chat-skill-modal[open] { display: flex; }
-+.ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
-+.ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
-+.ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }
-+.ai-chat-modal-body { display: flex; flex-direction: column; overflow-y: auto; flex: 1; }
-+.ai-chat-modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; }
- .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
- .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }
+@@ -88,5 +88,20 @@
+ #main-mode-panels { margin-top: 0px; padding-top: 0px; border-top: none; width: 100%; max-width: 100%; overflow: visible; }
+ #main-mode-panels::part(tablist),
+ #main-mode-panels::part(end) { position: sticky; top: 0; z-index: 20; background: var(--vscode-editor-background); align-self: stretch; }
+ #main-mode-panels::part(tablist) { width: 100%; align-content: end; }
++#main-mode-panels::part(tabpanel) { overflow: visible; }
++#view-main-export { overflow: visible; }
++#view-main-export .export-tab-layout { width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px; }
++#view-main-export #block-history {
++    position: sticky;
++    top: var(--export-sticky-top, 39px);
++    z-index: 15;
++    background: var(--vscode-editor-background);
++    padding: 6px 0 4px 0;
++    margin-bottom: 10px;
++    border-bottom: 1px solid var(--vscode-panel-border);
++    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
++}
++#view-main-export #block-history > .collapsible-block-header { margin-bottom: 6px; }
++#view-main-export #block-history > .collapsible-block-content { margin-bottom: 4px; }
+ .import-home-dir { --input-background: var(--vscode-inputValidation-infoBackground) !important; --background-color: var(--vscode-inputValidation-infoBackground) !important; outline: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder)) !important; border-radius: 2px; }

@@ -79,8 +79,49 @@ export function expandExportSections() {
   setBlockCollapsed(document.getElementById('section-terminal-cmd'), false, false);
 }
 
+function syncExportStickyTop() {
+  const panels = document.getElementById('main-mode-panels');
+  if (!panels) return;
+  const tablist = panels.shadowRoot?.querySelector('[part="tablist"]');
+  const toolbar = document.getElementById('workspace-toggles-toolbar');
+  const tabEl = document.getElementById('tab-main-export');
+  const height = Math.max(
+    tablist?.getBoundingClientRect().height || 0,
+    toolbar?.getBoundingClientRect().height || 0,
+    tabEl?.getBoundingClientRect().height || 0
+  );
+  if (height > 0) {
+    panels.style.setProperty('--export-sticky-top', `${Math.floor(height)}px`);
+  }
+}
+
+function initStickyExportHistoryOffset() {
+  syncExportStickyTop();
+  requestAnimationFrame(syncExportStickyTop);
+  window.addEventListener('resize', syncExportStickyTop);
+
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(syncExportStickyTop);
+    const toolbar = document.getElementById('workspace-toggles-toolbar');
+    if (toolbar) observer.observe(toolbar);
+
+    const observeTablist = () => {
+      const tablist = document.getElementById('main-mode-panels')?.shadowRoot?.querySelector('[part="tablist"]');
+      if (tablist) observer.observe(tablist);
+      syncExportStickyTop();
+    };
+
+    if (typeof customElements?.whenDefined === 'function') {
+      customElements.whenDefined('vscode-panels').then(observeTablist);
+    } else {
+      observeTablist();
+    }
+  }
+}
+
 export function initCollapsibleBlocks() {
   state.blocLayout = normalizeBlocLayout(DEFAULT_BLOC_LAYOUT);
+  initStickyExportHistoryOffset();
 
   ALL_COLLAPSIBLE_BLOCKS.forEach(blockId => {
     const blockEl = document.getElementById(blockId);
