@@ -120,7 +120,8 @@ export class NotebookService {
         private readonly getProfileDir: () => string,
         private readonly getBaseUrl: () => string,
         private readonly log: Logger = () => {},
-        private readonly getServicesDir: () => string = () => __dirname
+        private readonly getServicesDir: () => string = () => __dirname,
+        private readonly beforeBrowserLaunch?: () => Promise<void>
     ) {}
 
     public getNotebookUrl(notebookId: string): string {
@@ -283,6 +284,9 @@ export class NotebookService {
         }
         this.busy = true;
         try {
+            if (this.beforeBrowserLaunch) {
+                await this.beforeBrowserLaunch();
+            }
             return await task();
         } finally {
             this.busy = false;

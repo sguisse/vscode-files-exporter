@@ -1,0 +1,428 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+    AiChatPlaywrightRunResult,
+    AiChatPromptRequest,
+    AiChatSkillDefinition,
+    AiChatTargetConfig
+} from '../interfaces/ai-chat.interface';
+import {
+    BrowserDaemonService,
+    PlaywrightLocatorLike,
+    PlaywrightPageLike
+} from './browser-daemon.service';
+import { parseAiChatResponse } from './ai-chat-response-parser.util';
+
+export interface AiChatPlaywrightOptions {
+    profileDir: string;
+    headless: boolean;
+    idleTimeoutMs: number;
+    debugDir: string;
+    onStatus?: (message: string) => void;
+    signal?: AbortSignal;
+}
+
+export interface PulledSkillPayload {
+    name: string;
+    description: string;
+    instructions: string;
+    sourceUrl: string;
+}
+
+export class AiChatPlaywrightService {
+    private activeController?: AbortController;
+    private sessionTurnCounts = new Map<string, number>();
+
+    constructor(private readonly browserDaemon: BrowserDaemonService) {}
+
+    public abort(): void {
+        this.activeController?.abort();
+    }
+
+    private throwIfAborted(signal?: AbortSignal): void {
+        if (signal?.aborted) {
+            throw new Error('Stopped by user.');
+        }
+    }
+
+    private async findFirstVisible(page: PlaywrightPageLike, selectors: string[], timeoutMs = 4000): Promise<PlaywrightLocatorLike | null> {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            for (const selector of selectors) {
+                try {
+                    const locator = page.locator(selector).first();
+                    if (await locator.isVisible()) {
+                        return locator;
+                    }
+                } catch {
+                    // Try next fallback selector
+                }
+            }
+            await page.waitForTimeout(150);
+        }
+        return null;
+    }
+
+    private async waitForAuthAndReady(
+        page: PlaywrightPageLike,
+        target: AiChatTargetConfig,
+        readySelectors: string[],
+        options: AiChatPlaywrightOptions
+    ): Promise<PlaywrightLocatorLike> {
+        const deadline = Date.now() + target.timing.signInTimeoutMs;
+        let notifiedSignIn = false;
+        while (Date.now() < deadline) {
+            this.throwIfAborted(options.signal);
+            const currentUrl = page.url();
+            if (/accounts\.google\.com|signin/i.test(currentUrl) && !notifiedSignIn) {
+                notifiedSignIn = true;
+                options.onStatus?.(
+                    options.headless
+                        ? 'Google sign-in required. Disable headless mode in settings, sign in once, and re-run.'
+                        : 'Waiting for Google SSO sign-in in the Chrome window...'
+                );
+            }
+            const ready = await this.findFirstVisible(page, readySelectors, 1000);
+            if (ready) {
+                return ready;
+            }
+            await page.waitForTimeout(300);
+        }
+        throw new Error(`Timed out waiting for ${target.name} UI to become ready. Check selectors in targets.yaml or sign in.`);
+    }
+
+    private async captureDebugScreenshot(page: PlaywrightPageLike, debugDir: string, prefix: string): Promise<string | undefined> {
+        try {
+            await fs.promises.mkdir(debugDir, { recursive: true });
+            const filePath = path.join(debugDir, `${prefix}-${Date.now()}.png`);
+            await page.screenshot({ path: filePath, fullPage: false });
+            return filePath;
+        } catch {
+            return undefined;
+        }
+    }
+
+    private async countResponses(page: PlaywrightPageLike, selectors: string[]): Promise<number> {
+        for (const selector of selectors) {
+            try {
+                const count = await page.locator(selector).count();
+                if (count > 0) {
+                    return count;
+                }
+            } catch {
+                // ignore invalid selector
+            }
+        }
+        return 0;
+    }
+
+    private async extractLatestResponseMarkdown(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
+        for (const selector of selectors) {
+            try {
+                const list = page.locator(selector);
+                const count = await list.count();
+                if (count === 0) {
+                    continue;
+                }
+                const latest = list.nth(count - 1);
+                const extracted = await latest.evaluate((root: any): string => {
+                    const parts: string[] = [];
+                    const walk = (node: any): void => {
+                        if (!node) {
+                            return;
+                        }
+                        if (node.nodeType === 3) {
+                            parts.push(node.textContent || '');
+                            return;
+                        }
+                        if (node.nodeType !== 1) {
+                            return;
+                        }
+                        const tag = String(node.tagName || '').toLowerCase();
+                        if (tag === 'pre') {
+                            const codeEl = typeof node.querySelector === 'function' ? node.querySelector('code') : null;
+                            const className = String(codeEl?.className || '');
+                            const langMatch = className.match(/language-([a-zA-Z0-9_-]+)/);
+                            const lang = langMatch ? langMatch[1] : '';
+                            const codeText = String(codeEl ? codeEl.innerText : node.innerText || '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+                            const fence = codeText.includes('```') ? '````' : '```';
+                            parts.push(`\n${fence}${lang}\n${codeText}\n${fence}\n`);
+                            return;
+                        }
+                        if (tag === 'br') {
+                            parts.push('\n');
+                            return;
+                        }
+                        const isBlock = /^(p|div|li|h[1-6]|blockquote|tr)$/.test(tag);
+                        const children = node.childNodes ? Array.from(node.childNodes) : [];
+                        for (const child of children) {
+                            walk(child);
+                        }
+                        if (isBlock) {
+                            parts.push('\n');
+                        }
+                    };
+                    walk(root);
+                    return parts.join('').replace(/\n{3,}/g, '\n\n').trim();
+                });
+                if (extracted) {
+                    return extracted;
+                }
+            } catch {
+                // fallback to next selector
+            }
+        }
+        return '';
+    }
+
+    private async readSessionTitle(page: PlaywrightPageLike, target: AiChatTargetConfig, fallbackName?: string): Promise<string> {
+        for (const selector of target.selectors.sessionTitle) {
+            try {
+                const loc = page.locator(selector).first();
+                if (await loc.isVisible()) {
+                    const text = (await loc.innerText()).trim();
+                    if (text) {
+                        return text;
+                    }
+                }
+            } catch {
+                // try next selector
+            }
+        }
+        if (fallbackName && fallbackName.trim()) {
+            return fallbackName.trim();
+        }
+        try {
+            const title = (await page.title()).replace(/\s*-\s*Google Gemini$/i, '').trim();
+            if (title) {
+                return title;
+            }
+        } catch {
+            // ignore
+        }
+        return `${target.name} Session`;
+    }
+
+    public async sendPrompt(
+        target: AiChatTargetConfig,
+        request: AiChatPromptRequest,
+        assembledPrompt: string,
+        options: AiChatPlaywrightOptions
+    ): Promise<AiChatPlaywrightRunResult> {
+        const startedAt = Date.now();
+        const controller = new AbortController();
+        this.activeController = controller;
+        const combinedSignal = options.signal || controller.signal;
+
+        const page = await this.browserDaemon.getOrCreatePage(`ai-chat:${target.id}`, {
+            profileDir: options.profileDir,
+            headless: options.headless,
+            idleTimeoutMs: options.idleTimeoutMs
+        });
+
+        try {
+            const currentUrl = page.url();
+            const shouldOpenExplicitUrl = Boolean(request.sessionUrl && !request.newSession && currentUrl !== request.sessionUrl);
+            const isOnTarget = currentUrl.startsWith(new URL(target.baseUrl).origin);
+
+            if (request.newSession) {
+                options.onStatus?.(`Starting new ${target.name} chat session...`);
+                await page.goto(target.newChatUrl || target.baseUrl, { waitUntil: 'domcontentloaded' });
+            } else if (shouldOpenExplicitUrl && request.sessionUrl) {
+                options.onStatus?.(`Opening saved ${target.name} session...`);
+                await page.goto(request.sessionUrl, { waitUntil: 'domcontentloaded' });
+            } else if (!isOnTarget) {
+                options.onStatus?.(`Opening ${target.name}...`);
+                await page.goto(target.baseUrl, { waitUntil: 'domcontentloaded' });
+            }
+
+            const inputLocator = await this.waitForAuthAndReady(page, target, target.selectors.input, {
+                ...options,
+                signal: combinedSignal
+            });
+
+            const beforeCount = await this.countResponses(page, target.selectors.responseContainer);
+            const beforeText = beforeCount > 0
+                ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
+                : '';
+
+            options.onStatus?.(`Injecting prompt into ${target.name}...`);
+            await inputLocator.click();
+            const tagName = await inputLocator.evaluate((el: any): string => String(el?.tagName || '').toLowerCase());
+            if (tagName === 'textarea' || tagName === 'input') {
+                await inputLocator.fill(assembledPrompt);
+            } else {
+                await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+                await page.keyboard.press('Backspace');
+                await page.keyboard.insertText(assembledPrompt);
+            }
+
+            await page.waitForTimeout(200);
+            const sendBtn = await this.findFirstVisible(page, target.selectors.sendButton, 2000);
+            if (sendBtn && await sendBtn.isEnabled()) {
+                await sendBtn.click();
+            } else {
+                await page.keyboard.press('Enter');
+            }
+
+            options.onStatus?.(`Waiting for ${target.name} response...`);
+            const deadline = Date.now() + target.timing.responseTimeoutMs;
+            let latestText = '';
+            let lastChangeAt = Date.now();
+            let sawNewContent = false;
+
+            while (Date.now() < deadline) {
+                this.throwIfAborted(combinedSignal);
+                const currentCount = await this.countResponses(page, target.selectors.responseContainer);
+                const currentText = await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer);
+
+                if (currentCount > beforeCount || (currentText && currentText !== beforeText)) {
+                    sawNewContent = true;
+                }
+
+                if (sawNewContent && currentText !== latestText) {
+                    latestText = currentText;
+                    lastChangeAt = Date.now();
+                    options.onStatus?.(`Streaming response (${latestText.length} chars)...`);
+                }
+
+                const stopBtn = await this.findFirstVisible(page, target.selectors.stopButton, 150);
+                const isGenerating = Boolean(stopBtn);
+
+                if (sawNewContent && !isGenerating && latestText.length > 0 && (Date.now() - lastChangeAt) >= target.timing.stabilityMs) {
+                    break;
+                }
+                await page.waitForTimeout(300);
+            }
+
+            if (!latestText) {
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-empty-response');
+                throw new Error(`No response captured from ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
+            }
+
+            const sessionUrl = page.url();
+            const sessionName = await this.readSessionTitle(page, target, request.sessionName);
+            const prevTurns = request.newSession ? 0 : (this.sessionTurnCounts.get(sessionUrl) || 0);
+            const turnCount = prevTurns + 1;
+            this.sessionTurnCounts.set(sessionUrl, turnCount);
+
+            const parsed = parseAiChatResponse(latestText);
+            return {
+                targetId: target.id,
+                targetName: target.name,
+                sessionUrl,
+                sessionName,
+                turnCount,
+                rawResponse: latestText,
+                parsed,
+                durationMs: Date.now() - startedAt
+            };
+        } catch (err: unknown) {
+            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-error');
+            const msg = err instanceof Error ? err.message : String(err);
+            throw new Error(`${msg}${shot && !msg.includes('Screenshot:') ? ` (Debug screenshot: ${shot})` : ''}`);
+        } finally {
+            if (this.activeController === controller) {
+                this.activeController = undefined;
+            }
+        }
+    }
+
+    private async readFieldValue(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
+        for (const selector of selectors) {
+            try {
+                const loc = page.locator(selector).first();
+                if (!(await loc.isVisible())) {
+                    continue;
+                }
+                const value = await loc.evaluate((el: any): string => {
+                    const tag = String(el?.tagName || '').toLowerCase();
+                    if (tag === 'input' || tag === 'textarea') {
+                        return String(el?.value || '');
+                    }
+                    return String(el?.innerText || el?.textContent || '');
+                });
+                if (value.trim()) {
+                    return value.replace(/\r\n/g, '\n').trim();
+                }
+            } catch {
+                // try next selector
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Pulls the latest skill definition (name, description, instructions) from
+     * Google Gemini Skills (not Gems) into the local reusable YAML preset.
+     */
+    public async syncSkillFromTarget(
+        target: AiChatTargetConfig,
+        skill: AiChatSkillDefinition,
+        options: AiChatPlaywrightOptions
+    ): Promise<PulledSkillPayload> {
+        const controller = new AbortController();
+        this.activeController = controller;
+        const combinedSignal = options.signal || controller.signal;
+
+        const skillsUrl = target.skillsUrl || '[https://gemini.google.com/skills](https://gemini.google.com/skills)';
+        const page = await this.browserDaemon.getOrCreatePage(`ai-chat-skill:${target.id}`, {
+            profileDir: options.profileDir,
+            headless: options.headless,
+            idleTimeoutMs: options.idleTimeoutMs
+        });
+
+        try {
+            options.onStatus?.(`Opening ${target.name} Skills (${skillsUrl})...`);
+            await page.goto(skillsUrl, { waitUntil: 'domcontentloaded' });
+            await this.waitForAuthAndReady(
+                page,
+                target,
+                [...target.selectors.skillListItem, ...target.selectors.skillNameField, 'main'],
+                { ...options, signal: combinedSignal }
+            );
+
+            const candidates = Array.from(new Set([skill.name, skill.id].filter(Boolean)));
+            let clicked = false;
+            for (const candidate of candidates) {
+                const textMatch = page.getByText(candidate, { exact: false }).first();
+                if (await textMatch.isVisible().catch(() => false)) {
+                    options.onStatus?.(`Opening Gemini skill "${candidate}"...`);
+                    await textMatch.click();
+                    clicked = true;
+                    break;
+                }
+            }
+
+            if (!clicked) {
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-skill-not-found');
+                throw new Error(
+                    `Could not locate Gemini skill "${skill.name}" on ${skillsUrl}. Open it in Chrome or adjust selectors in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`
+                );
+            }
+
+            await page.waitForTimeout(1000);
+            const name = (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name;
+            const description = await this.readFieldValue(page, target.selectors.skillDescriptionField);
+            const instructions = await this.readFieldValue(page, target.selectors.skillInstructionsField);
+
+            if (!instructions && !description) {
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-skill-empty');
+                throw new Error(
+                    `Opened skill "${skill.name}" but could not read description/instructions fields. Update skill*Field selectors in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`
+                );
+            }
+
+            return {
+                name,
+                description: description || skill.description,
+                instructions: instructions || skill.instructions,
+                sourceUrl: page.url()
+            };
+        } finally {
+            if (this.activeController === controller) {
+                this.activeController = undefined;
+            }
+        }
+    }
+}

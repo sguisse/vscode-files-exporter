@@ -1,1215 +1,266 @@
-diff --git a/package.json b/package.json
+diff --git a/src/services/browser-daemon.service.ts b/src/services/browser-daemon.service.ts
 index 0000000..0000000
---- a/package.json
-+++ b/package.json
-@@ -287,6 +287,53 @@
-                     "default": "",
-                     "description": "Chrome user-data directory used by Notebook Auto Sync / Simulate (keeps your Google SSO login). Leave empty to use the extension's private profile. Disable Headless Sync to sign in, and use only one Notebook operation per profile at a time."
-                 },
-+                "filesExporter.aiChat.targetsConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file defining AI Chat web targets (default: Google Gemini bundled config). Supports ~ and ${workspaceFolder}."
-+                },
-+                "filesExporter.aiChat.contextsConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file defining predefined <context> prompt templates for the AI Chat tab. Supports ~ and ${workspaceFolder}."
-+                },
-+                "filesExporter.aiChat.outputsConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file defining predefined <output> prompt templates for the AI Chat tab. Supports ~ and ${workspaceFolder}."
-+                },
-+                "filesExporter.aiChat.skillsConfigDir": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional directory path containing reusable AI Chat skill YAML files (git-patch-manifest-builder.yaml, missing-files-list-builder.yaml). Supports ~ and ${workspaceFolder}."
-+                },
-+                "filesExporter.aiChat.validatorsConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file defining polyglot pre-commit validation rules by file extension (ts/tsx, py, java, json, etc.). Supports ~ and ${workspaceFolder}."
-+                },
-+                "filesExporter.aiChat.historyPath": {
-+                    "type": "string",
-+                    "default": "~/files-exporter/.files-exporter-ai-chat-history.jsonl",
-+                    "description": "Path to the JSONL execution history file for AI Chat prompts and responses."
-+                },
-+                "filesExporter.aiChat.chromeIdleTimeoutMinutes": {
-+                    "type": "number",
-+                    "default": 30,
-+                    "minimum": 1,
-+                    "maximum": 480,
-+                    "description": "Idle timeout in minutes before the warm persistent Chrome browser daemon closes automatically."
-+                },
-+                "filesExporter.aiChat.headless": {
-+                    "type": "boolean",
-+                    "default": false,
-+                    "description": "Run AI Chat Playwright automation in headless mode (disable to complete Google SSO sign-in interactively)."
-+                },
-+                "filesExporter.aiChat.patchTempFilePath": {
-+                    "type": "string",
-+                    "default": "dev-tools/git-patch/git-generated.patch",
-+                    "description": "Workspace-relative or absolute path where the latest applied git patch is mirrored for auditability and CLI fallback."
-+                },
-                 "filesExporter.exchange": {
-                     "type": "array",
-                     "description": "A list of custom exchange tools and links.",
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -0,0 +1,197 @@
-+export type AiChatSkillId = 'git-patch-manifest-builder' | 'missing-files-list-builder';
+--- a/src/services/browser-daemon.service.ts
++++ b/src/services/browser-daemon.service.ts
+@@ -1,6 +1,39 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import type { BrowserContext, Page, chromium as PlaywrightChromium } from 'playwright-core';
 +
-+export interface AiChatTargetSelectors {
-+    input: string[];
-+    sendButton: string[];
-+    stopButton: string[];
-+    newChatButton: string[];
-+    responseContainer: string[];
-+    copyResponseButton: string[];
-+    sessionTitle: string[];
-+    skillListItem: string[];
-+    skillNameField: string[];
-+    skillDescriptionField: string[];
-+    skillInstructionsField: string[];
++export interface PlaywrightLocatorLike {
++    first(): PlaywrightLocatorLike;
++    nth(index: number): PlaywrightLocatorLike;
++    count(): Promise<number>;
++    isVisible(): Promise<boolean>;
++    isEnabled(): Promise<boolean>;
++    click(): Promise<void>;
++    fill(value: string): Promise<void>;
++    innerText(): Promise<string>;
++    evaluate<R>(pageFunction: (element: any) => R): Promise<R>;
 +}
 +
-+export interface AiChatTargetTiming {
-+    stabilityMs: number;
-+    responseTimeoutMs: number;
-+    signInTimeoutMs: number;
-+}
-+
-+export interface AiChatTargetConfig {
-+    id: string;
-+    name: string;
-+    baseUrl: string;
-+    newChatUrl: string;
-+    skillsUrl?: string;
-+    timing: AiChatTargetTiming;
-+    selectors: AiChatTargetSelectors;
-+}
-+
-+export interface AiChatTargetsDocument {
-+    defaultTargetId: string;
-+    targets: AiChatTargetConfig[];
-+}
-+
-+export interface AiChatPromptPreset {
-+    id: string;
-+    label: string;
-+    content: string;
-+}
-+
-+export interface AiChatPresetsDocument {
-+    defaultId: string;
-+    items: AiChatPromptPreset[];
-+}
-+
-+export interface AiChatSkillDefinition {
-+    id: AiChatSkillId;
-+    filePath: string;
-+    isOverridden: boolean;
-+    name: string;
-+    description: string;
-+    instructions: string;
-+}
-+
-+export interface AiChatValidatorRule {
-+    id: string;
-+    label: string;
-+    enabled: boolean;
-+    extensions: string[];
-+    detectFiles?: string[];
-+    requirePackageScript?: string;
-+    optionalTool?: boolean;
-+    command: string;
-+    args: string[];
-+    timeoutMs: number;
-+}
-+
-+export interface AiChatValidatorsDocument {
-+    validators: AiChatValidatorRule[];
-+}
-+
-+export interface AiChatConfigBundle {
-+    targetsDoc: AiChatTargetsDocument;
-+    contextsDoc: AiChatPresetsDocument;
-+    outputsDoc: AiChatPresetsDocument;
-+    skills: Record<AiChatSkillId, AiChatSkillDefinition>;
-+    validatorsDoc: AiChatValidatorsDocument;
-+    paths: {
-+        targetsConfigPath: string;
-+        contextsConfigPath: string;
-+        outputsConfigPath: string;
-+        skillsConfigDir: string;
-+        validatorsConfigPath: string;
-+        historyPath: string;
-+    };
-+    headless: boolean;
-+    chromeIdleTimeoutMinutes: number;
-+}
-+
-+export interface AiChatPhaseMarker {
-+    current: number;
-+    total: number;
-+    hasNext: boolean;
-+}
-+
-+export interface AiChatParsedResponse {
-+    rawResponse: string;
-+    patchText: string;
-+    commitMessage: string;
-+    missingFiles: string[];
-+    affectedFiles: string[];
-+    phaseMarker?: AiChatPhaseMarker;
-+    responseKind: 'patch' | 'missing-files' | 'text';
-+}
-+
-+export interface AiChatPromptRequest {
-+    targetId: string;
-+    contextPresetId: string;
-+    contextText: string;
-+    expectedText: string;
-+    outputPresetId: string;
-+    outputText: string;
-+    newSession: boolean;
-+    sessionName?: string;
-+    sessionUrl?: string;
-+    headless?: boolean;
-+    injectSkills?: AiChatSkillId[];
-+    linkedExportDir?: string;
-+    linkedNotebookId?: string;
-+}
-+
-+export interface AiChatPlaywrightRunResult {
-+    targetId: string;
-+    targetName: string;
-+    sessionUrl: string;
-+    sessionName: string;
-+    turnCount: number;
-+    rawResponse: string;
-+    parsed: AiChatParsedResponse;
-+    durationMs: number;
-+}
-+
-+export interface AiChatValidatorExecutionResult {
-+    id: string;
-+    label: string;
-+    status: 'passed' | 'failed' | 'skipped';
-+    commandDisplay: string;
-+    exitCode: number;
-+    durationMs: number;
-+    output: string;
-+    reason?: string;
-+}
-+
-+export interface AiChatPatchApplyResult {
-+    applied: boolean;
-+    committed: boolean;
-+    commitSha?: string;
-+    affectedFiles: string[];
-+    snapshotPath?: string;
-+    tempPatchPath?: string;
-+    validators: AiChatValidatorExecutionResult[];
-+    allValidatorsPassed: boolean;
-+    error?: string;
-+    errorContextForChat?: string;
-+}
-+
-+export type AiChatHistoryStatus = 'copied' | 'sent' | 'received' | 'validated' | 'committed' | 'error';
-+
-+export interface AiChatHistoryEntry {
-+    id: string;
-+    timestamp: string;
-+    dateKey: string;
-+    timeKey: string;
-+    repo: string;
-+    targetId: string;
-+    targetName: string;
-+    sessionName: string;
-+    sessionUrl: string;
-+    isNewSession: boolean;
-+    executionMode: 'clipboard' | 'playwright' | 'manual-paste';
-+    contextPresetId: string;
-+    contextText: string;
-+    expectedText: string;
-+    outputPresetId: string;
-+    outputText: string;
-+    assembledPrompt: string;
-+    rawResponse: string;
-+    patchText: string;
-+    commitMessage: string;
-+    status: AiChatHistoryStatus;
-+    validationSummary?: string;
-+    commitSha?: string;
-+    errorMessage?: string;
-+}
-+
-+export interface AiChatHistorySearchFilter {
-+    query?: string;
-+    date?: string;
-+    timeFrom?: string;
-+    timeTo?: string;
-+    sessionName?: string;
-+    repo?: string;
-+    targetId?: string;
-+    limit?: number;
-+}
-diff --git a/src/services/simple-yaml.util.ts b/src/services/simple-yaml.util.ts
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/services/simple-yaml.util.ts
-@@ -0,0 +1,291 @@
-+/**
-+ * Lightweight, zero-dependency YAML subset parser and serializer for AI Chat
-+ * configuration files (nested mappings, sequences, scalars, and literal/folded
-+ * block scalars such as `|-` and `|`).
-+ */
-+
-+function countIndent(line: string): number {
-+    let count = 0;
-+    while (count < line.length && line[count] === ' ') {
-+        count++;
-+    }
-+    return count;
-+}
-+
-+function skipIgnored(lines: string[], startIndex: number): number {
-+    let idx = startIndex;
-+    while (idx < lines.length) {
-+        const trimmed = lines[idx].trim();
-+        if (trimmed === '' || trimmed.startsWith('#')) {
-+            idx++;
-+            continue;
-+        }
-+        break;
-+    }
-+    return idx;
-+}
-+
-+function stripInlineComment(raw: string): string {
-+    let inSingle = false;
-+    let inDouble = false;
-+    for (let i = 0; i < raw.length; i++) {
-+        const ch = raw[i];
-+        if (ch === "'" && !inDouble) {
-+            if (inSingle && raw[i + 1] === "'") {
-+                i++;
-+                continue;
-+            }
-+            inSingle = !inSingle;
-+        } else if (ch === '"' && !inSingle) {
-+            if (inDouble && i > 0 && raw[i - 1] === '\\') {
-+                continue;
-+            }
-+            inDouble = !inDouble;
-+        } else if (ch === '#' && !inSingle && !inDouble && (i === 0 || /\s/.test(raw[i - 1]))) {
-+            return raw.slice(0, i).trimEnd();
-+        }
-+    }
-+    return raw.trimEnd();
-+}
-+
-+function splitKeyValue(text: string): { key: string; rawValue: string } | null {
-+    if (!text) {
-+        return null;
-+    }
-+    if (text[0] === '"' || text[0] === "'") {
-+        const quote = text[0];
-+        let i = 1;
-+        while (i < text.length) {
-+            if (quote === "'" && text[i] === "'") {
-+                if (text[i + 1] === "'") {
-+                    i += 2;
-+                    continue;
-+                }
-+                break;
-+            }
-+            if (quote === '"' && text[i] === '"' && text[i - 1] !== '\\') {
-+                break;
-+            }
-+            i++;
-+        }
-+        if (i >= text.length || text[i + 1] !== ':') {
-+            return null;
-+        }
-+        const afterColon = text[i + 2];
-+        if (afterColon !== undefined && afterColon !== ' ' && afterColon !== '\t') {
-+            return null;
-+        }
-+        const key = String(parseScalar(text.slice(0, i + 1)));
-+        const rawValue = stripInlineComment(text.slice(i + 2).trimStart());
-+        return { key, rawValue };
-+    }
-+
-+    const match = text.match(/^([A-Za-z0-9_.-]+):(?:\s+(.*)|\s*)$/);
-+    if (!match) {
-+        return null;
-+    }
-+    return {
-+        key: match[1],
-+        rawValue: stripInlineComment(match[2] ?? '')
++export interface PlaywrightPageLike {
++    isClosed(): boolean;
++    close(): Promise<void>;
++    url(): string;
++    title(): Promise<string>;
++    goto(url: string, options?: { waitUntil?: string }): Promise<unknown>;
++    waitForTimeout(timeout: number): Promise<void>;
++    screenshot(options: { path: string; fullPage?: boolean }): Promise<unknown>;
++    locator(selector: string): PlaywrightLocatorLike;
++    getByText(text: string, options?: { exact?: boolean }): PlaywrightLocatorLike;
++    keyboard: {
++        press(key: string): Promise<void>;
++        insertText(text: string): Promise<void>;
 +    };
 +}
 +
-+function parseScalar(raw: string): unknown {
-+    const value = stripInlineComment(raw).trim();
-+    if (value === '' || value === 'null' || value === '~') {
-+        return null;
-+    }
-+    if (value === 'true') {
-+        return true;
-+    }
-+    if (value === 'false') {
-+        return false;
-+    }
-+    if (value === '[]') {
-+        return [];
-+    }
-+    if (value === '{}') {
-+        return {};
-+    }
-+    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-+        try {
-+            return JSON.parse(value);
-+        } catch {
-+            return value.slice(1, -1);
-+        }
-+    }
-+    if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
-+        return value.slice(1, -1).replace(/''/g, "'");
-+    }
-+    if (/^-?\d+(?:\.\d+)?$/.test(value)) {
-+        return Number(value);
-+    }
-+    return value;
++export interface PlaywrightContextLike {
++    pages(): PlaywrightPageLike[];
++    newPage(): Promise<PlaywrightPageLike>;
++    close(): Promise<void>;
++    on(event: 'close', listener: () => void): void;
 +}
 +
-+function isBlockScalarIndicator(rawValue: string): boolean {
-+    return /^[|>][+-]?$/.test(rawValue.trim());
++export interface PlaywrightChromiumLike {
++    launchPersistentContext(userDataDir: string, options?: Record<string, unknown>): Promise<PlaywrightContextLike>;
 +}
-+
-+function parseBlockScalar(
-+    lines: string[],
-+    startIndex: number,
-+    parentIndent: number,
-+    indicatorRaw: string
-+): { value: string; nextIndex: number } {
-+    const indicator = indicatorRaw.trim();
-+    const folded = indicator.startsWith('>');
-+    const chomp = indicator.endsWith('-') ? 'strip' : (indicator.endsWith('+') ? 'keep' : 'clip');
-+
-+    let idx = startIndex;
-+    let leadingBlanks = 0;
-+    while (idx < lines.length && lines[idx].trim() === '') {
-+        leadingBlanks++;
-+        idx++;
-+    }
-+
-+    if (idx >= lines.length || countIndent(lines[idx]) <= parentIndent) {
-+        return { value: chomp === 'keep' ? '\n'.repeat(leadingBlanks) : '', nextIndex: idx };
-+    }
-+
-+    const blockIndent = countIndent(lines[idx]);
-+    const collected: string[] = [];
-+    for (let b = 0; b < leadingBlanks; b++) {
-+        collected.push('');
-+    }
-+
-+    while (idx < lines.length) {
-+        const line = lines[idx];
-+        if (line.trim() === '') {
-+            collected.push('');
-+            idx++;
-+            continue;
-+        }
-+        const indent = countIndent(line);
-+        if (indent < blockIndent) {
-+            break;
-+        }
-+        collected.push(line.slice(blockIndent));
-+        idx++;
-+    }
-+
-+    let trailingBlanks = 0;
-+    while (collected.length > 0 && collected[collected.length - 1] === '') {
-+        collected.pop();
-+        trailingBlanks++;
-+    }
-+
-+    let body = '';
-+    if (folded) {
-+        const out: string[] = [];
-+        for (let i = 0; i < collected.length; i++) {
-+            const current = collected[i];
-+            if (current === '') {
-+                out.push('\n');
-+            } else if (out.length === 0 || out[out.length - 1] === '\n') {
-+                out.push(current);
-+            } else {
-+                out.push(' ' + current);
-+            }
-+        }
-+        body = out.join('');
-+    } else {
-+        body = collected.join('\n');
-+    }
-+
-+    if (chomp === 'strip') {
-+        return { value: body, nextIndex: idx };
-+    }
-+    if (chomp === 'keep') {
-+        return { value: body + '\n'.repeat(trailingBlanks + 1), nextIndex: idx };
-+    }
-+    return { value: body.length > 0 ? `${body}\n` : '', nextIndex: idx };
-+}
-+
-+function parseMappingValue(
-+    rawValue: string,
-+    lines: string[],
-+    currentLineIndex: number,
-+    entryIndent: number
-+): { value: unknown; nextIndex: number } {
-+    if (isBlockScalarIndicator(rawValue)) {
-+        return parseBlockScalar(lines, currentLineIndex + 1, entryIndent, rawValue);
-+    }
-+    if (rawValue !== '') {
-+        return { value: parseScalar(rawValue), nextIndex: currentLineIndex + 1 };
-+    }
-+    const nextIdx = skipIgnored(lines, currentLineIndex + 1);
-+    if (nextIdx >= lines.length) {
-+        return { value: null, nextIndex: nextIdx };
-+    }
-+    const nextIndent = countIndent(lines[nextIdx]);
-+    if (nextIndent > entryIndent || (nextIndent === entryIndent && (lines[nextIdx].trim() === '-' || lines[nextIdx].trim().startsWith('- ')))) {
-+        return parseBlock(lines, nextIdx, nextIndent);
-+    }
-+    return { value: null, nextIndex: nextIdx };
-+}
-+
-+function parseMappingInto(
-+    target: Record<string, unknown>,
-+    lines: string[],
-+    startIndex: number,
-+    mapIndent: number
-+): number {
-+    let idx = startIndex;
-+    while (idx < lines.length) {
-+        idx = skipIgnored(lines, idx);
-+        if (idx >= lines.length) {
-+            break;
-+        }
-+        const indent = countIndent(lines[idx]);
-+        if (indent !== mapIndent) {
-+            break;
-+        }
-+        const trimmed = lines[idx].slice(indent);
-+        if (trimmed === '-' || trimmed.startsWith('- ')) {
-+            break;
-+        }
-+        const kv = splitKeyValue(trimmed);
-+        if (!kv) {
-+            idx++;
-+            continue;
-+        }
-+        const parsed = parseMappingValue(kv.rawValue, lines, idx, mapIndent);
-+        target[kv.key] = parsed.value;
-+        idx = parsed.nextIndex;
-+    }
-+    return idx;
-+}
-+
-+function parseSequence(lines: string[], startIndex: number, seqIndent: number): { value: unknown[]; nextIndex: number } {
-+    const list: unknown[] = [];
-+    let idx = startIndex;
-+    while (idx < lines.length) {
-+        idx = skipIgnored(lines, idx);
-+        if (idx >= lines.length) {
-+            break;
-+        }
-+        const indent = countIndent(lines[idx]);
-+        if (indent !== seqIndent) {
-+            break;
-+        }
-+        const trimmed = lines[idx].slice(indent);
-+        if (trimmed !== '-' && !trimmed.startsWith('- ')) {
-+            break;
-+        }
-+        const afterDash = trimmed.slice(1);
-+        const spaceMatch = afterDash.match(/^(\s+)/);
-+        const itemIndent = indent + 1 + (spaceMatch ? spaceMatch[1].length : 1);
-+        const rest = afterDash.trimStart();
-+
-+        if (rest === '') {
-+            const nextIdx = skipIgnored(lines, idx + 1);
-+            if (nextIdx < lines.length && countIndent(lines[nextIdx]) > seqIndent) {
-+                const child = parseBlock(lines, nextIdx, countIndent(lines[nextIdx]));
-+                list.push(child.value);
-+                idx = child.nextIndex;
-+            } else {
-+                list.push(null);
-+                idx = nextIdx;
-+            }
-+            continue;
-+        }
-+
-+        if (isBlockScalarIndicator(rest)) {
-+            const block = parseBlockScalar(lines, idx + 1, seqIndent, rest);
-+            list.push(block.value);
-+            idx = block.nextIndex;
-+            continue;
-+        }
-+
-+        const kv = splitKeyValue(rest);
-+        if (kv) {
-+            const obj: Record<string, unknown> = {};
-+            const firstVal = parseMappingValue(kv.rawValue, lines, idx, itemIndent);
-+            obj[kv.key] = firstVal.value;
-+            idx = parseMappingInto(obj, lines, firstVal.nextIndex, itemIndent);
-+            list.push(obj);
-+            continue;
-+        }
-+
-+        list.push(parseScalar(rest));
-+        idx++;
-+    }
-+    return { value: list, nextIndex: idx };
-+}
-+
-+function parseBlock(lines: string[], startIndex: number, minIndent: number): { value: unknown; nextIndex: number } {
-+    const idx = skipIgnored(lines, startIndex);
-+    if (idx >= lines.length) {
-+        return { value: null, nextIndex: idx };
-+    }
-+    const indent = countIndent(lines[idx]);
-+    if (indent < minIndent) {
-+        return { value: null, nextIndex: idx };
-+    }
-+    const trimmed = lines[idx].slice(indent);
-+    if (trimmed === '-' || trimmed.startsWith('- ')) {
-+        return parseSequence(lines, idx, indent);
-+    }
-+    const obj: Record<string, unknown> = {};
-+    const nextIndex = parseMappingInto(obj, lines, idx, indent);
-+    return { value: obj, nextIndex };
-+}
-+
-+export function parseSimpleYaml<T = Record<string, unknown>>(rawText: string): T {
-+    const normalized = String(rawText || '').replace(/\r\n/g, '\n');
-+    const lines = normalized.split('\n');
-+    const result = parseBlock(lines, 0, 0);
-+    return (result.value ?? {}) as T;
-+}
-+
-+function serializeScalar(value: unknown, indentSpaces: number): string {
-+    if (value === null || value === undefined) {
-+        return 'null';
-+    }
-+    if (typeof value === 'boolean' || typeof value === 'number') {
-+        return String(value);
-+    }
-+    const text = String(value);
-+    if (text.includes('\n')) {
-+        const prefix = ' '.repeat(indentSpaces + 2);
-+        const body = text
-+            .replace(/\r\n/g, '\n')
-+            .split('\n')
-+            .map((line) => (line.length > 0 ? `${prefix}${line}` : ''))
-+            .join('\n');
-+        return `|-\n${body}`;
-+    }
-+    return JSON.stringify(text);
-+}
-+
-+function serializeNode(value: unknown, indentSpaces: number): string[] {
-+    const pad = ' '.repeat(indentSpaces);
-+    if (Array.isArray(value)) {
-+        if (value.length === 0) {
-+            return [`${pad}[]`];
-+        }
-+        const out: string[] = [];
-+        for (const item of value) {
-+            if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
-+                const entries = Object.entries(item as Record<string, unknown>).filter(([, v]) => v !== undefined);
-+                if (entries.length === 0) {
-+                    out.push(`${pad}- {}`);
-+                    continue;
-+                }
-+                entries.forEach(([key, val], idx) => {
-+                    const lead = idx === 0 ? `${pad}- ` : `${pad}  `;
-+                    const childIndent = indentSpaces + 2;
-+                    if (val !== null && typeof val === 'object') {
-+                        if (Array.isArray(val) && val.length === 0) {
-+                            out.push(`${lead}${key}: []`);
-+                        } else {
-+                            out.push(`${lead}${key}:`);
-+                            out.push(...serializeNode(val, childIndent + 2));
-+                        }
-+                    } else {
-+                        out.push(`${lead}${key}: ${serializeScalar(val, childIndent)}`);
-+                    }
-+                });
-+            } else if (Array.isArray(item)) {
-+                out.push(`${pad}-`);
-+                out.push(...serializeNode(item, indentSpaces + 2));
-+            } else {
-+                out.push(`${pad}- ${serializeScalar(item, indentSpaces + 2)}`);
-+            }
-+        }
-+        return out;
-+    }
-+
-+    if (value !== null && typeof value === 'object') {
-+        const entries = Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined);
-+        if (entries.length === 0) {
-+            return [`${pad}{}`];
-+        }
-+        const out: string[] = [];
-+        for (const [key, val] of entries) {
-+            if (val !== null && typeof val === 'object') {
-+                if (Array.isArray(val) && val.length === 0) {
-+                    out.push(`${pad}${key}: []`);
-+                } else {
-+                    out.push(`${pad}${key}:`);
-+                    out.push(...serializeNode(val, indentSpaces + 2));
-+                }
-+            } else {
-+                out.push(`${pad}${key}: ${serializeScalar(val, indentSpaces)}`);
-+            }
-+        }
-+        return out;
-+    }
-+
-+    return [`${pad}${serializeScalar(value, indentSpaces)}`];
-+}
-+
-+export function stringifySimpleYaml(value: unknown): string {
-+    return `${serializeNode(value, 0).join('\n')}\n`;
-+}
-diff --git a/src/services/config.service.ts b/src/services/config.service.ts
+
+ declare const __non_webpack_require__: NodeRequire | undefined;
+@@ -24,13 +57,13 @@
+  * AI Chat tabs and coordinated with Notebook Sync to prevent SingletonLock conflicts.
+  */
+ export class BrowserDaemonService {
+-    private context?: BrowserContext;
++    private context?: PlaywrightContextLike;
+     private activeProfileDir = '';
+     private activeHeadless = false;
+-    private pages = new Map<string, Page>();
++    private pages = new Map<string, PlaywrightPageLike>();
+     private idleTimer?: NodeJS.Timeout;
+     private idleTimeoutMs = 30 * 60 * 1000;
+-    private launchPromise?: Promise<BrowserContext>;
++    private launchPromise?: Promise<PlaywrightContextLike>;
+
+     constructor(private readonly log: Logger = () => {}) {}
+@@ -44,10 +77,10 @@
+         };
+     }
+
+-    private loadChromium(): typeof PlaywrightChromium {
++    private loadChromium(): PlaywrightChromiumLike {
+         try {
+             const req = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
+-            return (req('playwright-core') as typeof import('playwright-core')).chromium;
++            return (req('playwright-core') as { chromium: PlaywrightChromiumLike }).chromium;
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             throw new Error(`Playwright is unavailable (requires VS Code with Node 20+): ${msg}`);
+@@ -70,7 +103,7 @@
+         this.idleTimer.unref?.();
+     }
+
+-    public async acquireContext(options: BrowserDaemonAcquireOptions): Promise<BrowserContext> {
++    public async acquireContext(options: BrowserDaemonAcquireOptions): Promise<PlaywrightContextLike> {
+         const resolvedProfile = path.resolve(options.profileDir);
+         if (this.context) {
+             if (this.activeProfileDir === resolvedProfile && this.activeHeadless === options.headless) {
+@@ -90,7 +123,7 @@
+                 args: ['--disable-blink-features=AutomationControlled']
+             };
+
+-            let ctx: BrowserContext;
++            let ctx: PlaywrightContextLike;
+             try {
+                 ctx = await chromium.launchPersistentContext(resolvedProfile, {
+                     ...baseLaunch,
+@@ -128,7 +161,7 @@
+     public async getOrCreatePage(
+         key: string,
+         options: BrowserDaemonAcquireOptions & { forceNew?: boolean }
+-    ): Promise<Page> {
++    ): Promise<PlaywrightPageLike> {
+         const ctx = await this.acquireContext(options);
+         const existing = this.pages.get(key);
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
---- a/src/services/config.service.ts
-+++ b/src/services/config.service.ts
-@@ -226,6 +226,69 @@
-             return path.basename(wsPath);
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -1,13 +1,16 @@
+ import * as fs from 'fs';
+ import * as path from 'path';
+-import type { Locator, Page } from 'playwright-core';
+ import {
+     AiChatPlaywrightRunResult,
+     AiChatPromptRequest,
+     AiChatSkillDefinition,
+     AiChatTargetConfig
+ } from '../interfaces/ai-chat.interface';
+-import { BrowserDaemonService } from './browser-daemon.service';
++import {
++    BrowserDaemonService,
++    PlaywrightLocatorLike,
++    PlaywrightPageLike
++} from './browser-daemon.service';
+ import { parseAiChatResponse } from './ai-chat-response-parser.util';
+
+ export interface AiChatPlaywrightOptions {
+@@ -42,7 +45,7 @@
          }
      }
-+
-+    public resolveConfiguredPath(rawPath: string | undefined, fallbackPath: string, resourceUri?: vscode.Uri): string {
-+        const trimmed = String(rawPath || '').trim();
-+        if (!trimmed) {
-+            return fallbackPath;
-+        }
-+        const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
-+        const targetFolderName = this.getTargetWorkspaceFolderName();
-+        const homeDir = os.homedir();
-+
-+        let resolved = trimmed
-+            .replace(/\$\{workspaceFolder\}/g, activeWs || homeDir)
-+            .replace(/\$\{targetWorkspaceFolderName\}/g, targetFolderName);
-+
-+        if (resolved === '~') {
-+            resolved = homeDir;
-+        } else if (resolved.startsWith('~/') || resolved.startsWith('~\\')) {
-+            resolved = path.join(homeDir, resolved.slice(2));
-+        }
-+
-+        if (!path.isAbsolute(resolved)) {
-+            return path.resolve(activeWs || homeDir, resolved);
-+        }
-+        return path.normalize(resolved);
-+    }
-+
-+    public getAiChatRawConfigSetting(key: string, resourceUri?: vscode.Uri): string {
-+        return (this.getConfiguration(resourceUri).get<string>(`aiChat.${key}`) || '').trim();
-+    }
-+
-+    public getAiChatHistoryPath(resourceUri?: vscode.Uri): string {
-+        const raw = this.getConfiguration(resourceUri).get<string>('aiChat.historyPath')
-+            || '~/files-exporter/.files-exporter-ai-chat-history.jsonl';
-+        return this.resolveConfiguredPath(
-+            raw,
-+            path.join(os.homedir(), 'files-exporter', '.files-exporter-ai-chat-history.jsonl'),
-+            resourceUri
-+        );
-+    }
-+
-+    public getAiChatChromeIdleTimeoutMs(resourceUri?: vscode.Uri): number {
-+        const minutes = this.getConfiguration(resourceUri).get<number>('aiChat.chromeIdleTimeoutMinutes') ?? 30;
-+        const clamped = Math.max(1, Math.min(480, Number.isFinite(minutes) ? minutes : 30));
-+        return clamped * 60 * 1000;
-+    }
-+
-+    public getAiChatHeadless(resourceUri?: vscode.Uri): boolean {
-+        return this.getConfiguration(resourceUri).get<boolean>('aiChat.headless') ?? false;
-+    }
-+
-+    public getAiChatPatchTempFilePath(resourceUri?: vscode.Uri): string {
-+        const raw = this.getConfiguration(resourceUri).get<string>('aiChat.patchTempFilePath')
-+            || 'dev-tools/git-patch/git-generated.patch';
-+        const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
-+        const fallback = activeWs
-+            ? path.join(activeWs, 'dev-tools', 'git-patch', 'git-generated.patch')
-+            : path.join(os.tmpdir(), 'files-exporter-git-generated.patch');
-+        return this.resolveConfiguredPath(raw, fallback, resourceUri);
-+    }
-+
-+    public getChromeProfileDir(globalStoragePath: string, resourceUri?: vscode.Uri): string {
-+        const configured = this.getConfiguration(resourceUri).get<string>('notebookChromeProfileDir', '').trim();
-+        return configured || path.join(globalStoragePath, 'chrome-sso-profile');
-+    }
 
-     public getFileExtsCategoryGroups(): any[] {
-         const config = this.getConfiguration();
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/services/ai-chat-config.service.ts
-@@ -0,0 +1,277 @@
-+import * as fs from 'fs';
-+import * as path from 'path';
-+import {
-+    AiChatConfigBundle,
-+    AiChatPresetsDocument,
-+    AiChatPromptPreset,
-+    AiChatSkillDefinition,
-+    AiChatSkillId,
-+    AiChatTargetConfig,
-+    AiChatTargetsDocument,
-+    AiChatValidatorRule,
-+    AiChatValidatorsDocument
-+} from '../interfaces/ai-chat.interface';
-+import { ConfigService } from './config.service';
-+import { parseSimpleYaml, stringifySimpleYaml } from './simple-yaml.util';
-+
-+export const AI_CHAT_SKILL_IDS: AiChatSkillId[] = [
-+    'git-patch-manifest-builder',
-+    'missing-files-list-builder'
-+];
-+
-+export class AiChatConfigService {
-+    private readonly bundledDir: string;
-+    private readonly userFallbackDir: string;
-+
-+    constructor(
-+        private readonly configService: ConfigService,
-+        extensionPath: string,
-+        globalStoragePath: string
-+    ) {
-+        this.bundledDir = path.join(extensionPath, 'assets', 'ai-chat');
-+        this.userFallbackDir = path.join(globalStoragePath, 'ai-chat');
-+    }
-+
-+    private resolveFileLocations(settingKey: string, relativeAssetPath: string): {
-+        bundledPath: string;
-+        writablePath: string;
-+        hasExplicitSetting: boolean;
-+    } {
-+        const bundledPath = path.join(this.bundledDir, relativeAssetPath);
-+        const rawSetting = this.configService.getAiChatRawConfigSetting(settingKey);
-+        if (rawSetting) {
-+            return {
-+                bundledPath,
-+                writablePath: this.configService.resolveConfiguredPath(rawSetting, bundledPath),
-+                hasExplicitSetting: true
-+            };
-+        }
-+        return {
-+            bundledPath,
-+            writablePath: path.join(this.userFallbackDir, relativeAssetPath),
-+            hasExplicitSetting: false
-+        };
-+    }
-+
-+    private resolveSkillsDirLocations(): {
-+        bundledDir: string;
-+        writableDir: string;
-+        hasExplicitSetting: boolean;
-+    } {
-+        const bundledDir = path.join(this.bundledDir, 'skills');
-+        const rawSetting = this.configService.getAiChatRawConfigSetting('skillsConfigDir');
-+        if (rawSetting) {
-+            return {
-+                bundledDir,
-+                writableDir: this.configService.resolveConfiguredPath(rawSetting, bundledDir),
-+                hasExplicitSetting: true
-+            };
-+        }
-+        return {
-+            bundledDir,
-+            writableDir: path.join(this.userFallbackDir, 'skills'),
-+            hasExplicitSetting: false
-+        };
-+    }
-+
-+    private readYamlWithFallback<T>(writablePath: string, bundledPath: string): { data: T; activePath: string; isOverridden: boolean } {
-+        if (fs.existsSync(writablePath)) {
-+            const raw = fs.readFileSync(writablePath, 'utf8');
-+            return { data: parseSimpleYaml<T>(raw), activePath: writablePath, isOverridden: true };
-+        }
-+        if (fs.existsSync(bundledPath)) {
-+            const raw = fs.readFileSync(bundledPath, 'utf8');
-+            return { data: parseSimpleYaml<T>(raw), activePath: bundledPath, isOverridden: false };
-+        }
-+        return { data: {} as T, activePath: writablePath, isOverridden: false };
-+    }
-+
-+    public async ensureWritableConfigFile(kind: 'targets' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
-+        const mapping: Record<typeof kind, { key: string; rel: string }> = {
-+            targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
-+            contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
-+            outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
-+            validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
-+        };
-+        const entry = mapping[kind];
-+        const loc = this.resolveFileLocations(entry.key, entry.rel);
-+        if (!fs.existsSync(loc.writablePath)) {
-+            await fs.promises.mkdir(path.dirname(loc.writablePath), { recursive: true });
-+            if (fs.existsSync(loc.bundledPath)) {
-+                await fs.promises.copyFile(loc.bundledPath, loc.writablePath);
-+            } else {
-+                await fs.promises.writeFile(loc.writablePath, '', 'utf8');
-+            }
-+        }
-+        return loc.writablePath;
-+    }
-+
-+    public async ensureWritableSkillFile(skillId: AiChatSkillId): Promise<string> {
-+        const loc = this.resolveSkillsDirLocations();
-+        const fileName = `${skillId}.yaml`;
-+        const writablePath = path.join(loc.writableDir, fileName);
-+        const bundledPath = path.join(loc.bundledDir, fileName);
-+        if (!fs.existsSync(writablePath)) {
-+            await fs.promises.mkdir(path.dirname(writablePath), { recursive: true });
-+            if (fs.existsSync(bundledPath)) {
-+                await fs.promises.copyFile(bundledPath, writablePath);
-+            } else {
-+                const emptySkill = stringifySimpleYaml({ name: skillId, description: '', instructions: '' });
-+                await fs.promises.writeFile(writablePath, emptySkill, 'utf8');
-+            }
-+        }
-+        return writablePath;
-+    }
-+
-+    public loadTargets(): { doc: AiChatTargetsDocument; activePath: string } {
-+        const loc = this.resolveFileLocations('targetsConfigPath', 'targets.yaml');
-+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatTargetsDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-+        const targets: AiChatTargetConfig[] = rawTargets.map((t: any) => ({
-+            id: String(t?.id || 'google-gemini'),
-+            name: String(t?.name || 'Google Gemini'),
-+            baseUrl: String(t?.baseUrl || 'https://gemini.google.com/app'),
-+            newChatUrl: String(t?.newChatUrl || t?.baseUrl || 'https://gemini.google.com/app'),
-+            skillsUrl: t?.skillsUrl ? String(t.skillsUrl) : 'https://gemini.google.com/skills',
-+            timing: {
-+                stabilityMs: Number(t?.timing?.stabilityMs) || 1400,
-+                responseTimeoutMs: Number(t?.timing?.responseTimeoutMs) || 300000,
-+                signInTimeoutMs: Number(t?.timing?.signInTimeoutMs) || 300000
-+            },
-+            selectors: {
-+                input: Array.isArray(t?.selectors?.input) ? t.selectors.input.map(String) : [],
-+                sendButton: Array.isArray(t?.selectors?.sendButton) ? t.selectors.sendButton.map(String) : [],
-+                stopButton: Array.isArray(t?.selectors?.stopButton) ? t.selectors.stopButton.map(String) : [],
-+                newChatButton: Array.isArray(t?.selectors?.newChatButton) ? t.selectors.newChatButton.map(String) : [],
-+                responseContainer: Array.isArray(t?.selectors?.responseContainer) ? t.selectors.responseContainer.map(String) : [],
-+                copyResponseButton: Array.isArray(t?.selectors?.copyResponseButton) ? t.selectors.copyResponseButton.map(String) : [],
-+                sessionTitle: Array.isArray(t?.selectors?.sessionTitle) ? t.selectors.sessionTitle.map(String) : [],
-+                skillListItem: Array.isArray(t?.selectors?.skillListItem) ? t.selectors.skillListItem.map(String) : [],
-+                skillNameField: Array.isArray(t?.selectors?.skillNameField) ? t.selectors.skillNameField.map(String) : [],
-+                skillDescriptionField: Array.isArray(t?.selectors?.skillDescriptionField) ? t.selectors.skillDescriptionField.map(String) : [],
-+                skillInstructionsField: Array.isArray(t?.selectors?.skillInstructionsField) ? t.selectors.skillInstructionsField.map(String) : []
-+            }
-+        }));
-+
-+        const defaultTargetId = String(data.defaultTargetId || targets[0]?.id || 'google-gemini');
-+        return { doc: { defaultTargetId, targets }, activePath };
-+    }
-+
-+    public loadPresets(kind: 'contexts' | 'outputs'): { doc: AiChatPresetsDocument; activePath: string } {
-+        const settingKey = kind === 'contexts' ? 'contextsConfigPath' : 'outputsConfigPath';
-+        const relPath = kind === 'contexts' ? 'contexts.yaml' : 'outputs.yaml';
-+        const loc = this.resolveFileLocations(settingKey, relPath);
-+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatPresetsDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawItems = Array.isArray(data.items) ? data.items : [];
-+        const items: AiChatPromptPreset[] = rawItems.map((item: any, idx: number) => ({
-+            id: String(item?.id || `${kind}-${idx + 1}`),
-+            label: String(item?.label || item?.id || `Preset ${idx + 1}`),
-+            content: String(item?.content ?? '')
-+        }));
-+        const defaultId = String(data.defaultId || items[0]?.id || '');
-+        return { doc: { defaultId, items }, activePath };
-+    }
-+
-+    public async savePresets(kind: 'contexts' | 'outputs', doc: AiChatPresetsDocument): Promise<string> {
-+        const targetPath = await this.ensureWritableConfigFile(kind);
-+        const sanitized: AiChatPresetsDocument = {
-+            defaultId: String(doc.defaultId || doc.items[0]?.id || ''),
-+            items: (doc.items || []).map((item, idx) => ({
-+                id: String(item.id || `${kind}-${idx + 1}`).trim(),
-+                label: String(item.label || `Preset ${idx + 1}`).trim(),
-+                content: String(item.content ?? '')
-+            }))
-+        };
-+        await fs.promises.writeFile(targetPath, stringifySimpleYaml(sanitized), 'utf8');
-+        return targetPath;
-+    }
-+
-+    public loadSkill(skillId: AiChatSkillId): AiChatSkillDefinition {
-+        const loc = this.resolveSkillsDirLocations();
-+        const fileName = `${skillId}.yaml`;
-+        const writablePath = path.join(loc.writableDir, fileName);
-+        const bundledPath = path.join(loc.bundledDir, fileName);
-+        const { data, activePath, isOverridden } = this.readYamlWithFallback<{
-+            name?: string;
-+            description?: string;
-+            instructions?: string;
-+        }>(writablePath, bundledPath);
-+
-+        return {
-+            id: skillId,
-+            filePath: activePath,
-+            isOverridden,
-+            name: String(data.name || skillId),
-+            description: String(data.description || ''),
-+            instructions: String(data.instructions || '')
-+        };
-+    }
-+
-+    public async saveSkill(
-+        skillId: AiChatSkillId,
-+        payload: { name: string; description: string; instructions: string }
-+    ): Promise<AiChatSkillDefinition> {
-+        const targetPath = await this.ensureWritableSkillFile(skillId);
-+        const yamlContent = stringifySimpleYaml({
-+            name: String(payload.name || '').trim(),
-+            description: String(payload.description || '').trim(),
-+            instructions: String(payload.instructions || '')
-+        });
-+        await fs.promises.writeFile(targetPath, yamlContent, 'utf8');
-+        return this.loadSkill(skillId);
-+    }
-+
-+    public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
-+        const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
-+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatValidatorsDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawList = Array.isArray(data.validators) ? data.validators : [];
-+        const validators: AiChatValidatorRule[] = rawList.map((rule: any, idx: number) => ({
-+            id: String(rule?.id || `validator-${idx + 1}`),
-+            label: String(rule?.label || rule?.id || `Validator ${idx + 1}`),
-+            enabled: rule?.enabled !== false,
-+            extensions: Array.isArray(rule?.extensions) ? rule.extensions.map((e: unknown) => String(e).toLowerCase()) : [],
-+            detectFiles: Array.isArray(rule?.detectFiles) ? rule.detectFiles.map(String) : undefined,
-+            requirePackageScript: rule?.requirePackageScript ? String(rule.requirePackageScript) : undefined,
-+            optionalTool: Boolean(rule?.optionalTool),
-+            command: String(rule?.command || ''),
-+            args: Array.isArray(rule?.args) ? rule.args.map(String) : [],
-+            timeoutMs: Number(rule?.timeoutMs) || 120000
-+        })).filter((r) => r.command.length > 0);
-+
-+        return { doc: { validators }, activePath };
-+    }
-+
-+    public loadBundle(): AiChatConfigBundle {
-+        const targets = this.loadTargets();
-+        const contexts = this.loadPresets('contexts');
-+        const outputs = this.loadPresets('outputs');
-+        const validators = this.loadValidators();
-+        const skillsLoc = this.resolveSkillsDirLocations();
-+
-+        const skills = {
-+            'git-patch-manifest-builder': this.loadSkill('git-patch-manifest-builder'),
-+            'missing-files-list-builder': this.loadSkill('missing-files-list-builder')
-+        };
-+
-+        return {
-+            targetsDoc: targets.doc,
-+            contextsDoc: contexts.doc,
-+            outputsDoc: outputs.doc,
-+            skills,
-+            validatorsDoc: validators.doc,
-+            paths: {
-+                targetsConfigPath: targets.activePath,
-+                contextsConfigPath: contexts.activePath,
-+                outputsConfigPath: outputs.activePath,
-+                skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
-+                validatorsConfigPath: validators.activePath,
-+                historyPath: this.configService.getAiChatHistoryPath()
-+            },
-+            headless: this.configService.getAiChatHeadless(),
-+            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000)
-+        };
-+    }
-+
-+    public getTargetById(targetId: string): AiChatTargetConfig | undefined {
-+        const { doc } = this.loadTargets();
-+        return doc.targets.find((t) => t.id === targetId) || doc.targets[0];
-+    }
-+}
-diff --git a/src/services/ai-chat-history.service.ts b/src/services/ai-chat-history.service.ts
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/services/ai-chat-history.service.ts
-@@ -0,0 +1,150 @@
-+import * as fs from 'fs/promises';
-+import { existsSync } from 'fs';
-+import * as path from 'path';
-+import * as crypto from 'crypto';
-+import { AiChatHistoryEntry, AiChatHistorySearchFilter } from '../interfaces/ai-chat.interface';
-+
-+function formatLocalDateTimeKeys(date: Date): { dateKey: string; timeKey: string } {
-+    const pad = (n: number) => String(n).padStart(2, '0');
-+    const dateKey = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-+    const timeKey = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
-+    return { dateKey, timeKey };
-+}
-+
-+export class AiChatHistoryService {
-+    constructor(private readonly getFilePath: () => string) {}
-+
-+    public getHistoryFilePath(): string {
-+        return this.getFilePath();
-+    }
-+
-+    private async readAllEntries(): Promise<AiChatHistoryEntry[]> {
-+        const filePath = this.getFilePath();
-+        if (!existsSync(filePath)) {
-+            return [];
-+        }
-+        try {
-+            const raw = await fs.readFile(filePath, 'utf8');
-+            const entries: AiChatHistoryEntry[] = [];
-+            for (const line of raw.split(/\r?\n/)) {
-+                const trimmed = line.trim();
-+                if (!trimmed) {
-+                    continue;
-+                }
-+                try {
-+                    const parsed = JSON.parse(trimmed) as AiChatHistoryEntry;
-+                    if (parsed && typeof parsed.id === 'string') {
-+                        entries.push(parsed);
-+                    }
-+                } catch {
-+                    // Skip malformed history line
-+                }
-+            }
-+            return entries;
-+        } catch {
-+            return [];
-+        }
-+    }
-+
-+    private async writeAllEntries(entries: AiChatHistoryEntry[]): Promise<void> {
-+        const filePath = this.getFilePath();
-+        await fs.mkdir(path.dirname(filePath), { recursive: true });
-+        const payload = entries.map((e) => JSON.stringify(e)).join('\n');
-+        await fs.writeFile(filePath, payload ? `${payload}\n` : '', 'utf8');
-+    }
-+
-+    public async append(
-+        input: Omit<AiChatHistoryEntry, 'id' | 'timestamp' | 'dateKey' | 'timeKey'> &
-+            Partial<Pick<AiChatHistoryEntry, 'id' | 'timestamp'>>
-+    ): Promise<AiChatHistoryEntry> {
-+        const now = input.timestamp ? new Date(input.timestamp) : new Date();
-+        const { dateKey, timeKey } = formatLocalDateTimeKeys(now);
-+        const entry: AiChatHistoryEntry = {
-+            ...input,
-+            id: input.id || `${now.toISOString()}_${crypto.randomBytes(4).toString('hex')}`,
-+            timestamp: now.toISOString(),
-+            dateKey,
-+            timeKey
-+        };
-+
-+        const filePath = this.getFilePath();
-+        await fs.mkdir(path.dirname(filePath), { recursive: true });
-+        await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
-+        return entry;
-+    }
-+
-+    public async update(id: string, patch: Partial<AiChatHistoryEntry>): Promise<AiChatHistoryEntry | undefined> {
-+        const entries = await this.readAllEntries();
-+        const index = entries.findIndex((e) => e.id === id);
-+        if (index === -1) {
-+            return undefined;
-+        }
-+        const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
-+        entries[index] = updated;
-+        await this.writeAllEntries(entries);
-+        return updated;
-+    }
-+
-+    public async search(filter: AiChatHistorySearchFilter = {}): Promise<AiChatHistoryEntry[]> {
-+        const entries = await this.readAllEntries();
-+        const query = (filter.query || '').trim().toLowerCase();
-+        const date = (filter.date || '').trim();
-+        const timeFrom = (filter.timeFrom || '').trim();
-+        const timeTo = (filter.timeTo || '').trim();
-+        const sessionName = (filter.sessionName || '').trim().toLowerCase();
-+        const repo = (filter.repo || '').trim();
-+        const targetId = (filter.targetId || '').trim();
-+        const limit = Math.max(1, Math.min(500, Number(filter.limit) || 200));
-+
-+        const filtered = entries.filter((entry) => {
-+            if (repo && repo !== 'all' && entry.repo !== repo) {
-+                return false;
-+            }
-+            if (targetId && targetId !== 'all' && entry.targetId !== targetId) {
-+                return false;
-+            }
-+            if (date && entry.dateKey !== date) {
-+                return false;
-+            }
-+            if (timeFrom && entry.timeKey.slice(0, 5) < timeFrom) {
-+                return false;
-+            }
-+            if (timeTo && entry.timeKey.slice(0, 5) > timeTo) {
-+                return false;
-+            }
-+            if (sessionName && !(entry.sessionName || '').toLowerCase().includes(sessionName)) {
-+                return false;
-+            }
-+            if (query) {
-+                const haystack = [
-+                    entry.sessionName,
-+                    entry.sessionUrl,
-+                    entry.repo,
-+                    entry.targetName,
-+                    entry.dateKey,
-+                    entry.timeKey,
-+                    entry.contextText,
-+                    entry.expectedText,
-+                    entry.outputText,
-+                    entry.commitMessage,
-+                    entry.patchText,
-+                    entry.rawResponse,
-+                    entry.commitSha || ''
-+                ].join('\n').toLowerCase();
-+                return haystack.includes(query);
-+            }
-+            return true;
-+        });
-+
-+        return filtered.reverse().slice(0, limit);
-+    }
-+
-+    public async deleteEntry(id: string): Promise<boolean> {
-+        const entries = await this.readAllEntries();
-+        const next = entries.filter((e) => e.id !== id);
-+        if (next.length === entries.length) {
-+            return false;
-+        }
-+        await this.writeAllEntries(next);
-+        return true;
-+    }
-+
-+    public async clearAll(): Promise<void> {
-+        await this.writeAllEntries([]);
-+    }
-+}
+-    private async findFirstVisible(page: Page, selectors: string[], timeoutMs = 4000): Promise<Locator | null> {
++    private async findFirstVisible(page: PlaywrightPageLike, selectors: string[], timeoutMs = 4000): Promise<PlaywrightLocatorLike | null> {
+         const deadline = Date.now() + timeoutMs;
+         while (Date.now() < deadline) {
+             for (const selector of selectors) {
+@@ -61,11 +64,11 @@
+     }
+
+     private async waitForAuthAndReady(
+-        page: Page,
++        page: PlaywrightPageLike,
+         target: AiChatTargetConfig,
+         readySelectors: string[],
+         options: AiChatPlaywrightOptions
+-    ): Promise<Locator> {
++    ): Promise<PlaywrightLocatorLike> {
+         const deadline = Date.now() + target.timing.signInTimeoutMs;
+         let notifiedSignIn = false;
+         while (Date.now() < deadline) {
+@@ -88,7 +91,7 @@
+         throw new Error(`Timed out waiting for ${target.name} UI to become ready. Check selectors in targets.yaml or sign in.`);
+     }
+
+-    private async captureDebugScreenshot(page: Page, debugDir: string, prefix: string): Promise<string | undefined> {
++    private async captureDebugScreenshot(page: PlaywrightPageLike, debugDir: string, prefix: string): Promise<string | undefined> {
+         try {
+             await fs.promises.mkdir(debugDir, { recursive: true });
+             const filePath = path.join(debugDir, `${prefix}-${Date.now()}.png`);
+@@ -99,7 +102,7 @@
+         }
+     }
+
+-    private async countResponses(page: Page, selectors: string[]): Promise<number> {
++    private async countResponses(page: PlaywrightPageLike, selectors: string[]): Promise<number> {
+         for (const selector of selectors) {
+             try {
+                 const count = await page.locator(selector).count();
+@@ -113,7 +116,7 @@
+         return 0;
+     }
+
+-    private async extractLatestResponseMarkdown(page: Page, selectors: string[]): Promise<string> {
++    private async extractLatestResponseMarkdown(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
+         for (const selector of selectors) {
+             try {
+                 const list = page.locator(selector);
+@@ -122,24 +125,26 @@
+                     continue;
+                 }
+                 const latest = list.nth(count - 1);
+-                const extracted = await latest.evaluate((root) => {
++                const extracted = await latest.evaluate((root: any): string => {
+                     const parts: string[] = [];
+-                    const walk = (node: Node) => {
+-                        if (node.nodeType === Node.TEXT_NODE) {
++                    const walk = (node: any): void => {
++                        if (!node) {
++                            return;
++                        }
++                        if (node.nodeType === 3) {
+                             parts.push(node.textContent || '');
+                             return;
+                         }
+-                        if (node.nodeType !== Node.ELEMENT_NODE) {
++                        if (node.nodeType !== 1) {
+                             return;
+                         }
+-                        const el = node as HTMLElement;
+-                        const tag = el.tagName.toLowerCase();
++                        const tag = String(node.tagName || '').toLowerCase();
+                         if (tag === 'pre') {
+-                            const codeEl = el.querySelector('code');
+-                            const className = codeEl?.className || '';
++                            const codeEl = typeof node.querySelector === 'function' ? node.querySelector('code') : null;
++                            const className = String(codeEl?.className || '');
+                             const langMatch = className.match(/language-([a-zA-Z0-9_-]+)/);
+                             const lang = langMatch ? langMatch[1] : '';
+-                            const codeText = (codeEl ? codeEl.innerText : el.innerText).replace(/\r\n/g, '\n').replace(/\n$/, '');
++                            const codeText = String(codeEl ? codeEl.innerText : node.innerText || '').replace(/\r\n/g, '\n').replace(/\n$/, '');
+                             const fence = codeText.includes('```') ? '````' : '```';
+                             parts.push(`\n${fence}${lang}\n${codeText}\n${fence}\n`);
+                             return;
+@@ -149,7 +154,8 @@
+                             return;
+                         }
+                         const isBlock = /^(p|div|li|h[1-6]|blockquote|tr)$/.test(tag);
+-                        for (const child of Array.from(el.childNodes)) {
++                        const children = node.childNodes ? Array.from(node.childNodes) : [];
++                        for (const child of children) {
+                             walk(child);
+                         }
+                         if (isBlock) {
+@@ -169,7 +175,7 @@
+         return '';
+     }
+
+-    private async readSessionTitle(page: Page, target: AiChatTargetConfig, fallbackName?: string): Promise<string> {
++    private async readSessionTitle(page: PlaywrightPageLike, target: AiChatTargetConfig, fallbackName?: string): Promise<string> {
+         for (const selector of target.selectors.sessionTitle) {
+             try {
+                 const loc = page.locator(selector).first();
+@@ -242,7 +248,7 @@
+
+             options.onStatus?.(`Injecting prompt into ${target.name}...`);
+             await inputLocator.click();
+-            const tagName = await inputLocator.evaluate((el) => el.tagName.toLowerCase());
++            const tagName = await inputLocator.evaluate((el: any): string => String(el?.tagName || '').toLowerCase());
+             if (tagName === 'textarea' || tagName === 'input') {
+                 await inputLocator.fill(assembledPrompt);
+             } else {
+@@ -322,19 +328,19 @@
+         }
+     }
+
+-    private async readFieldValue(page: Page, selectors: string[]): Promise<string> {
++    private async readFieldValue(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
+         for (const selector of selectors) {
+             try {
+                 const loc = page.locator(selector).first();
+                 if (!(await loc.isVisible())) {
+                     continue;
+                 }
+-                const value = await loc.evaluate((el) => {
+-                    const tag = el.tagName.toLowerCase();
++                const value = await loc.evaluate((el: any): string => {
++                    const tag = String(el?.tagName || '').toLowerCase();
+                     if (tag === 'input' || tag === 'textarea') {
+-                        return (el as HTMLInputElement | HTMLTextAreaElement).value || '';
++                        return String(el?.value || '');
+                     }
+-                    return (el as HTMLElement).innerText || el.textContent || '';
++                    return String(el?.innerText || el?.textContent || '');
+                 });
+                 if (value.trim()) {
+                     return value.replace(/\r\n/g, '\n').trim();
