@@ -10,6 +10,9 @@ import { registerCommands } from './commands/extension-commands';
 import { WorkspaceKitsTreeProvider } from './views/workspace-kits-tree.provider';
 import { StatusBarManager } from './views/status-bar.manager';
 import { getOutputChannel } from './services/output-log.service';
+import { BrowserDaemonService } from './services/browser-daemon.service';
+
+let activeBrowserDaemon: BrowserDaemonService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
     const configService = new ConfigService();
@@ -20,6 +23,10 @@ export function activate(context: vscode.ExtensionContext) {
     const toggleService = new WorkspaceToggleService();
     const statusBarManager = new StatusBarManager();
     const diffPreviewProvider = new DiffPreviewProvider();
+    const browserDaemon = new BrowserDaemonService((message) => {
+        getOutputChannel().appendLine(message);
+    });
+    activeBrowserDaemon = browserDaemon;
 
     const state: ExtensionState = { selectedPaths: [] };
 
@@ -28,7 +35,8 @@ export function activate(context: vscode.ExtensionContext) {
         configService,
         historyService,
         processRunner,
-        state
+        state,
+        browserDaemon
     );
 
     registerCommands(context, webviewPanelManager, state, configService, processRunner);
@@ -135,7 +143,8 @@ export function activate(context: vscode.ExtensionContext) {
         refreshKitsCmd,
         toggleKitCmd,
         quickPickKitCmd,
-        restoreSnapshotCmd
+        restoreSnapshotCmd,
+        { dispose: () => { void browserDaemon.dispose(); } }
     );
 
     // Kick off background discovery so the Status Bar pill populates automatically
@@ -149,4 +158,8 @@ export function activate(context: vscode.ExtensionContext) {
     };
 }
 
-export function deactivate() {}
+export async function deactivate(): Promise<void> {
+    const daemon = activeBrowserDaemon;
+    activeBrowserDaemon = undefined;
+    await daemon?.dispose();
+}

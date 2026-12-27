@@ -16,6 +16,7 @@ import { FileSystemService } from '../services/file-system.service';
 import { PathResolverService } from '../services/path-resolver.service';
 import { NotebookService } from '../services/notebook.service';
 import { HeadlessExportService } from '../services/headless-export.service';
+import { AiChatHandler } from './ai-chat.handler';
 
 export class MessageRouter {
     private exportHandler!: ExportHandler;
@@ -36,7 +37,8 @@ export class MessageRouter {
         private orchestrator: ExportOrchestratorService,
         private state: ExtensionState,
         private processRunner: ProcessRunnerService,
-        private notebookService?: NotebookService
+        private notebookService?: NotebookService,
+        private aiChatHandler?: AiChatHandler
     ) {
         this.exportHandler = new ExportHandler(this.panel, this.orchestrator, this.historyService, this.configService);
         this.historyCommandHandler = new HistoryCommandHandler(this.panel, this.historyService, this.configService);
@@ -44,6 +46,12 @@ export class MessageRouter {
     }
 
     public async handleMessage(message: any) {
+        if (this.aiChatHandler && typeof message?.command === 'string' && message.command.startsWith('aiChat')) {
+            const handled = await this.aiChatHandler.handleMessage(message);
+            if (handled) {
+                return;
+            }
+        }
         switch (message.command) {
             case 'checkPaths': await this.handleCheckPaths(message); break;
             case 'checkOverrideStatus': await this.handleCheckOverrideStatus(message); break;

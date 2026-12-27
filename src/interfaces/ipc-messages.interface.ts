@@ -49,7 +49,27 @@ export type WebviewInboundMessage =
   | { command: 'revealInExplorer'; path?: string }
   | { command: 'revealInWorkspaceOrFinder'; path: string }
   | { command: 'analyzeErrorStack'; stackType: string; content: string; includeOutWorkspace?: boolean }
-  | { command: 'killErrorAnalysis' };
+  | { command: 'killErrorAnalysis' }
+  | { command: 'aiChatLoadConfig' }
+  | { command: 'aiChatReloadConfig' }
+  | { command: 'aiChatOpenConfigFile'; kind: string; skillId?: string }
+  | { command: 'aiChatSavePresets'; kind: 'contexts' | 'outputs'; doc: Record<string, unknown> }
+  | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
+  | { command: 'aiChatCopySkill'; skillId: string }
+  | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
+  | { command: 'aiChatCopyPrompt'; request: Record<string, unknown> }
+  | { command: 'aiChatRunPrompt'; request: Record<string, unknown> }
+  | { command: 'aiChatStopRun' }
+  | { command: 'aiChatParseResponse'; rawResponse: string; saveToHistory?: boolean; historyId?: string; request?: Record<string, unknown> }
+  | { command: 'aiChatPreviewDiff'; patchText: string }
+  | { command: 'aiChatApplyPatch'; patchText: string; commitMessage: string; commitAfterValidation?: boolean; historyId?: string }
+  | { command: 'aiChatRevertLastPatch' }
+  | { command: 'aiChatSearchHistory'; filter?: Record<string, unknown> }
+  | { command: 'aiChatDeleteHistoryEntry'; id: string; filter?: Record<string, unknown> }
+  | { command: 'aiChatClearHistory' }
+  | { command: 'aiChatCloseBrowser' }
+  | { command: 'aiChatOpenSessionUrl'; url?: string }
+  | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
 
 export interface WebviewOutboundMessage {
   command: string;

@@ -11,6 +11,8 @@ import { ExportOrchestratorService } from '../services/export-orchestrator.servi
 import { MessageRouter } from '../handlers/message.router';
 import { NotebookService } from '../services/notebook.service';
 import { postTerminalLog } from '../services/output-log.service';
+import { BrowserDaemonService } from '../services/browser-daemon.service';
+import { AiChatHandler } from '../handlers/ai-chat.handler';
 
 const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
 
@@ -24,7 +26,8 @@ export class ExporterWebviewPanel {
         private readonly configService: ConfigService,
         private readonly historyService: HistoryService,
         private readonly processRunner: ProcessRunnerService,
-        private readonly state: ExtensionState
+        private readonly state: ExtensionState,
+        private readonly browserDaemon: BrowserDaemonService = new BrowserDaemonService()
     ) {
         this.rebuildWebviewHtmlIfDev();
     }
@@ -103,6 +106,9 @@ export class ExporterWebviewPanel {
             }
             if (e.affectsConfiguration('filesExporter.targetWorkspaceFolderName')) {
                 this.configService.ensureTargetFolderInGitignore();
+            }
+            if (e.affectsConfiguration('filesExporter.aiChat')) {
+                this._panel?.webview.postMessage({ command: 'aiChatSettingsChanged' });
             }
         });
 
@@ -276,9 +282,28 @@ export class ExporterWebviewPanel {
                 || vscode.Uri.joinPath(this.context.globalStorageUri, 'chrome-sso-profile').fsPath,
             () => this.configService.getConfiguration().get<string>('notebookBaseUrl', '[https://notebook.google.com/notebook/](https://notebook.google.com/notebook/)'),
             (text) => postTerminalLog(panel, `${text}\n`),
-            () => path.join(this.context.extensionPath, 'src', 'services')
+            () => path.join(this.context.extensionPath, 'src', 'services'),
+            () => this.browserDaemon.releaseProfile(
+                this.configService.getChromeProfileDir(this.context.globalStorageUri.fsPath)
+            )
         );
-        const router = new MessageRouter(this._panel, this.historyService, this.configService, orchestrator, this.state, this.processRunner, notebookService);
+        const aiChatHandler = new AiChatHandler(
+            this.context,
+            this._panel,
+            this.configService,
+            this.state,
+            this.browserDaemon
+        );
+        const router = new MessageRouter(
+            this._panel,
+            this.historyService,
+            this.configService,
+            orchestrator,
+            this.state,
+            this.processRunner,
+            notebookService,
+            aiChatHandler
+        );
 
         this._panel.webview.onDidReceiveMessage(async (msg) => {
             if (msg.command === 'webviewReady') {
