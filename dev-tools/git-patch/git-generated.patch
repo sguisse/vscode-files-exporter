@@ -1,669 +1,989 @@
-diff --git a/assets/ai-chat/notebooks.yaml b/assets/ai-chat/notebooks.yaml
+diff --git a/src/services/ai-chat-yaml-diff.service.ts b/src/services/ai-chat-yaml-diff.service.ts
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/assets/ai-chat/notebooks.yaml
-@@ -0,0 +1,3 @@
-+targets:
-+  - targetId: "google-gemini"
-+    notebooks: []
-diff --git a/assets/ai-chat/reference-kits.yaml b/assets/ai-chat/reference-kits.yaml
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/assets/ai-chat/reference-kits.yaml
-@@ -0,0 +1,2 @@
-+defaultId: ""
-+items: []
-diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
-index 0000000..0000000
---- a/assets/ai-chat/targets.yaml
-+++ b/assets/ai-chat/targets.yaml
-@@ -60,6 +60,43 @@
-       sessionTitle:
-         - '[data-test-id="conversation-title"]'
-         - '.conversation-title'
-+      attachmentMenuButton:
-+        - 'button[aria-label*="Open upload file menu" i]'
-+        - 'button[aria-label*="Ouvrir le menu d" i]'
-+        - 'button[aria-label*="Add files" i]'
-+        - 'button[aria-label*="Ajouter des fichiers" i]'
-+        - 'button[aria-label*="Upload" i]'
-+        - 'button[aria-label*="Importer" i]'
-+        - 'uploader button[aria-haspopup="menu"]'
-+        - 'input-area-v2 button.upload-card-button'
-+        - 'input-area-v2 button:has(mat-icon[fonticon="add"])'
-+      attachmentFilesItem:
-+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Files")'
-+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Upload files")'
-+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Fichiers")'
-+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Importer des fichiers")'
-+        - '.cdk-overlay-pane button:has-text("Files")'
-+        - '.cdk-overlay-pane button:has-text("Fichiers")'
-+      attachmentNotebooksItem:
-+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")'
-+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")'
-+        - '.cdk-overlay-pane button:has-text("Notebooks")'
-+      notebookModalContainer:
-+        - '.cdk-overlay-pane [role="dialog"]'
-+        - '.cdk-overlay-pane mat-dialog-container'
-+        - '.cdk-overlay-pane'
-+      notebookModalItem:
-+        - '[role="option"]'
-+        - '[role="checkbox"]'
-+        - '[role="listitem"]'
-+        - 'button[aria-pressed]'
-+        - 'mat-list-option'
-+      notebookModalAddButton:
-+        - 'button:has-text("Add")'
-+        - 'button:has-text("Ajouter")'
-+      notebookModalCancelButton:
-+        - 'button:has-text("Cancel")'
-+        - 'button:has-text("Annuler")'
-       skillListItem:
-         - '[data-test-id*="skill"]'
-         - 'a[href*="/skills"]'
-diff --git a/package.json b/package.json
-index 0000000..0000000
---- a/package.json
-+++ b/package.json
-@@ -286,7 +286,17 @@
-                 "filesExporter.aiChat.modelsConfigPath": {
-                     "type": "string",
-                     "default": "",
-                     "description": "Optional path to a YAML file defining available LLM models and reflection levels per AI Chat target (default: Google Gemini models.yaml). Supports ~ and ${workspaceFolder}."
-                 },
-+                "filesExporter.aiChat.notebooksConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file caching available AI Chat Notebooks per target (default: bundled notebooks.yaml). Supports ~ and ${workspaceFolder}."
-+                },
-+                "filesExporter.aiChat.referenceKitsConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file defining reusable Reference Kits (Notebooks, External Files, and Extra Skills presets). Supports ~ and ${workspaceFolder}."
-+                },
-                 "filesExporter.aiChat.validatorsConfigPath": {
-                     "type": "string",
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
-index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -8,6 +8,13 @@
-     responseContainer: string[];
-     copyResponseButton: string[];
-     sessionTitle: string[];
-+    attachmentMenuButton?: string[];
-+    attachmentFilesItem?: string[];
-+    attachmentNotebooksItem?: string[];
-+    notebookModalContainer?: string[];
-+    notebookModalItem?: string[];
-+    notebookModalAddButton?: string[];
-+    notebookModalCancelButton?: string[];
-     skillListItem: string[];
-     skillNameField: string[];
-     skillDescriptionField: string[];
-@@ -87,20 +94,85 @@
- export interface AiChatModelsDocument {
-     targets: AiChatTargetModelsConfig[];
- }
-
-+export type AiChatYamlSyncKind = 'models' | 'notebooks';
-+
-+export interface AiChatNotebookItem {
-+    id: string;
-+    title: string;
-+    sourcesCount?: number;
-+    createdLabel?: string;
-+    matchTexts: string[];
-+    alias?: string;
-+    tags?: string[];
-+}
-+
-+export interface AiChatTargetNotebooksConfig {
-+    targetId: string;
-+    notebooks: AiChatNotebookItem[];
-+}
-+
-+export interface AiChatNotebooksDocument {
-+    targets: AiChatTargetNotebooksConfig[];
-+}
-+
-+export interface AiChatNotebooksDiffSummary {
-+    added: number;
-+    removed: number;
-+    countsChanged: number;
-+    total: number;
-+    hasStructuralChanges: boolean;
-+    ignoreCountsOnly: boolean;
-+}
-+
-+export type AiChatAttachPolicy = 'new-session-or-changed' | 'always';
-+
-+export interface AiChatExternalFileRef {
-+    path: string;
-+    label?: string;
-+    source: 'latest-export' | 'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files';
-+}
-+
-+export interface AiChatReferencesSelection {
-+    notebookIds: string[];
-+    includeLatestExport: boolean;
-+    externalFiles: AiChatExternalFileRef[];
-+    extraSkillIds: string[];
-+    attachPolicy: AiChatAttachPolicy;
-+}
-+
-+export interface AiChatReferenceKit {
-+    id: string;
-+    label: string;
-+    notebookIds: string[];
-+    includeLatestExport: boolean;
-+    externalFiles: AiChatExternalFileRef[];
-+    extraSkillIds: string[];
-+    attachPolicy: AiChatAttachPolicy;
-+}
-+
-+export interface AiChatReferenceKitsDocument {
-+    defaultId: string;
-+    items: AiChatReferenceKit[];
-+}
-+
- export interface AiChatConfigBundle {
-     targetsDoc: AiChatTargetsDocument;
-     modelsDoc: AiChatModelsDocument;
-+    notebooksDoc: AiChatNotebooksDocument;
-+    referenceKitsDoc: AiChatReferenceKitsDocument;
-     contextsDoc: AiChatPresetsDocument;
-     outputsDoc: AiChatPresetsDocument;
-     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
-     validatorsDoc: AiChatValidatorsDocument;
-     paths: {
-         targetsConfigPath: string;
-         modelsConfigPath: string;
-+        notebooksConfigPath: string;
-+        referenceKitsConfigPath: string;
-         contextsConfigPath: string;
-         outputsConfigPath: string;
-         skillsConfigDir: string;
-         validatorsConfigPath: string;
-         historyPath: string;
-     };
-@@ -137,6 +209,7 @@
-     headless?: boolean;
-     injectSkills?: AiChatSkillId[];
-     linkedExportDir?: string;
-     linkedNotebookId?: string;
-+    references?: AiChatReferencesSelection;
- }
-
- export interface AiChatPlaywrightRunResult {
-@@ -191,6 +264,7 @@
-     rawResponse: string;
-     patchText: string;
-     commitMessage: string;
-+    references?: AiChatReferencesSelection;
-     status: AiChatHistoryStatus;
-     validationSummary?: string;
-     commitSha?: string;
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -4,11 +4,17 @@
-     AiChatConfigBundle,
-     AiChatModelOption,
-     AiChatModelsDocument,
++++ b/src/services/ai-chat-yaml-diff.service.ts
+@@ -0,0 +1,260 @@
++import * as vscode from 'vscode';
++import * as fs from 'fs';
++import * as path from 'path';
++import {
 +    AiChatNotebookItem,
 +    AiChatNotebooksDiffSummary,
-+    AiChatNotebooksDocument,
-     AiChatPresetsDocument,
-     AiChatPromptPreset,
-+    AiChatReferenceKit,
-+    AiChatReferenceKitsDocument,
-     AiChatSkillDefinition,
-     AiChatSkillId,
-     AiChatTargetConfig,
-     AiChatTargetModelsConfig,
-+    AiChatTargetNotebooksConfig,
-     AiChatTargetsDocument,
-     AiChatValidatorRule,
-     AiChatValidatorsDocument
-@@ -76,10 +82,12 @@
-         return { data: {} as T, activePath: writablePath, isOverridden: false };
-     }
-
--    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
-+    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'notebooks' | 'referenceKits' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
-         const mapping: Record<typeof kind, { key: string; rel: string }> = {
-             targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
-             models: { key: 'modelsConfigPath', rel: 'models.yaml' },
-+            notebooks: { key: 'notebooksConfigPath', rel: 'notebooks.yaml' },
-+            referenceKits: { key: 'referenceKitsConfigPath', rel: 'reference-kits.yaml' },
-             contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
-             outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
-             validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
-@@ -134,6 +142,13 @@
-                 responseContainer: Array.isArray(t?.selectors?.responseContainer) ? t.selectors.responseContainer.map(String) : [],
-                 copyResponseButton: Array.isArray(t?.selectors?.copyResponseButton) ? t.selectors.copyResponseButton.map(String) : [],
-                 sessionTitle: Array.isArray(t?.selectors?.sessionTitle) ? t.selectors.sessionTitle.map(String) : [],
-+                attachmentMenuButton: Array.isArray(t?.selectors?.attachmentMenuButton) ? t.selectors.attachmentMenuButton.map(String) : [],
-+                attachmentFilesItem: Array.isArray(t?.selectors?.attachmentFilesItem) ? t.selectors.attachmentFilesItem.map(String) : [],
-+                attachmentNotebooksItem: Array.isArray(t?.selectors?.attachmentNotebooksItem) ? t.selectors.attachmentNotebooksItem.map(String) : [],
-+                notebookModalContainer: Array.isArray(t?.selectors?.notebookModalContainer) ? t.selectors.notebookModalContainer.map(String) : [],
-+                notebookModalItem: Array.isArray(t?.selectors?.notebookModalItem) ? t.selectors.notebookModalItem.map(String) : [],
-+                notebookModalAddButton: Array.isArray(t?.selectors?.notebookModalAddButton) ? t.selectors.notebookModalAddButton.map(String) : [],
-+                notebookModalCancelButton: Array.isArray(t?.selectors?.notebookModalCancelButton) ? t.selectors.notebookModalCancelButton.map(String) : [],
-                 skillListItem: Array.isArray(t?.selectors?.skillListItem) ? t.selectors.skillListItem.map(String) : [],
-                 skillNameField: Array.isArray(t?.selectors?.skillNameField) ? t.selectors.skillNameField.map(String) : [],
-                 skillDescriptionField: Array.isArray(t?.selectors?.skillDescriptionField) ? t.selectors.skillDescriptionField.map(String) : [],
-@@ -327,13 +342,272 @@
-         const reloaded = this.loadModels();
-         return { activePath: targetPath, doc: reloaded.doc };
-     }
-
-+    public normalizeNotebookSortKey(title: string): string {
-+        const raw = String(title || '').trim();
-+        const stripped = raw
-+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
-+            .trim();
-+        const base = stripped || raw;
-+        return base
-+            .normalize('NFD')
-+            .replace(/[\u0300-\u036f]/g, '')
-+            .replace(/\s+/g, ' ')
-+            .trim()
-+            .toLowerCase();
++    AiChatYamlSyncKind
++} from '../interfaces/ai-chat.interface';
++
++export interface PendingYamlSyncMeta {
++    detectedModels?: string[];
++    detectedLevels?: string[];
++    optionCount?: number;
++    scrapedNotebooks?: AiChatNotebookItem[];
++    notebooksSummary?: AiChatNotebooksDiffSummary;
++    sourceUrl?: string;
++}
++
++export interface PendingYamlSyncSession {
++    kind: AiChatYamlSyncKind;
++    fileName: string;
++    targetId: string;
++    targetName: string;
++    filePath: string;
++    currentYaml: string;
++    proposedYaml: string;
++    currentTempPath: string;
++    proposedTempPath: string;
++    meta?: PendingYamlSyncMeta;
++}
++
++export interface OpenYamlSyncSessionParams {
++    kind: AiChatYamlSyncKind;
++    targetId: string;
++    targetName: string;
++    filePath: string;
++    currentYaml: string;
++    proposedYaml: string;
++    meta?: PendingYamlSyncMeta;
++}
++
++export class AiChatYamlDiffService {
++    private activeSession?: PendingYamlSyncSession;
++
++    constructor(private readonly globalStoragePath: string) {}
++
++    public getFileNameForKind(kind: AiChatYamlSyncKind): string {
++        return kind === 'notebooks' ? 'notebooks.yaml' : 'models.yaml';
 +    }
 +
-+    private stripLeadingEmoji(title: string): string {
-+        return String(title || '')
-+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
-+            .trim();
++    public getActiveSession(kind?: AiChatYamlSyncKind): PendingYamlSyncSession | undefined {
++        if (!this.activeSession) {
++            return undefined;
++        }
++        if (kind && this.activeSession.kind !== kind) {
++            return undefined;
++        }
++        return this.activeSession;
 +    }
 +
-+    private slugifyConfigId(value: string, fallbackPrefix: string): string {
-+        const slug = this.normalizeNotebookSortKey(value)
-+            .replace(/[^a-z0-9]+/g, '-')
-+            .replace(/^-+|-+$/g, '');
-+        return slug || `${fallbackPrefix}-${Date.now()}`;
++    private getTempDir(): string {
++        return path.join(this.globalStoragePath, 'ai-chat-yaml-sync');
 +    }
 +
-+    public sortNotebooksAlphabetically(notebooks: AiChatNotebookItem[]): AiChatNotebookItem[] {
-+        return [...notebooks].sort((a, b) => {
-+            const keyA = this.normalizeNotebookSortKey(a.title);
-+            const keyB = this.normalizeNotebookSortKey(b.title);
-+            const primary = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
-+            if (primary !== 0) {
-+                return primary;
-+            }
-+            return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-+        });
-+    }
-+
-+    private serializeNotebookForYaml(item: AiChatNotebookItem): Record<string, unknown> {
-+        const out: Record<string, unknown> = {
-+            id: item.id,
-+            title: item.title
-+        };
-+        if (typeof item.sourcesCount === 'number' && Number.isFinite(item.sourcesCount)) {
-+            out.sourcesCount = item.sourcesCount;
-+        }
-+        if (item.createdLabel) {
-+            out.createdLabel = item.createdLabel;
-+        }
-+        out.matchTexts = Array.from(new Set(item.matchTexts.map((t) => String(t || '').trim()).filter(Boolean)));
-+        if (item.alias) {
-+            out.alias = item.alias;
-+        }
-+        if (item.tags && item.tags.length > 0) {
-+            out.tags = item.tags;
-+        }
-+        return out;
-+    }
-+
-+    public loadNotebooks(): { doc: AiChatNotebooksDocument; activePath: string } {
-+        const loc = this.resolveFileLocations('notebooksConfigPath', 'notebooks.yaml');
-+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatNotebooksDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-+        const targets: AiChatTargetNotebooksConfig[] = rawTargets.map((t: any) => {
-+            const rawItems = Array.isArray(t?.notebooks) ? t.notebooks : [];
-+            const notebooks: AiChatNotebookItem[] = rawItems
-+                .map((nb: any, idx: number): AiChatNotebookItem => {
-+                    const title = String(nb?.title || nb?.name || '').trim();
-+                    const id = String(nb?.id || '').trim() || this.slugifyConfigId(title, `notebook-${idx + 1}`);
-+                    const parsedCount = nb?.sourcesCount !== undefined && nb?.sourcesCount !== ''
-+                        ? Number(nb.sourcesCount)
-+                        : undefined;
-+                    const matchTexts = Array.isArray(nb?.matchTexts)
-+                        ? nb.matchTexts.map((m: unknown) => String(m || '').trim()).filter(Boolean)
-+                        : (title ? [title] : []);
-+                    return {
-+                        id,
-+                        title: title || id,
-+                        ...(parsedCount !== undefined && Number.isFinite(parsedCount) ? { sourcesCount: parsedCount } : {}),
-+                        ...(nb?.createdLabel ? { createdLabel: String(nb.createdLabel).trim() } : {}),
-+                        matchTexts: matchTexts.length > 0 ? matchTexts : [title || id],
-+                        ...(nb?.alias ? { alias: String(nb.alias).trim() } : {}),
-+                        ...(Array.isArray(nb?.tags) && nb.tags.length > 0 ? { tags: nb.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean) } : {})
-+                    };
-+                })
-+                .filter((nb: AiChatNotebookItem) => nb.title.length > 0);
-+            return {
-+                targetId: String(t?.targetId || 'google-gemini'),
-+                notebooks: this.sortNotebooksAlphabetically(notebooks)
-+            };
-+        });
-+        return { doc: { targets }, activePath };
-+    }
-+
-+    public getTargetNotebooksConfig(targetId: string): AiChatTargetNotebooksConfig | undefined {
-+        const { doc } = this.loadNotebooks();
-+        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
-+    }
-+
-+    public readNotebooksYamlRaw(): { rawYaml: string; activePath: string; isOverridden: boolean } {
-+        const loc = this.resolveFileLocations('notebooksConfigPath', 'notebooks.yaml');
-+        if (fs.existsSync(loc.writablePath)) {
-+            return {
-+                rawYaml: fs.readFileSync(loc.writablePath, 'utf8'),
-+                activePath: loc.writablePath,
-+                isOverridden: true
-+            };
-+        }
-+        if (fs.existsSync(loc.bundledPath)) {
-+            return {
-+                rawYaml: fs.readFileSync(loc.bundledPath, 'utf8'),
-+                activePath: loc.bundledPath,
-+                isOverridden: false
-+            };
-+        }
-+        return { rawYaml: '', activePath: loc.writablePath, isOverridden: false };
-+    }
-+
-+    private matchesTruncatedTitle(a: string, b: string): boolean {
-+        const clean = (s: string) => this.normalizeNotebookSortKey(s).replace(/\.{3}$|…$/, '').trim();
-+        const normA = clean(a);
-+        const normB = clean(b);
-+        if (normA.length < 12 || normB.length < 12) {
-+            return false;
-+        }
-+        const aTrunc = /(\.{3}|…)$/.test(a.trim());
-+        const bTrunc = /(\.{3}|…)$/.test(b.trim());
-+        if (aTrunc && normB.startsWith(normA)) {
-+            return true;
-+        }
-+        if (bTrunc && normA.startsWith(normB)) {
-+            return true;
-+        }
-+        return false;
-+    }
-+
-+    public mergeNotebooksForTarget(
-+        existingTarget: AiChatTargetNotebooksConfig | undefined,
-+        targetId: string,
-+        scrapedNotebooks: AiChatNotebookItem[],
-+        options?: { ignoreCountsOnly?: boolean }
-+    ): { mergedTarget: AiChatTargetNotebooksConfig; summary: AiChatNotebooksDiffSummary } {
-+        const ignoreCountsOnly = Boolean(options?.ignoreCountsOnly);
-+        const existingList = existingTarget?.notebooks || [];
-+        const matchedExistingIds = new Set<string>();
-+        const usedIds = new Set<string>();
-+        const merged: AiChatNotebookItem[] = [];
-+
-+        let added = 0;
-+        let countsChanged = 0;
-+
-+        for (const scraped of scrapedNotebooks) {
-+            const scrapedTitle = String(scraped.title || '').trim();
-+            if (!scrapedTitle) {
-+                continue;
-+            }
-+            const scrapedKey = this.normalizeNotebookSortKey(scrapedTitle);
-+            const existing = existingList.find((ex) => {
-+                if (matchedExistingIds.has(ex.id)) {
-+                    return false;
-+                }
-+                if (scraped.id && ex.id === scraped.id) {
-+                    return true;
-+                }
-+                if (ex.title.trim().toLowerCase() === scrapedTitle.toLowerCase()) {
-+                    return true;
-+                }
-+                if (this.normalizeNotebookSortKey(ex.title) === scrapedKey) {
-+                    return true;
-+                }
-+                if (this.matchesTruncatedTitle(scrapedTitle, ex.title)) {
-+                    return true;
-+                }
-+                return ex.matchTexts.some((mt) => this.normalizeNotebookSortKey(mt) === scrapedKey);
-+            });
-+
-+            if (existing) {
-+                matchedExistingIds.add(existing.id);
-+                const scrapedIsTruncated = /(\.{3}|…)$/.test(scrapedTitle);
-+                const existingIsTruncated = /(\.{3}|…)$/.test(existing.title.trim());
-+                const chosenTitle = (scrapedIsTruncated && !existingIsTruncated && existing.title.length > scrapedTitle.length)
-+                    ? existing.title
-+                    : scrapedTitle;
-+
-+                const countDiffers = typeof scraped.sourcesCount === 'number'
-+                    && Number.isFinite(scraped.sourcesCount)
-+                    && scraped.sourcesCount !== existing.sourcesCount;
-+                const createdDiffers = Boolean(scraped.createdLabel)
-+                    && scraped.createdLabel !== existing.createdLabel;
-+                if (countDiffers || createdDiffers) {
-+                    countsChanged++;
-+                }
-+
-+                const effectiveCount = ignoreCountsOnly
-+                    ? (existing.sourcesCount !== undefined ? existing.sourcesCount : scraped.sourcesCount)
-+                    : (scraped.sourcesCount !== undefined ? scraped.sourcesCount : existing.sourcesCount);
-+                const effectiveCreated = ignoreCountsOnly
-+                    ? (existing.createdLabel || scraped.createdLabel)
-+                    : (scraped.createdLabel || existing.createdLabel);
-+                const strippedTitle = this.stripLeadingEmoji(chosenTitle);
-+                const matchTexts = Array.from(new Set([
-+                    chosenTitle,
-+                    ...(strippedTitle && strippedTitle !== chosenTitle ? [strippedTitle] : []),
-+                    ...existing.matchTexts,
-+                    ...(scraped.matchTexts || [])
-+                ].map((t) => String(t || '').trim()).filter(Boolean)));
-+
-+                usedIds.add(existing.id);
-+                merged.push({
-+                    id: existing.id,
-+                    title: chosenTitle,
-+                    ...(effectiveCount !== undefined && Number.isFinite(effectiveCount) ? { sourcesCount: effectiveCount } : {}),
-+                    ...(effectiveCreated ? { createdLabel: effectiveCreated } : {}),
-+                    matchTexts,
-+                    ...(existing.alias ? { alias: existing.alias } : {}),
-+                    ...(existing.tags && existing.tags.length > 0 ? { tags: existing.tags } : {})
-+                });
-+            } else {
-+                added++;
-+                const baseId = scraped.id?.trim() || this.slugifyConfigId(scrapedTitle, 'notebook');
-+                let uniqueId = baseId;
-+                let suffix = 2;
-+                while (usedIds.has(uniqueId)) {
-+                    uniqueId = `${baseId}-${suffix++}`;
-+                }
-+                usedIds.add(uniqueId);
-+                const strippedTitle = this.stripLeadingEmoji(scrapedTitle);
-+                const matchTexts = Array.from(new Set([
-+                    scrapedTitle,
-+                    ...(strippedTitle && strippedTitle !== scrapedTitle ? [strippedTitle] : []),
-+                    ...(scraped.matchTexts || [])
-+                ].map((t) => String(t || '').trim()).filter(Boolean)));
-+                merged.push({
-+                    id: uniqueId,
-+                    title: scrapedTitle,
-+                    ...(typeof scraped.sourcesCount === 'number' && Number.isFinite(scraped.sourcesCount) ? { sourcesCount: scraped.sourcesCount } : {}),
-+                    ...(scraped.createdLabel ? { createdLabel: scraped.createdLabel } : {}),
-+                    matchTexts
-+                });
++    public async openSession(params: OpenYamlSyncSessionParams): Promise<PendingYamlSyncSession> {
++        if (this.activeSession) {
++            const prev = this.activeSession;
++            await this.closeDiffTabs(prev.currentTempPath, prev.proposedTempPath);
++            if (prev.kind !== params.kind) {
++                await fs.promises.rm(prev.currentTempPath, { force: true }).catch(() => {});
++                await fs.promises.rm(prev.proposedTempPath, { force: true }).catch(() => {});
 +            }
 +        }
 +
-+        const removed = existingList.filter((ex) => !matchedExistingIds.has(ex.id)).length;
-+        const sortedNotebooks = this.sortNotebooksAlphabetically(merged);
++        const fileName = this.getFileNameForKind(params.kind);
++        const syncDir = this.getTempDir();
++        await fs.promises.mkdir(syncDir, { recursive: true });
 +
-+        return {
-+            mergedTarget: {
-+                targetId,
-+                notebooks: sortedNotebooks
-+            },
-+            summary: {
-+                added,
-+                removed,
-+                countsChanged,
-+                total: sortedNotebooks.length,
-+                hasStructuralChanges: added > 0 || removed > 0,
-+                ignoreCountsOnly
-+            }
-+        };
-+    }
++        const currentTempPath = path.join(syncDir, `current-${fileName}`);
++        const proposedTempPath = path.join(syncDir, `proposed-${fileName}`);
++        const currentYaml = String(params.currentYaml || '').replace(/\r\n/g, '\n');
++        const proposedYaml = String(params.proposedYaml || '').replace(/\r\n/g, '\n');
 +
-+    public buildProposedNotebooksYaml(
-+        targetId: string,
-+        scrapedNotebooks: AiChatNotebookItem[],
-+        options?: { ignoreCountsOnly?: boolean }
-+    ): {
-+        currentYaml: string;
-+        proposedYaml: string;
-+        activePath: string;
-+        summary: AiChatNotebooksDiffSummary;
-+        mergedTarget: AiChatTargetNotebooksConfig;
-+    } {
-+        const current = this.readNotebooksYamlRaw();
-+        const { doc } = this.loadNotebooks();
-+        const existingTarget = doc.targets.find((t) => t.targetId === targetId);
-+        const { mergedTarget, summary } = this.mergeNotebooksForTarget(existingTarget, targetId, scrapedNotebooks, options);
++        await fs.promises.writeFile(currentTempPath, currentYaml, 'utf8');
++        await fs.promises.writeFile(proposedTempPath, proposedYaml, 'utf8');
 +
-+        const idx = doc.targets.findIndex((t) => t.targetId === targetId);
-+        const updatedTargets = idx >= 0
-+            ? doc.targets.map((t, i) => (i === idx ? mergedTarget : t))
-+            : [...doc.targets, mergedTarget];
-+
-+        const serializableTargets = updatedTargets.map((t) => ({
-+            targetId: t.targetId,
-+            notebooks: this.sortNotebooksAlphabetically(t.notebooks).map((nb) => this.serializeNotebookForYaml(nb))
-+        }));
-+        const proposedYaml = stringifySimpleYaml({ targets: serializableTargets });
-+
-+        return {
-+            currentYaml: current.rawYaml,
++        this.activeSession = {
++            kind: params.kind,
++            fileName,
++            targetId: params.targetId,
++            targetName: params.targetName,
++            filePath: params.filePath,
++            currentYaml,
 +            proposedYaml,
-+            activePath: current.activePath,
-+            summary,
-+            mergedTarget
++            currentTempPath,
++            proposedTempPath,
++            meta: params.meta
 +        };
++
++        await this.openDiffEditor(params.kind);
++        return this.activeSession;
 +    }
 +
-+    public async saveNotebooksYamlRaw(rawYaml: string): Promise<{ activePath: string; doc: AiChatNotebooksDocument }> {
-+        const normalized = String(rawYaml || '').replace(/\r\n/g, '\n');
-+        if (!normalized.trim()) {
-+            throw new Error('notebooks.yaml content cannot be empty.');
++    public async openDiffEditor(kind?: AiChatYamlSyncKind): Promise<PendingYamlSyncSession | undefined> {
++        const session = this.getActiveSession(kind);
++        if (!session) {
++            return undefined;
 +        }
-+        const parsed = parseSimpleYaml<Partial<AiChatNotebooksDocument>>(normalized);
-+        if (!parsed || !Array.isArray(parsed.targets) || parsed.targets.length === 0) {
-+            throw new Error('Invalid notebooks.yaml: expected a non-empty "targets" list.');
++        const titlePrefix = session.kind === 'notebooks' ? 'Sync Notebooks' : 'Sync Models';
++        await vscode.commands.executeCommand(
++            'vscode.diff',
++            vscode.Uri.file(session.currentTempPath),
++            vscode.Uri.file(session.proposedTempPath),
++            `${titlePrefix} (${session.targetName}): Current ↔ Proposed ${session.fileName}`,
++            { preview: false, viewColumn: vscode.ViewColumn.Beside }
++        );
++        return session;
++    }
++
++    public async readLiveProposedYaml(kind?: AiChatYamlSyncKind): Promise<string> {
++        const session = this.getActiveSession(kind);
++        if (!session) {
++            throw new Error(`No pending ${kind ? this.getFileNameForKind(kind) : 'YAML'} sync session.`);
 +        }
-+        for (const t of parsed.targets) {
-+            if (!t || !String((t as any).targetId || '').trim() || !Array.isArray((t as any).notebooks)) {
-+                throw new Error('Invalid notebooks.yaml: each target entry must define "targetId" and a "notebooks" list.');
++        const openDoc = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === session.proposedTempPath);
++        if (openDoc) {
++            return openDoc.getText();
++        }
++        if (fs.existsSync(session.proposedTempPath)) {
++            return fs.promises.readFile(session.proposedTempPath, 'utf8');
++        }
++        return session.proposedYaml;
++    }
++
++    private async writeProposedBuffer(proposedTempPath: string, content: string): Promise<void> {
++        const openDoc = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === proposedTempPath);
++        if (openDoc) {
++            const fullRange = new vscode.Range(
++                openDoc.positionAt(0),
++                openDoc.positionAt(openDoc.getText().length)
++            );
++            const edit = new vscode.WorkspaceEdit();
++            edit.replace(openDoc.uri, fullRange, content);
++            await vscode.workspace.applyEdit(edit);
++            await openDoc.save();
++        } else {
++            await fs.promises.writeFile(proposedTempPath, content, 'utf8');
++        }
++    }
++
++    public async updateProposedYaml(
++        newProposedYaml: string,
++        metaPatch?: Partial<PendingYamlSyncMeta>,
++        kind?: AiChatYamlSyncKind
++    ): Promise<PendingYamlSyncSession> {
++        const session = this.getActiveSession(kind);
++        if (!session) {
++            throw new Error(`No pending ${kind ? this.getFileNameForKind(kind) : 'YAML'} sync session.`);
++        }
++        const normalized = String(newProposedYaml || '').replace(/\r\n/g, '\n');
++        session.proposedYaml = normalized;
++        if (metaPatch) {
++            session.meta = { ...(session.meta || {}), ...metaPatch };
++        }
++        await this.writeProposedBuffer(session.proposedTempPath, normalized);
++        await this.openDiffEditor(session.kind);
++        return session;
++    }
++
++    public async resetProposal(kind?: AiChatYamlSyncKind): Promise<PendingYamlSyncSession> {
++        const session = this.getActiveSession(kind);
++        if (!session) {
++            throw new Error(`No pending ${kind ? this.getFileNameForKind(kind) : 'YAML'} sync session.`);
++        }
++        await this.writeProposedBuffer(session.proposedTempPath, session.proposedYaml);
++        await this.openDiffEditor(session.kind);
++        return session;
++    }
++
++    public async clearSession(kind?: AiChatYamlSyncKind): Promise<PendingYamlSyncSession | undefined> {
++        const session = this.getActiveSession(kind);
++        if (!session) {
++            return undefined;
++        }
++        this.activeSession = undefined;
++        await this.closeDiffTabs(session.currentTempPath, session.proposedTempPath);
++        await fs.promises.rm(session.currentTempPath, { force: true }).catch(() => {});
++        await fs.promises.rm(session.proposedTempPath, { force: true }).catch(() => {});
++        return session;
++    }
++
++    public async buildArtifact(
++        artifactKind: 'diff' | 'proposed',
++        syncKind?: AiChatYamlSyncKind
++    ): Promise<{ text: string; filename: string; label: string; session: PendingYamlSyncSession }> {
++        const session = this.getActiveSession(syncKind);
++        if (!session) {
++            throw new Error(`No pending ${syncKind ? this.getFileNameForKind(syncKind) : 'YAML'} sync session.`);
++        }
++        const liveProposed = await this.readLiveProposedYaml(session.kind);
++        const text = artifactKind === 'diff'
++            ? this.buildUnifiedDiffText(session.currentYaml, liveProposed, session.fileName)
++            : liveProposed;
++        const label = artifactKind === 'diff'
++            ? `Diff vs current ${session.fileName}`
++            : `Proposed ${session.fileName}`;
++        const filename = artifactKind === 'diff'
++            ? `${session.fileName}.diff`
++            : `proposed-${session.fileName}`;
++        return { text, filename, label, session };
++    }
++
++    public async closeDiffTabs(currentPath: string, proposedPath: string): Promise<void> {
++        const openDoc = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === proposedPath);
++        if (openDoc?.isDirty) {
++            await openDoc.save().then(undefined, () => {});
++        }
++        const tabGroupsApi = (vscode.window as unknown as {
++            tabGroups?: {
++                all: ReadonlyArray<{ tabs: ReadonlyArray<{ input?: unknown }> }>;
++                close: (tabs: ReadonlyArray<unknown>, preserveFocus?: boolean) => Thenable<boolean>;
++            };
++        }).tabGroups;
++        if (!tabGroupsApi) {
++            return;
++        }
++        const tabsToClose: unknown[] = [];
++        for (const group of tabGroupsApi.all) {
++            for (const tab of group.tabs) {
++                const input = tab.input as { original?: vscode.Uri; modified?: vscode.Uri; uri?: vscode.Uri } | undefined;
++                const matchesDiff = input?.original?.fsPath === currentPath || input?.modified?.fsPath === proposedPath;
++                const matchesSingle = input?.uri?.fsPath === currentPath || input?.uri?.fsPath === proposedPath;
++                if (matchesDiff || matchesSingle) {
++                    tabsToClose.push(tab);
++                }
 +            }
 +        }
-+        const targetPath = await this.ensureWritableConfigFile('notebooks');
-+        const finalContent = normalized.endsWith('\n') ? normalized : `${normalized}\n`;
-+        await fs.promises.writeFile(targetPath, finalContent, 'utf8');
-+        const reloaded = this.loadNotebooks();
-+        return { activePath: targetPath, doc: reloaded.doc };
++        if (tabsToClose.length > 0) {
++            await tabGroupsApi.close(tabsToClose, true).then(undefined, () => {});
++        }
 +    }
 +
-+    public loadReferenceKits(): { doc: AiChatReferenceKitsDocument; activePath: string } {
-+        const loc = this.resolveFileLocations('referenceKitsConfigPath', 'reference-kits.yaml');
-+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatReferenceKitsDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawItems = Array.isArray(data.items) ? data.items : [];
-+        const items: AiChatReferenceKit[] = rawItems
-+            .map((item: any, idx: number): AiChatReferenceKit => ({
-+                id: String(item?.id || `kit-${idx + 1}`).trim(),
-+                label: String(item?.label || item?.id || `Kit ${idx + 1}`).trim(),
-+                notebookIds: Array.isArray(item?.notebookIds) ? item.notebookIds.map((v: unknown) => String(v).trim()).filter(Boolean) : [],
-+                includeLatestExport: Boolean(item?.includeLatestExport),
-+                externalFiles: Array.isArray(item?.externalFiles)
-+                    ? item.externalFiles
-+                        .map((f: any) => ({
-+                            path: String(f?.path || '').trim(),
-+                            ...(f?.label ? { label: String(f.label).trim() } : {}),
-+                            source: (f?.source || 'disk') as AiChatReferenceKit['externalFiles'][number]['source']
-+                        }))
-+                        .filter((f: { path: string }) => f.path.length > 0)
-+                    : [],
-+                extraSkillIds: Array.isArray(item?.extraSkillIds) ? item.extraSkillIds.map((v: unknown) => String(v).trim()).filter(Boolean) : [],
-+                attachPolicy: item?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed'
-+            }))
-+            .filter((kit) => kit.label.length > 0);
-+        const defaultId = String(data.defaultId || '');
-+        return { doc: { defaultId, items }, activePath };
-+    }
++    public buildUnifiedDiffText(oldText: string, newText: string, fileName = 'models.yaml'): string {
++        const a = String(oldText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
++        const b = String(newText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
++        const oldLines = a.length === 1 && a[0] === '' ? [] : a;
++        const newLines = b.length === 1 && b[0] === '' ? [] : b;
++        const m = oldLines.length;
++        const n = newLines.length;
 +
-+    public async saveReferenceKits(doc: AiChatReferenceKitsDocument): Promise<string> {
-+        const targetPath = await this.ensureWritableConfigFile('referenceKits');
-+        const sanitized = {
-+            defaultId: String(doc.defaultId || ''),
-+            items: (doc.items || []).map((kit, idx) => ({
-+                id: String(kit.id || `kit-${idx + 1}`).trim(),
-+                label: String(kit.label || `Kit ${idx + 1}`).trim(),
-+                notebookIds: Array.from(new Set((kit.notebookIds || []).map((v) => String(v).trim()).filter(Boolean))),
-+                includeLatestExport: Boolean(kit.includeLatestExport),
-+                externalFiles: (kit.externalFiles || [])
-+                    .filter((f) => String(f?.path || '').trim().length > 0)
-+                    .map((f) => ({
-+                        path: String(f.path).trim(),
-+                        ...(f.label ? { label: String(f.label).trim() } : {}),
-+                        source: f.source || 'disk'
-+                    })),
-+                extraSkillIds: Array.from(new Set((kit.extraSkillIds || []).map((v) => String(v).trim()).filter(Boolean))),
-+                attachPolicy: kit.attachPolicy === 'always' ? 'always' : 'new-session-or-changed'
-+            }))
-+        };
-+        await fs.promises.writeFile(targetPath, stringifySimpleYaml(sanitized), 'utf8');
-+        return targetPath;
-+    }
++        type DiffRow = { type: 'ctx' | 'del' | 'add'; oldLine: number | null; newLine: number | null; text: string };
++        const rows: DiffRow[] = [];
++        if (m * n > 400000) {
++            oldLines.forEach((text, idx) => rows.push({ type: 'del', oldLine: idx + 1, newLine: null, text }));
++            newLines.forEach((text, idx) => rows.push({ type: 'add', oldLine: null, newLine: idx + 1, text }));
++        } else {
++            const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
++            for (let i = m - 1; i >= 0; i--) {
++                for (let j = n - 1; j >= 0; j--) {
++                    dp[i][j] = oldLines[i] === newLines[j]
++                        ? dp[i + 1][j + 1] + 1
++                        : Math.max(dp[i + 1][j], dp[i][j + 1]);
++                }
++            }
++            let i = 0;
++            let j = 0;
++            while (i < m && j < n) {
++                if (oldLines[i] === newLines[j]) {
++                    rows.push({ type: 'ctx', oldLine: i + 1, newLine: j + 1, text: oldLines[i] });
++                    i++;
++                    j++;
++                } else if (dp[i + 1][j] >= dp[i][j + 1]) {
++                    rows.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
++                    i++;
++                } else {
++                    rows.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
++                    j++;
++                }
++            }
++            while (i < m) {
++                rows.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
++                i++;
++            }
++            while (j < n) {
++                rows.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
++                j++;
++            }
++        }
 +
-     public loadBundle(): AiChatConfigBundle {
-         const targets = this.loadTargets();
-         const models = this.loadModels();
-+        const notebooks = this.loadNotebooks();
-+        const referenceKits = this.loadReferenceKits();
-         const contexts = this.loadPresets('contexts');
-         const outputs = this.loadPresets('outputs');
-         const validators = this.loadValidators();
-         const skillsLoc = this.resolveSkillsDirLocations();
++        const changeIndices: number[] = [];
++        rows.forEach((r, idx) => {
++            if (r.type !== 'ctx') {
++                changeIndices.push(idx);
++            }
++        });
++        if (changeIndices.length === 0) {
++            const body = rows.map((r) => ` ${r.text}`).join('\n');
++            return `# No changes vs current ${fileName}\n${body}${body ? '\n' : ''}`;
++        }
++
++        const context = 3;
++        const ranges: Array<{ start: number; end: number }> = [];
++        for (const idx of changeIndices) {
++            const start = Math.max(0, idx - context);
++            const end = Math.min(rows.length - 1, idx + context);
++            if (ranges.length > 0 && start <= ranges[ranges.length - 1].end + 1) {
++                ranges[ranges.length - 1].end = Math.max(ranges[ranges.length - 1].end, end);
++            } else {
++                ranges.push({ start, end });
++            }
++        }
++
++        const lines = [`--- a/${fileName}`, `+++ b/${fileName}`];
++        for (const range of ranges) {
++            const slice = rows.slice(range.start, range.end + 1);
++            const oldCount = slice.filter((r) => r.type !== 'add').length;
++            const newCount = slice.filter((r) => r.type !== 'del').length;
++            const firstOld = slice.find((r) => r.oldLine !== null)?.oldLine ?? 1;
++            const firstNew = slice.find((r) => r.newLine !== null)?.newLine ?? 1;
++            lines.push(`@@ -${oldCount === 0 ? 0 : firstOld},${oldCount} +${newCount === 0 ? 0 : firstNew},${newCount} @@`);
++            for (const r of slice) {
++                const sign = r.type === 'add' ? '+' : (r.type === 'del' ? '-' : ' ');
++                lines.push(`${sign}${r.text}`);
++            }
++        }
++        return `${lines.join('\n')}\n`;
++    }
++}
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+index 0000000..0000000
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -65,6 +65,17 @@
+   | { command: 'aiChatDownloadModelsDiff' }
+   | { command: 'aiChatCopyModelsProposed' }
+   | { command: 'aiChatDownloadModelsProposed' }
++  | { command: 'aiChatOpenNotebooksConfig' }
++  | { command: 'aiChatOpenReferenceKitsConfig' }
++  | { command: 'aiChatSaveYamlDiff'; kind?: 'models' | 'notebooks'; yamlContent?: string }
++  | { command: 'aiChatOpenYamlDiff'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatResetYamlProposal'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatDiscardYamlSync'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatCopyYamlDiff'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatDownloadYamlDiff'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatCopyYamlProposed'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatDownloadYamlProposed'; kind?: 'models' | 'notebooks' }
++  | { command: 'aiChatToggleNotebooksIgnoreCounts'; ignoreCountsOnly: boolean }
+   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
+   | { command: 'aiChatCopySkill'; skillId: string }
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -4,10 +4,12 @@
+ import * as path from 'path';
+ import {
+     AiChatHistorySearchFilter,
++    AiChatNotebookItem,
+     AiChatPresetsDocument,
+     AiChatPromptRequest,
+-    AiChatSkillId
++    AiChatSkillId,
++    AiChatYamlSyncKind
+ } from '../interfaces/ai-chat.interface';
+ import { ExtensionState } from '../interfaces/export.interface';
+ import { ConfigService } from '../services/config.service';
+@@ -16,6 +18,7 @@
+ import { BrowserDaemonService } from '../services/browser-daemon.service';
+ import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
+ import { AiChatPatchService } from '../services/ai-chat-patch.service';
++import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
+ import { assembleAiChatPrompt, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
+ import { PathResolverService } from '../services/path-resolver.service';
+ import { postTerminalLog } from '../services/output-log.service';
+@@ -26,25 +29,12 @@
+     turnCount: number;
+ }
 
-         const skills = {
-             'git-patch-manifest-builder': this.loadSkill('git-patch-manifest-builder'),
-             'missing-files-list-builder': this.loadSkill('missing-files-list-builder')
-         };
+-interface PendingModelsSync {
+-    targetId: string;
+-    targetName: string;
+-    filePath: string;
+-    currentYaml: string;
+-    proposedYaml: string;
+-    currentTempPath: string;
+-    proposedTempPath: string;
+-    detectedModels: string[];
+-    detectedLevels: string[];
+-    optionCount: number;
+-}
+-
+ export class AiChatHandler {
+     private readonly aiConfigService: AiChatConfigService;
+     private readonly aiHistoryService: AiChatHistoryService;
+     private readonly playwrightService: AiChatPlaywrightService;
+     private readonly patchService: AiChatPatchService;
++    private readonly yamlDiffService: AiChatYamlDiffService;
+     private activeSession?: ActiveSessionInfo;
+-    private pendingModelsSync?: PendingModelsSync;
+     private busy = false;
 
-         return {
-             targetsDoc: targets.doc,
-             modelsDoc: models.doc,
-+            notebooksDoc: notebooks.doc,
-+            referenceKitsDoc: referenceKits.doc,
-             contextsDoc: contexts.doc,
-             outputsDoc: outputs.doc,
-             skills,
-             validatorsDoc: validators.doc,
-             paths: {
-                 targetsConfigPath: targets.activePath,
-                 modelsConfigPath: models.activePath,
-+                notebooksConfigPath: notebooks.activePath,
-+                referenceKitsConfigPath: referenceKits.activePath,
-                 contextsConfigPath: contexts.activePath,
-                 outputsConfigPath: outputs.activePath,
-                 skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
-                 validatorsConfigPath: validators.activePath,
-                 historyPath: this.configService.getAiChatHistoryPath()
-             },
+@@ -61,6 +51,7 @@
+         this.aiHistoryService = new AiChatHistoryService(() => this.configService.getAiChatHistoryPath());
+         this.playwrightService = new AiChatPlaywrightService(this.browserDaemon);
+         this.patchService = new AiChatPatchService();
++        this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
+     }
+
+     public async handleMessage(message: any): Promise<boolean> {
+@@ -87,32 +78,61 @@
+             case 'aiChatOpenModelsConfig': {
+                 const modelsPath = await this.aiConfigService.ensureWritableConfigFile('models');
+                 const doc = await vscode.workspace.openTextDocument(modelsPath);
+                 await vscode.window.showTextDocument(doc, { preview: false });
+                 return true;
+             }
++            case 'aiChatOpenNotebooksConfig': {
++                const notebooksPath = await this.aiConfigService.ensureWritableConfigFile('notebooks');
++                const doc = await vscode.workspace.openTextDocument(notebooksPath);
++                await vscode.window.showTextDocument(doc, { preview: false });
++                return true;
++            }
++            case 'aiChatOpenReferenceKitsConfig': {
++                const kitsPath = await this.aiConfigService.ensureWritableConfigFile('referenceKits');
++                const doc = await vscode.workspace.openTextDocument(kitsPath);
++                await vscode.window.showTextDocument(doc, { preview: false });
++                return true;
++            }
+             case 'aiChatFetchModelsFromTarget':
+                 await this.handleFetchModelsFromTarget(message);
+                 return true;
+             case 'aiChatSaveModelsYaml':
+-                await this.handleSaveModelsYaml(message);
++                await this.handleSaveYamlDiff(message, 'models');
++                return true;
++            case 'aiChatSaveYamlDiff':
++                await this.handleSaveYamlDiff(message);
+                 return true;
+             case 'aiChatOpenModelsDiff':
+-                await this.handleOpenModelsDiff();
++                await this.handleOpenYamlDiff('models');
++                return true;
++            case 'aiChatOpenYamlDiff':
++                await this.handleOpenYamlDiff(this.parseYamlSyncKind(message.kind));
+                 return true;
+             case 'aiChatResetModelsProposal':
+-                await this.handleResetModelsProposal();
++                await this.handleResetYamlProposal('models');
++                return true;
++            case 'aiChatResetYamlProposal':
++                await this.handleResetYamlProposal(this.parseYamlSyncKind(message.kind));
+                 return true;
+             case 'aiChatDiscardModelsSync':
+-                await this.handleDiscardModelsSync();
++                await this.handleDiscardYamlSync('models');
++                return true;
++            case 'aiChatDiscardYamlSync':
++                await this.handleDiscardYamlSync(this.parseYamlSyncKind(message.kind));
+                 return true;
+             case 'aiChatCopyModelsDiff':
+-                await this.handleModelsSyncArtifact('diff', 'copy');
++            case 'aiChatCopyYamlDiff':
++                await this.handleYamlSyncArtifact('diff', 'copy', this.parseYamlSyncKind(message.kind));
+                 return true;
+             case 'aiChatDownloadModelsDiff':
+-                await this.handleModelsSyncArtifact('diff', 'download');
++            case 'aiChatDownloadYamlDiff':
++                await this.handleYamlSyncArtifact('diff', 'download', this.parseYamlSyncKind(message.kind));
+                 return true;
+             case 'aiChatCopyModelsProposed':
+-                await this.handleModelsSyncArtifact('proposed', 'copy');
++            case 'aiChatCopyYamlProposed':
++                await this.handleYamlSyncArtifact('proposed', 'copy', this.parseYamlSyncKind(message.kind));
+                 return true;
+             case 'aiChatDownloadModelsProposed':
+-                await this.handleModelsSyncArtifact('proposed', 'download');
++            case 'aiChatDownloadYamlProposed':
++                await this.handleYamlSyncArtifact('proposed', 'download', this.parseYamlSyncKind(message.kind));
++                return true;
++            case 'aiChatToggleNotebooksIgnoreCounts':
++                await this.handleToggleNotebooksIgnoreCounts(message);
+                 return true;
+             case 'aiChatSaveSkill':
+@@ -228,7 +248,15 @@
+             const kind = String(message.kind || '');
+             let targetPath = '';
+-            if (kind === 'targets' || kind === 'contexts' || kind === 'outputs' || kind === 'validators') {
++            if (
++                kind === 'targets'
++                || kind === 'models'
++                || kind === 'notebooks'
++                || kind === 'referenceKits'
++                || kind === 'contexts'
++                || kind === 'outputs'
++                || kind === 'validators'
++            ) {
+                 targetPath = await this.aiConfigService.ensureWritableConfigFile(kind);
+             } else if (kind === 'skill') {
+@@ -529,48 +557,36 @@
+             });
+
+             const preview = this.aiConfigService.buildProposedModelsYaml(pulled.targetModelsConfig);
+-            if (this.pendingModelsSync) {
+-                await this.closePendingModelsDiffTabs(
+-                    this.pendingModelsSync.currentTempPath,
+-                    this.pendingModelsSync.proposedTempPath
+-                );
+-            }
+-
+-            const syncDir = this.getModelsSyncTempDir();
+-            await fs.promises.mkdir(syncDir, { recursive: true });
+-            const currentTempPath = path.join(syncDir, 'current-models.yaml');
+-            const proposedTempPath = path.join(syncDir, 'proposed-models.yaml');
+-            const currentYaml = preview.currentYaml.replace(/\r\n/g, '\n');
+-            const proposedYaml = preview.proposedYaml.replace(/\r\n/g, '\n');
+-            await fs.promises.writeFile(currentTempPath, currentYaml, 'utf8');
+-            await fs.promises.writeFile(proposedTempPath, proposedYaml, 'utf8');
+-
+-            this.pendingModelsSync = {
++            const session = await this.yamlDiffService.openSession({
++                kind: 'models',
+                 targetId: target.id,
+                 targetName: target.name,
+                 filePath: preview.activePath,
+-                currentYaml,
+-                proposedYaml,
+-                currentTempPath,
+-                proposedTempPath,
+-                detectedModels: pulled.detectedModels,
+-                detectedLevels: pulled.detectedLevels,
+-                optionCount: pulled.targetModelsConfig.options.length
+-            };
++                currentYaml: preview.currentYaml,
++                proposedYaml: preview.proposedYaml,
++                meta: {
++                    detectedModels: pulled.detectedModels,
++                    detectedLevels: pulled.detectedLevels,
++                    optionCount: pulled.targetModelsConfig.options.length,
++                    sourceUrl: pulled.sourceUrl
++                }
++            });
+
+-            await this.openPendingModelsDiffEditor();
+-            this.panel.webview.postMessage({
+-                command: 'aiChatModelsSyncPreview',
++            const hasChanges = session.currentYaml.trimEnd() !== session.proposedYaml.trimEnd();
++            const payload = {
++                kind: 'models' as AiChatYamlSyncKind,
++                fileName: session.fileName,
+                 targetId: target.id,
+                 targetName: target.name,
+                 filePath: preview.activePath,
+                 detectedModels: pulled.detectedModels,
+                 detectedLevels: pulled.detectedLevels,
+                 optionCount: pulled.targetModelsConfig.options.length,
+-                hasChanges: currentYaml.trimEnd() !== proposedYaml.trimEnd(),
++                hasChanges,
+                 sourceUrl: pulled.sourceUrl,
+                 daemonStatus: this.browserDaemon.getStatus()
+-            });
++            };
++            this.panel.webview.postMessage({ command: 'aiChatModelsSyncPreview', ...payload });
++            this.panel.webview.postMessage({ command: 'aiChatYamlSyncPreview', ...payload });
+             this.postStatus(`Opened VS Code Diff for ${pulled.targetModelsConfig.options.length} model option(s) from ${target.name}.`);
+             void vscode.window.showInformationMessage(
+                 `Fetched ${pulled.targetModelsConfig.options.length} model option(s) from ${target.name}. Review/edit the right pane in VS Code Diff, then validate to update models.yaml.`,
+                 'Validate & Update models.yaml',
+                 'Discard'
+             ).then(async (action) => {
+                 if (action === 'Validate & Update models.yaml') {
+-                    await this.handleSaveModelsYaml({});
++                    await this.handleSaveYamlDiff({}, 'models');
+                 } else if (action === 'Discard') {
+-                    await this.handleDiscardModelsSync();
++                    await this.handleDiscardYamlSync('models');
+                 }
+             });
+@@ -584,218 +600,159 @@
+         }
+     }
+
+-    private async handleSaveModelsYaml(message: any): Promise<void> {
+-        try {
+-            const explicitYaml = typeof message?.yamlContent === 'string' ? message.yamlContent : '';
+-            const yamlContent = explicitYaml.trim()
+-                ? explicitYaml
+-                : await this.readLiveProposedModelsYaml();
+-            const saved = await this.aiConfigService.saveModelsYamlRaw(yamlContent);
+-            if (this.pendingModelsSync) {
+-                const { currentTempPath, proposedTempPath } = this.pendingModelsSync;
+-                this.pendingModelsSync = undefined;
+-                await this.closePendingModelsDiffTabs(currentTempPath, proposedTempPath);
+-                await fs.promises.rm(currentTempPath, { force: true }).catch(() => {});
+-                await fs.promises.rm(proposedTempPath, { force: true }).catch(() => {});
+-            }
+-            await this.handleLoadConfig(false);
+-            this.postTerminal(`Updated models.yaml (${saved.activePath}).`, 'success');
+-            this.panel.webview.postMessage({
+-                command: 'aiChatModelsSaved',
+-                filePath: saved.activePath
+-            });
+-            vscode.window.showInformationMessage(`Updated AI Chat models configuration (${path.basename(saved.activePath)}).`);
+-        } catch (err: unknown) {
+-            const msg = err instanceof Error ? err.message : String(err);
+-            this.postTerminal(`Failed to update models.yaml: ${msg}`, 'error');
+-            this.panel.webview.postMessage({ command: 'aiChatModelsSaveError', error: msg });
+-            vscode.window.showErrorMessage(`Failed to update models.yaml: ${msg}`);
++    private parseYamlSyncKind(raw: unknown): AiChatYamlSyncKind | undefined {
++        if (raw === 'models' || raw === 'notebooks') {
++            return raw;
+         }
++        return undefined;
+     }
+
+-    private getModelsSyncTempDir(): string {
+-        return path.join(this.context.globalStorageUri.fsPath, 'ai-chat-models-sync');
+-    }
+-
+-    private async openPendingModelsDiffEditor(): Promise<void> {
+-        if (!this.pendingModelsSync) {
+-            return;
++    protected async openNotebooksDiffReview(params: {
++        targetId: string;
++        targetName: string;
++        scrapedNotebooks: AiChatNotebookItem[];
++        sourceUrl?: string;
++        ignoreCountsOnly?: boolean;
++    }): Promise<void> {
++        const preview = this.aiConfigService.buildProposedNotebooksYaml(
++            params.targetId,
++            params.scrapedNotebooks,
++            { ignoreCountsOnly: Boolean(params.ignoreCountsOnly) }
++        );
++        const session = await this.yamlDiffService.openSession({
++            kind: 'notebooks',
++            targetId: params.targetId,
++            targetName: params.targetName,
++            filePath: preview.activePath,
++            currentYaml: preview.currentYaml,
++            proposedYaml: preview.proposedYaml,
++            meta: {
++                scrapedNotebooks: params.scrapedNotebooks,
++                notebooksSummary: preview.summary,
++                sourceUrl: params.sourceUrl
++            }
++        });
++        const hasChanges = session.currentYaml.trimEnd() !== session.proposedYaml.trimEnd();
++        this.panel.webview.postMessage({
++            command: 'aiChatYamlSyncPreview',
++            kind: 'notebooks',
++            fileName: session.fileName,
++            targetId: params.targetId,
++            targetName: params.targetName,
++            filePath: preview.activePath,
++            notebooksSummary: preview.summary,
++            hasChanges,
++            sourceUrl: params.sourceUrl,
++            daemonStatus: this.browserDaemon.getStatus()
++        });
++        this.postStatus(`Opened VS Code Diff for ${preview.summary.total} notebook(s) from ${params.targetName}.`);
++        void vscode.window.showInformationMessage(
++            `Fetched ${preview.summary.total} notebook(s) from ${params.targetName} (+${preview.summary.added} / -${preview.summary.removed} / ~${preview.summary.countsChanged} counts). Review/edit in VS Code Diff, then validate to update notebooks.yaml.`,
++            'Validate & Update notebooks.yaml',
++            'Discard'
++        ).then(async (action) => {
++            if (action === 'Validate & Update notebooks.yaml') {
++                await this.handleSaveYamlDiff({}, 'notebooks');
++            } else if (action === 'Discard') {
++                await this.handleDiscardYamlSync('notebooks');
++            }
++        });
++    }
++
++    private async handleSaveYamlDiff(message: any, forcedKind?: AiChatYamlSyncKind): Promise<void> {
++        const active = this.yamlDiffService.getActiveSession(forcedKind);
++        const kind: AiChatYamlSyncKind = forcedKind || this.parseYamlSyncKind(message?.kind) || active?.kind || 'models';
++        const fileName = this.yamlDiffService.getFileNameForKind(kind);
++        try {
++            const explicitYaml = typeof message?.yamlContent === 'string' ? message.yamlContent : '';
++            const yamlContent = explicitYaml.trim()
++                ? explicitYaml
++                : await this.yamlDiffService.readLiveProposedYaml(kind);
++            const saved = kind === 'notebooks'
++                ? await this.aiConfigService.saveNotebooksYamlRaw(yamlContent)
++                : await this.aiConfigService.saveModelsYamlRaw(yamlContent);
++            await this.yamlDiffService.clearSession(kind);
++            await this.handleLoadConfig(false);
++            this.postTerminal(`Updated ${fileName} (${saved.activePath}).`, 'success');
++            if (kind === 'models') {
++                this.panel.webview.postMessage({
++                    command: 'aiChatModelsSaved',
++                    filePath: saved.activePath
++                });
++            }
++            this.panel.webview.postMessage({
++                command: 'aiChatYamlSyncSaved',
++                kind,
++                fileName,
++                filePath: saved.activePath
++            });
++            vscode.window.showInformationMessage(`Updated AI Chat ${kind} configuration (${path.basename(saved.activePath)}).`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Failed to update ${fileName}: ${msg}`, 'error');
++            if (kind === 'models') {
++                this.panel.webview.postMessage({ command: 'aiChatModelsSaveError', error: msg });
++            }
++            this.panel.webview.postMessage({ command: 'aiChatYamlSyncSaveError', kind, error: msg });
++            vscode.window.showErrorMessage(`Failed to update ${fileName}: ${msg}`);
+         }
+-        const { currentTempPath, proposedTempPath, targetName } = this.pendingModelsSync;
+-        await vscode.commands.executeCommand(
+-            'vscode.diff',
+-            vscode.Uri.file(currentTempPath),
+-            vscode.Uri.file(proposedTempPath),
+-            `Sync Models (${targetName}): Current ↔ Proposed models.yaml`,
+-            { preview: false, viewColumn: vscode.ViewColumn.Beside }
+-        );
+     }
+
+-    private async readLiveProposedModelsYaml(): Promise<string> {
+-        if (!this.pendingModelsSync) {
+-            throw new Error('No pending models.yaml sync session.');
++    private async handleOpenYamlDiff(kind?: AiChatYamlSyncKind): Promise<void> {
++        const opened = await this.yamlDiffService.openDiffEditor(kind);
++        if (!opened) {
++            vscode.window.showWarningMessage(`No pending ${kind ? this.yamlDiffService.getFileNameForKind(kind) : 'YAML'} diff to open.`);
+         }
+-        const openDoc = vscode.workspace.textDocuments.find(
+-            (doc) => doc.uri.fsPath === this.pendingModelsSync?.proposedTempPath
+-        );
+-        if (openDoc) {
+-            return openDoc.getText();
+-        }
+-        if (fs.existsSync(this.pendingModelsSync.proposedTempPath)) {
+-            return fs.promises.readFile(this.pendingModelsSync.proposedTempPath, 'utf8');
+-        }
+-        return this.pendingModelsSync.proposedYaml;
+     }
+
+-    private async closePendingModelsDiffTabs(currentPath: string, proposedPath: string): Promise<void> {
+-        const openDoc = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === proposedPath);
+-        if (openDoc?.isDirty) {
+-            await openDoc.save().then(undefined, () => {});
+-        }
+-        const tabGroupsApi = (vscode.window as unknown as {
+-            tabGroups?: {
+-                all: ReadonlyArray<{ tabs: ReadonlyArray<{ input?: unknown }> }>;
+-                close: (tabs: ReadonlyArray<unknown>, preserveFocus?: boolean) => Thenable<boolean>;
+-            };
+-        }).tabGroups;
+-        if (!tabGroupsApi) {
+-            return;
++    private async handleResetYamlProposal(kind?: AiChatYamlSyncKind): Promise<void> {
++        try {
++            const session = await this.yamlDiffService.resetProposal(kind);
++            this.postStatus(`Reset Proposed ${session.fileName} in VS Code Diff.`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showWarningMessage(msg);
+         }
+-        const tabsToClose: unknown[] = [];
+-        for (const group of tabGroupsApi.all) {
+-            for (const tab of group.tabs) {
+-                const input = tab.input as { original?: vscode.Uri; modified?: vscode.Uri; uri?: vscode.Uri } | undefined;
+-                const matchesDiff = input?.original?.fsPath === currentPath || input?.modified?.fsPath === proposedPath;
+-                const matchesSingle = input?.uri?.fsPath === currentPath || input?.uri?.fsPath === proposedPath;
+-                if (matchesDiff || matchesSingle) {
+-                    tabsToClose.push(tab);
+-                }
+-            }
+-        }
+-        if (tabsToClose.length > 0) {
+-            await tabGroupsApi.close(tabsToClose, true).then(undefined, () => {});
+-        }
+     }
+
+-    private buildUnifiedDiffText(oldText: string, newText: string, fileName = 'models.yaml'): string {
+-        const a = String(oldText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+-        const b = String(newText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+-        const oldLines = a.length === 1 && a[0] === '' ? [] : a;
+-        const newLines = b.length === 1 && b[0] === '' ? [] : b;
+-        const m = oldLines.length;
+-        const n = newLines.length;
+-
+-        type DiffRow = { type: 'ctx' | 'del' | 'add'; oldLine: number | null; newLine: number | null; text: string };
+-        const rows: DiffRow[] = [];
+-        if (m * n > 400000) {
+-            oldLines.forEach((text, idx) => rows.push({ type: 'del', oldLine: idx + 1, newLine: null, text }));
+-            newLines.forEach((text, idx) => rows.push({ type: 'add', oldLine: null, newLine: idx + 1, text }));
+-        } else {
+-            const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+-            for (let i = m - 1; i >= 0; i--) {
+-                for (let j = n - 1; j >= 0; j--) {
+-                    dp[i][j] = oldLines[i] === newLines[j]
+-                        ? dp[i + 1][j + 1] + 1
+-                        : Math.max(dp[i + 1][j], dp[i][j + 1]);
+-                }
+-            }
+-            let i = 0;
+-            let j = 0;
+-            while (i < m && j < n) {
+-                if (oldLines[i] === newLines[j]) {
+-                    rows.push({ type: 'ctx', oldLine: i + 1, newLine: j + 1, text: oldLines[i] });
+-                    i++;
+-                    j++;
+-                } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+-                    rows.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
+-                    i++;
+-                } else {
+-                    rows.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
+-                    j++;
+-                }
+-            }
+-            while (i < m) {
+-                rows.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
+-                i++;
+-            }
+-            while (j < n) {
+-                rows.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
+-                j++;
+-            }
++    private async handleDiscardYamlSync(kind?: AiChatYamlSyncKind): Promise<void> {
++        const cleared = await this.yamlDiffService.clearSession(kind);
++        const resolvedKind = cleared?.kind || kind || 'models';
++        const fileName = cleared?.fileName || this.yamlDiffService.getFileNameForKind(resolvedKind);
++        if (resolvedKind === 'models') {
++            this.panel.webview.postMessage({ command: 'aiChatModelsDiscarded' });
+         }
+-
+-        const changeIndices: number[] = [];
+-        rows.forEach((r, idx) => {
+-            if (r.type !== 'ctx') changeIndices.push(idx);
+-        });
+-        if (changeIndices.length === 0) {
+-            const body = rows.map((r) => ` ${r.text}`).join('\n');
+-            return `# No changes vs current ${fileName}\n${body}${body ? '\n' : ''}`;
+-        }
+-
+-        const context = 3;
+-        const ranges: Array<{ start: number; end: number }> = [];
+-        for (const idx of changeIndices) {
+-            const start = Math.max(0, idx - context);
+-            const end = Math.min(rows.length - 1, idx + context);
+-            if (ranges.length > 0 && start <= ranges[ranges.length - 1].end + 1) {
+-                ranges[ranges.length - 1].end = Math.max(ranges[ranges.length - 1].end, end);
+-            } else {
+-                ranges.push({ start, end });
+-            }
+-        }
+-
+-        const lines = [`--- a/${fileName}`, `+++ b/${fileName}`];
+-        for (const range of ranges) {
+-            const slice = rows.slice(range.start, range.end + 1);
+-            const oldCount = slice.filter((r) => r.type !== 'add').length;
+-            const newCount = slice.filter((r) => r.type !== 'del').length;
+-            const firstOld = slice.find((r) => r.oldLine !== null)?.oldLine ?? 1;
+-            const firstNew = slice.find((r) => r.newLine !== null)?.newLine ?? 1;
+-            lines.push(`@@ -${oldCount === 0 ? 0 : firstOld},${oldCount} +${newCount === 0 ? 0 : firstNew},${newCount} @@`);
+-            for (const r of slice) {
+-                const sign = r.type === 'add' ? '+' : (r.type === 'del' ? '-' : ' ');
+-                lines.push(`${sign}${r.text}`);
+-            }
+-        }
+-        return `${lines.join('\n')}\n`;
++        this.panel.webview.postMessage({ command: 'aiChatYamlSyncDiscarded', kind: resolvedKind, fileName });
++        this.postStatus(`Discarded pending ${fileName} update.`);
+     }
+
+-    private async handleOpenModelsDiff(): Promise<void> {
+-        if (!this.pendingModelsSync) {
+-            vscode.window.showWarningMessage('No pending models.yaml diff to open.');
+-            return;
++    private async handleToggleNotebooksIgnoreCounts(message: any): Promise<void> {
++        try {
++            const session = this.yamlDiffService.getActiveSession('notebooks');
++            if (!session || !session.meta?.scrapedNotebooks) {
++                vscode.window.showWarningMessage('No pending notebooks.yaml sync session.');
++                return;
++            }
++            const ignoreCountsOnly = Boolean(message?.ignoreCountsOnly);
++            const rebuilt = this.aiConfigService.buildProposedNotebooksYaml(
++                session.targetId,
++                session.meta.scrapedNotebooks,
++                { ignoreCountsOnly }
++            );
++            const updated = await this.yamlDiffService.updateProposedYaml(
++                rebuilt.proposedYaml,
++                { notebooksSummary: rebuilt.summary },
++                'notebooks'
++            );
++            const hasChanges = updated.currentYaml.trimEnd() !== updated.proposedYaml.trimEnd();
++            this.panel.webview.postMessage({
++                command: 'aiChatYamlSyncPreview',
++                kind: 'notebooks',
++                fileName: updated.fileName,
++                targetId: updated.targetId,
++                targetName: updated.targetName,
++                filePath: updated.filePath,
++                notebooksSummary: rebuilt.summary,
++                hasChanges,
++                sourceUrl: updated.meta?.sourceUrl,
++                daemonStatus: this.browserDaemon.getStatus()
++            });
++            this.postStatus(ignoreCountsOnly
++                ? 'Updated notebooks.yaml diff (ignoring count-only changes).'
++                : 'Updated notebooks.yaml diff (including source counts).'
++            );
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(`Failed to update notebooks.yaml diff: ${msg}`);
+         }
+-        await this.openPendingModelsDiffEditor();
+     }
+
+-    private async handleResetModelsProposal(): Promise<void> {
+-        if (!this.pendingModelsSync) {
+-            vscode.window.showWarningMessage('No pending models.yaml sync to reset.');
+-            return;
+-        }
+-        const { proposedTempPath, proposedYaml } = this.pendingModelsSync;
+-        const openDoc = vscode.workspace.textDocuments.find((doc) => doc.uri.fsPath === proposedTempPath);
+-        if (openDoc) {
+-            const fullRange = new vscode.Range(
+-                openDoc.positionAt(0),
+-                openDoc.positionAt(openDoc.getText().length)
+-            );
+-            const edit = new vscode.WorkspaceEdit();
+-            edit.replace(openDoc.uri, fullRange, proposedYaml);
+-            await vscode.workspace.applyEdit(edit);
+-            await openDoc.save();
+-        } else {
+-            await fs.promises.writeFile(proposedTempPath, proposedYaml, 'utf8');
+-        }
+-        await this.openPendingModelsDiffEditor();
+-        this.postStatus('Reset Proposed models.yaml in VS Code Diff.');
+-    }
+-
+-    private async handleDiscardModelsSync(): Promise<void> {
+-        if (this.pendingModelsSync) {
+-            const { currentTempPath, proposedTempPath } = this.pendingModelsSync;
+-            this.pendingModelsSync = undefined;
+-            await this.closePendingModelsDiffTabs(currentTempPath, proposedTempPath);
+-            await fs.promises.rm(currentTempPath, { force: true }).catch(() => {});
+-            await fs.promises.rm(proposedTempPath, { force: true }).catch(() => {});
+-        }
+-        this.panel.webview.postMessage({ command: 'aiChatModelsDiscarded' });
+-        this.postStatus('Discarded pending models.yaml update.');
+-    }
+-
+-    private async handleModelsSyncArtifact(kind: 'diff' | 'proposed', mode: 'copy' | 'download'): Promise<void> {
++    private async handleYamlSyncArtifact(
++        artifactKind: 'diff' | 'proposed',
++        mode: 'copy' | 'download',
++        syncKind?: AiChatYamlSyncKind
++    ): Promise<void> {
+         try {
+-            if (!this.pendingModelsSync) {
+-                vscode.window.showWarningMessage('No pending models.yaml sync session.');
+-                return;
+-            }
+-            const liveProposed = await this.readLiveProposedModelsYaml();
+-            const text = kind === 'diff'
+-                ? this.buildUnifiedDiffText(this.pendingModelsSync.currentYaml, liveProposed, 'models.yaml')
+-                : liveProposed;
+-            const label = kind === 'diff' ? 'Diff vs current models.yaml' : 'Proposed models.yaml';
+-            const filename = kind === 'diff' ? 'models.yaml.diff' : 'proposed-models.yaml';
++            const artifact = await this.yamlDiffService.buildArtifact(artifactKind, syncKind);
+             if (mode === 'copy') {
+-                await this.handleCopyText({ text, label });
++                await this.handleCopyText({ text: artifact.text, label: artifact.label });
+             } else {
+-                await this.handleDownloadText({ text, filename, label });
++                await this.handleDownloadText({ text: artifact.text, filename: artifact.filename, label: artifact.label });
+             }
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+-            vscode.window.showErrorMessage(`Failed to export models.yaml ${kind}: ${msg}`);
++            vscode.window.showErrorMessage(`Failed to export YAML ${artifactKind}: ${msg}`);
+         }
+     }
+
+     private async handleCopyPrompt(message: any): Promise<void> {

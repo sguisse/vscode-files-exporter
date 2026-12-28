@@ -68,6 +68,17 @@ export type WebviewInboundMessage =
   | { command: 'aiChatDownloadModelsDiff' }
   | { command: 'aiChatCopyModelsProposed' }
   | { command: 'aiChatDownloadModelsProposed' }
+  | { command: 'aiChatOpenNotebooksConfig' }
+  | { command: 'aiChatOpenReferenceKitsConfig' }
+  | { command: 'aiChatSaveYamlDiff'; kind?: 'models' | 'notebooks'; yamlContent?: string }
+  | { command: 'aiChatOpenYamlDiff'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatResetYamlProposal'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatDiscardYamlSync'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatCopyYamlDiff'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatDownloadYamlDiff'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatCopyYamlProposed'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatDownloadYamlProposed'; kind?: 'models' | 'notebooks' }
+  | { command: 'aiChatToggleNotebooksIgnoreCounts'; ignoreCountsOnly: boolean }
   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
   | { command: 'aiChatCopySkill'; skillId: string }
   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
