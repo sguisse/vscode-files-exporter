@@ -149,7 +149,7 @@ export class AiChatTab {
             this.applySelectedPreset('contexts', e.target.value);
         });
         this.el('ai-chat-output-select')?.addEventListener('change', (e) => {
-            this.applySelectedPreset('outputs', e.target.value);
+            this.applySelectedPreset('outputs', e.target.value, true);
         });
         this.el('ai-chat-inject-skill-patch')?.addEventListener('change', () => {
             this.syncOutputSkillPills();
@@ -2558,13 +2558,20 @@ export class AiChatTab {
         selectEl.disabled = options.length === 0;
     }
 
-    applySelectedPreset(kind, presetId) {
+    applySelectedPreset(kind, presetId, selectDefaultSkills = false) {
         const doc = kind === 'outputs' ? this.bundle?.outputsDoc : this.bundle?.contextsDoc;
         const textarea = this.el(kind === 'outputs' ? 'ai-chat-output-text' : 'ai-chat-context-text');
         if (!doc || !textarea) return;
         const found = (doc.items || []).find((item) => item.id === presetId);
         if (found) {
             textarea.value = found.content || '';
+            if (kind === 'outputs' && selectDefaultSkills && presetId === 'git-patch-manifest') {
+                ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
+                    const input = this.el(id);
+                    if (input) input.checked = true;
+                });
+                this.syncOutputSkillPills();
+            }
         }
         if (kind === 'outputs') {
             this.renderExtraSkillsList();
@@ -3378,7 +3385,7 @@ export class AiChatTab {
                     this.applySelectedPreset('contexts', this.el('ai-chat-context-select')?.value);
                 }
                 if (firstLoad || !(this.el('ai-chat-output-text')?.value || '').trim()) {
-                    this.applySelectedPreset('outputs', this.el('ai-chat-output-select')?.value);
+                    this.applySelectedPreset('outputs', this.el('ai-chat-output-select')?.value, firstLoad);
                 }
                 if (firstLoad && this.el('ai-chat-headless')) {
                     this.el('ai-chat-headless').checked = Boolean(this.bundle?.headless);
@@ -3419,7 +3426,7 @@ export class AiChatTab {
                 const selectEl = this.el(kind === 'outputs' ? 'ai-chat-output-select' : 'ai-chat-context-select');
                 if (selectEl && message.id) {
                     selectEl.value = message.id;
-                    this.applySelectedPreset(kind, message.id);
+                    this.applySelectedPreset(kind, message.id, true);
                 }
                 this.refreshPresetDeleteButtons();
                 break;
