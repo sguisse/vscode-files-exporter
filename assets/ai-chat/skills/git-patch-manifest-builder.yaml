@@ -3,26 +3,129 @@ description: "Generate clean, reliable unified Git diff patches (```diff) compat
 instructions: |-
   # git-patch-manifest
 
-  Inspect the exact target source files from the session context (linked Notebook, uploaded files, or pasted code) and generate strict, apply-safe Git unified diff patches wrapped in backtick diff fences (` ```diff `) that avoid common `git apply` failures.
+  Inspect the exact target source files from the session context (linked Notebook, uploaded files, or pasted code) and generate strict, apply-safe Git unified diff patches wrapped in backtick diff fences (` ```diff `) that avoid common `git apply` failures such as context drift, edited comments left on context lines, missing leading spaces on blank lines, spurious blank separator lines between hunks, EOF anchoring/newline mismatches, refactored tokens leaking into removed lines, JSX/TypeScript generic mangling, monolithic hunks, and output aborts on large manifests or bulk deletions.
+
+  ## When to Use
+
+  - The user asks for a Git diff, `.patch` file, or `git apply` manifest instead of full-file YAML manifests.
+  - The user wants to create, update, or delete files across a codebase using a unified diff patch.
+  - The user provides an `<expected>` specification block or refactoring request targeting files from an attached Notebook, manifest archive (YAML, XML, TXT, etc.), or conversation attachments.
 
   ## Steps
 
-  ### Phase 1: Verbatim Source Verification & Scope Sizing
+  ### Phase 1: Verbatim Source Verification, Scope Sizing, and Blocker Check
+
   1. Locate the exact, up-to-date verbatim content of every file to be modified before drafting any diff hunk.
-  2. Never draft a unified diff from a partial summary, truncated snippet, or memory. If a required file is missing or truncated, stop and ask for the exact file using `missing-files-list`.
-  3. Split large patches (>5-6 files or >350-450 diff lines) into sequential self-contained phases (`Phase X / N`), finishing each file cleanly.
-  4. Separate creations/modifications from bulk deletions (>5 deleted files); offer a `git rm` command for bulk deletions.
+  2. Never draft a unified diff from a partial summary, truncated snippet, or memory. If the full verbatim text of a file to be updated is missing or may differ from the user's local workspace, stop and ask the user to attach or paste the exact current file first.
+  3. When patching a file created or modified in an earlier turn of the same conversation, reconstruct its exact current state from the latest applied patch in context—never paraphrase comments or lines from memory.
+  4. Cross-check all relative import paths, TypeScript interfaces, and symbol names against the codebase. If requirements are ambiguous or required definitions are missing, stop and ask short, concrete questions before generating the patch.
+  5. **Assess output size and repetition risk before generating:**
+    - **Separate modifications from bulk deletions:** Because a unified diff for file deletion must echo 100% of every deleted file line-by-line with `-`, deleting more than **5 files** (especially repetitive template files such as ADRs, docs, or fixtures) risks hitting output token limits or triggering anti-repetition filters that abort generation. When a task combines edits/creations with bulk deletions (>5 files):
+      - Emit the `.patch` for **creations and modifications first** (Phase 1).
+      - Offer the user a choice between a **single `git rm` command** to delete all removed files in one step (recommended) or continuing with chunked deletion `.patch` phases.
+    - **Plan multi-phase delivery (`Phase X / N`) for large patches:** Whenever the full patch spans **more than 5–6 files** or would exceed **~80% of safe response output** (roughly >350–450 diff lines or multiple full-file creations/deletions), automatically split delivery into sequential, self-contained phases of **at most 5–6 files per response**. Always finish the current file cleanly—never stop mid-file or mid-hunk.
 
   ### Phase 2: Reliable Unified Diff Authoring
-  1. Use standard `diff --git a/<path> b/<path>` headers with workspace-relative POSIX paths (`new file mode 100644`, `deleted file mode 100644`, `index 0000000..0000000`).
-  2. Use small, focused hunks with up to 3 unchanged context lines before and after each change. Never end a hunk with 0 trailing context lines unless editing the literal last line of the file.
-  3. Every empty context line inside a hunk must be a single space (` `). Never insert blank separator lines before the next `@@` or `diff --git` header.
-  4. Copy `-` and ` ` lines character-for-character verbatim from the source file; never edit comments on context lines or leak refactored tokens into `-` lines.
-  5. Verify hunk line counts `@@ -a,b +c,d @@` match exact context + removed (`b`) and context + added (`d`) lines.
-  6. Never emit truncation placeholders (`// ... rest of code`).
 
-  ### Phase 3: Output Structure
-  1. Wrap the patch in triple-backtick diff fences (` ```diff `), or 4-backtick diff fences when the diff content itself contains triple backticks. Never use tilde fences (`~~~~diff`).
-  2. Emit the diff block first with no preamble so it can be applied directly via `git apply --recount --ignore-whitespace --verbose <file.patch>`.
-  3. Immediately after the closing fence, append a Conventional Commits message inside a plain ` ```text ` block (subject + concise bulleted body), free of citation or span tags.
-  4. For multi-phase patches, add a concise `Phase X / N` progress line and invite the user to reply "Continue".
+  Follow these rules so every generated patch applies cleanly on the first run:
+
+  1. **Standard Git diff headers per action:**
+    - **Create file:**
+      ```diff
+      diff --git a/path/to/file.ext b/path/to/file.ext
+      new file mode 100644
+      index 0000000..0000000
+      --- /dev/null
+      +++ b/path/to/file.ext
+      @@ -0,0 +1,<added_lines> @@
+      ```
+    - **Update file:**
+      ```diff
+      diff --git a/path/to/file.ext b/path/to/file.ext
+      index 0000000..0000000
+      --- a/path/to/file.ext
+      +++ b/path/to/file.ext
+      @@ -<old_start>,<old_count> +<new_start>,<new_count> @@
+      ```
+    - **Delete file:**
+      ```diff
+      diff --git a/path/to/file.ext b/path/to/file.ext
+      deleted file mode 100644
+      index 0000000..0000000
+      --- a/path/to/file.ext
+      +++ /dev/null
+      @@ -1,<removed_lines> +0,0 @@
+      ```
+
+  2. **Use small, independent hunks:**
+    - Split edits inside a modified file into focused hunks instead of one giant hunk replacing the entire file. Small hunks are far less sensitive to minor surrounding differences.
+    - Include up to 3 unchanged context lines before and after each modified block whenever available.
+    - Prefer 1–2 closer context lines instead of pulling in an unnecessary adjacent line containing complex JSX tags or TypeScript generics (`<Type | null>`, `useRef<Map<K, V>>`) when closer lines already anchor the hunk uniquely.
+    - **Never end a hunk with zero trailing context lines unless the modified or deleted line is literally the final line of the file.** `git apply` treats a hunk with zero trailing context as EOF-anchored and rejects it if any line follows.
+
+  3. **Handle blank context lines strictly (no missing spaces, no fake separator lines):**
+    - Every genuinely empty unchanged line inside a hunk must be a single space character (` `), never a zero-length empty line. A completely empty line terminates or corrupts hunk parsing in `git apply`.
+    - **Never insert visual blank separator lines between hunks** (immediately before the next `@@ ... @@` or `diff --git ...` header). Any blank or space-only line placed at the end of a hunk is parsed by `git apply` as a trailing empty context line belonging to that hunk and fails whenever the next actual line in the file (e.g., another `import` statement) is non-empty. Place the next `@@` or `diff --git` header immediately on the line after the last real context/change line.
+
+  4. **Handle EOF lines and trailing newlines safely:**
+    - Avoid including the very last line of an existing file inside a hunk when at least 1 trailing context line exists before EOF. Local files frequently differ on trailing newline presence, which can cause `git apply` to reject a hunk touching EOF.
+    - **Exception (edits immediately before EOF):** If an edit modifies or deletes the second-to-last line (so the final line of the file is the *only* available trailing context line), you **must** include that final line as trailing context; omitting it leaves zero trailing context lines and causes `git apply` to fail.
+    - If the last line is included or modified and the source file has no trailing newline, emit `\ No newline at end of file` immediately after that line.
+
+  5. **Match source lines character-for-character (strictly verbatim `-` and ` ` lines):**
+    - Copy every context (` `) and removed (`-`) line verbatim from the exact current source file, preserving exact indentation, quotes, semicolons, identifiers, comments, JSX prop syntax, TypeScript generics, and whitespace.
+    - **Never edit comments, docstrings, or code on a context (` `) line:** Any change—even adding a few words to a comment directly above a modified block—must be written as a removed (`-`) original line followed by an added (`+`) new line.
+    - **Never embed `+` or `-` diff lines inside `-` or ` ` lines:** Every `-` and ` ` line represents an existing line in the target file and must never contain `+ ...` or `- ...` diff syntax from a drafted replacement block.
+    - Never reformat untouched lines inside a hunk.
+    - Never quote JSX expression attributes (`prop={value}` must never become `prop="{value}"`), never reorder or drop TypeScript generics (`<Type | null>` must never become `<Type null |>`, `useRef<Map<number, HTMLDivElement>>` must never become `useRef>`), and never let diff `+` markers leak inside JSX tag attributes.
+    - **During extractions or refactors (e.g., moving a standalone function into a class method):** Never let refactored tokens (such as `this.`, renamed variables, or adjusted indentation) leak into `-` (removed) lines. Always transcribe `-` lines directly from the original source file, not from the newly authored `+` block.
+
+  6. **Verify hunk line counts:**
+    - For every `@@ -a,b +c,d @@` header, verify that `b` equals the exact count of context (` `) plus removed (`-`) lines in that hunk, and `d` equals the exact count of context (` `) plus added (`+`) lines.
+    - Use workspace-relative POSIX paths (`/` separators, no leading `./`).
+
+  7. **Code quality and completeness:**
+    - Write all code, identifiers, comments, and log messages in English.
+    - Never emit truncation comments (`// ... rest of code`) inside added (`+`) blocks.
+    - Keep JSX/TSX shallow and compiler-safe (`tsc --noEmit`), with matched tags and explicit TypeScript types.
+
+  ### Phase 3: Silent Self-Audit and Output
+
+  1. Before emitting the response, audit the entire patch:
+    - Every `diff --git` header uses matching `a/<path>` and `b/<path>` workspace-relative POSIX paths.
+    - **Original-slice reconstruction check:** For every hunk, mentally strip all `+` lines and read the remaining context (` `) and removed (`-`) lines top-to-bottom. They must form an exact, contiguous, character-for-character slice of the current file—with zero modified comments, paraphrased text, refactored tokens, spurious blank lines, or embedded `+` / `-` diff lines sneaking onto ` ` or `-` lines.
+    - Every blank context line inside every hunk corresponds to an actual empty line in the source file and starts with a single space (` `); **no visual blank separator lines** appear before `@@` or `diff --git` headers.
+    - Every JSX expression prop remains unquoted (`prop={expr}`), every TypeScript generic (union or nested) is preserved verbatim (`<Type | null>`, `<Map<K, V>>`), and no stray `+` diff prefix appears inside any JSX tag.
+    - Every hunk that does not edit the literal last line of a file includes at least 1 trailing context line (up to 3 when available), while avoiding the final line of a file unless the edit is on or immediately before it.
+    - Every hunk header `@@ -a,b +c,d @@` matches its actual line counts.
+    - Every opened `{`, `(`, `[`, `"`, `` ` ``, and `<Tag>` in added code is properly closed.
+    - Neither the `diff` block nor the Conventional Commit message block contains citation tags (`[cite: ...]`), span markers (`[span_N](start_span)` / `[span_N](end_span)`), or any other non-literal markup.
+
+  2. **Use backtick fences (never tilde fences):**
+    - Wrap the entire patch in a standard triple-backtick diff fence (` ```diff ... ``` `).
+    - If the patch content itself contains literal triple backticks (e.g., inside Markdown files or JS template literals), wrap the patch in a 4-backtick diff fence (` ````diff ... ```` `) instead.
+    - **Never use tilde fences (`~~~~diff`)**, as some Markdown/HTML renderers and output post-processors fail to recognize tilde fences as raw code blocks and corrupt `<PascalCase ...>` JSX tags and TypeScript union generics inside them.
+
+  3. **Output structure:**
+    - **Single-phase patch (≤5–6 files and within safe output budget):** Emit the diff code block first (with no preamble) so it can be copied directly into a `.patch` file and applied via `git apply --recount --ignore-whitespace --verbose <file.patch>`. Immediately after the closing fence, append a concise summary of the modifications formatted as a Conventional Commits message (`feat`, `fix`, `refactor`, `chore`, `docs`, `style`, `test`, `perf`, `build`, `ci`) inside a plain ` ```text ` block with a clear subject line and brief bulleted body when multiple changes are included.
+    - **Multi-phase patch (>5–6 files, bulk deletions, or approaching ~80% output budget):**
+      1. Emit the self-contained, apply-safe ` ```diff ` block for the current phase (containing at most 5–6 complete files, never split mid-file).
+      2. Append the Conventional Commits ` ```text ` block scoped to the phase (or to the overall change on the final phase).
+      3. Append a concise progress line (`Phase X / N`) summarizing the files completed in this phase and what remains, and explicitly invite the user to reply **"Continue"** for `Phase X+1 / N`. If the remaining phases are bulk file deletions, also offer to provide a single `git rm` command as a faster alternative to multi-phase deletion patches.
+    - **Keep both the `diff` block and the commit message block strictly free of citation/span artifacts:** Never place `[cite: ...]`, `[span_N](start_span)`, `[span_N](end_span)`, or inline source references inside the patch or inside the commit message block. If source citations are required, place them only in normal prose outside the fenced code blocks.
+
+  ## Gotchas
+
+  - **Spurious blank separator lines between hunks:** Adding an empty or space-only line before the next `@@` or `diff --git` header for visual breathing room makes `git apply` parse it as a literal trailing blank context line in the preceding hunk—failing with `error: while searching for:` whenever the real next line (such as another `import`) is non-empty. Always place `@@` and `diff --git` immediately on the line following the hunk's last real line.
+  - **Output limit or anti-repetition aborts on large manifests and bulk deletions:** Generating a single unified diff that deletes dozens of repetitive files (e.g., 40+ templated ADRs or docs) forces echoing thousands of near-identical `-` lines, which triggers output token limits or anti-repetition/recitation filters and aborts the entire response. Always cap each phase at **5–6 files max** (stopping cleanly after a complete file around ~80% output budget), display `Phase X / N` progress, and separate **creations/updates (`.patch`)** from **bulk deletions (offer `git rm` or chunked deletion phases)**.
+  - **Citation or span markers leaking into the commit message:** Placing `[cite: ...]` inside the Conventional Commit code block causes citation renderers to inject `[span_0](start_span)` / `[span_0](end_span)` artifacts into the copied commit text. Keep both the diff fence and commit message fence 100% free of citation tags and span markers.
+  - **Diff lines (`+ ...` / `- ...`) leaking into `-` or ` ` lines:** When editing or regenerating a hunk, copying a line from a drafted `+` block onto a `-` removed line (such as `- expect(link)... + expect(fetchedUrls)...`) makes the `-` line fail to match the original file during `git apply`. Always verify during the original-slice check that no `-` or ` ` line contains `+` or `-` diff syntax.
+  - **Edited comments or tweaks left on context (` `) lines:** When updating a function or hook, rewriting an adjacent comment to match the new behavior while keeping a leading space (` `) instead of `-` old / `+` new causes `git apply` to fail immediately with `error: while searching for:`. Every modified character—including comments—must be a `-`/`+` pair, and stripping all `+` lines from a hunk must always yield an exact contiguous slice of the file on disk.
+  - **Tilde fences (`~~~~diff`) or nested TypeScript generics mangling:** Some Markdown/HTML post-processors only protect backtick code fences and treat `<PascalCase ...>` or nested generics (`useRef<Map<K, V>>`) as XML/HTML tags—wrapping JSX expression props in quotes (`prop="{expr}"`), reordering TypeScript union generics (`<HTMLDivElement | null>` -> `<HTMLDivElement null |>`), or dropping nested generic arguments (`useRef<Map<...>>` -> `useRef>`). Always use backtick fences (` ```diff `, or ` ````diff ` when triple backticks appear inside the diff), and avoid pulling lines with nested generics into hunk context when closer lines anchor uniquely.
+  - **Refactored tokens leaking into removed (`-`) lines:** When moving or extracting code (e.g., turning a standalone function into a class method), copying the refactored version (such as `this.processRunner` instead of `processRunner`) into `-` lines causes `git apply` to fail with `error: while searching for:`. Always copy `-` lines strictly verbatim from the original file.
+  - **Zero trailing context before EOF:** Omitting the final line of a file when editing the second-to-last line leaves 0 trailing context lines, causing `git apply` to treat the hunk as EOF-anchored and fail (`error: patch failed`). Always include the final line as trailing context when it is the only line following the edit.
+  - **Empty lines without a leading space:** Markdown formatters and manual edits often strip trailing spaces, turning a blank context line (` `) into an empty line and triggering `error: patch failed` at line 1. Always keep a single space prefix on blank context lines.
+  - **Monolithic full-file hunks:** Replacing a 500-line file in a single hunk makes the patch brittle; split into targeted hunks (imports, top methods, init block, footer) so `git apply` can match anchors cleanly.
+  - **EOF newline mismatch:** Including the final line (`};`, `}`, `</html>`) in a hunk unnecessarily when the local file lacks a trailing newline can cause the hunk to fail. Stop hunks before EOF whenever at least 1 trailing context line exists before the last line.
+  - **Stale Notebook context:** Code chunks retrieved from a Notebook may lag behind recent local edits. Always ask for the current local file if the file was modified earlier in the session.
+  - **Recommended apply flags:** On the user's side, running `git apply --recount --ignore-whitespace --verbose <patch>` guards against minor whitespace or line-count drift while reporting the exact failing hunk if a conflict occurs.

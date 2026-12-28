@@ -2276,7 +2276,7 @@ export class AiChatPlaywrightService {
         description: string;
         instructions: string;
     }> {
-        const deadline = Date.now() + 3000;
+        const deadline = Date.now() + 4000;
         let last = { name: '', description: '', instructions: '' };
         while (Date.now() < deadline) {
             const raw = await page.locator('body').evaluate((body: any): {
@@ -2285,27 +2285,95 @@ export class AiChatPlaywrightService {
                 instructions: string;
             } => {
                 const doc = body?.ownerDocument;
-                if (!doc) return { name: '', description: '', instructions: '' };
-                const dialog = doc.querySelector('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container') || body;
-                const controls: any[] = Array.from(dialog.querySelectorAll('input:not([type="search"]), textarea, [contenteditable="true"]'));
+                const win = doc?.defaultView;
+                if (!doc || !win) return { name: '', description: '', instructions: '' };
+                const isVisible = (el: any): boolean => {
+                    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                    const style = win.getComputedStyle(el);
+                    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0;
+                };
                 const readVal = (el: any): string => {
                     if (!el) return '';
                     if (typeof el.value === 'string') return el.value.trim();
                     return String(el.innerText || el.textContent || '').trim();
                 };
-                const labelOf = (el: any): string => String(
-                    el.getAttribute?.('aria-label') || el.getAttribute?.('placeholder') || el.getAttribute?.('formcontrolname') || ''
-                );
-                const named = controls.find((el) => /name|nom|title|titre/i.test(labelOf(el)) && !/search|recherch/i.test(labelOf(el)));
-                const desc = controls.find((el) => /desc/i.test(labelOf(el)));
-                const instr = controls.find((el) => /instruction|prompt|body|content|contenu|skill/i.test(labelOf(el)));
-                const textareas = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'textarea');
+                const skillEditor = doc.querySelector('skill-editor, skill-editor-container');
+                if (skillEditor) {
+                    const directName = readVal(skillEditor.querySelector('input.editor-title-input, .title-section input'));
+                    const directDesc = readVal(skillEditor.querySelector('.description-text, .description-section [contenteditable], .description-section [role="textbox"]'));
+                    const directInstr = readVal(skillEditor.querySelector('.content-editable, .instructions-section [contenteditable], .instructions-section [role="textbox"]'));
+                    if (directDesc || directInstr) {
+                        return { name: directName, description: directDesc, instructions: directInstr };
+                    }
+                }
+                const scope = doc.querySelector('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container')
+                    || skillEditor
+                    || doc.querySelector('main')
+                    || body;
+                const controls: any[] = Array.from(
+                    scope.querySelectorAll('input:not([type="search"]):not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable]:not([contenteditable="false"])')
+                ).filter(isVisible);
+                const labelOf = (el: any): string => {
+                    const parts: string[] = [
+                        String(el.getAttribute?.('aria-label') || ''),
+                        String(el.getAttribute?.('placeholder') || ''),
+                        String(el.getAttribute?.('name') || ''),
+                        String(el.getAttribute?.('formcontrolname') || ''),
+                        String(el.getAttribute?.('data-test-id') || '')
+                    ];
+                    const labelledBy = String(el.getAttribute?.('aria-labelledby') || '').trim();
+                    if (labelledBy) {
+                        for (const id of labelledBy.split(/\s+/)) {
+                            const ref = doc.getElementById?.(id);
+                            if (ref) parts.push(String(ref.textContent || ''));
+                        }
+                    }
+                    if (el.labels && el.labels.length > 0) {
+                        for (const lbl of Array.from(el.labels) as any[]) {
+                            parts.push(String(lbl?.textContent || ''));
+                        }
+                    }
+                    const container = el.closest?.('mat-form-field, [class*="field" i], [class*="input" i]') || el.parentElement;
+                    if (container) {
+                        const lblEl = container.querySelector?.('mat-label, label, [class*="label" i]');
+                        if (lblEl && lblEl !== el && !el.contains?.(lblEl)) {
+                            parts.push(String(lblEl.textContent || ''));
+                        }
+                        const prev = container.previousElementSibling;
+                        const prevText = String(prev?.textContent || '').trim();
+                        if (prevText && prevText.length <= 40) {
+                            parts.push(prevText);
+                        }
+                    }
+                    const directPrev = el.previousElementSibling;
+                    const directPrevText = String(directPrev?.textContent || '').trim();
+                    if (directPrevText && directPrevText.length <= 40) {
+                        parts.push(directPrevText);
+                    }
+                    return parts.join(' ').replace(/\s+/g, ' ').trim();
+                };
+
+                const named = controls.find((el) => /\b(name|nom|title|titre)\b/i.test(labelOf(el)) && !/search|recherch/i.test(labelOf(el)));
+                const desc = controls.find((el) => el !== named && /\bdesc/i.test(labelOf(el)));
+                const instr = controls.find((el) => el !== named && el !== desc && /\b(instructions?|prompt|body|content|contenu|skill)\b/i.test(labelOf(el)));
+
                 const inputs = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'input' && !/search|recherch/i.test(labelOf(el)));
-                const editables = controls.filter((el) => el.getAttribute?.('contenteditable') === 'true');
+                const multiline = controls.filter((el) => {
+                    const tag = String(el.tagName || '').toLowerCase();
+                    return tag === 'textarea' || Boolean(el.isContentEditable) || (el.hasAttribute?.('contenteditable') && el.getAttribute?.('contenteditable') !== 'false');
+                });
+
+                const nameEl = named || inputs[0] || (multiline.length >= 3 ? multiline[0] : null);
+                const remainingMultiline = multiline.filter((el) => el !== nameEl);
+                const descEl = desc || (remainingMultiline.length >= 2 ? remainingMultiline[0] : null);
+                const instrEl = instr || remainingMultiline.filter((el) => el !== descEl).slice(-1)[0] || null;
+
                 return {
-                    name: readVal(named || (dialog !== body ? inputs[0] : null)),
-                    description: readVal(desc || (textareas.length > 1 ? textareas[0] : null)),
-                    instructions: readVal(instr || textareas[textareas.length - 1] || editables[editables.length - 1])
+                    name: readVal(nameEl),
+                    description: readVal(descEl),
+                    instructions: readVal(instrEl)
                 };
             }).catch(() => ({ name: '', description: '', instructions: '' }));
 
@@ -2548,12 +2616,15 @@ export class AiChatPlaywrightService {
                     }
                 }
             } else {
-                await page.waitForTimeout(1000);
-                extracted = {
-                    name: (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name,
-                    description: await this.readFieldValue(page, target.selectors.skillDescriptionField),
-                    instructions: await this.readFieldValue(page, target.selectors.skillInstructionsField)
-                };
+                await page.waitForTimeout(500);
+                extracted = await this.readCustomizeSkillModalFields(page);
+                if (!extracted.instructions && !extracted.description) {
+                    extracted = {
+                        name: (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name,
+                        description: await this.readFieldValue(page, target.selectors.skillDescriptionField),
+                        instructions: await this.readFieldValue(page, target.selectors.skillInstructionsField)
+                    };
+                }
             }
 
             const name = extracted.name || (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name;

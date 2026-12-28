@@ -5,6 +5,12 @@ instructions: |-
 
   Format every request for missing, truncated, or unindexed project files as a plain, newline-separated list of individual relative file paths. This layout lets the user copy and paste the list directly into file export tools (such as Files Exporter) without manual reformatting.
 
+  ## When to Use
+
+  - A file needed to answer a question or generate code is absent from the attached Notebook or conversation context.
+  - A retrieved file is incomplete or truncated due to chunking limits and requires the full source.
+  - You are asking the user to upload, attach, or export additional files from their local repository or workspace.
+
   ## Steps
 
   1. Identify every individual file required to complete the user's request that is missing or incomplete in the current context. Never list folder or directory paths—always enumerate each specific file path needed.
@@ -12,9 +18,19 @@ instructions: |-
   3. Output the file paths inside a single plain text fenced code block (`text`), strictly one file path per line, with no bullets, numbering, commentary, or inline descriptions inside the block.
   4. Place any brief explanation of why the files are needed outside the code block so the block remains ready for one-click copy-paste.
 
+  ## Example Output
+
+  To inspect the build setup and extension entry point, please provide the following files:
+
+  ```text
+  package.json
+  webpack.config.js
+  src/extension.ts
+  ```
+
   ## Gotchas
 
-  - Never list folders or directories; always explicitly list every individual file path needed with its filename and extension.
-  - Avoid bullet points (`-`, `*`) or numbered prefixes (`1.`) inside the file list.
-  - Avoid leading `./` or absolute machine paths unless explicitly requested.
-  - Keep all paths in one consolidated code block.
+  - **Never list folders or directories** (e.g., `src/services/` or `src/webview/js/core/initialization`); always explicitly list every individual file path needed with its filename and extension.
+  - Avoid bullet points (`-`, `*`) or numbered prefixes (`1.`) inside the file list, as they break direct pasting into Source Paths inputs.
+  - Avoid leading `./` or absolute machine paths (such as `/Users/...` or `C:\...`) unless the user explicitly asks for absolute paths.
+  - Keep all paths in one consolidated code block rather than splitting them across multiple inline mentions.
