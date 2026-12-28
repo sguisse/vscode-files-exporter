@@ -1,14 +1,15 @@
-diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
---- a/src/services/ai-chat-playwright.service.ts
-+++ b/src/services/ai-chat-playwright.service.ts
-@@ -794,7 +794,8 @@
-         ];
-         let dialogLoc = await this.findFirstVisible(page, dialogSelectors, 1800);
-         if (!dialogLoc && await nbMenuMatch.locator.isVisible().catch(() => false)) {
--            options.onLog?.(`[debug] Retrying click on "${nbMenuMatch.text}" to open Notebooks dialog...`, 'debug');
-+            const matchLabel = 'text' in nbMenuMatch ? nbMenuMatch.text : nbMenuMatch.selector;
-+            options.onLog?.(`[debug] Retrying click on "${matchLabel}" to open Notebooks dialog...`, 'debug');
-             await nbMenuMatch.locator.click().catch(() => {});
-             dialogLoc = await this.findFirstVisible(page, dialogSelectors, 3500);
-         }
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -710,8 +710,8 @@
+     left: 0;
+     right: 0;
+     z-index: 40;
+-    height: 240px;
++    height: 600px;
+     min-height: 140px;
+-    max-height: 320px;
++    max-height: calc(100% - 12px);
+     border: 1px solid var(--ai-border-subtle);
+     border-radius: var(--ai-radius-lg);

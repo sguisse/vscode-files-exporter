@@ -840,9 +840,9 @@ body.vscode-high-contrast .ai-chat-root {
     left: 0;
     right: 0;
     z-index: 40;
-    height: 240px;
+    height: 600px;
     min-height: 140px;
-    max-height: 320px;
+    max-height: calc(100% - 12px);
     border: 1px solid var(--ai-border-subtle);
     border-radius: var(--ai-radius-lg);
     background: color-mix(in srgb, #64748b 4%, var(--vscode-editor-background));
