@@ -2157,6 +2157,101 @@ export class AiChatPlaywrightService {
         }
     }
 
+    private async findCustomizeSkillCard(
+        page: PlaywrightPageLike,
+        candidates: string[]
+    ): Promise<{ cardIndex: number; matchedName: string } | null> {
+        const normalizedCandidates = Array.from(new Set(
+            (candidates || []).map((c) => String(c || '').trim().toLowerCase()).filter(Boolean)
+        ));
+        if (normalizedCandidates.length === 0) {
+            return null;
+        }
+
+        const cards = await page.locator('body').evaluate((body: any): Array<{
+            cardIndex: number;
+            ariaLabel: string;
+            textContent: string;
+        }> => {
+            const doc = body?.ownerDocument;
+            const win = doc?.defaultView;
+            if (!doc || !win) {
+                return [];
+            }
+            const oldMarked: any[] = Array.from(doc.querySelectorAll('[data-vfe-skill-card-idx]'));
+            for (const el of oldMarked) {
+                el.removeAttribute?.('data-vfe-skill-card-idx');
+            }
+            const isElVisible = (el: any): boolean => {
+                if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                const style = win.getComputedStyle(el);
+                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            };
+
+            const cards: any[] = Array.from(doc.querySelectorAll('customize-card, .skills-grid > *')).filter(isElVisible);
+            return cards.map((card: any, i: number) => {
+                card.setAttribute?.('data-vfe-skill-card-idx', String(i));
+                const primaryBtn = card.querySelector('button.card-primary-action[data-card-id], button.card-primary-action');
+                return {
+                    cardIndex: i,
+                    ariaLabel: String(primaryBtn?.getAttribute?.('aria-label') || '').trim().toLowerCase(),
+                    textContent: String(card.innerText || card.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase()
+                };
+            });
+        }).catch(() => [] as Array<{ cardIndex: number; ariaLabel: string; textContent: string }>);
+
+        for (const card of cards) {
+            for (const wanted of normalizedCandidates) {
+                if (
+                    card.ariaLabel === wanted
+                    || card.ariaLabel.startsWith(`${wanted},`)
+                    || card.ariaLabel.startsWith(`${wanted} `)
+                    || card.textContent.includes(wanted)
+                ) {
+                    return { cardIndex: card.cardIndex, matchedName: wanted };
+                }
+            }
+        }
+        return null;
+    }
+
+    private async readCustomizeSkillModalFields(page: PlaywrightPageLike): Promise<{
+        name: string;
+        description: string;
+        instructions: string;
+    }> {
+        return page.locator('body').evaluate((body: any): {
+            name: string;
+            description: string;
+            instructions: string;
+        } => {
+            const doc = body?.ownerDocument;
+            if (!doc) return { name: '', description: '', instructions: '' };
+            const dialog = doc.querySelector('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container') || body;
+            const controls: any[] = Array.from(dialog.querySelectorAll('input:not([type="search"]), textarea, [contenteditable="true"]'));
+            const readVal = (el: any): string => {
+                if (!el) return '';
+                if (typeof el.value === 'string') return el.value.trim();
+                return String(el.innerText || el.textContent || '').trim();
+            };
+            const labelOf = (el: any): string => String(
+                el.getAttribute?.('aria-label') || el.getAttribute?.('placeholder') || el.getAttribute?.('formcontrolname') || ''
+            );
+            const named = controls.find((el) => /name|nom|title|titre/i.test(labelOf(el)) && !/search|recherch/i.test(labelOf(el)));
+            const desc = controls.find((el) => /desc/i.test(labelOf(el)));
+            const instr = controls.find((el) => /instruction|prompt|body|content|contenu/i.test(labelOf(el)));
+            const textareas = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'textarea');
+            const inputs = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'input' && !/search|recherch/i.test(labelOf(el)));
+            return {
+                name: readVal(named || (dialog !== body ? inputs[0] : null)),
+                description: readVal(desc || (textareas.length > 1 ? textareas[0] : null)),
+                instructions: readVal(instr || textareas[textareas.length - 1])
+            };
+        }).catch(() => ({ name: '', description: '', instructions: '' }));
+    }
+
     /**
      * Pulls the latest skill definition (name, description, instructions) from
      * Google Gemini Skills (not Gems) into the local reusable YAML preset.
@@ -2171,7 +2266,7 @@ export class AiChatPlaywrightService {
         this.activeController = controller;
         const combinedSignal = options.signal || controller.signal;
 
-        const skillsUrl = target.skillsUrl || 'https://gemini.google.com/skills';
+        const skillsUrl = target.skillsUrl || 'https://gemini.google.com/customize/skills';
         options.onProgress?.({ step: 1, total: 4, label: 'Chrome session', detail: 'Opening warm Chrome tab', state: 'running' });
         options.onLog?.(`[1/4] Acquiring warm Chrome tab for Gemini Skills sync...`);
         const page = await this.browserDaemon.getOrCreatePage(`ai-chat-skill:${target.id}`, {
@@ -2194,20 +2289,45 @@ export class AiChatPlaywrightService {
 
             options.onProgress?.({ step: 3, total: 4, label: 'Locate skill', detail: skill.name, state: 'running' });
             options.onLog?.(`[3/4] Searching for Gemini skill "${skill.name}"...`);
-            const candidates = Array.from(new Set([skill.name, skill.id].filter(Boolean)));
-            let clicked = false;
-            for (const candidate of candidates) {
-                const textMatch = page.getByText(candidate, { exact: false }).first();
-                if (await textMatch.isVisible().catch(() => false)) {
-                    options.onStatus?.(`Opening Gemini skill "${candidate}"...`);
-                    options.onLog?.(`[3/4] Opened skill "${candidate}".`);
-                    await textMatch.click();
-                    clicked = true;
-                    break;
+            const strippedName = String(skill.name || '')
+                .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
+                .trim();
+            const candidates = Array.from(new Set([
+                skill.name,
+                strippedName,
+                skill.id,
+                String(skill.id || '').replace(/-builder$/i, '')
+            ].filter(Boolean)));
+
+            let cardMatch = await this.findCustomizeSkillCard(page, candidates);
+            if (!cardMatch) {
+                const searchInput = await this.findFirstVisibleMatch(page, [
+                    'input[type="search"]',
+                    'input[placeholder*="Rechercher" i]',
+                    'input[placeholder*="Search" i]'
+                ], 1500);
+                if (searchInput) {
+                    await searchInput.locator.fill(strippedName || skill.id).catch(() => {});
+                    await page.waitForTimeout(450);
+                    cardMatch = await this.findCustomizeSkillCard(page, candidates);
                 }
             }
 
-            if (!clicked) {
+            let clicked = false;
+            if (!cardMatch) {
+                for (const candidate of candidates) {
+                    const textMatch = page.getByText(candidate, { exact: false }).first();
+                    if (await textMatch.isVisible().catch(() => false)) {
+                        options.onStatus?.(`Opening Gemini skill "${candidate}"...`);
+                        options.onLog?.(`[3/4] Opened skill "${candidate}".`);
+                        await textMatch.click();
+                        clicked = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!cardMatch && !clicked) {
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-skill-not-found');
                 throw new Error(
                     `Could not locate Gemini skill "${skill.name}" on ${skillsUrl}. Open it in Chrome or adjust selectors in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`
@@ -2216,10 +2336,67 @@ export class AiChatPlaywrightService {
 
             options.onProgress?.({ step: 4, total: 4, label: 'Read skill fields', detail: skill.name, state: 'running' });
             options.onLog?.(`[4/4] Reading name, description, and instructions from Gemini Skills...`);
-            await page.waitForTimeout(1000);
-            const name = (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name;
-            const description = await this.readFieldValue(page, target.selectors.skillDescriptionField);
-            const instructions = await this.readFieldValue(page, target.selectors.skillInstructionsField);
+            let extracted = { name: '', description: '', instructions: '' };
+            if (cardMatch) {
+                const cardAttrSel = `[data-vfe-skill-card-idx="${cardMatch.cardIndex}"]`;
+                const menuBtns = page.locator(
+                    `${cardAttrSel} .card-action-container button, ${cardAttrSel} button[aria-haspopup="menu"], ${cardAttrSel} button[aria-expanded]`
+                );
+                const menuCount = await menuBtns.count().catch(() => 0);
+                if (menuCount > 0) {
+                    const menuBtn = menuBtns.nth(menuCount - 1);
+                    if (await menuBtn.isVisible().catch(() => false)) {
+                        await menuBtn.click();
+                        await page.waitForTimeout(350);
+                        const editItem = await this.findVisibleMenuItemByTexts(page, [
+                            'Modifier',
+                            'Edit',
+                            'Afficher',
+                            'View',
+                            'Ouvrir',
+                            'Open'
+                        ], 1500);
+                        if (editItem) {
+                            await editItem.locator.click();
+                            await page.waitForTimeout(550);
+                            extracted = await this.readCustomizeSkillModalFields(page);
+                        } else {
+                            await page.keyboard.press('Escape').catch(() => {});
+                        }
+                    }
+                }
+                if (!extracted.instructions && !extracted.description) {
+                    const primaryBtn = page.locator(`${cardAttrSel} button.card-primary-action`).first();
+                    const ariaLabel = await primaryBtn.evaluate((el: any): string =>
+                        String(el?.getAttribute?.('aria-label') || '')
+                    ).catch(() => '');
+                    if (ariaLabel) {
+                        const sepDash = ariaLabel.indexOf(' - ');
+                        const sepComma = ariaLabel.indexOf(', ');
+                        if (sepDash > 0 && (sepComma < 0 || sepDash < sepComma)) {
+                            extracted.name = ariaLabel.slice(0, sepDash).trim();
+                            extracted.description = ariaLabel.slice(sepDash + 3).trim();
+                        } else if (sepComma > 0) {
+                            extracted.name = ariaLabel.slice(0, sepComma).trim();
+                            extracted.description = ariaLabel.slice(sepComma + 2).trim();
+                        } else {
+                            extracted.name = ariaLabel.trim() || skill.name;
+                            extracted.description = skill.description;
+                        }
+                    }
+                }
+            } else {
+                await page.waitForTimeout(1000);
+                extracted = {
+                    name: (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name,
+                    description: await this.readFieldValue(page, target.selectors.skillDescriptionField),
+                    instructions: await this.readFieldValue(page, target.selectors.skillInstructionsField)
+                };
+            }
+
+            const name = extracted.name || (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name;
+            const description = extracted.description || (await this.readFieldValue(page, target.selectors.skillDescriptionField));
+            const instructions = extracted.instructions || (await this.readFieldValue(page, target.selectors.skillInstructionsField));
 
             if (!instructions && !description) {
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-skill-empty');

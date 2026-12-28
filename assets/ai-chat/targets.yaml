@@ -4,7 +4,7 @@ targets:
     name: "Google Gemini"
     baseUrl: "https://gemini.google.com/app"
     newChatUrl: "https://gemini.google.com/app"
-    skillsUrl: "https://gemini.google.com/skills"
+    skillsUrl: "https://gemini.google.com/customize/skills"
     timing:
       stabilityMs: 1400
       responseTimeoutMs: 300000
@@ -121,6 +121,8 @@ targets:
         - 'button:has-text("Cancel")'
         - 'button:has-text("Annuler")'
       skillListItem:
+        - 'customize-card'
+        - '.skills-grid > *'
         - '[data-test-id*="skill"]'
         - 'a[href*="/skills"]'
         - '[role="listitem"]'
