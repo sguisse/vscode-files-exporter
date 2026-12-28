@@ -292,7 +292,8 @@ export class ExporterWebviewPanel {
             this._panel,
             this.configService,
             this.state,
-            this.browserDaemon
+            this.browserDaemon,
+            () => this.refreshLatestExportForAiChat(orchestrator)
         );
         const router = new MessageRouter(
             this._panel,
@@ -332,6 +333,61 @@ export class ExporterWebviewPanel {
             .replace(/\{\{notebookIcon\}\}/g, notebookIcon.toString())
             .replace(/\{\{cspSource\}\}/g, cspSource)
             .replace(/\{\{nonce\}\}/g, nonce);
+    }
+
+    private async refreshLatestExportForAiChat(orchestrator: ExportOrchestratorService): Promise<string> {
+        const currentRepo = this.configService.getRepoName();
+        const wrapper = await this.historyService.getFullWrapper(currentRepo);
+        const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
+        const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
+        const foundEntry = lastRunId !== 'default'
+            ? wrapper.history.find((h: any) => h.id === lastRunId)
+            : undefined;
+        const cfg = foundEntry?.config;
+        const extensionConfig = this.configService.getConfiguration();
+        const workspacePath = this.configService.getWorkspaceRootPath();
+
+        const parsedConfigPaths = cfg?.src
+            ? String(cfg.src).split(/[\r\n;]+/).map((p) => p.trim()).filter(Boolean)
+            : [];
+        const targetPaths = this.state.selectedPaths.length > 0
+            ? [...this.state.selectedPaths]
+            : (parsedConfigPaths.length > 0 ? parsedConfigPaths : (workspacePath ? [workspacePath] : []));
+        if (targetPaths.length === 0) {
+            throw new Error('No source paths or open workspace available to refresh export.');
+        }
+
+        const destDir = cfg?.dest || this.configService.getDefaultExportDirPath();
+        const formData: Record<string, unknown> = {
+            paths: targetPaths,
+            destDir,
+            baseFilename: cfg?.base_filename || '',
+            format: cfg?.format || extensionConfig.get<string>('defaultFormat') || 'yaml',
+            maxFile: cfg?.max_file ?? (extensionConfig.get<number>('maxFileSizeKb') ?? 50),
+            maxChunk: cfg?.max_chunk ?? (extensionConfig.get<number>('maxChunkSizeKb') ?? 0),
+            groupByExt: cfg?.groupByExt ?? (extensionConfig.get<boolean>('splitChunkByFileExtension') ?? false),
+            copyGeneratedFilesToClipboard: false,
+            generateTreeView: cfg?.generateTreeView ?? (extensionConfig.get<boolean>('generateTreeView') ?? true),
+            logConsole: cfg?.logConsole ?? (extensionConfig.get<boolean>('generateLogConsole') ?? true),
+            logFile: cfg?.logFile ?? (extensionConfig.get<boolean>('generateLogFile') ?? false),
+            incPaths: cfg?.inc_paths ?? (extensionConfig.get<string>('includePathsRegex') || '.*'),
+            excPaths: cfg?.exc_paths ?? (extensionConfig.get<string>('excludePathsRegex') || ''),
+            incExts: cfg?.inc_ext ?? (extensionConfig.get<string>('includeExtensionsRegex') || ''),
+            excExts: cfg?.exc_ext ?? (extensionConfig.get<string>('excludeExtensionsRegex') || ''),
+            useGitignore: Boolean(cfg?.useGitignore),
+            minify: Boolean(cfg?.minify),
+            lineNumbers: Boolean(cfg?.lineNumbers),
+            asciiTree: Boolean(cfg?.asciiTree),
+            compressContent: Boolean(cfg?.compressContent),
+            headerText: cfg?.headerText || '',
+            instructionFile: cfg?.instructionFile || '',
+            stdoutMode: false,
+            overrideExistingExport: Boolean(cfg?.overrideExistingExport),
+            includeTimestampInFilename: Boolean(cfg?.includeTimestampInFilename),
+            anonymizeRules: cfg?.anonymizeRules || []
+        };
+        await orchestrator.run(formData);
+        return destDir;
     }
 
     public async exportSelectedPaths(paths: string[]) {

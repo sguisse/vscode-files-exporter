@@ -80,6 +80,14 @@ export type WebviewInboundMessage =
   | { command: 'aiChatCopyYamlProposed'; kind?: 'models' | 'notebooks' }
   | { command: 'aiChatDownloadYamlProposed'; kind?: 'models' | 'notebooks' }
   | { command: 'aiChatToggleNotebooksIgnoreCounts'; ignoreCountsOnly: boolean }
+  | { command: 'aiChatResolveLatestExport'; destDir?: string }
+  | { command: 'aiChatRefreshLatestExport'; destDir?: string }
+  | { command: 'aiChatPickExternalFiles' }
+  | { command: 'aiChatReplaceExternalFile'; oldPath: string }
+  | { command: 'aiChatAddWorkspaceExternalFiles'; mode: 'active-editor' | 'open-tabs' | 'git-diff' | 'drop'; rawItems?: string[] }
+  | { command: 'aiChatInspectExternalFiles'; files: Array<{ path: string; label?: string; source?: string }> }
+  | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
+  | { command: 'aiChatOpenExternalFile'; path: string }
   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
   | { command: 'aiChatCopySkill'; skillId: string }
   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }

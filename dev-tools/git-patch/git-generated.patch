@@ -1,848 +1,668 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -91,6 +91,10 @@
-                 <span id="ai-chat-models-sync-error" class="ai-chat-models-sync-error" hidden></span>
-             </div>
-             <div class="ai-chat-models-sync-actions">
-+                <label id="ai-chat-yaml-ignore-counts-wrap" class="ai-chat-checkbox-label ai-chat-ignore-counts-toggle" hidden data-tooltip="Ignore sourcesCount/createdLabel-only changes so VS Code Diff shows only added, removed, or renamed notebooks">
-+                    <input id="ai-chat-yaml-ignore-counts" type="checkbox" />
-+                    <span>Ignore counts only</span>
-+                </label>
-                 <vscode-button id="btn-ai-chat-models-open-diff" appearance="secondary" data-tooltip="Open or focus the native VS Code Diff Editor (aligned scroll &amp; editable right pane)">
-                     <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Open VS Code Diff
-                 </vscode-button>
-@@ -113,7 +117,7 @@
-                 </vscode-button>
-                 <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary" data-tooltip="Discard pending models.yaml update and close diff">Cancel</vscode-button>
-                 <vscode-button id="btn-ai-chat-models-save" appearance="primary" data-tooltip="Validate edited Proposed models.yaml from VS Code Diff and update models.yaml">
--                    <span class="codicon codicon-check" style="margin-right: 4px;"></span>Validate &amp; Update models.yaml
-+                    <span class="codicon codicon-check" style="margin-right: 4px;"></span><span id="ai-chat-models-save-label">Validate &amp; Update models.yaml</span>
-                 </vscode-button>
-             </div>
-         </div>
-@@ -146,12 +150,17 @@
-         <!-- Main Split-Pane Workspace -->
-         <div class="ai-chat-workspace">
--            <!-- Left Pane: Context & Prompt + Terminal Tabs -->
-+            <!-- Left Pane: Context & Prompt + References + Terminal Tabs -->
-             <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
-                 <div class="ai-chat-left-tabs" role="tablist" aria-label="AI Chat Left Panel Tabs">
-                     <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
-                         <span class="codicon codicon-edit"></span>
-                         <span>Context &amp; Prompt</span>
-                     </button>
-+                    <button id="btn-ai-chat-left-tab-references" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-references">
-+                        <span class="codicon codicon-references"></span>
-+                        <span>References</span>
-+                        <span id="ai-chat-references-badge" class="ai-chat-tab-badge" hidden>0</span>
-+                    </button>
-                     <button id="btn-ai-chat-left-tab-terminal" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-terminal">
-                         <span class="codicon codicon-terminal"></span>
-                         <span>Terminal</span>
-@@ -225,6 +234,37 @@
-                     </div>
-                 </div>
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -130,6 +130,29 @@
+     source: 'latest-export' | 'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files';
+ }
 
-+                <div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
-+                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
-+                        <div class="ai-chat-ref-card-header">
-+                            <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
-+                                <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-down"></span>
-+                                <span class="codicon codicon-book"></span>
-+                                <span class="ai-chat-ref-card-title">Notebooks</span>
-+                                <span id="ai-chat-ref-notebooks-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
-+                            </button>
-+                            <div class="ai-chat-ref-card-actions">
-+                                <vscode-button id="btn-ai-chat-fetch-notebooks" appearance="icon" class="icon-btn" data-tooltip="Fetch available notebooks from web chat and review notebooks.yaml in VS Code Diff">
-+                                    <span class="codicon codicon-cloud-download"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-open-notebooks-yaml" appearance="icon" class="icon-btn" data-tooltip="Open notebooks.yaml in VS Code">
-+                                    <span class="codicon codicon-go-to-file"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-clear-notebooks" appearance="icon" class="icon-btn" data-tooltip="Clear selected notebooks" disabled>
-+                                    <span class="codicon codicon-clear-all"></span>
-+                                </vscode-button>
-+                            </div>
-+                        </div>
-+                        <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body">
-+                            <div class="ai-chat-ref-search-row">
-+                                <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
-+                                <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • A→Z</span>
-+                            </div>
-+                            <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
-+                        </div>
-+                    </div>
-+                </div>
++export interface AiChatExternalFileInspection {
++    path: string;
++    label: string;
++    displayPath: string;
++    source: AiChatExternalFileRef['source'];
++    exists: boolean;
++    isFile: boolean;
++    sizeBytes: number;
++    mtimeMs?: number;
++    isEmpty: boolean;
++}
 +
-                 <div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
-                     <div class="ai-chat-block-header">
-                         <span class="ai-chat-block-title"><span class="codicon codicon-terminal"></span> Background Task Logs</span>
-@@ -240,6 +280,14 @@
-                 </div>
-
-                 <div class="ai-chat-left-footer">
-+                    <div id="ai-chat-active-refs-bar" class="ai-chat-active-refs-bar" aria-label="Active references">
-+                        <span class="ai-chat-active-refs-label" data-tooltip="References attached to this prompt">
-+                            <span class="codicon codicon-references"></span>
-+                        </span>
-+                        <div id="ai-chat-active-refs-chips" class="ai-chat-active-refs-chips">
-+                            <span class="ai-chat-hint-inline">No active references</span>
-+                        </div>
-+                    </div>
-                     <div class="ai-chat-run-actions">
-                         <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-                             <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-diff --git a/src/webview/webview.css b/src/webview/webview.css
++export interface AiChatLatestExportInfo {
++    destDir: string;
++    files: AiChatExternalFileInspection[];
++    totalSizeBytes: number;
++    latestMtimeMs: number | null;
++    isStale: boolean;
++    staleReason?: string;
++    modifiedWorkspaceFilesCount: number;
++    hasNewerCommit: boolean;
++}
++
+ export interface AiChatReferencesSelection {
+     notebookIds: string[];
+     includeLatestExport: boolean;
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -507,6 +507,50 @@
- .ai-chat-models-sync-error { font-size: 11px; color: var(--vscode-errorForeground, #f48771); font-weight: 600; }
- .ai-chat-models-sync-error[hidden] { display: none; }
- .ai-chat-models-sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-+.ai-chat-ignore-counts-toggle { padding: 2px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); }
-+.ai-chat-ignore-counts-toggle[hidden] { display: none; }
-+.ai-chat-references-panel { gap: 10px; }
-+.ai-chat-ref-card { display: flex; flex-direction: column; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); overflow: hidden; flex-shrink: 0; }
-+.ai-chat-ref-card-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); }
-+.ai-chat-ref-card.is-collapsed .ai-chat-ref-card-header { border-bottom: none; }
-+.ai-chat-ref-card-toggle { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: none; color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 4px; border-radius: 3px; min-width: 0; }
-+.ai-chat-ref-card-toggle:hover { background: var(--vscode-list-hoverBackground); }
-+.ai-chat-ref-card-title { color: var(--vscode-textLink-foreground, #3794ff); white-space: nowrap; }
-+.ai-chat-ref-card-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
-+.ai-chat-ref-card-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; }
-+.ai-chat-ref-card-body[hidden] { display: none; }
-+.ai-chat-ref-search-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-ref-search-input { flex: 1 1 160px; min-width: 120px; }
-+.ai-chat-ref-list { display: flex; flex-direction: column; gap: 4px; max-height: 310px; overflow-y: auto; padding-right: 2px; }
-+.ai-chat-ref-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease; }
-+.ai-chat-ref-row:hover { background: var(--vscode-list-hoverBackground); }
-+.ai-chat-ref-row.is-selected { border-left: 3px solid var(--vscode-focusBorder, #3794ff); background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.1)); }
-+.ai-chat-ref-row.is-unmatched-selected { opacity: 0.7; }
-+.ai-chat-ref-row.is-missing { border-color: var(--vscode-editorWarning-foreground, #cca700); }
-+.ai-chat-ref-row-check { margin-top: 2px; flex-shrink: 0; cursor: pointer; }
-+.ai-chat-ref-row-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
-+.ai-chat-ref-row-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-+.ai-chat-ref-row-title { font-size: 12px; font-weight: 600; color: var(--vscode-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-+.ai-chat-ref-row-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.ai-chat-ref-row-badges { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-+.ai-chat-ref-mini-pill { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 8px; font-size: 10px; font-weight: 600; border: 1px solid var(--vscode-panel-border); white-space: nowrap; }
-+.ai-chat-ref-mini-pill.is-repo { background: rgba(33, 150, 243, 0.16); color: var(--vscode-textLink-foreground, #3794ff); border-color: var(--vscode-textLink-foreground, #3794ff); }
-+.ai-chat-ref-mini-pill.is-stale { background: rgba(204, 167, 0, 0.16); color: var(--vscode-editorWarning-foreground, #cca700); border-color: var(--vscode-editorWarning-foreground, #cca700); }
-+.ai-chat-ref-mini-pill.is-missing { background: rgba(244, 67, 54, 0.16); color: var(--vscode-errorForeground, #f48771); border-color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-ref-sync-btn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-sideBar-background); color: var(--vscode-textLink-foreground, #3794ff); font-family: var(--vscode-font-family); font-size: 10.5px; cursor: pointer; flex-shrink: 0; }
-+.ai-chat-ref-sync-btn:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); }
-+.ai-chat-ref-divider { display: flex; align-items: center; gap: 8px; margin: 2px 0; font-size: 10.5px; color: var(--vscode-descriptionForeground); user-select: none; }
-+.ai-chat-ref-divider::before, .ai-chat-ref-divider::after { content: ''; flex: 1; height: 1px; background: var(--vscode-panel-border); }
-+.ai-chat-active-refs-bar { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); min-height: 28px; }
-+.ai-chat-active-refs-label { display: inline-flex; align-items: center; color: var(--vscode-descriptionForeground); flex-shrink: 0; }
-+.ai-chat-active-refs-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex: 1; min-width: 0; }
-+.ai-chat-ref-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 2px 4px 2px 6px; border-radius: 10px; font-size: 11px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); color: var(--vscode-foreground); }
-+.ai-chat-ref-chip.is-missing { border-color: var(--vscode-errorForeground, #f48771); color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-ref-chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.ai-chat-ref-chip-remove { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; flex-shrink: 0; }
-+.ai-chat-ref-chip-remove:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-ref-chip-add { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 10px; border: 1px dashed var(--vscode-panel-border); background: transparent; color: var(--vscode-textLink-foreground, #3794ff); font-family: var(--vscode-font-family); font-size: 11px; font-weight: 600; cursor: pointer; }
-+.ai-chat-ref-chip-add:hover { background: var(--vscode-list-hoverBackground); border-color: var(--vscode-focusBorder); }
- .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
- .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
-diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -76,5 +76,13 @@
+   | { command: 'aiChatCopyYamlProposed'; kind?: 'models' | 'notebooks' }
+   | { command: 'aiChatDownloadYamlProposed'; kind?: 'models' | 'notebooks' }
+   | { command: 'aiChatToggleNotebooksIgnoreCounts'; ignoreCountsOnly: boolean }
++  | { command: 'aiChatResolveLatestExport'; destDir?: string }
++  | { command: 'aiChatRefreshLatestExport'; destDir?: string }
++  | { command: 'aiChatPickExternalFiles' }
++  | { command: 'aiChatReplaceExternalFile'; oldPath: string }
++  | { command: 'aiChatAddWorkspaceExternalFiles'; mode: 'active-editor' | 'open-tabs' | 'git-diff' | 'drop'; rawItems?: string[] }
++  | { command: 'aiChatInspectExternalFiles'; files: Array<{ path: string; label?: string; source?: string }> }
++  | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
++  | { command: 'aiChatOpenExternalFile'; path: string }
+   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
+   | { command: 'aiChatCopySkill'; skillId: string }
+diff --git a/src/webview/webview.panel.ts b/src/webview/webview.panel.ts
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab.js
-@@ -7,6 +7,7 @@
-     constructor() {
-         this.bundle = null;
-         this.currentRepo = '';
-+        this.repoGitInfo = { headTimestampMs: null, recentCommitTimestampsMs: [] };
-         this.activeSession = null;
-         this.activeHistoryId = '';
-         this.activeSkillModalId = '';
-@@ -21,7 +22,11 @@
-         this.hasRevertSnapshot = false;
-         this.rawViewOverride = false;
-         this.isStreamingResponse = false;
--        this.pendingModelsSync = null;
-+        this.pendingYamlSync = null;
-+        this.selectedNotebookIds = [];
-+        this.notebookSearchQuery = '';
-+        this.notebooksCardCollapsed = false;
-+        this.persistedRepoKey = '';
-         this.pendingContinueAfterApply = false;
-         this.isBusy = false;
-         this.initialized = false;
-@@ -43,7 +48,8 @@
-         this.bindHistoryEvents();
-         this.bindSkillModalEvents();
-         this.bindPresetModalEvents();
--        this.bindModelsSyncBarEvents();
-+        this.bindYamlSyncBarEvents();
-+        this.bindReferencesEvents();
-         this.initSplitPane();
-         this.initResultVerticalSplit();
-         this.initTextareaCopyButtons();
-@@ -69,6 +75,8 @@
-         });
-         this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
-             this.populateModelsForTarget(e.target.value);
-+            this.renderNotebooksReferenceList();
-+            this.renderActiveRefsBar();
-         });
-         this.el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatReloadConfig');
-@@ -100,6 +108,9 @@
-         this.el('btn-ai-chat-left-tab-prompt')?.addEventListener('click', () => {
-             this.switchLeftTab('prompt');
-         });
-+        this.el('btn-ai-chat-left-tab-references')?.addEventListener('click', () => {
-+            this.switchLeftTab('references');
-+        });
-         this.el('btn-ai-chat-left-tab-terminal')?.addEventListener('click', () => {
-             this.switchLeftTab('terminal');
-         });
-@@ -382,66 +393,343 @@
-         });
+--- a/src/webview/webview.panel.ts
++++ b/src/webview/webview.panel.ts
+@@ -270,8 +270,9 @@
+         const aiChatHandler = new AiChatHandler(
+             this.context,
+             this._panel,
+             this.configService,
+             this.state,
+-            this.browserDaemon
++            this.browserDaemon,
++            () => this.refreshLatestExportForAiChat(orchestrator)
+         );
+         const router = new MessageRouter(
+@@ -306,6 +307,61 @@
+             .replace(/\{\{nonce\}\}/g, nonce);
      }
 
--    bindModelsSyncBarEvents() {
-+    bindYamlSyncBarEvents() {
-+        const getKind = () => this.pendingYamlSync?.kind || 'models';
-         this.el('btn-ai-chat-models-open-diff')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatOpenModelsDiff');
-+            bridge.postMessage('aiChatOpenYamlDiff', { kind: getKind() });
-         });
-         this.el('btn-ai-chat-models-copy-diff')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatCopyModelsDiff');
-+            bridge.postMessage('aiChatCopyYamlDiff', { kind: getKind() });
-         });
-         this.el('btn-ai-chat-models-download-diff')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatDownloadModelsDiff');
-+            bridge.postMessage('aiChatDownloadYamlDiff', { kind: getKind() });
-         });
-         this.el('btn-ai-chat-models-copy-yaml')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatCopyModelsProposed');
-+            bridge.postMessage('aiChatCopyYamlProposed', { kind: getKind() });
-         });
-         this.el('btn-ai-chat-models-download-yaml')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatDownloadModelsProposed');
-+            bridge.postMessage('aiChatDownloadYamlProposed', { kind: getKind() });
-+        });
-+        this.el('ai-chat-yaml-ignore-counts')?.addEventListener('change', (e) => {
-+            if (getKind() !== 'notebooks') return;
-+            bridge.postMessage('aiChatToggleNotebooksIgnoreCounts', {
-+                ignoreCountsOnly: Boolean(e.target?.checked)
-+            });
-         });
-         this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
-             const errEl = this.el('ai-chat-models-sync-error');
-             if (errEl) {
-                 errEl.textContent = '';
-                 errEl.hidden = true;
-             }
--            bridge.postMessage('aiChatResetModelsProposal');
-+            bridge.postMessage('aiChatResetYamlProposal', { kind: getKind() });
-         });
-         this.el('btn-ai-chat-models-cancel')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatDiscardModelsSync');
-+            bridge.postMessage('aiChatDiscardYamlSync', { kind: getKind() });
-         });
-         this.el('btn-ai-chat-models-save')?.addEventListener('click', () => {
-             const errEl = this.el('ai-chat-models-sync-error');
-             if (errEl) {
-                 errEl.textContent = '';
-                 errEl.hidden = true;
-             }
-             const saveBtn = this.el('btn-ai-chat-models-save');
-             if (saveBtn) saveBtn.disabled = true;
--            bridge.postMessage('aiChatSaveModelsYaml', {});
-+            bridge.postMessage('aiChatSaveYamlDiff', { kind: getKind() });
-         });
-     }
++    private async refreshLatestExportForAiChat(orchestrator: ExportOrchestratorService): Promise<string> {
++        const currentRepo = this.configService.getRepoName();
++        const wrapper = await this.historyService.getFullWrapper(currentRepo);
++        const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
++        const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
++        const foundEntry = lastRunId !== 'default'
++            ? wrapper.history.find((h: any) => h.id === lastRunId)
++            : undefined;
++        const cfg = foundEntry?.config;
++        const extensionConfig = this.configService.getConfiguration();
++        const workspacePath = this.configService.getWorkspaceRootPath();
++
++        const parsedConfigPaths = cfg?.src
++            ? String(cfg.src).split(/[\r\n;]+/).map((p) => p.trim()).filter(Boolean)
++            : [];
++        const targetPaths = this.state.selectedPaths.length > 0
++            ? [...this.state.selectedPaths]
++            : (parsedConfigPaths.length > 0 ? parsedConfigPaths : (workspacePath ? [workspacePath] : []));
++        if (targetPaths.length === 0) {
++            throw new Error('No source paths or open workspace available to refresh export.');
++        }
++
++        const destDir = cfg?.dest || this.configService.getDefaultExportDirPath();
++        const formData: Record<string, unknown> = {
++            paths: targetPaths,
++            destDir,
++            baseFilename: cfg?.base_filename || '',
++            format: cfg?.format || extensionConfig.get<string>('defaultFormat') || 'yaml',
++            maxFile: cfg?.max_file ?? (extensionConfig.get<number>('maxFileSizeKb') ?? 50),
++            maxChunk: cfg?.max_chunk ?? (extensionConfig.get<number>('maxChunkSizeKb') ?? 0),
++            groupByExt: cfg?.groupByExt ?? (extensionConfig.get<boolean>('splitChunkByFileExtension') ?? false),
++            copyGeneratedFilesToClipboard: false,
++            generateTreeView: cfg?.generateTreeView ?? (extensionConfig.get<boolean>('generateTreeView') ?? true),
++            logConsole: cfg?.logConsole ?? (extensionConfig.get<boolean>('generateLogConsole') ?? true),
++            logFile: cfg?.logFile ?? (extensionConfig.get<boolean>('generateLogFile') ?? false),
++            incPaths: cfg?.inc_paths ?? (extensionConfig.get<string>('includePathsRegex') || '.*'),
++            excPaths: cfg?.exc_paths ?? (extensionConfig.get<string>('excludePathsRegex') || ''),
++            incExts: cfg?.inc_ext ?? (extensionConfig.get<string>('includeExtensionsRegex') || ''),
++            excExts: cfg?.exc_ext ?? (extensionConfig.get<string>('excludeExtensionsRegex') || ''),
++            useGitignore: Boolean(cfg?.useGitignore),
++            minify: Boolean(cfg?.minify),
++            lineNumbers: Boolean(cfg?.lineNumbers),
++            asciiTree: Boolean(cfg?.asciiTree),
++            compressContent: Boolean(cfg?.compressContent),
++            headerText: cfg?.headerText || '',
++            instructionFile: cfg?.instructionFile || '',
++            stdoutMode: false,
++            overrideExistingExport: Boolean(cfg?.overrideExistingExport),
++            includeTimestampInFilename: Boolean(cfg?.includeTimestampInFilename),
++            anonymizeRules: cfg?.anonymizeRules || []
++        };
++        await orchestrator.run(formData);
++        return destDir;
++    }
++
+     public async exportSelectedPaths(paths: string[]) {
+         this.show('open'); // Ensure the Webview panel is active to receive process logs
 
--    showModelsSyncBar(payload) {
--        this.pendingModelsSync = payload || null;
-+    showYamlSyncBar(payload) {
-+        const kind = payload?.kind === 'notebooks' ? 'notebooks' : 'models';
-+        const fileName = payload?.fileName || (kind === 'notebooks' ? 'notebooks.yaml' : 'models.yaml');
-+        this.pendingYamlSync = { ...(payload || {}), kind, fileName };
-         const bar = this.el('ai-chat-models-sync-bar');
-         const titleEl = this.el('ai-chat-models-sync-title');
-         const summaryEl = this.el('ai-chat-models-sync-summary');
-         const errEl = this.el('ai-chat-models-sync-error');
-         const saveBtn = this.el('btn-ai-chat-models-save');
-+        const saveLabel = this.el('ai-chat-models-save-label');
-+        const ignoreWrap = this.el('ai-chat-yaml-ignore-counts-wrap');
-+        const ignoreChk = this.el('ai-chat-yaml-ignore-counts');
-         if (titleEl) {
--            titleEl.textContent = `VS Code Diff Open: ${payload?.targetName || 'Web Chat'} models.yaml`;
-+            titleEl.textContent = `VS Code Diff Open: ${payload?.targetName || 'Web Chat'} ${fileName}`;
-+        }
-+        if (saveLabel) {
-+            saveLabel.textContent = `Validate & Update ${fileName}`;
-+        }
-+        if (saveBtn) {
-+            saveBtn.setAttribute('data-tooltip', `Validate edited Proposed ${fileName} from VS Code Diff and update ${fileName}`);
-+            saveBtn.disabled = false;
-+        }
-+        if (ignoreWrap) {
-+            ignoreWrap.hidden = kind !== 'notebooks';
-+        }
-+        if (ignoreChk) {
-+            ignoreChk.checked = Boolean(payload?.notebooksSummary?.ignoreCountsOnly);
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -4,7 +4,10 @@
+ import * as path from 'path';
+ import { execFileSync } from 'child_process';
+ import {
++    AiChatExternalFileInspection,
++    AiChatExternalFileRef,
+     AiChatHistorySearchFilter,
++    AiChatLatestExportInfo,
+     AiChatNotebookItem,
+     AiChatPresetsDocument,
+     AiChatPromptRequest,
+@@ -42,7 +45,8 @@
+         private readonly panel: vscode.WebviewPanel,
+         private readonly configService: ConfigService,
+         private readonly state: ExtensionState,
+-        private readonly browserDaemon: BrowserDaemonService
++        private readonly browserDaemon: BrowserDaemonService,
++        private readonly onRefreshExport?: () => Promise<string | void>
+     ) {
+         this.aiConfigService = new AiChatConfigService(
+             this.configService,
+@@ -143,6 +147,30 @@
+             case 'aiChatToggleNotebooksIgnoreCounts':
+                 await this.handleToggleNotebooksIgnoreCounts(message);
+                 return true;
++            case 'aiChatResolveLatestExport':
++                await this.handleResolveLatestExport(message);
++                return true;
++            case 'aiChatRefreshLatestExport':
++                await this.handleRefreshLatestExport(message);
++                return true;
++            case 'aiChatPickExternalFiles':
++                await this.handlePickExternalFiles();
++                return true;
++            case 'aiChatReplaceExternalFile':
++                await this.handleReplaceExternalFile(message);
++                return true;
++            case 'aiChatAddWorkspaceExternalFiles':
++                await this.handleAddWorkspaceExternalFiles(message);
++                return true;
++            case 'aiChatInspectExternalFiles':
++                await this.handleInspectExternalFiles(message);
++                return true;
++            case 'aiChatAttachMissingFilesToRefs':
++                await this.handleAttachMissingFilesToRefs(message);
++                return true;
++            case 'aiChatOpenExternalFile':
++                await this.handleOpenExternalFile(message);
++                return true;
+             case 'aiChatSaveSkill':
+                 await this.handleSaveSkill(message);
+                 return true;
+@@ -251,6 +279,7 @@
+             const bundle = this.aiConfigService.loadBundle();
+             const currentRepo = this.configService.getRepoName();
+             const repoGitInfo = this.getRepoGitFreshnessInfo();
++            const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
+             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
+             this.panel.webview.postMessage({
+                 command: 'aiChatConfigLoaded',
+@@ -259,6 +288,7 @@
+                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
+                 currentRepo,
+                 repoGitInfo,
++                latestExport,
+                 activeSession: this.activeSession || null,
+                 history: recentHistory
+             });
+@@ -800,6 +830,7 @@
+                 rawResponse: '',
+                 patchText: '',
+                 commitMessage: '',
++                references: request.references,
+                 status: 'copied'
+             });
+
+@@ -850,6 +881,7 @@
+             rawResponse: '',
+             patchText: '',
+             commitMessage: '',
++            references: request.references,
+             status: 'sent'
+         });
+
+@@ -1159,6 +1191,340 @@
          }
-         if (summaryEl) {
--            const models = Array.isArray(payload?.detectedModels) ? payload.detectedModels : [];
--            const levels = Array.isArray(payload?.detectedLevels) ? payload.detectedLevels : [];
--            summaryEl.innerHTML = [
--                `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
--                `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
--                `<span class="ai-chat-pill ${payload?.hasChanges ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">${Number(payload?.optionCount) || 0} option(s)${payload?.hasChanges ? '' : ' (no diff)'}</span>`
--            ].join('');
-+            if (kind === 'notebooks') {
-+                const s = payload?.notebooksSummary || { added: 0, removed: 0, countsChanged: 0, total: 0 };
-+                const pills = [
-+                    `<span class="ai-chat-pill ${s.added > 0 ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">+${Number(s.added) || 0} added</span>`,
-+                    `<span class="ai-chat-pill ${s.removed > 0 ? 'ai-chat-pill-error' : 'ai-chat-pill-idle'}">-${Number(s.removed) || 0} removed</span>`,
-+                    `<span class="ai-chat-pill ${s.countsChanged > 0 ? 'ai-chat-pill-warn' : 'ai-chat-pill-idle'}">~${Number(s.countsChanged) || 0} counts</span>`,
-+                    `<span class="ai-chat-pill ai-chat-pill-muted">${Number(s.total) || 0} total${payload?.hasChanges ? '' : ' (no diff)'}</span>`
-+                ];
-+                summaryEl.innerHTML = pills.join('');
-+            } else {
-+                const models = Array.isArray(payload?.detectedModels) ? payload.detectedModels : [];
-+                const levels = Array.isArray(payload?.detectedLevels) ? payload.detectedLevels : [];
-+                summaryEl.innerHTML = [
-+                    `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
-+                    `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
-+                    `<span class="ai-chat-pill ${payload?.hasChanges ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">${Number(payload?.optionCount) || 0} option(s)${payload?.hasChanges ? '' : ' (no diff)'}</span>`
-+                ].join('');
+     }
+
++    private formatDisplayPath(absPath: string): string {
++        const wsPath = this.configService.getActiveWorkspaceRootPath();
++        if (wsPath) {
++            const rel = path.relative(wsPath, absPath);
++            if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
++                return rel.replace(/\\/g, '/');
 +            }
-         }
-         if (errEl) {
-             errEl.textContent = '';
-             errEl.hidden = true;
-         }
--        if (saveBtn) {
--            saveBtn.disabled = false;
--        }
-         if (bar) {
-             bar.hidden = false;
-         }
-     }
-
--    hideModelsSyncBar() {
--        this.pendingModelsSync = null;
-+    hideYamlSyncBar() {
-+        this.pendingYamlSync = null;
-         const bar = this.el('ai-chat-models-sync-bar');
-         if (bar) bar.hidden = true;
-+        const ignoreWrap = this.el('ai-chat-yaml-ignore-counts-wrap');
-+        if (ignoreWrap) ignoreWrap.hidden = true;
-         const errEl = this.el('ai-chat-models-sync-error');
-         if (errEl) {
-             errEl.textContent = '';
-             errEl.hidden = true;
-         }
-         const saveBtn = this.el('btn-ai-chat-models-save');
-         if (saveBtn) saveBtn.disabled = false;
-     }
-+
-+    bindReferencesEvents() {
-+        this.el('btn-ai-chat-ref-notebooks-toggle')?.addEventListener('click', () => {
-+            this.notebooksCardCollapsed = !this.notebooksCardCollapsed;
-+            const card = this.el('ai-chat-ref-notebooks-card');
-+            const body = this.el('ai-chat-ref-notebooks-body');
-+            const btn = this.el('btn-ai-chat-ref-notebooks-toggle');
-+            const chev = this.el('ai-chat-ref-notebooks-chevron');
-+            if (card) card.classList.toggle('is-collapsed', this.notebooksCardCollapsed);
-+            if (body) body.hidden = this.notebooksCardCollapsed;
-+            if (btn) btn.setAttribute('aria-expanded', this.notebooksCardCollapsed ? 'false' : 'true');
-+            if (chev) chev.className = this.notebooksCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
-+        });
-+        this.el('btn-ai-chat-fetch-notebooks')?.addEventListener('click', () => {
-+            if (this.isBusy) return;
-+            this.hideErrorBanner();
-+            this.switchLeftTab('terminal');
-+            this.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching notebooks', state: 'running' });
-+            this.setBusy(true, 'Fetching notebooks from web chat...');
-+            bridge.postMessage('aiChatFetchNotebooksFromTarget', {
-+                targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
-+                headless: !!this.el('ai-chat-headless')?.checked
-+            });
-+        });
-+        this.el('btn-ai-chat-open-notebooks-yaml')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatOpenNotebooksConfig');
-+        });
-+        this.el('btn-ai-chat-clear-notebooks')?.addEventListener('click', () => {
-+            if (this.selectedNotebookIds.length === 0) return;
-+            this.selectedNotebookIds = [];
-+            this.savePersistedReferencesForRepo();
-+            this.renderNotebooksReferenceList();
-+            this.renderActiveRefsBar();
-+        });
-+        this.el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
-+            this.notebookSearchQuery = String(e.target?.value || '');
-+            this.renderNotebooksReferenceList();
-+        });
-+    }
-+
-+    normalizeNotebookKey(text) {
-+        const raw = String(text || '').trim();
-+        const stripped = raw
-+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
-+            .trim();
-+        return (stripped || raw)
-+            .normalize('NFD')
-+            .replace(/[\u0300-\u036f]/g, '')
-+            .replace(/\s+/g, ' ')
-+            .trim()
-+            .toLowerCase();
-+    }
-+
-+    sortNotebooksAlpha(list) {
-+        return [...(list || [])].sort((a, b) => {
-+            const keyA = this.normalizeNotebookKey(a.title);
-+            const keyB = this.normalizeNotebookKey(b.title);
-+            const cmp = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
-+            if (cmp !== 0) return cmp;
-+            return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-+        });
-+    }
-+
-+    getNotebooksForCurrentTarget() {
-+        const targetId = this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
-+        const targets = this.bundle?.notebooksDoc?.targets || [];
-+        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
-+        return this.sortNotebooksAlpha(targetCfg?.notebooks || []);
-+    }
-+
-+    tokenizeRepoMatcher(text) {
-+        return this.normalizeNotebookKey(text)
-+            .split(/[^a-z0-9]+/)
-+            .map((tok) => (tok.length > 3 && tok.endsWith('s') ? tok.slice(0, -1) : tok))
-+            .filter((tok) => tok.length >= 2);
-+    }
-+
-+    isCurrentRepoNotebook(notebook) {
-+        if (!this.currentRepo || this.currentRepo === 'no-workspace' || !notebook) {
-+            return false;
 +        }
-+        const repoTokens = this.tokenizeRepoMatcher(this.currentRepo);
-+        if (repoTokens.length === 0) return false;
-+        const candidateText = `${notebook.title || ''} ${notebook.alias || ''} ${notebook.id || ''}`;
-+        const nbTokens = new Set(this.tokenizeRepoMatcher(candidateText));
-+        if (repoTokens.every((t) => nbTokens.has(t))) {
-+            return true;
++        const homeDir = os.homedir();
++        if (absPath.startsWith(homeDir + path.sep)) {
++            return `~/${absPath.slice(homeDir.length + 1).replace(/\\/g, '/')}`;
 +        }
-+        const coreTitle = String(notebook.title || '').replace(/\s*[-–—]\s*codebase\s*sync.*$/i, '');
-+        const coreTokens = this.tokenizeRepoMatcher(coreTitle);
-+        const repoSet = new Set(repoTokens);
-+        return coreTokens.length >= 2 && coreTokens.every((t) => repoSet.has(t));
++        return absPath;
 +    }
 +
-+    computeNotebookFreshness(notebook) {
-+        const timestamps = this.repoGitInfo?.recentCommitTimestampsMs || [];
-+        if (!notebook || timestamps.length === 0) {
-+            return { commitsBehind: 0, isBehind: false };
-+        }
-+        const createdLabel = String(notebook.createdLabel || '').trim();
-+        const dateMatch = createdLabel.match(/(?:created|cr[eé][eé])\s+(.+)$/i);
-+        const parsedMs = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN;
-+        if (!Number.isFinite(parsedMs)) {
-+            return { commitsBehind: 0, isBehind: false };
-+        }
-+        const endOfDayMs = parsedMs + (24 * 60 * 60 * 1000) - 1;
-+        const commitsBehind = timestamps.filter((ts) => ts > endOfDayMs).length;
-+        return { commitsBehind, isBehind: commitsBehind > 0 };
++    private normalizeExternalSource(raw: unknown, fallback: AiChatExternalFileRef['source'] = 'disk'): AiChatExternalFileRef['source'] {
++        const allowed: AiChatExternalFileRef['source'][] = [
++            'latest-export',
++            'disk',
++            'active-editor',
++            'open-tabs',
++            'git-diff',
++            'missing-files'
++        ];
++        return allowed.includes(raw as AiChatExternalFileRef['source'])
++            ? (raw as AiChatExternalFileRef['source'])
++            : fallback;
 +    }
 +
-+    triggerRepoNotebookSync() {
-+        const panels = document.getElementById('main-mode-panels');
-+        if (panels) {
-+            panels.setAttribute('activeid', 'tab-main-export');
-+        }
-+        document.getElementById('tab-main-export')?.click();
-+        const openNbBtn = document.getElementById('openNotebook');
-+        if (openNbBtn && !openNbBtn.classList.contains('is-disabled')) {
-+            setTimeout(() => openNbBtn.click(), 60);
-+        } else {
-+            bridge.postMessage('showNotification', {
-+                type: 'info',
-+                text: 'Configure a Notebook ID in the Export tab to run Notebook Auto Sync for this repository.'
-+            });
-+        }
-+    }
-+
-+    getRefsStorageKey() {
-+        return `vfe.aiChat.refs.${this.currentRepo || 'default'}`;
-+    }
-+
-+    loadPersistedReferencesForRepo() {
-+        const key = this.getRefsStorageKey();
-+        this.persistedRepoKey = key;
++    private inspectExternalFile(
++        rawPath: string,
++        source: AiChatExternalFileRef['source'] = 'disk',
++        explicitLabel?: string
++    ): AiChatExternalFileInspection {
++        const wsPath = this.configService.getWorkspaceRootPath();
++        const info = PathResolverService.resolvePath(rawPath, wsPath);
++        const resolvedPath = info.resolvedPath || rawPath;
++        let exists = false;
++        let isFile = false;
++        let sizeBytes = 0;
++        let mtimeMs: number | undefined;
 +        try {
-+            const raw = window.localStorage.getItem(key);
-+            if (!raw) {
-+                this.selectedNotebookIds = [];
++            if (resolvedPath && fs.existsSync(resolvedPath)) {
++                const stat = fs.statSync(resolvedPath);
++                exists = true;
++                isFile = stat.isFile();
++                if (isFile) {
++                    sizeBytes = stat.size;
++                    mtimeMs = stat.mtimeMs;
++                }
++            }
++        } catch {
++            exists = false;
++            isFile = false;
++        }
++        return {
++            path: resolvedPath,
++            label: explicitLabel?.trim() || path.basename(resolvedPath || rawPath),
++            displayPath: this.formatDisplayPath(resolvedPath || rawPath),
++            source,
++            exists,
++            isFile,
++            sizeBytes,
++            ...(mtimeMs !== undefined ? { mtimeMs } : {}),
++            isEmpty: exists && isFile && sizeBytes === 0
++        };
++    }
++
++    private isIgnoredExportArtifact(fileName: string): boolean {
++        const lower = fileName.toLowerCase();
++        if (lower === '.ds_store' || lower === 'thumbs.db') return true;
++        if (lower.endsWith('-anonymization-map.json')) return true;
++        if (lower.endsWith('.log') || lower.endsWith('.zip') || lower.endsWith('.tar') || lower.endsWith('.gz')) return true;
++        if (lower.endsWith('-report.json') || lower.endsWith('_report.json') || lower === 'export-report.json') return true;
++        if (lower.endsWith('-tree.txt') || lower.endsWith('-tree.md') || lower.endsWith('-treeview.txt')) return true;
++        return false;
++    }
++
++    private scanExportFiles(rootDir: string, maxDepth = 3): Array<{ absPath: string; dir: string; mtimeMs: number; sizeBytes: number }> {
++        const results: Array<{ absPath: string; dir: string; mtimeMs: number; sizeBytes: number }> = [];
++        const walk = (currentDir: string, depth: number): void => {
++            if (depth > maxDepth) return;
++            let entries: fs.Dirent[];
++            try {
++                entries = fs.readdirSync(currentDir, { withFileTypes: true });
++            } catch {
 +                return;
 +            }
-+            const parsed = JSON.parse(raw);
-+            this.selectedNotebookIds = Array.isArray(parsed?.notebookIds)
-+                ? Array.from(new Set(parsed.notebookIds.map((v) => String(v || '').trim()).filter(Boolean)))
-+                : [];
-+        } catch {
-+            this.selectedNotebookIds = [];
++            for (const entry of entries) {
++                if (entry.name.startsWith('.') && entry.name !== '.exported-files') continue;
++                if (entry.name === 'node_modules' || entry.name === '.git') continue;
++                const fullPath = path.join(currentDir, entry.name);
++                if (entry.isDirectory()) {
++                    walk(fullPath, depth + 1);
++                } else if (entry.isFile() && !this.isIgnoredExportArtifact(entry.name)) {
++                    try {
++                        const stat = fs.statSync(fullPath);
++                        results.push({
++                            absPath: fullPath,
++                            dir: currentDir,
++                            mtimeMs: stat.mtimeMs,
++                            sizeBytes: stat.size
++                        });
++                    } catch {
++                        // skip unreadable file
++                    }
++                }
++            }
++        };
++        if (rootDir && fs.existsSync(rootDir)) {
++            walk(rootDir, 0);
 +        }
++        return results;
 +    }
 +
-+    savePersistedReferencesForRepo() {
++    private countModifiedWorkspaceFilesSince(sinceMs: number, exportDir: string): number {
++        const wsPath = this.configService.getActiveWorkspaceRootPath();
++        if (!wsPath) return 0;
 +        try {
-+            window.localStorage.setItem(this.getRefsStorageKey(), JSON.stringify({
-+                notebookIds: this.selectedNotebookIds
-+            }));
++            const raw = execFileSync('git', ['status', '--porcelain'], {
++                cwd: wsPath,
++                encoding: 'utf8',
++                timeout: 1500,
++                stdio: ['ignore', 'pipe', 'ignore']
++            });
++            const normExportDir = path.normalize(exportDir).toLowerCase();
++            const lines = raw.split(/\r?\n/).filter(Boolean).slice(0, 80);
++            let count = 0;
++            for (const line of lines) {
++                const rawRel = line.slice(3).trim();
++                if (!rawRel) continue;
++                const candidate = rawRel.includes(' -> ') ? rawRel.split(' -> ').pop()!.trim() : rawRel;
++                const unquoted = candidate.replace(/^"(.*)"$/, '$1');
++                const abs = path.resolve(wsPath, unquoted);
++                if (path.normalize(abs).toLowerCase().startsWith(normExportDir)) {
++                    continue;
++                }
++                try {
++                    const stat = fs.statSync(abs);
++                    if (stat.isFile() && stat.mtimeMs > sinceMs + 1000) {
++                        count++;
++                    }
++                } catch {
++                    // file deleted or inaccessible
++                }
++            }
++            return count;
 +        } catch {
-+            // ignore storage errors in restricted webviews
++            return 0;
 +        }
 +    }
 +
-+    toggleNotebookSelection(notebookId) {
-+        const id = String(notebookId || '').trim();
-+        if (!id) return;
-+        if (this.selectedNotebookIds.includes(id)) {
-+            this.selectedNotebookIds = this.selectedNotebookIds.filter((item) => item !== id);
-+        } else {
-+            this.selectedNotebookIds = [...this.selectedNotebookIds, id];
++    private resolveLatestExportInfo(overrideDestDir?: string, headTimestampMs?: number | null): AiChatLatestExportInfo {
++        const fallbackDir = this.configService.getDefaultExportDirPath();
++        const destDir = overrideDestDir?.trim()
++            ? this.configService.resolveConfiguredPath(overrideDestDir, fallbackDir)
++            : fallbackDir;
++        const candidates = this.scanExportFiles(destDir, 3);
++        if (candidates.length === 0) {
++            return {
++                destDir,
++                files: [],
++                totalSizeBytes: 0,
++                latestMtimeMs: null,
++                isStale: false,
++                modifiedWorkspaceFilesCount: 0,
++                hasNewerCommit: false
++            };
 +        }
-+        this.savePersistedReferencesForRepo();
-+        this.renderNotebooksReferenceList();
-+        this.renderActiveRefsBar();
-+    }
 +
-+    collectReferencesSelection() {
++        candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
++        const newest = candidates[0];
++        const batch = candidates
++            .filter((item) => item.dir === newest.dir && item.mtimeMs >= newest.mtimeMs - 15000)
++            .sort((a, b) => path.basename(a.absPath).localeCompare(path.basename(b.absPath)));
++        const files = batch.map((item) => this.inspectExternalFile(item.absPath, 'latest-export'));
++        const totalSizeBytes = files.reduce((sum, f) => sum + (f.sizeBytes || 0), 0);
++        const effectiveHeadMs = headTimestampMs !== undefined ? headTimestampMs : this.getRepoGitFreshnessInfo().headTimestampMs;
++        const hasNewerCommit = Boolean(effectiveHeadMs && effectiveHeadMs > newest.mtimeMs + 2000);
++        const modifiedWorkspaceFilesCount = this.countModifiedWorkspaceFilesSince(newest.mtimeMs, destDir);
++        const isStale = modifiedWorkspaceFilesCount > 0 || hasNewerCommit;
++        const staleParts: string[] = [];
++        if (modifiedWorkspaceFilesCount > 0) {
++            staleParts.push(`${modifiedWorkspaceFilesCount} modified file${modifiedWorkspaceFilesCount === 1 ? '' : 's'} since export`);
++        }
++        if (hasNewerCommit) {
++            staleParts.push('newer Git commit');
++        }
++
 +        return {
-+            notebookIds: [...this.selectedNotebookIds],
-+            includeLatestExport: false,
-+            externalFiles: [],
-+            extraSkillIds: [],
-+            attachPolicy: 'new-session-or-changed'
++            destDir,
++            files,
++            totalSizeBytes,
++            latestMtimeMs: newest.mtimeMs,
++            isStale,
++            ...(staleParts.length > 0 ? { staleReason: staleParts.join(' & ') } : {}),
++            modifiedWorkspaceFilesCount,
++            hasNewerCommit
 +        };
 +    }
 +
-+    renderNotebooksReferenceList() {
-+        const listEl = this.el('ai-chat-ref-notebooks-list');
-+        const countEl = this.el('ai-chat-ref-notebooks-count');
-+        const metaEl = this.el('ai-chat-ref-notebooks-meta');
-+        const clearBtn = this.el('btn-ai-chat-clear-notebooks');
-+        if (!listEl) return;
++    private async handleResolveLatestExport(message: any): Promise<void> {
++        const info = this.resolveLatestExportInfo(typeof message?.destDir === 'string' ? message.destDir : undefined);
++        this.panel.webview.postMessage({
++            command: 'aiChatLatestExportResolved',
++            latestExport: info
++        });
++    }
 +
-+        const allNotebooks = this.getNotebooksForCurrentTarget();
-+        const byId = new Map(allNotebooks.map((nb) => [nb.id, nb]));
-+        const selectedSet = new Set(this.selectedNotebookIds);
-+        const queryNorm = this.normalizeNotebookKey(this.notebookSearchQuery);
-+
-+        const matchesQuery = (nb) => {
-+            if (!queryNorm) return true;
-+            const hay = this.normalizeNotebookKey(
-+                `${nb.title || ''} ${nb.alias || ''} ${nb.createdLabel || ''} ${(nb.tags || []).join(' ')} ${nb.id || ''}`
-+            );
-+            return hay.includes(queryNorm);
-+        };
-+
-+        const selectedPresent = allNotebooks.filter((nb) => selectedSet.has(nb.id));
-+        const missingSelected = this.selectedNotebookIds
-+            .filter((id) => !byId.has(id))
-+            .map((id) => ({ id, title: id, missingOnTarget: true }));
-+        const selectedItems = [...selectedPresent, ...missingSelected];
-+        const unselectedItems = allNotebooks.filter((nb) => !selectedSet.has(nb.id) && matchesQuery(nb));
-+
-+        if (countEl) {
-+            countEl.textContent = `${selectedItems.length} selected`;
-+            countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
-+        }
-+        if (metaEl) {
-+            metaEl.textContent = `${allNotebooks.length} cached • A→Z`;
-+        }
-+        if (clearBtn) {
-+            clearBtn.disabled = selectedItems.length === 0;
-+        }
-+
-+        if (allNotebooks.length === 0 && selectedItems.length === 0) {
-+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No cached notebooks yet. Click the cloud-download icon above to sync from Gemini and review notebooks.yaml in VS Code Diff.</div>';
++    private async handleRefreshLatestExport(message: any): Promise<void> {
++        if (!this.onRefreshExport) {
++            vscode.window.showWarningMessage('Export refresh handler is not available.');
 +            return;
 +        }
-+
-+        const renderRow = (nb, isSelected) => {
-+            const isMissing = Boolean(nb.missingOnTarget);
-+            const isCurrentRepo = !isMissing && this.isCurrentRepoNotebook(nb);
-+            const freshness = isCurrentRepo ? this.computeNotebookFreshness(nb) : { commitsBehind: 0, isBehind: false };
-+            const unmatchedWhileSearching = isSelected && Boolean(queryNorm) && !matchesQuery(nb);
-+            const rowClasses = [
-+                'ai-chat-ref-row',
-+                isSelected ? 'is-selected' : '',
-+                unmatchedWhileSearching ? 'is-unmatched-selected' : '',
-+                isMissing ? 'is-missing' : ''
-+            ].filter(Boolean).join(' ');
-+
-+            const metaParts = [];
-+            if (typeof nb.sourcesCount === 'number') {
-+                metaParts.push(`${nb.sourcesCount} source${nb.sourcesCount === 1 ? '' : 's'}`);
-+            }
-+            if (nb.createdLabel) {
-+                metaParts.push(nb.createdLabel);
-+            }
-+            if (nb.alias) {
-+                metaParts.push(`Alias: ${nb.alias}`);
-+            }
-+
-+            const badges = [];
-+            if (isCurrentRepo) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-repo" data-tooltip="Matches active VS Code repository">Current Repo</span>');
-+            }
-+            if (freshness.isBehind) {
-+                const lbl = freshness.commitsBehind >= 50 ? '50+ commits' : `${freshness.commitsBehind} commit${freshness.commitsBehind === 1 ? '' : 's'}`;
-+                badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="Local Git HEAD has newer commits than this notebook date">Behind HEAD (${escapeHtml(lbl)})</span>`);
-+            }
-+            if (isMissing) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Not found in current notebooks.yaml">Missing on Gemini</span>');
-+            }
-+
-+            const syncBtn = isCurrentRepo
-+                ? '<button type="button" class="ai-chat-ref-sync-btn" data-tooltip="Open Notebook Auto Sync in Export tab"><span class="codicon codicon-sync"></span><span>Sync Notebook</span></button>'
-+                : '';
-+
-+            return `
-+                <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-notebook-id="${escapeAttr(nb.id)}">
-+                    <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(nb.title)}" />
-+                    <div class="ai-chat-ref-row-main">
-+                        <div class="ai-chat-ref-row-top">
-+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(nb.title)}">${escapeHtml(nb.title)}</span>
-+                            ${badges.length > 0 ? `<span class="ai-chat-ref-row-badges">${badges.join('')}</span>` : ''}
-+                        </div>
-+                        <div class="ai-chat-ref-row-meta">
-+                            <span>${escapeHtml(metaParts.join(' • ') || (isMissing ? 'Previously selected notebook' : 'Cached notebook'))}</span>
-+                        </div>
-+                    </div>
-+                    ${syncBtn}
-+                </div>
-+            `;
-+        };
-+
-+        const htmlParts = [];
-+        if (selectedItems.length > 0) {
-+            htmlParts.push(...selectedItems.map((nb) => renderRow(nb, true)));
-+            htmlParts.push(`<div class="ai-chat-ref-divider">Selected (${selectedItems.length}) above</div>`);
-+        }
-+        if (unselectedItems.length > 0) {
-+            htmlParts.push(...unselectedItems.map((nb) => renderRow(nb, false)));
-+        } else if (queryNorm) {
-+            htmlParts.push('<div class="ai-chat-empty-hint">No other notebooks match your search.</div>');
-+        }
-+
-+        listEl.innerHTML = htmlParts.join('');
-+        listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
-+            row.addEventListener('click', (e) => {
-+                if (e.target.closest('.ai-chat-ref-sync-btn')) {
-+                    return;
-+                }
-+                this.toggleNotebookSelection(row.dataset.notebookId);
++        try {
++            this.postTerminal('--- Refresh Latest Export ---', 'info');
++            this.postStatus('Refreshing Latest Export...');
++            const destDir = await this.onRefreshExport();
++            const effectiveDest = typeof destDir === 'string' && destDir.trim()
++                ? destDir
++                : (typeof message?.destDir === 'string' ? message.destDir : undefined);
++            const info = this.resolveLatestExportInfo(effectiveDest);
++            this.panel.webview.postMessage({
++                command: 'aiChatLatestExportResolved',
++                latestExport: info,
++                refreshed: true
 +            });
++            this.postTerminal(`Latest Export refreshed (${info.files.length} file(s)).`, 'success');
++            this.postStatus(`Latest Export refreshed (${info.files.length} file(s)).`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Refresh Latest Export failed: ${msg}`, 'error');
++            this.panel.webview.postMessage({ command: 'aiChatLatestExportRefreshError', error: msg });
++            vscode.window.showErrorMessage(`Refresh Latest Export failed: ${msg}`);
++        }
++    }
++
++    private async handlePickExternalFiles(): Promise<void> {
++        const wsPath = this.configService.getActiveWorkspaceRootPath();
++        const uris = await vscode.window.showOpenDialog({
++            canSelectMany: true,
++            canSelectFiles: true,
++            canSelectFolders: false,
++            openLabel: 'Attach to References',
++            ...(wsPath ? { defaultUri: vscode.Uri.file(wsPath) } : {})
 +        });
-+        listEl.querySelectorAll('.ai-chat-ref-sync-btn').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.triggerRepoNotebookSync();
-+            });
++        if (!uris || uris.length === 0) {
++            return;
++        }
++        const files = uris.map((u) => this.inspectExternalFile(u.fsPath, 'disk'));
++        this.panel.webview.postMessage({
++            command: 'aiChatExternalFilesAdded',
++            files,
++            source: 'disk'
 +        });
 +    }
 +
-+    renderActiveRefsBar() {
-+        const chipsEl = this.el('ai-chat-active-refs-chips');
-+        const tabBadge = this.el('ai-chat-references-badge');
-+        const totalCount = this.selectedNotebookIds.length;
-+
-+        if (tabBadge) {
-+            tabBadge.hidden = totalCount === 0;
-+            tabBadge.textContent = totalCount > 99 ? '99+' : String(totalCount);
-+        }
-+        if (!chipsEl) return;
-+
-+        const byId = new Map(this.getNotebooksForCurrentTarget().map((nb) => [nb.id, nb]));
-+        const chips = this.selectedNotebookIds.map((id) => {
-+            const nb = byId.get(id);
-+            const title = nb?.title || id;
-+            const isMissing = !nb;
-+            const details = nb
-+                ? [nb.title, typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
-+                : `${id} (missing in notebooks.yaml)`;
-+            return `
-+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
-+                    <span class="codicon codicon-book"></span>
-+                    <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
-+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-notebook-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(title)}">
-+                        <span class="codicon codicon-close"></span>
-+                    </button>
-+                </span>
-+            `;
++    private async handleReplaceExternalFile(message: any): Promise<void> {
++        const oldPath = String(message?.oldPath || '').trim();
++        if (!oldPath) return;
++        const defaultDir = path.dirname(oldPath);
++        const wsPath = this.configService.getActiveWorkspaceRootPath();
++        const uris = await vscode.window.showOpenDialog({
++            canSelectMany: false,
++            canSelectFiles: true,
++            canSelectFolders: false,
++            openLabel: 'Replace Reference File',
++            ...(fs.existsSync(defaultDir)
++                ? { defaultUri: vscode.Uri.file(defaultDir) }
++                : (wsPath ? { defaultUri: vscode.Uri.file(wsPath) } : {}))
 +        });
-+
-+        if (chips.length === 0) {
-+            chips.push('<span class="ai-chat-hint-inline">No active references</span>');
++        if (!uris || uris.length === 0) {
++            return;
 +        }
-+        chips.push('<button id="btn-ai-chat-quick-open-refs" type="button" class="ai-chat-ref-chip-add" data-tooltip="Manage Notebooks and References"><span class="codicon codicon-add"></span><span>Ref</span></button>');
-+
-+        chipsEl.innerHTML = chips.join('');
-+        chipsEl.querySelectorAll('[data-remove-notebook-id]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.toggleNotebookSelection(btn.dataset.removeNotebookId);
-+            });
-+        });
-+        this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
-+            this.switchLeftTab('references');
-+            this.el('ai-chat-ref-notebooks-search')?.focus();
++        const replacement = this.inspectExternalFile(uris[0].fsPath, 'disk');
++        this.panel.webview.postMessage({
++            command: 'aiChatExternalFileReplaced',
++            oldPath,
++            file: replacement
 +        });
 +    }
-
-     openPresetModal(kind) {
-@@ -478,10 +766,12 @@
-     }
-
-     switchLeftTab(tab) {
--        const target = tab === 'terminal' ? 'terminal' : 'prompt';
-+        const target = tab === 'terminal' ? 'terminal' : (tab === 'references' ? 'references' : 'prompt');
-         this.activeLeftTab = target;
-         const promptBtn = this.el('btn-ai-chat-left-tab-prompt');
-+        const refsBtn = this.el('btn-ai-chat-left-tab-references');
-         const termBtn = this.el('btn-ai-chat-left-tab-terminal');
-         const promptPanel = this.el('ai-chat-left-panel-prompt');
-+        const refsPanel = this.el('ai-chat-left-panel-references');
-         const termPanel = this.el('ai-chat-left-panel-terminal');
-
-         if (promptBtn) {
-             promptBtn.classList.toggle('active', target === 'prompt');
-             promptBtn.setAttribute('aria-selected', target === 'prompt' ? 'true' : 'false');
-         }
-+        if (refsBtn) {
-+            refsBtn.classList.toggle('active', target === 'references');
-+            refsBtn.setAttribute('aria-selected', target === 'references' ? 'true' : 'false');
-+        }
-         if (termBtn) {
-             termBtn.classList.toggle('active', target === 'terminal');
-             termBtn.setAttribute('aria-selected', target === 'terminal' ? 'true' : 'false');
-         }
-         if (promptPanel) promptPanel.hidden = target !== 'prompt';
-+        if (refsPanel) refsPanel.hidden = target !== 'references';
-         if (termPanel) termPanel.hidden = target !== 'terminal';
-
-         if (target === 'terminal') {
-@@ -725,7 +1015,8 @@
-             sessionUrl: this.activeSession?.sessionUrl || '',
-             headless: !!this.el('ai-chat-headless')?.checked,
--            injectSkills
-+            injectSkills,
-+            references: this.collectReferencesSelection()
-         };
-     }
-
-@@ -799,6 +1090,7 @@
-         const sendBtn = this.el('btn-ai-chat-run-playwright');
-         const stopBtn = this.el('btn-ai-chat-stop-run');
-         const fetchModelsBtn = this.el('btn-ai-chat-fetch-models');
-+        const fetchNotebooksBtn = this.el('btn-ai-chat-fetch-notebooks');
-         if (sendBtn) {
-             sendBtn.disabled = busy;
-             sendBtn.classList.toggle('loading', busy);
-@@ -810,6 +1102,9 @@
-         if (fetchModelsBtn) {
-             fetchModelsBtn.disabled = busy;
-         }
-+        if (fetchNotebooksBtn) {
-+            fetchNotebooksBtn.disabled = busy;
-+        }
-         if (statusText) {
-             this.setStatus(statusText);
-         }
-@@ -1285,6 +1580,12 @@
-                 turnCount: 0
-             });
-         }
-+        if (Array.isArray(entry.references?.notebookIds)) {
-+            this.selectedNotebookIds = [...entry.references.notebookIds];
-+            this.savePersistedReferencesForRepo();
-+            this.renderNotebooksReferenceList();
-+            this.renderActiveRefsBar();
-+        }
-         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
-         this.refreshActionButtons();
-     }
-@@ -1299,6 +1600,11 @@
-                 const firstLoad = !this.bundle;
-                 this.bundle = message.bundle;
-                 this.currentRepo = message.currentRepo || '';
-+                this.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
-+                const repoKey = this.getRefsStorageKey();
-+                if (firstLoad || this.persistedRepoKey !== repoKey) {
-+                    this.loadPersistedReferencesForRepo();
-+                }
-                 this.populateSelect(
-                     this.el('ai-chat-target-select'),
-                     this.bundle?.targetsDoc?.targets || [],
-@@ -1332,6 +1638,8 @@
-                 if (Array.isArray(message.history)) {
-                     this.renderHistoryList(message.history);
-                 }
-+                this.renderNotebooksReferenceList();
-+                this.renderActiveRefsBar();
-                 this.refreshPresetDeleteButtons();
-                 this.refreshActionButtons();
-                 break;
-@@ -1473,29 +1781,34 @@
-                     this.el('ai-chat-skill-modal-path').textContent = `${message.skill.filePath} (synced from Gemini)`;
-                 }
-                 break;
--            case 'aiChatModelsSyncPreview':
--                this.setBusy(false, `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
-+            case 'aiChatYamlSyncPreview': {
-+                const isNotebooks = message.kind === 'notebooks';
-+                const statusText = isNotebooks
-+                    ? `Opened VS Code Diff for ${message.notebooksSummary?.total || 0} notebook(s) from ${message.targetName || 'web chat'}.`
-+                    : `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`;
-+                this.setBusy(false, statusText);
-                 this.updateDaemonStatus(message.daemonStatus);
--                this.switchLeftTab('prompt');
--                this.showModelsSyncBar(message);
-+                this.switchLeftTab(isNotebooks ? 'references' : 'prompt');
-+                this.showYamlSyncBar(message);
-                 break;
--            case 'aiChatModelsSaved': {
--                this.hideModelsSyncBar();
--                this.setStatus('Updated models.yaml.');
++
++    private async handleAddWorkspaceExternalFiles(message: any): Promise<void> {
++        const mode = String(message?.mode || '');
++        const wsPath = this.configService.getActiveWorkspaceRootPath();
++        const candidatePaths: string[] = [];
++        let source: AiChatExternalFileRef['source'] = 'disk';
++
++        if (mode === 'active-editor') {
++            source = 'active-editor';
++            const uri = vscode.window.activeTextEditor?.document?.uri;
++            if (uri && uri.scheme === 'file') {
++                candidatePaths.push(uri.fsPath);
++            } else {
++                vscode.window.showInformationMessage('No active file editor to attach.');
++                return;
 +            }
-+            case 'aiChatYamlSyncSaved': {
-+                this.hideYamlSyncBar();
-+                this.setStatus(`Updated ${message.fileName || 'YAML configuration'}.`);
-                 break;
-             }
--            case 'aiChatModelsDiscarded':
--                this.hideModelsSyncBar();
--                this.setStatus('Discarded pending models.yaml update.');
-+            case 'aiChatYamlSyncDiscarded':
-+                this.hideYamlSyncBar();
-+                this.setStatus(`Discarded pending ${message.fileName || 'YAML'} update.`);
-                 break;
--            case 'aiChatModelsSaveError': {
-+            case 'aiChatYamlSyncSaveError': {
-                 const saveBtn = this.el('btn-ai-chat-models-save');
-                 if (saveBtn) saveBtn.disabled = false;
-                 const errBanner = this.el('ai-chat-models-sync-error');
-                 if (errBanner) {
--                    errBanner.textContent = message.error || 'Failed to save models.yaml.';
-+                    errBanner.textContent = message.error || 'Failed to save YAML configuration.';
-                     errBanner.hidden = false;
-                 }
-                 break;
-             }
-             case 'aiChatHistoryResults':
++        } else if (mode === 'open-tabs') {
++            source = 'open-tabs';
++            const tabGroupsApi = (vscode.window as unknown as {
++                tabGroups?: { all: ReadonlyArray<{ tabs: ReadonlyArray<{ input?: unknown }> }> };
++            }).tabGroups;
++            if (tabGroupsApi) {
++                for (const group of tabGroupsApi.all) {
++                    for (const tab of group.tabs) {
++                        const input = tab.input as { uri?: vscode.Uri; modified?: vscode.Uri } | undefined;
++                        const uri = input?.uri || input?.modified;
++                        if (uri && uri.scheme === 'file') {
++                            candidatePaths.push(uri.fsPath);
++                        }
++                    }
++                }
++            }
++            if (candidatePaths.length === 0) {
++                for (const doc of vscode.workspace.textDocuments) {
++                    if (doc.uri.scheme === 'file') {
++                        candidatePaths.push(doc.uri.fsPath);
++                    }
++                }
++            }
++            if (candidatePaths.length === 0) {
++                vscode.window.showInformationMessage('No open file tabs found.');
++                return;
++            }
++        } else if (mode === 'git-diff') {
++            source = 'git-diff';
++            if (!wsPath) {
++                vscode.window.showWarningMessage('No open workspace for Git Diff lookup.');
++                return;
++            }
++            try {
++                const raw = execFileSync('git', ['status', '--porcelain'], {
++                    cwd: wsPath,
++                    encoding: 'utf8',
++                    timeout: 2500,
++                    stdio: ['ignore', 'pipe', 'ignore']
++                });
++                for (const line of raw.split(/\r?\n/)) {
++                    if (!line.trim()) continue;
++                    const statusCode = line.slice(0, 2);
++                    if (statusCode.includes('D')) continue;
++                    const rawRel = line.slice(3).trim();
++                    const target = rawRel.includes(' -> ') ? rawRel.split(' -> ').pop()!.trim() : rawRel;
++                    const unquoted = target.replace(/^"(.*)"$/, '$1');
++                    const abs = path.resolve(wsPath, unquoted);
++                    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
++                        candidatePaths.push(abs);
++                    }
++                }
++            } catch (err: unknown) {
++                const msg = err instanceof Error ? err.message : String(err);
++                vscode.window.showWarningMessage(`Failed to read Git diff files: ${msg}`);
++                return;
++            }
++            if (candidatePaths.length === 0) {
++                vscode.window.showInformationMessage('No modified or untracked Git files found.');
++                return;
++            }
++        } else if (mode === 'drop') {
++            source = 'disk';
++            const rawItems: string[] = Array.isArray(message?.rawItems) ? message.rawItems.map(String) : [];
++            for (const item of rawItems) {
++                const trimmed = item.trim();
++                if (!trimmed || trimmed.startsWith('#')) continue;
++                let fsPath = '';
++                if (/^file:\/\//i.test(trimmed)) {
++                    try {
++                        fsPath = vscode.Uri.parse(trimmed).fsPath;
++                    } catch {
++                        fsPath = '';
++                    }
++                } else {
++                    fsPath = PathResolverService.resolvePath(trimmed, wsPath || '').resolvedPath;
++                }
++                if (fsPath && fs.existsSync(fsPath) && fs.statSync(fsPath).isFile()) {
++                    candidatePaths.push(fsPath);
++                }
++            }
++            if (candidatePaths.length === 0) {
++                vscode.window.showWarningMessage('No valid files detected from drag & drop (folders cannot be attached directly).');
++                return;
++            }
++        }
++
++        const uniquePaths = Array.from(new Set(candidatePaths));
++        const files = uniquePaths.map((p) => this.inspectExternalFile(p, source));
++        this.panel.webview.postMessage({
++            command: 'aiChatExternalFilesAdded',
++            files,
++            source
++        });
++    }
++
++    private async handleInspectExternalFiles(message: any): Promise<void> {
++        const rawFiles = Array.isArray(message?.files) ? message.files : [];
++        const inspected: AiChatExternalFileInspection[] = rawFiles
++            .map((f: any) => {
++                const p = String(f?.path || '').trim();
++                if (!p) return null;
++                const source = this.normalizeExternalSource(f?.source, 'disk');
++                return this.inspectExternalFile(p, source, typeof f?.label === 'string' ? f.label : undefined);
++            })
++            .filter((item: AiChatExternalFileInspection | null): item is AiChatExternalFileInspection => Boolean(item));
++        this.panel.webview.postMessage({
++            command: 'aiChatExternalFilesInspected',
++            files: inspected
++        });
++    }
++
++    private async handleAttachMissingFilesToRefs(message: any): Promise<void> {
++        const rawPaths: string[] = Array.isArray(message?.paths) ? message.paths.map(String) : [];
++        const wsPath = this.configService.getWorkspaceRootPath();
++        const uniqueResolved: string[] = [];
++        for (const p of rawPaths) {
++            const info = PathResolverService.resolvePath(p, wsPath);
++            if (info.resolvedPath && !uniqueResolved.includes(info.resolvedPath)) {
++                uniqueResolved.push(info.resolvedPath);
++            }
++        }
++        const files = uniqueResolved.map((p) => this.inspectExternalFile(p, 'missing-files'));
++        const existingCount = files.filter((f) => f.exists && f.isFile).length;
++        this.panel.webview.postMessage({
++            command: 'aiChatMissingFilesAttachedToRefs',
++            files,
++            autoResend: Boolean(message?.autoResend)
++        });
++        vscode.window.showInformationMessage(
++            `Attached ${existingCount}/${files.length} missing file(s) to AI Chat References.`
++        );
++    }
++
++    private async handleOpenExternalFile(message: any): Promise<void> {
++        const filePath = String(message?.path || '').trim();
++        if (!filePath || !fs.existsSync(filePath)) {
++            vscode.window.showWarningMessage(`File does not exist on disk: ${filePath}`);
++            return;
++        }
++        try {
++            const doc = await vscode.workspace.openTextDocument(filePath);
++            await vscode.window.showTextDocument(doc, { preview: false });
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(`Failed to open file: ${msg}`);
++        }
++    }
++
+     private async handleAddMissingFilesToExport(message: any): Promise<void> {

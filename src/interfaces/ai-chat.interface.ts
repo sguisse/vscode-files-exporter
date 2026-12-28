@@ -138,6 +138,29 @@ export interface AiChatExternalFileRef {
     source: 'latest-export' | 'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files';
 }
 
+export interface AiChatExternalFileInspection {
+    path: string;
+    label: string;
+    displayPath: string;
+    source: AiChatExternalFileRef['source'];
+    exists: boolean;
+    isFile: boolean;
+    sizeBytes: number;
+    mtimeMs?: number;
+    isEmpty: boolean;
+}
+
+export interface AiChatLatestExportInfo {
+    destDir: string;
+    files: AiChatExternalFileInspection[];
+    totalSizeBytes: number;
+    latestMtimeMs: number | null;
+    isStale: boolean;
+    staleReason?: string;
+    modifiedWorkspaceFilesCount: number;
+    hasNewerCommit: boolean;
+}
+
 export interface AiChatReferencesSelection {
     notebookIds: string[];
     includeLatestExport: boolean;

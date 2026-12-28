@@ -4,7 +4,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import {
+    AiChatExternalFileInspection,
+    AiChatExternalFileRef,
     AiChatHistorySearchFilter,
+    AiChatLatestExportInfo,
     AiChatNotebookItem,
     AiChatPresetsDocument,
     AiChatPromptRequest,
@@ -44,7 +47,8 @@ export class AiChatHandler {
         private readonly panel: vscode.WebviewPanel,
         private readonly configService: ConfigService,
         private readonly state: ExtensionState,
-        private readonly browserDaemon: BrowserDaemonService
+        private readonly browserDaemon: BrowserDaemonService,
+        private readonly onRefreshExport?: () => Promise<string | void>
     ) {
         this.aiConfigService = new AiChatConfigService(
             this.configService,
@@ -147,6 +151,30 @@ export class AiChatHandler {
                 return true;
             case 'aiChatToggleNotebooksIgnoreCounts':
                 await this.handleToggleNotebooksIgnoreCounts(message);
+                return true;
+            case 'aiChatResolveLatestExport':
+                await this.handleResolveLatestExport(message);
+                return true;
+            case 'aiChatRefreshLatestExport':
+                await this.handleRefreshLatestExport(message);
+                return true;
+            case 'aiChatPickExternalFiles':
+                await this.handlePickExternalFiles();
+                return true;
+            case 'aiChatReplaceExternalFile':
+                await this.handleReplaceExternalFile(message);
+                return true;
+            case 'aiChatAddWorkspaceExternalFiles':
+                await this.handleAddWorkspaceExternalFiles(message);
+                return true;
+            case 'aiChatInspectExternalFiles':
+                await this.handleInspectExternalFiles(message);
+                return true;
+            case 'aiChatAttachMissingFilesToRefs':
+                await this.handleAttachMissingFilesToRefs(message);
+                return true;
+            case 'aiChatOpenExternalFile':
+                await this.handleOpenExternalFile(message);
                 return true;
             case 'aiChatSaveSkill':
                 await this.handleSaveSkill(message);
@@ -293,6 +321,7 @@ export class AiChatHandler {
             const bundle = this.aiConfigService.loadBundle();
             const currentRepo = this.configService.getRepoName();
             const repoGitInfo = this.getRepoGitFreshnessInfo();
+            const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
             this.panel.webview.postMessage({
                 command: 'aiChatConfigLoaded',
@@ -301,6 +330,7 @@ export class AiChatHandler {
                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
                 currentRepo,
                 repoGitInfo,
+                latestExport,
                 activeSession: this.activeSession || null,
                 history: recentHistory
             });
@@ -934,6 +964,7 @@ export class AiChatHandler {
                 rawResponse: '',
                 patchText: '',
                 commitMessage: '',
+                references: request.references,
                 status: 'copied'
             });
 
@@ -988,6 +1019,7 @@ export class AiChatHandler {
             rawResponse: '',
             patchText: '',
             commitMessage: '',
+            references: request.references,
             status: 'sent'
         });
 
@@ -1318,6 +1350,452 @@ export class AiChatHandler {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             vscode.window.showErrorMessage(`Failed to open session URL: ${msg}`);
+        }
+    }
+
+    private formatDisplayPath(absPath: string): string {
+        const wsPath = this.configService.getActiveWorkspaceRootPath();
+        if (wsPath) {
+            const rel = path.relative(wsPath, absPath);
+            if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+                return rel.replace(/\\/g, '/');
+            }
+        }
+        const homeDir = os.homedir();
+        if (absPath.startsWith(homeDir + path.sep)) {
+            return `~/${absPath.slice(homeDir.length + 1).replace(/\\/g, '/')}`;
+        }
+        return absPath;
+    }
+
+    private normalizeExternalSource(raw: unknown, fallback: AiChatExternalFileRef['source'] = 'disk'): AiChatExternalFileRef['source'] {
+        const allowed: AiChatExternalFileRef['source'][] = [
+            'latest-export',
+            'disk',
+            'active-editor',
+            'open-tabs',
+            'git-diff',
+            'missing-files'
+        ];
+        return allowed.includes(raw as AiChatExternalFileRef['source'])
+            ? (raw as AiChatExternalFileRef['source'])
+            : fallback;
+    }
+
+    private inspectExternalFile(
+        rawPath: string,
+        source: AiChatExternalFileRef['source'] = 'disk',
+        explicitLabel?: string
+    ): AiChatExternalFileInspection {
+        const wsPath = this.configService.getWorkspaceRootPath();
+        const info = PathResolverService.resolvePath(rawPath, wsPath);
+        const resolvedPath = info.resolvedPath || rawPath;
+        let exists = false;
+        let isFile = false;
+        let sizeBytes = 0;
+        let mtimeMs: number | undefined;
+        try {
+            if (resolvedPath && fs.existsSync(resolvedPath)) {
+                const stat = fs.statSync(resolvedPath);
+                exists = true;
+                isFile = stat.isFile();
+                if (isFile) {
+                    sizeBytes = stat.size;
+                    mtimeMs = stat.mtimeMs;
+                }
+            }
+        } catch {
+            exists = false;
+            isFile = false;
+        }
+        return {
+            path: resolvedPath,
+            label: explicitLabel?.trim() || path.basename(resolvedPath || rawPath),
+            displayPath: this.formatDisplayPath(resolvedPath || rawPath),
+            source,
+            exists,
+            isFile,
+            sizeBytes,
+            ...(mtimeMs !== undefined ? { mtimeMs } : {}),
+            isEmpty: exists && isFile && sizeBytes === 0
+        };
+    }
+
+    private isIgnoredExportArtifact(fileName: string): boolean {
+        const lower = fileName.toLowerCase();
+        if (lower === '.ds_store' || lower === 'thumbs.db') return true;
+        if (lower.endsWith('-anonymization-map.json')) return true;
+        if (lower.endsWith('.log') || lower.endsWith('.zip') || lower.endsWith('.tar') || lower.endsWith('.gz')) return true;
+        if (lower.endsWith('-report.json') || lower.endsWith('_report.json') || lower === 'export-report.json') return true;
+        if (lower.endsWith('-tree.txt') || lower.endsWith('-tree.md') || lower.endsWith('-treeview.txt')) return true;
+        return false;
+    }
+
+    private scanExportFiles(rootDir: string, maxDepth = 3): Array<{ absPath: string; dir: string; mtimeMs: number; sizeBytes: number }> {
+        const results: Array<{ absPath: string; dir: string; mtimeMs: number; sizeBytes: number }> = [];
+        const walk = (currentDir: string, depth: number): void => {
+            if (depth > maxDepth) return;
+            let entries: fs.Dirent[];
+            try {
+                entries = fs.readdirSync(currentDir, { withFileTypes: true });
+            } catch {
+                return;
+            }
+            for (const entry of entries) {
+                if (entry.name.startsWith('.') && entry.name !== '.exported-files') continue;
+                if (entry.name === 'node_modules' || entry.name === '.git') continue;
+                const fullPath = path.join(currentDir, entry.name);
+                if (entry.isDirectory()) {
+                    walk(fullPath, depth + 1);
+                } else if (entry.isFile() && !this.isIgnoredExportArtifact(entry.name)) {
+                    try {
+                        const stat = fs.statSync(fullPath);
+                        results.push({
+                            absPath: fullPath,
+                            dir: currentDir,
+                            mtimeMs: stat.mtimeMs,
+                            sizeBytes: stat.size
+                        });
+                    } catch {
+                        // skip unreadable file
+                    }
+                }
+            }
+        };
+        if (rootDir && fs.existsSync(rootDir)) {
+            walk(rootDir, 0);
+        }
+        return results;
+    }
+
+    private countModifiedWorkspaceFilesSince(sinceMs: number, exportDir: string): number {
+        const wsPath = this.configService.getActiveWorkspaceRootPath();
+        if (!wsPath) return 0;
+        try {
+            const raw = execFileSync('git', ['status', '--porcelain'], {
+                cwd: wsPath,
+                encoding: 'utf8',
+                timeout: 1500,
+                stdio: ['ignore', 'pipe', 'ignore']
+            });
+            const normExportDir = path.normalize(exportDir).toLowerCase();
+            const lines = raw.split(/\r?\n/).filter(Boolean).slice(0, 80);
+            let count = 0;
+            for (const line of lines) {
+                const rawRel = line.slice(3).trim();
+                if (!rawRel) continue;
+                const candidate = rawRel.includes(' -> ') ? rawRel.split(' -> ').pop()!.trim() : rawRel;
+                const unquoted = candidate.replace(/^"(.*)"$/, '$1');
+                const abs = path.resolve(wsPath, unquoted);
+                if (path.normalize(abs).toLowerCase().startsWith(normExportDir)) {
+                    continue;
+                }
+                try {
+                    const stat = fs.statSync(abs);
+                    if (stat.isFile() && stat.mtimeMs > sinceMs + 1000) {
+                        count++;
+                    }
+                } catch {
+                    // file deleted or inaccessible
+                }
+            }
+            return count;
+        } catch {
+            return 0;
+        }
+    }
+
+    private resolveLatestExportInfo(overrideDestDir?: string, headTimestampMs?: number | null): AiChatLatestExportInfo {
+        const fallbackDir = this.configService.getDefaultExportDirPath();
+        const destDir = overrideDestDir?.trim()
+            ? this.configService.resolveConfiguredPath(overrideDestDir, fallbackDir)
+            : fallbackDir;
+        const candidates = this.scanExportFiles(destDir, 3);
+        if (candidates.length === 0) {
+            return {
+                destDir,
+                files: [],
+                totalSizeBytes: 0,
+                latestMtimeMs: null,
+                isStale: false,
+                modifiedWorkspaceFilesCount: 0,
+                hasNewerCommit: false
+            };
+        }
+
+        candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        const newest = candidates[0];
+        const batch = candidates
+            .filter((item) => item.dir === newest.dir && item.mtimeMs >= newest.mtimeMs - 15000)
+            .sort((a, b) => path.basename(a.absPath).localeCompare(path.basename(b.absPath)));
+        const files = batch.map((item) => this.inspectExternalFile(item.absPath, 'latest-export'));
+        const totalSizeBytes = files.reduce((sum, f) => sum + (f.sizeBytes || 0), 0);
+        const effectiveHeadMs = headTimestampMs !== undefined ? headTimestampMs : this.getRepoGitFreshnessInfo().headTimestampMs;
+        const hasNewerCommit = Boolean(effectiveHeadMs && effectiveHeadMs > newest.mtimeMs + 2000);
+        const modifiedWorkspaceFilesCount = this.countModifiedWorkspaceFilesSince(newest.mtimeMs, destDir);
+        const isStale = modifiedWorkspaceFilesCount > 0 || hasNewerCommit;
+        const staleParts: string[] = [];
+        if (modifiedWorkspaceFilesCount > 0) {
+            staleParts.push(`${modifiedWorkspaceFilesCount} modified file${modifiedWorkspaceFilesCount === 1 ? '' : 's'} since export`);
+        }
+        if (hasNewerCommit) {
+            staleParts.push('newer Git commit');
+        }
+
+        return {
+            destDir,
+            files,
+            totalSizeBytes,
+            latestMtimeMs: newest.mtimeMs,
+            isStale,
+            ...(staleParts.length > 0 ? { staleReason: staleParts.join(' & ') } : {}),
+            modifiedWorkspaceFilesCount,
+            hasNewerCommit
+        };
+    }
+
+    private async handleResolveLatestExport(message: any): Promise<void> {
+        const info = this.resolveLatestExportInfo(typeof message?.destDir === 'string' ? message.destDir : undefined);
+        this.panel.webview.postMessage({
+            command: 'aiChatLatestExportResolved',
+            latestExport: info
+        });
+    }
+
+    private async handleRefreshLatestExport(message: any): Promise<void> {
+        if (!this.onRefreshExport) {
+            vscode.window.showWarningMessage('Export refresh handler is not available.');
+            return;
+        }
+        try {
+            this.postTerminal('--- Refresh Latest Export ---', 'info');
+            this.postStatus('Refreshing Latest Export...');
+            const destDir = await this.onRefreshExport();
+            const effectiveDest = typeof destDir === 'string' && destDir.trim()
+                ? destDir
+                : (typeof message?.destDir === 'string' ? message.destDir : undefined);
+            const info = this.resolveLatestExportInfo(effectiveDest);
+            this.panel.webview.postMessage({
+                command: 'aiChatLatestExportResolved',
+                latestExport: info,
+                refreshed: true
+            });
+            this.postTerminal(`Latest Export refreshed (${info.files.length} file(s)).`, 'success');
+            this.postStatus(`Latest Export refreshed (${info.files.length} file(s)).`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Refresh Latest Export failed: ${msg}`, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatLatestExportRefreshError', error: msg });
+            vscode.window.showErrorMessage(`Refresh Latest Export failed: ${msg}`);
+        }
+    }
+
+    private async handlePickExternalFiles(): Promise<void> {
+        const wsPath = this.configService.getActiveWorkspaceRootPath();
+        const uris = await vscode.window.showOpenDialog({
+            canSelectMany: true,
+            canSelectFiles: true,
+            canSelectFolders: false,
+            openLabel: 'Attach to References',
+            ...(wsPath ? { defaultUri: vscode.Uri.file(wsPath) } : {})
+        });
+        if (!uris || uris.length === 0) {
+            return;
+        }
+        const files = uris.map((u) => this.inspectExternalFile(u.fsPath, 'disk'));
+        this.panel.webview.postMessage({
+            command: 'aiChatExternalFilesAdded',
+            files,
+            source: 'disk'
+        });
+    }
+
+    private async handleReplaceExternalFile(message: any): Promise<void> {
+        const oldPath = String(message?.oldPath || '').trim();
+        if (!oldPath) return;
+        const defaultDir = path.dirname(oldPath);
+        const wsPath = this.configService.getActiveWorkspaceRootPath();
+        const uris = await vscode.window.showOpenDialog({
+            canSelectMany: false,
+            canSelectFiles: true,
+            canSelectFolders: false,
+            openLabel: 'Replace Reference File',
+            ...(fs.existsSync(defaultDir)
+                ? { defaultUri: vscode.Uri.file(defaultDir) }
+                : (wsPath ? { defaultUri: vscode.Uri.file(wsPath) } : {}))
+        });
+        if (!uris || uris.length === 0) {
+            return;
+        }
+        const replacement = this.inspectExternalFile(uris[0].fsPath, 'disk');
+        this.panel.webview.postMessage({
+            command: 'aiChatExternalFileReplaced',
+            oldPath,
+            file: replacement
+        });
+    }
+
+    private async handleAddWorkspaceExternalFiles(message: any): Promise<void> {
+        const mode = String(message?.mode || '');
+        const wsPath = this.configService.getActiveWorkspaceRootPath();
+        const candidatePaths: string[] = [];
+        let source: AiChatExternalFileRef['source'] = 'disk';
+
+        if (mode === 'active-editor') {
+            source = 'active-editor';
+            const uri = vscode.window.activeTextEditor?.document?.uri;
+            if (uri && uri.scheme === 'file') {
+                candidatePaths.push(uri.fsPath);
+            } else {
+                vscode.window.showInformationMessage('No active file editor to attach.');
+                return;
+            }
+        } else if (mode === 'open-tabs') {
+            source = 'open-tabs';
+            const tabGroupsApi = (vscode.window as unknown as {
+                tabGroups?: { all: ReadonlyArray<{ tabs: ReadonlyArray<{ input?: unknown }> }> };
+            }).tabGroups;
+            if (tabGroupsApi) {
+                for (const group of tabGroupsApi.all) {
+                    for (const tab of group.tabs) {
+                        const input = tab.input as { uri?: vscode.Uri; modified?: vscode.Uri } | undefined;
+                        const uri = input?.uri || input?.modified;
+                        if (uri && uri.scheme === 'file') {
+                            candidatePaths.push(uri.fsPath);
+                        }
+                    }
+                }
+            }
+            if (candidatePaths.length === 0) {
+                for (const doc of vscode.workspace.textDocuments) {
+                    if (doc.uri.scheme === 'file') {
+                        candidatePaths.push(doc.uri.fsPath);
+                    }
+                }
+            }
+            if (candidatePaths.length === 0) {
+                vscode.window.showInformationMessage('No open file tabs found.');
+                return;
+            }
+        } else if (mode === 'git-diff') {
+            source = 'git-diff';
+            if (!wsPath) {
+                vscode.window.showWarningMessage('No open workspace for Git Diff lookup.');
+                return;
+            }
+            try {
+                const raw = execFileSync('git', ['status', '--porcelain'], {
+                    cwd: wsPath,
+                    encoding: 'utf8',
+                    timeout: 2500,
+                    stdio: ['ignore', 'pipe', 'ignore']
+                });
+                for (const line of raw.split(/\r?\n/)) {
+                    if (!line.trim()) continue;
+                    const statusCode = line.slice(0, 2);
+                    if (statusCode.includes('D')) continue;
+                    const rawRel = line.slice(3).trim();
+                    const target = rawRel.includes(' -> ') ? rawRel.split(' -> ').pop()!.trim() : rawRel;
+                    const unquoted = target.replace(/^"(.*)"$/, '$1');
+                    const abs = path.resolve(wsPath, unquoted);
+                    if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
+                        candidatePaths.push(abs);
+                    }
+                }
+            } catch (err: unknown) {
+                const msg = err instanceof Error ? err.message : String(err);
+                vscode.window.showWarningMessage(`Failed to read Git diff files: ${msg}`);
+                return;
+            }
+            if (candidatePaths.length === 0) {
+                vscode.window.showInformationMessage('No modified or untracked Git files found.');
+                return;
+            }
+        } else if (mode === 'drop') {
+            source = 'disk';
+            const rawItems: string[] = Array.isArray(message?.rawItems) ? message.rawItems.map(String) : [];
+            for (const item of rawItems) {
+                const trimmed = item.trim();
+                if (!trimmed || trimmed.startsWith('#')) continue;
+                let fsPath = '';
+                if (/^file:\/\//i.test(trimmed)) {
+                    try {
+                        fsPath = vscode.Uri.parse(trimmed).fsPath;
+                    } catch {
+                        fsPath = '';
+                    }
+                } else {
+                    fsPath = PathResolverService.resolvePath(trimmed, wsPath || '').resolvedPath;
+                }
+                if (fsPath && fs.existsSync(fsPath) && fs.statSync(fsPath).isFile()) {
+                    candidatePaths.push(fsPath);
+                }
+            }
+            if (candidatePaths.length === 0) {
+                vscode.window.showWarningMessage('No valid files detected from drag & drop (folders cannot be attached directly).');
+                return;
+            }
+        }
+
+        const uniquePaths = Array.from(new Set(candidatePaths));
+        const files = uniquePaths.map((p) => this.inspectExternalFile(p, source));
+        this.panel.webview.postMessage({
+            command: 'aiChatExternalFilesAdded',
+            files,
+            source
+        });
+    }
+
+    private async handleInspectExternalFiles(message: any): Promise<void> {
+        const rawFiles = Array.isArray(message?.files) ? message.files : [];
+        const inspected: AiChatExternalFileInspection[] = rawFiles
+            .map((f: any) => {
+                const p = String(f?.path || '').trim();
+                if (!p) return null;
+                const source = this.normalizeExternalSource(f?.source, 'disk');
+                return this.inspectExternalFile(p, source, typeof f?.label === 'string' ? f.label : undefined);
+            })
+            .filter((item: AiChatExternalFileInspection | null): item is AiChatExternalFileInspection => Boolean(item));
+        this.panel.webview.postMessage({
+            command: 'aiChatExternalFilesInspected',
+            files: inspected
+        });
+    }
+
+    private async handleAttachMissingFilesToRefs(message: any): Promise<void> {
+        const rawPaths: string[] = Array.isArray(message?.paths) ? message.paths.map(String) : [];
+        const wsPath = this.configService.getWorkspaceRootPath();
+        const uniqueResolved: string[] = [];
+        for (const p of rawPaths) {
+            const info = PathResolverService.resolvePath(p, wsPath);
+            if (info.resolvedPath && !uniqueResolved.includes(info.resolvedPath)) {
+                uniqueResolved.push(info.resolvedPath);
+            }
+        }
+        const files = uniqueResolved.map((p) => this.inspectExternalFile(p, 'missing-files'));
+        const existingCount = files.filter((f) => f.exists && f.isFile).length;
+        this.panel.webview.postMessage({
+            command: 'aiChatMissingFilesAttachedToRefs',
+            files,
+            autoResend: Boolean(message?.autoResend)
+        });
+        vscode.window.showInformationMessage(
+            `Attached ${existingCount}/${files.length} missing file(s) to AI Chat References.`
+        );
+    }
+
+    private async handleOpenExternalFile(message: any): Promise<void> {
+        const filePath = String(message?.path || '').trim();
+        if (!filePath || !fs.existsSync(filePath)) {
+            vscode.window.showWarningMessage(`File does not exist on disk: ${filePath}`);
+            return;
+        }
+        try {
+            const doc = await vscode.workspace.openTextDocument(filePath);
+            await vscode.window.showTextDocument(doc, { preview: false });
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Failed to open file: ${msg}`);
         }
     }
 
