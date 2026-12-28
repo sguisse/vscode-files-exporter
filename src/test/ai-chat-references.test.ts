@@ -8,6 +8,7 @@ import {
     hasExtraSkillPatchConflict,
     parseNotebookDateMs,
     SessionAttachmentLedgerEntry,
+    sortExtraSkills,
     sortNotebooks,
     sortNotebooksAlphabetically
 } from '../services/ai-chat-references.util';
@@ -254,6 +255,39 @@ suite('AI Chat References (Story S6)', () => {
         assert.deepStrictEqual(
             sortNotebooks(sample, 'modified-desc').map((n) => n.id),
             ['smart', 'vfe', 'bmad', 'pre']
+        );
+    });
+
+    test('sortExtraSkills supports alphabetical, creation date, and latest modification ordering', () => {
+        const skills = [
+            { id: 'ux', name: '🎨 UX Reviewer', createdAt: '2026-12-10T10:00:00.000Z', modifiedAt: '2026-12-20T09:00:00.000Z' },
+            { id: 'arch', name: '01 - Architect', createdAt: '2026-11-05T08:00:00.000Z', modifiedAt: '2026-12-26T15:00:00.000Z' },
+            { id: 'sec', name: 'Security Auditor', createdAt: '2026-12-24T12:00:00.000Z', modifiedAt: '2026-12-24T12:00:00.000Z' }
+        ];
+
+        assert.deepStrictEqual(
+            sortExtraSkills(skills, 'alpha-asc').map((s) => s.id),
+            ['arch', 'sec', 'ux']
+        );
+        assert.deepStrictEqual(
+            sortExtraSkills(skills, 'alpha-desc').map((s) => s.id),
+            ['ux', 'sec', 'arch']
+        );
+        assert.deepStrictEqual(
+            sortExtraSkills(skills, 'created-desc').map((s) => s.id),
+            ['sec', 'ux', 'arch']
+        );
+        assert.deepStrictEqual(
+            sortExtraSkills(skills, 'created-asc').map((s) => s.id),
+            ['arch', 'ux', 'sec']
+        );
+        assert.deepStrictEqual(
+            sortExtraSkills(skills, 'modified-desc').map((s) => s.id),
+            ['arch', 'sec', 'ux']
+        );
+        assert.deepStrictEqual(
+            sortExtraSkills(skills, 'modified-asc').map((s) => s.id),
+            ['ux', 'sec', 'arch']
         );
     });
 });

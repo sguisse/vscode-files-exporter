@@ -1,7 +1,8 @@
 import {
     AiChatAttachPolicy,
     AiChatNotebookItem,
-    AiChatNotebookSortMode
+    AiChatNotebookSortMode,
+    AiChatSkillSortMode
 } from '../interfaces/ai-chat.interface';
 
 export interface SessionAttachmentLedgerEntry {
@@ -197,6 +198,47 @@ export function sortNotebooks<
             desc
         );
         return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(a.title, b.title);
+    });
+}
+
+export function sortExtraSkills<
+    T extends { id?: string; name?: string; createdAt?: string; modifiedAt?: string }
+>(skills: T[], mode: AiChatSkillSortMode = 'alpha-asc'): T[] {
+    const list = [...(skills || [])];
+    const labelOf = (s: T): string => String(s.name || s.id || '');
+    if (mode === 'alpha-asc') {
+        return list.sort((a, b) => compareNotebookAlpha(labelOf(a), labelOf(b)));
+    }
+    if (mode === 'alpha-desc') {
+        return list.sort((a, b) => compareNotebookAlpha(labelOf(b), labelOf(a)));
+    }
+    if (mode === 'created-desc' || mode === 'created-asc') {
+        const desc = mode === 'created-desc';
+        return list.sort((a, b) => {
+            const cmp = compareNullableNumbers(
+                parseNotebookDateMs(a.createdAt),
+                parseNotebookDateMs(b.createdAt),
+                desc
+            );
+            return cmp !== 0 ? cmp : compareNotebookAlpha(labelOf(a), labelOf(b));
+        });
+    }
+    const desc = mode === 'modified-desc';
+    return list.sort((a, b) => {
+        const modCmp = compareNullableNumbers(
+            parseNotebookDateMs(a.modifiedAt),
+            parseNotebookDateMs(b.modifiedAt),
+            desc
+        );
+        if (modCmp !== 0) {
+            return modCmp;
+        }
+        const createdCmp = compareNullableNumbers(
+            parseNotebookDateMs(a.createdAt),
+            parseNotebookDateMs(b.createdAt),
+            desc
+        );
+        return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(labelOf(a), labelOf(b));
     });
 }
 

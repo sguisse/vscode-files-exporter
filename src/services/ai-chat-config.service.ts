@@ -216,6 +216,25 @@ export class AiChatConfigService {
             instructions?: string;
         }>(writablePath, bundledPath);
 
+        let createdAt: string | undefined;
+        let modifiedAt: string | undefined;
+        try {
+            if (activePath && fs.existsSync(activePath)) {
+                const stat = fs.statSync(activePath);
+                const birthMs = stat.birthtimeMs > 0
+                    ? stat.birthtimeMs
+                    : (stat.ctimeMs > 0 ? stat.ctimeMs : stat.mtimeMs);
+                if (Number.isFinite(birthMs) && birthMs > 0) {
+                    createdAt = new Date(birthMs).toISOString();
+                }
+                if (Number.isFinite(stat.mtimeMs) && stat.mtimeMs > 0) {
+                    modifiedAt = new Date(stat.mtimeMs).toISOString();
+                }
+            }
+        } catch {
+            // ignore filesystem stat errors
+        }
+
         return {
             id: skillId as AiChatSkillId,
             filePath: activePath,
@@ -223,7 +242,9 @@ export class AiChatConfigService {
             isExtra: !AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId),
             name: String(data.name || skillId),
             description: String(data.description || ''),
-            instructions: String(data.instructions || '')
+            instructions: String(data.instructions || ''),
+            ...(createdAt ? { createdAt } : {}),
+            ...(modifiedAt ? { modifiedAt } : {})
         };
     }
 

@@ -1,303 +1,172 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -291,6 +291,14 @@
-                         <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body">
-                             <div class="ai-chat-ref-search-row">
-                                 <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
-+                                <select id="ai-chat-ref-notebooks-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort notebooks" data-tooltip="Sort cached notebooks by name, creation date, or latest modification">
-+                                    <option value="alpha-asc">Name (A→Z)</option>
-+                                    <option value="alpha-desc">Name (Z→A)</option>
-+                                    <option value="created-desc">Created (Newest)</option>
-+                                    <option value="created-asc">Created (Oldest)</option>
-+                                    <option value="modified-desc">Modified (Latest)</option>
-+                                    <option value="modified-asc">Modified (Oldest)</option>
-+                                </select>
-                                 <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • A→Z</span>
-                             </div>
-                             <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
-diff --git a/src/webview/webview.css b/src/webview/webview.css
-index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -522,4 +522,5 @@
- .ai-chat-ref-search-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
- .ai-chat-ref-search-input { flex: 1 1 160px; min-width: 120px; }
-+.ai-chat-ref-sort-select { flex: 0 1 145px; min-width: 125px; max-width: 175px; }
- .ai-chat-ref-list { display: flex; flex-direction: column; gap: 4px; max-height: 310px; overflow-y: auto; padding-right: 2px; }
- .ai-chat-ref-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease; }
-diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab.js
-@@ -23,4 +23,5 @@
-         this.selectedNotebookIds = [];
-         this.notebookSearchQuery = '';
-+        this.notebookSortMode = 'alpha-asc';
-         this.notebooksCardCollapsed = false;
-         this.persistedRepoKey = '';
-@@ -564,5 +565,10 @@
-         this.el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
-             this.notebookSearchQuery = String(e.target?.value || '');
-             this.renderNotebooksReferenceList();
-         });
-+        this.el('ai-chat-ref-notebooks-sort')?.addEventListener('change', (e) => {
-+            this.notebookSortMode = this.normalizeNotebookSortMode(e.target?.value);
-+            this.savePersistedReferencesForRepo();
-+            this.renderNotebooksReferenceList();
-+        });
-         this.el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
-@@ -762,10 +768,125 @@
-             return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-         });
-     }
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -57,5 +57,7 @@
+     name: string;
+     description: string;
+     instructions: string;
+     isExtra?: boolean;
++    createdAt?: string;
++    modifiedAt?: string;
+ }
+@@ -100,4 +102,6 @@
+     | 'modified-desc'
+     | 'modified-asc';
 
-+    normalizeNotebookSortMode(raw) {
-+        const allowed = ['alpha-asc', 'alpha-desc', 'created-desc', 'created-asc', 'modified-desc', 'modified-asc'];
-+        const candidate = String(raw || '').trim();
-+        return allowed.includes(candidate) ? candidate : 'alpha-asc';
-+    }
++export type AiChatSkillSortMode = AiChatNotebookSortMode;
 +
-+    getNotebookSortMetaLabel(mode) {
-+        switch (mode) {
-+            case 'alpha-desc': return 'Z→A';
-+            case 'created-desc': return 'Created ↓';
-+            case 'created-asc': return 'Created ↑';
-+            case 'modified-desc': return 'Modified ↓';
-+            case 'modified-asc': return 'Modified ↑';
-+            default: return 'A→Z';
-+        }
+ export interface AiChatNotebookItem {
+diff --git a/src/services/ai-chat-references.util.ts b/src/services/ai-chat-references.util.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-references.util.ts
++++ b/src/services/ai-chat-references.util.ts
+@@ -1,5 +1,6 @@
+ import {
+     AiChatAttachPolicy,
+     AiChatNotebookItem,
+-    AiChatNotebookSortMode
++    AiChatNotebookSortMode,
++    AiChatSkillSortMode
+ } from '../interfaces/ai-chat.interface';
+@@ -194,5 +195,45 @@
+         return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(a.title, b.title);
+     });
+ }
+
++export function sortExtraSkills<
++    T extends { id?: string; name?: string; createdAt?: string; modifiedAt?: string }
++>(skills: T[], mode: AiChatSkillSortMode = 'alpha-asc'): T[] {
++    const list = [...(skills || [])];
++    const labelOf = (s: T): string => String(s.name || s.id || '');
++    if (mode === 'alpha-asc') {
++        return list.sort((a, b) => compareNotebookAlpha(labelOf(a), labelOf(b)));
 +    }
-+
-+    parseNotebookDateMs(raw) {
-+        const input = String(raw || '').trim();
-+        if (!input) return null;
-+        if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(input)) {
-+            const parsedIso = Date.parse(input);
-+            return Number.isFinite(parsedIso) ? parsedIso : null;
-+        }
-+        const stripped = input
-+            .replace(/^(?:date\s+de\s+cr[eé]ation|derni[eè]re\s+modification|last\s+modified|modified|updated|modifi[eé]e?\s*(?:le)?|cr[eé][eé]e?\s*(?:le)?|created(?:\s+on)?)\s*[:\-]?\s*/i, '')
-+            .trim();
-+        if (!stripped) return null;
-+        const monthMap = {
-+            jan: 0, january: 0, janv: 0, janvier: 0,
-+            feb: 1, february: 1, fev: 1, fevr: 1, fevrier: 1,
-+            mar: 2, march: 2, mars: 2,
-+            apr: 3, april: 3, avr: 3, avril: 3,
-+            may: 4, mai: 4,
-+            jun: 5, june: 5, juin: 5,
-+            jul: 6, july: 6, juil: 6, juillet: 6,
-+            aug: 7, august: 7, aout: 7,
-+            sep: 8, sept: 8, september: 8, septembre: 8,
-+            oct: 9, october: 9, octobre: 9,
-+            nov: 10, november: 10, novembre: 10,
-+            dec: 11, december: 11, decembre: 11
-+        };
-+        const folded = stripped
-+            .normalize('NFD')
-+            .replace(/[\u0300-\u036f]/g, '')
-+            .replace(/\./g, '')
-+            .replace(/\s+/g, ' ')
-+            .trim()
-+            .toLowerCase();
-+        const monthFirst = folded.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);
-+        if (monthFirst) {
-+            const monthIdx = monthMap[monthFirst[1]];
-+            const day = Number(monthFirst[2]);
-+            const year = Number(monthFirst[3]);
-+            if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
-+                return Date.UTC(year, monthIdx, day);
-+            }
-+        }
-+        const dayFirst = folded.match(/^(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})$/);
-+        if (dayFirst) {
-+            const day = Number(dayFirst[1]);
-+            const monthIdx = monthMap[dayFirst[2]];
-+            const year = Number(dayFirst[3]);
-+            if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
-+                return Date.UTC(year, monthIdx, day);
-+            }
-+        }
-+        const slashDate = folded.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-+        if (slashDate) {
-+            const day = Number(slashDate[1]);
-+            const month = Number(slashDate[2]);
-+            const year = Number(slashDate[3]);
-+            if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1970) {
-+                return Date.UTC(year, month - 1, day);
-+            }
-+        }
-+        const fallback = Date.parse(stripped);
-+        return Number.isFinite(fallback) ? fallback : null;
++    if (mode === 'alpha-desc') {
++        return list.sort((a, b) => compareNotebookAlpha(labelOf(b), labelOf(a)));
 +    }
-+
-+    compareNullableSortNumbers(a, b, descending) {
-+        if (a !== null && b !== null) {
-+            if (a !== b) return descending ? (b - a) : (a - b);
-+            return 0;
-+        }
-+        if (a !== null) return -1;
-+        if (b !== null) return 1;
-+        return 0;
-+    }
-+
-+    sortNotebooksByMode(list, mode = this.notebookSortMode) {
-+        const normalized = this.normalizeNotebookSortMode(mode);
-+        if (normalized === 'alpha-asc') {
-+            return this.sortNotebooksAlpha(list);
-+        }
-+        if (normalized === 'alpha-desc') {
-+            return this.sortNotebooksAlpha(list).reverse();
-+        }
-+        const compareAlpha = (a, b) => {
-+            const cmp = this.normalizeNotebookKey(a.title).localeCompare(this.normalizeNotebookKey(b.title), undefined, { numeric: true, sensitivity: 'base' });
-+            return cmp !== 0 ? cmp : String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-+        };
-+        if (normalized === 'created-desc' || normalized === 'created-asc') {
-+            const desc = normalized === 'created-desc';
-+            return [...(list || [])].sort((a, b) => {
-+                const cmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdLabel), this.parseNotebookDateMs(b.createdLabel), desc);
-+                return cmp !== 0 ? cmp : compareAlpha(a, b);
-+            });
-+        }
-+        const desc = normalized === 'modified-desc';
-+        return [...(list || [])].sort((a, b) => {
-+            const modA = this.parseNotebookDateMs(a.lastModifiedAt) ?? this.parseNotebookDateMs(a.updatedLabel);
-+            const modB = this.parseNotebookDateMs(b.lastModifiedAt) ?? this.parseNotebookDateMs(b.updatedLabel);
-+            const modCmp = this.compareNullableSortNumbers(modA, modB, desc);
-+            if (modCmp !== 0) return modCmp;
-+            const rankA = (typeof a.recentOrder === 'number' && Number.isFinite(a.recentOrder) && a.recentOrder > 0) ? a.recentOrder : null;
-+            const rankB = (typeof b.recentOrder === 'number' && Number.isFinite(b.recentOrder) && b.recentOrder > 0) ? b.recentOrder : null;
-+            const rankCmp = this.compareNullableSortNumbers(rankA, rankB, !desc);
-+            if (rankCmp !== 0) return rankCmp;
-+            const createdCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdLabel), this.parseNotebookDateMs(b.createdLabel), desc);
-+            return createdCmp !== 0 ? createdCmp : compareAlpha(a, b);
++    if (mode === 'created-desc' || mode === 'created-asc') {
++        const desc = mode === 'created-desc';
++        return list.sort((a, b) => {
++            const cmp = compareNullableNumbers(
++                parseNotebookDateMs(a.createdAt),
++                parseNotebookDateMs(b.createdAt),
++                desc
++            );
++            return cmp !== 0 ? cmp : compareNotebookAlpha(labelOf(a), labelOf(b));
 +        });
 +    }
++    const desc = mode === 'modified-desc';
++    return list.sort((a, b) => {
++        const modCmp = compareNullableNumbers(
++            parseNotebookDateMs(a.modifiedAt),
++            parseNotebookDateMs(b.modifiedAt),
++            desc
++        );
++        if (modCmp !== 0) {
++            return modCmp;
++        }
++        const createdCmp = compareNullableNumbers(
++            parseNotebookDateMs(a.createdAt),
++            parseNotebookDateMs(b.createdAt),
++            desc
++        );
++        return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(labelOf(a), labelOf(b));
++    });
++}
 +
-     getNotebooksForCurrentTarget() {
-         const targetId = this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
-         const targets = this.bundle?.notebooksDoc?.targets || [];
-         const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
--        return this.sortNotebooksAlpha(targetCfg?.notebooks || []);
-+        return this.sortNotebooksByMode(targetCfg?.notebooks || [], this.notebookSortMode);
-     }
-@@ -802,9 +923,9 @@
-         if (!notebook || timestamps.length === 0) {
-             return { commitsBehind: 0, isBehind: false };
-         }
--        const createdLabel = String(notebook.createdLabel || '').trim();
--        const dateMatch = createdLabel.match(/(?:created|cr[eé][eé])\s+(.+)$/i);
--        const parsedMs = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN;
--        if (!Number.isFinite(parsedMs)) {
-+        const parsedMs = this.parseNotebookDateMs(notebook.lastModifiedAt)
-+            ?? this.parseNotebookDateMs(notebook.updatedLabel)
-+            ?? this.parseNotebookDateMs(notebook.createdLabel);
-+        if (parsedMs === null || !Number.isFinite(parsedMs)) {
-             return { commitsBehind: 0, isBehind: false };
-         }
-@@ -839,5 +960,6 @@
-                 this.externalFiles = [];
-                 this.selectedExtraSkillIds = [];
-                 this.attachPolicy = 'new-session-or-changed';
-+                this.notebookSortMode = 'alpha-asc';
-                 return;
-             }
-@@ -870,11 +992,13 @@
-                 ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
-                 : [];
-             this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-+            this.notebookSortMode = this.normalizeNotebookSortMode(parsed?.notebookSortMode);
-         } catch {
-             this.selectedNotebookIds = [];
-             this.includeLatestExport = false;
-             this.externalFiles = [];
-             this.selectedExtraSkillIds = [];
-             this.attachPolicy = 'new-session-or-changed';
-+            this.notebookSortMode = 'alpha-asc';
-         }
-     }
-@@ -889,6 +1013,7 @@
-                 })),
-                 extraSkillIds: [...this.selectedExtraSkillIds],
--                attachPolicy: this.attachPolicy
-+                attachPolicy: this.attachPolicy,
-+                notebookSortMode: this.notebookSortMode
-             }));
-         } catch {
-@@ -932,6 +1057,10 @@
-     syncAttachPolicyControl() {
-         const selectEl = this.el('ai-chat-ref-attach-policy');
-         if (selectEl) {
-             selectEl.value = this.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-         }
-+        const sortEl = this.el('ai-chat-ref-notebooks-sort');
-+        if (sortEl) {
-+            sortEl.value = this.normalizeNotebookSortMode(this.notebookSortMode);
-+        }
-     }
-@@ -1028,7 +1157,11 @@
-             countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
-         }
-+        const sortEl = this.el('ai-chat-ref-notebooks-sort');
-+        if (sortEl && sortEl.value !== this.notebookSortMode) {
-+            sortEl.value = this.notebookSortMode;
-+        }
-         if (metaEl) {
--            metaEl.textContent = `${allNotebooks.length} cached • A→Z`;
-+            metaEl.textContent = `${allNotebooks.length} cached • ${this.getNotebookSortMetaLabel(this.notebookSortMode)}`;
-         }
-         if (clearBtn) {
-             clearBtn.disabled = selectedItems.length === 0;
-@@ -1057,6 +1190,19 @@
-             if (nb.createdLabel) {
-                 metaParts.push(nb.createdLabel);
-             }
-+            if (nb.updatedLabel) {
-+                metaParts.push(nb.updatedLabel);
-+            } else if (nb.lastModifiedAt) {
-+                const modMs = this.parseNotebookDateMs(nb.lastModifiedAt);
-+                if (modMs !== null) {
-+                    metaParts.push(`Modified ${new Date(modMs).toISOString().slice(0, 10)}`);
+ export function buildExternalFileFingerprint(file: AttachableFileCandidate): string {
+diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-config.service.ts
++++ b/src/services/ai-chat-config.service.ts
+@@ -211,13 +211,34 @@
+             instructions?: string;
+         }>(writablePath, bundledPath);
+
++        let createdAt: string | undefined;
++        let modifiedAt: string | undefined;
++        try {
++            if (activePath && fs.existsSync(activePath)) {
++                const stat = fs.statSync(activePath);
++                const birthMs = stat.birthtimeMs > 0
++                    ? stat.birthtimeMs
++                    : (stat.ctimeMs > 0 ? stat.ctimeMs : stat.mtimeMs);
++                if (Number.isFinite(birthMs) && birthMs > 0) {
++                    createdAt = new Date(birthMs).toISOString();
 +                }
-+            } else if (
-+                (this.notebookSortMode === 'modified-desc' || this.notebookSortMode === 'modified-asc')
-+                && typeof nb.recentOrder === 'number'
-+                && nb.recentOrder > 0
-+            ) {
-+                metaParts.push(`Recent #${nb.recentOrder}`);
++                if (Number.isFinite(stat.mtimeMs) && stat.mtimeMs > 0) {
++                    modifiedAt = new Date(stat.mtimeMs).toISOString();
++                }
 +            }
-             if (nb.alias) {
-                 metaParts.push(`Alias: ${nb.alias}`);
-             }
-diff --git a/scripts/tests/ai_chat_references_ts_test.py b/scripts/tests/ai_chat_references_ts_test.py
-index 0000000..0000000
---- a/scripts/tests/ai_chat_references_ts_test.py
-+++ b/scripts/tests/ai_chat_references_ts_test.py
-@@ -47,6 +47,26 @@
- const sorted = mod.sortNotebooksAlphabetically(unsorted);
- assert.deepStrictEqual(sorted.map((x) => x.id), ['n2', 'n10', 'b', 'a', 'z']);
- """)
++        } catch {
++            // ignore filesystem stat errors
++        }
 +
-+    def test_sort_notebooks_by_creation_and_modification(self):
-+        self._run_node(f"""
-+const assert = require('assert');
-+const mod = require({self.util_js!r});
-+assert.strictEqual(mod.parseNotebookDateMs('Date de création : décembre 8, 2026'), Date.UTC(2026, 11, 8));
-+assert.strictEqual(mod.parseNotebookDateMs('Created Sep 12, 2026'), Date.UTC(2026, 8, 12));
-+const sample = [
-+  {{ id: 'vfe', title: '🔥 vscode-file-exporter - codebase sync', createdLabel: 'Date de création : décembre 8, 2026', recentOrder: 1 }},
-+  {{ id: 'bmad', title: '01 - SDLC + BMAD V6.12 Method', createdLabel: 'Date de création : septembre 12, 2026', recentOrder: 2 }},
-+  {{ id: 'pre', title: '🔥 Preseason Component Planning - codebase sync', createdLabel: 'Date de création : décembre 24, 2026', recentOrder: 4 }},
-+  {{ id: 'smart', title: '🔥 Smart Supply - codebase sync', createdLabel: 'Date de création : décembre 13, 2026', lastModifiedAt: '2026-12-28T14:00:00.000Z', recentOrder: 7 }}
-+];
-+assert.deepStrictEqual(mod.sortNotebooks(sample, 'created-desc').map((x) => x.id), ['pre', 'smart', 'vfe', 'bmad']);
-+assert.deepStrictEqual(mod.sortNotebooks(sample, 'created-asc').map((x) => x.id), ['bmad', 'vfe', 'smart', 'pre']);
-+assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-desc').map((x) => x.id), ['smart', 'vfe', 'bmad', 'pre']);
-+assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-asc').map((x) => x.id), ['smart', 'pre', 'bmad', 'vfe']);
-+""")
-
-     def test_session_attachment_ledger_delta_and_fingerprint(self):
-         self._run_node(f"""
+         return {
+             id: skillId as AiChatSkillId,
+             filePath: activePath,
+             isOverridden,
+             isExtra: !AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId),
+             name: String(data.name || skillId),
+             description: String(data.description || ''),
+-            instructions: String(data.instructions || '')
++            instructions: String(data.instructions || ''),
++            ...(createdAt ? { createdAt } : {}),
++            ...(modifiedAt ? { modifiedAt } : {})
+         };
+     }
+diff --git a/src/test/ai-chat-references.test.ts b/src/test/ai-chat-references.test.ts
+index 0000000..0000000
+--- a/src/test/ai-chat-references.test.ts
++++ b/src/test/ai-chat-references.test.ts
+@@ -6,8 +6,9 @@
+     computePreFlightBudget,
+     computeSessionAttachmentDelta,
+     hasExtraSkillPatchConflict,
+     parseNotebookDateMs,
+     SessionAttachmentLedgerEntry,
++    sortExtraSkills,
+     sortNotebooks,
+     sortNotebooksAlphabetically
+ } from '../services/ai-chat-references.util';
+@@ -253,6 +254,39 @@
+         assert.deepStrictEqual(
+             sortNotebooks(sample, 'modified-desc').map((n) => n.id),
+             ['smart', 'vfe', 'bmad', 'pre']
+         );
+     });
++
++    test('sortExtraSkills supports alphabetical, creation date, and latest modification ordering', () => {
++        const skills = [
++            { id: 'ux', name: '🎨 UX Reviewer', createdAt: '2026-12-10T10:00:00.000Z', modifiedAt: '2026-12-20T09:00:00.000Z' },
++            { id: 'arch', name: '01 - Architect', createdAt: '2026-11-05T08:00:00.000Z', modifiedAt: '2026-12-26T15:00:00.000Z' },
++            { id: 'sec', name: 'Security Auditor', createdAt: '2026-12-24T12:00:00.000Z', modifiedAt: '2026-12-24T12:00:00.000Z' }
++        ];
++
++        assert.deepStrictEqual(
++            sortExtraSkills(skills, 'alpha-asc').map((s) => s.id),
++            ['arch', 'sec', 'ux']
++        );
++        assert.deepStrictEqual(
++            sortExtraSkills(skills, 'alpha-desc').map((s) => s.id),
++            ['ux', 'sec', 'arch']
++        );
++        assert.deepStrictEqual(
++            sortExtraSkills(skills, 'created-desc').map((s) => s.id),
++            ['sec', 'ux', 'arch']
++        );
++        assert.deepStrictEqual(
++            sortExtraSkills(skills, 'created-asc').map((s) => s.id),
++            ['arch', 'ux', 'sec']
++        );
++        assert.deepStrictEqual(
++            sortExtraSkills(skills, 'modified-desc').map((s) => s.id),
++            ['arch', 'sec', 'ux']
++        );
++        assert.deepStrictEqual(
++            sortExtraSkills(skills, 'modified-asc').map((s) => s.id),
++            ['ux', 'sec', 'arch']
++        );
++    });
+ });

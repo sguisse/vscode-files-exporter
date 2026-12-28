@@ -61,6 +61,8 @@ export interface AiChatSkillDefinition {
     description: string;
     instructions: string;
     isExtra?: boolean;
+    createdAt?: string;
+    modifiedAt?: string;
 }
 
 export interface AiChatValidatorRule {
@@ -110,6 +112,8 @@ export type AiChatNotebookSortMode =
     | 'created-asc'
     | 'modified-desc'
     | 'modified-asc';
+
+export type AiChatSkillSortMode = AiChatNotebookSortMode;
 
 export interface AiChatNotebookItem {
     id: string;
