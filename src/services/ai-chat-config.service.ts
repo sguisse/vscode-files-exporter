@@ -275,6 +275,65 @@ export class AiChatConfigService {
         return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
     }
 
+    public readModelsYamlRaw(): { rawYaml: string; activePath: string; isOverridden: boolean } {
+        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
+        if (fs.existsSync(loc.writablePath)) {
+            return {
+                rawYaml: fs.readFileSync(loc.writablePath, 'utf8'),
+                activePath: loc.writablePath,
+                isOverridden: true
+            };
+        }
+        if (fs.existsSync(loc.bundledPath)) {
+            return {
+                rawYaml: fs.readFileSync(loc.bundledPath, 'utf8'),
+                activePath: loc.bundledPath,
+                isOverridden: false
+            };
+        }
+        return { rawYaml: '', activePath: loc.writablePath, isOverridden: false };
+    }
+
+    public buildProposedModelsYaml(updatedTarget: AiChatTargetModelsConfig): {
+        currentYaml: string;
+        proposedYaml: string;
+        activePath: string;
+    } {
+        const current = this.readModelsYamlRaw();
+        const { doc } = this.loadModels();
+        const idx = doc.targets.findIndex((t) => t.targetId === updatedTarget.targetId);
+        const targets = idx >= 0
+            ? doc.targets.map((t, i) => (i === idx ? updatedTarget : t))
+            : [...doc.targets, updatedTarget];
+        const proposedYaml = stringifySimpleYaml({ targets });
+        return {
+            currentYaml: current.rawYaml,
+            proposedYaml,
+            activePath: current.activePath
+        };
+    }
+
+    public async saveModelsYamlRaw(rawYaml: string): Promise<{ activePath: string; doc: AiChatModelsDocument }> {
+        const normalized = String(rawYaml || '').replace(/\r\n/g, '\n');
+        if (!normalized.trim()) {
+            throw new Error('models.yaml content cannot be empty.');
+        }
+        const parsed = parseSimpleYaml<Partial<AiChatModelsDocument>>(normalized);
+        if (!parsed || !Array.isArray(parsed.targets) || parsed.targets.length === 0) {
+            throw new Error('Invalid models.yaml: expected a non-empty "targets" list.');
+        }
+        for (const t of parsed.targets) {
+            if (!t || !String((t as any).targetId || '').trim() || !Array.isArray((t as any).options)) {
+                throw new Error('Invalid models.yaml: each target entry must define "targetId" and an "options" list.');
+            }
+        }
+        const targetPath = await this.ensureWritableConfigFile('models');
+        const finalContent = normalized.endsWith('\n') ? normalized : `${normalized}\n`;
+        await fs.promises.writeFile(targetPath, finalContent, 'utf8');
+        const reloaded = this.loadModels();
+        return { activePath: targetPath, doc: reloaded.doc };
+    }
+
     public loadBundle(): AiChatConfigBundle {
         const targets = this.loadTargets();
         const models = this.loadModels();

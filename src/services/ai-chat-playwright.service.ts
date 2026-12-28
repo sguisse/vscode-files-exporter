@@ -45,6 +45,13 @@ export interface PulledSkillPayload {
     sourceUrl: string;
 }
 
+export interface PulledModelsPayload {
+    targetModelsConfig: AiChatTargetModelsConfig;
+    detectedModels: string[];
+    detectedLevels: string[];
+    sourceUrl: string;
+}
+
 export class AiChatPlaywrightService {
     private activeController?: AbortController;
     private sessionTurnCounts = new Map<string, number>();
@@ -797,6 +804,382 @@ export class AiChatPlaywrightService {
             }
         }
         return '';
+    }
+
+    private slugifyModelPart(value: string): string {
+        const normalized = String(value || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+        return normalized || 'option';
+    }
+
+    private async readVisibleOverlayPanes(page: PlaywrightPageLike): Promise<string[][][]> {
+        return page.locator('body').evaluate((body: any): string[][][] => {
+            const doc = body?.ownerDocument;
+            const win = doc?.defaultView;
+            if (!doc || !win) {
+                return [];
+            }
+            const isElVisible = (el: any): boolean => {
+                if (!el || typeof el.getBoundingClientRect !== 'function') {
+                    return false;
+                }
+                const style = win.getComputedStyle(el);
+                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+                    return false;
+                }
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            };
+            const extractCleanLines = (root: any): string[] => {
+                const chunks: string[] = [];
+                const walk = (node: any): void => {
+                    if (!node) return;
+                    if (node.nodeType === 3) {
+                        chunks.push(node.textContent || '');
+                        return;
+                    }
+                    if (node.nodeType !== 1) return;
+                    const tag = String(node.tagName || '').toLowerCase();
+                    if (tag === 'mat-icon' || tag === 'svg' || tag === 'script' || tag === 'style') {
+                        return;
+                    }
+                    if (node.getAttribute?.('aria-hidden') === 'true') {
+                        return;
+                    }
+                    if (tag === 'br') {
+                        chunks.push('\n');
+                        return;
+                    }
+                    const isBlock = /^(div|p|span|li|h[1-6])$/.test(tag);
+                    const children = node.childNodes ? Array.from(node.childNodes) : [];
+                    for (const child of children) {
+                        walk(child);
+                    }
+                    if (isBlock) {
+                        chunks.push('\n');
+                    }
+                };
+                walk(root);
+                const badgeRe = /^(nouveau|new|beta|exp[eé]rimental|check|done|arrow_right|chevron_right|keyboard_arrow_right|expand_more|expand_less)$/i;
+                return chunks
+                    .join('')
+                    .split('\n')
+                    .map((s) => s.replace(/\s+/g, ' ').trim())
+                    .filter((s) => s.length > 0 && !badgeRe.test(s));
+            };
+            let panes = Array.from(doc.querySelectorAll('.cdk-overlay-pane')).filter(isElVisible);
+            if (panes.length === 0) {
+                panes = Array.from(doc.querySelectorAll('[role="menu"], [role="listbox"]')).filter(isElVisible);
+            }
+            const result: string[][][] = [];
+            for (const pane of panes) {
+                const candidates = Array.from((pane as any).querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], .mat-mdc-menu-item, button'))
+                    .filter(isElVisible);
+                const itemSet = new Set(candidates);
+                const items: string[][] = [];
+                const seenKeys = new Set<string>();
+                for (const el of candidates) {
+                    let hasParentItem = false;
+                    let cur = (el as any).parentElement;
+                    while (cur && cur !== pane) {
+                        if (itemSet.has(cur)) {
+                            hasParentItem = true;
+                            break;
+                        }
+                        cur = cur.parentElement;
+                    }
+                    if (hasParentItem) {
+                        continue;
+                    }
+                    const lines = extractCleanLines(el);
+                    if (lines.length === 0) {
+                        continue;
+                    }
+                    const key = lines.join('|').toLowerCase();
+                    if (!seenKeys.has(key)) {
+                        seenKeys.add(key);
+                        items.push(lines);
+                    }
+                }
+                if (items.length > 0) {
+                    result.push(items);
+                }
+            }
+            return result;
+        }).catch(() => []);
+    }
+
+    private normalizeReflectionLevel(rawLabel: string): { level: string; matchTexts: string[] } {
+        const trimmed = String(rawLabel || '').trim();
+        const folded = trimmed.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        if (folded === 'bas' || folded === 'low' || folded === 'faible') {
+            return { level: 'Low', matchTexts: Array.from(new Set([trimmed, 'Bas', 'Low'])) };
+        }
+        if (folded === 'moyen' || folded === 'medium' || folded === 'modere') {
+            return { level: 'Medium', matchTexts: Array.from(new Set([trimmed, 'Moyen', 'Medium'])) };
+        }
+        if (folded === 'eleve' || folded === 'high' || folded === 'haut') {
+            return { level: 'High', matchTexts: Array.from(new Set([trimmed, 'Élevé', 'High'])) };
+        }
+        return { level: trimmed, matchTexts: trimmed ? [trimmed] : [] };
+    }
+
+    /**
+     * Opens the web chat model picker and reflection-level submenu to discover
+     * available models and reasoning levels for models.yaml preview and update.
+     */
+    public async fetchModelsFromTarget(
+        target: AiChatTargetConfig,
+        existingModelsConfig: AiChatTargetModelsConfig | undefined,
+        options: AiChatPlaywrightOptions,
+        _authRetry = false
+    ): Promise<PulledModelsPayload> {
+        const controller = new AbortController();
+        this.activeController = controller;
+        const combinedSignal = options.signal || controller.signal;
+
+        options.onProgress?.({ step: 1, total: 3, label: 'Chrome session', detail: 'Opening warm Chrome tab', state: 'running' });
+        options.onLog?.(`[1/3] Acquiring warm Chrome tab to fetch models from ${target.name} (${options.headless ? 'headless' : 'visible'})...`);
+        const page = await this.browserDaemon.getOrCreatePage(`ai-chat:${target.id}`, {
+            profileDir: options.profileDir,
+            headless: options.headless,
+            idleTimeoutMs: options.idleTimeoutMs
+        });
+
+        try {
+            const currentUrl = page.url();
+            const isOnTarget = currentUrl.startsWith(new URL(target.baseUrl).origin);
+            options.onProgress?.({ step: 2, total: 3, label: 'Open & authenticate', detail: target.name, state: 'running' });
+            if (!isOnTarget) {
+                options.onStatus?.(`Opening ${target.name}...`);
+                options.onLog?.(`[2/3] Navigating to ${target.baseUrl}...`);
+                await page.goto(target.baseUrl, { waitUntil: 'domcontentloaded' });
+            } else {
+                options.onLog?.(`[2/3] Reusing active ${target.name} session (${currentUrl})`);
+            }
+
+            await this.waitForAuthAndReady(page, target, target.selectors.input, {
+                ...options,
+                signal: combinedSignal
+            });
+
+            options.onProgress?.({ step: 3, total: 3, label: 'Inspect model menu', detail: target.name, state: 'running' });
+            options.onStatus?.(`Reading available models from ${target.name}...`);
+
+            const pickerSelectors = existingModelsConfig?.pickerSelectors?.length
+                ? existingModelsConfig.pickerSelectors
+                : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch', 'button.logo-pill-btn'];
+            const levelMenuTexts = existingModelsConfig?.levelMenuTexts?.length
+                ? existingModelsConfig.levelMenuTexts
+                : ['Niveau de réflexion', 'Thinking level', 'Reasoning level'];
+            const knownModelTexts = Array.from(new Set(
+                (existingModelsConfig?.options || [])
+                    .flatMap((o) => [o.model, ...o.modelMatchTexts])
+                    .concat(['Auto', 'Helium', 'Neon', 'Carbon', 'Fast', 'Thinking', 'Pro', 'Flash'])
+                    .map((t) => t.trim())
+                    .filter(Boolean)
+            ));
+
+            const openPicker = async (): Promise<boolean> => {
+                const match = await this.findFirstVisibleMatch(
+                    page,
+                    pickerSelectors,
+                    2000,
+                    /upload|import|add|ajouter|tool|outil|micro|voice|dictat|send|envoyer|feedback|commentaire/i
+                );
+                if (match) {
+                    await match.locator.click();
+                    await page.waitForTimeout(350);
+                    return true;
+                }
+                for (const text of knownModelTexts) {
+                    const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                    const btn = page.locator(`input-area-v2 button:has-text("${safe}"), .input-area-container button:has-text("${safe}"), bard-mode-switcher button:has-text("${safe}")`).first();
+                    if (await btn.isVisible().catch(() => false)) {
+                        await btn.click();
+                        await page.waitForTimeout(350);
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            if (!(await openPicker())) {
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-models-picker-not-found');
+                throw new Error(`Model picker button not found on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
+            }
+
+            const mainPanes = await this.readVisibleOverlayPanes(page);
+            const mainItems = mainPanes.flat();
+            if (mainItems.length === 0) {
+                await page.keyboard.press('Escape');
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-models-menu-empty');
+                throw new Error(`Model menu opened on ${target.name}, but no menu items were detected.${shot ? ` Screenshot: ${shot}` : ''}`);
+            }
+
+            const levelMenuLower = levelMenuTexts.map((t) => t.toLowerCase());
+            const isLevelMenuItem = (lines: string[]): boolean => {
+                const joined = lines.join(' ').toLowerCase();
+                return levelMenuLower.some((t) => joined.includes(t))
+                    || /r[eé]flexion|thinking level|reasoning level/i.test(joined);
+            };
+
+            let hasAuto = false;
+            const scrapedModels: Array<{ model: string; matchTexts: string[] }> = [];
+            const seenModels = new Set<string>();
+            const mainItemKeys = new Set<string>();
+
+            for (const lines of mainItems) {
+                mainItemKeys.add(lines.join('|').toLowerCase());
+                if (isLevelMenuItem(lines)) {
+                    continue;
+                }
+                if (lines.some((l) => /^auto$/i.test(l))) {
+                    hasAuto = true;
+                    continue;
+                }
+                const first = lines[0];
+                const second = lines[1];
+                const modelName = (second && second.length <= 24 && second.length < first.length) ? second : first;
+                const key = modelName.toLowerCase();
+                if (!modelName || seenModels.has(key)) {
+                    continue;
+                }
+                seenModels.add(key);
+                const existingForModel = (existingModelsConfig?.options || []).find((o) => o.model.toLowerCase() === key);
+                const matchTexts = Array.from(new Set([
+                    modelName,
+                    ...lines.slice(0, 2),
+                    ...(existingForModel?.modelMatchTexts || [])
+                ].map((s) => s.trim()).filter(Boolean)));
+                scrapedModels.push({ model: modelName, matchTexts });
+            }
+
+            let levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
+            if (!levelTrigger && scrapedModels.length > 0) {
+                const firstModelItem = await this.findVisibleMenuItemByTexts(page, scrapedModels[0].matchTexts, 1000);
+                if (firstModelItem) {
+                    await firstModelItem.locator.click();
+                    await page.waitForTimeout(300);
+                    levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
+                    if (!levelTrigger && (await openPicker())) {
+                        levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 1200);
+                    }
+                }
+            }
+
+            const scrapedLevels: Array<{ level: string; matchTexts: string[] }> = [];
+            const seenLevels = new Set<string>();
+            if (levelTrigger) {
+                await levelTrigger.locator.click();
+                await page.waitForTimeout(350);
+                const subPanes = await this.readVisibleOverlayPanes(page);
+                const subItems = subPanes
+                    .flat()
+                    .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
+                for (const lines of subItems) {
+                    const normalized = this.normalizeReflectionLevel(lines[0]);
+                    const key = normalized.level.toLowerCase();
+                    if (!normalized.level || seenLevels.has(key)) {
+                        continue;
+                    }
+                    seenLevels.add(key);
+                    scrapedLevels.push(normalized);
+                }
+            }
+
+            await page.keyboard.press('Escape').catch(() => {});
+            await page.waitForTimeout(150);
+            await page.keyboard.press('Escape').catch(() => {});
+
+            const optionsList: AiChatModelOption[] = [];
+            if (hasAuto) {
+                optionsList.push({
+                    id: 'auto',
+                    label: 'Auto',
+                    model: 'Auto',
+                    level: '',
+                    modelMatchTexts: ['Auto'],
+                    levelMatchTexts: []
+                });
+            }
+            for (const m of scrapedModels) {
+                if (scrapedLevels.length > 0) {
+                    for (const lvl of scrapedLevels) {
+                        optionsList.push({
+                            id: `${this.slugifyModelPart(m.model)}-${this.slugifyModelPart(lvl.level)}`,
+                            label: `${m.model} - ${lvl.level}`,
+                            model: m.model,
+                            level: lvl.level,
+                            modelMatchTexts: [...m.matchTexts],
+                            levelMatchTexts: [...lvl.matchTexts]
+                        });
+                    }
+                } else {
+                    optionsList.push({
+                        id: this.slugifyModelPart(m.model),
+                        label: m.model,
+                        model: m.model,
+                        level: '',
+                        modelMatchTexts: [...m.matchTexts],
+                        levelMatchTexts: []
+                    });
+                }
+            }
+
+            if (optionsList.length === 0) {
+                throw new Error(`No models could be parsed from ${target.name} menu.`);
+            }
+
+            const preferredDefault = existingModelsConfig?.defaultOptionId;
+            const defaultOptionId = (preferredDefault && optionsList.some((o) => o.id === preferredDefault))
+                ? preferredDefault
+                : optionsList[0].id;
+            const detectedModels = [
+                ...(hasAuto ? ['Auto'] : []),
+                ...scrapedModels.map((m) => m.model)
+            ];
+            const detectedLevels = scrapedLevels.map((l) => l.level);
+
+            options.onLog?.(
+                `[3/3] Detected ${detectedModels.length} model(s) [${detectedModels.join(', ')}] and ${detectedLevels.length} reflection level(s) [${detectedLevels.join(', ') || 'none'}] -> ${optionsList.length} option(s).`,
+                'success'
+            );
+            options.onProgress?.({ step: 3, total: 3, label: 'Models fetched', detail: `${optionsList.length} options`, state: 'done' });
+
+            return {
+                targetModelsConfig: {
+                    targetId: target.id,
+                    defaultOptionId,
+                    pickerSelectors: [...pickerSelectors],
+                    levelMenuTexts: [...levelMenuTexts],
+                    options: optionsList
+                },
+                detectedModels,
+                detectedLevels,
+                sourceUrl: page.url()
+            };
+        } catch (err: unknown) {
+            const code = (err as { code?: string } | null)?.code;
+            if (code === 'AUTH_REQUIRED' && options.headless && !_authRetry) {
+                await this.browserDaemon.dispose();
+                return this.fetchModelsFromTarget(
+                    target,
+                    existingModelsConfig,
+                    { ...options, headless: false },
+                    true
+                );
+            }
+            throw err;
+        } finally {
+            if (this.activeController === controller) {
+                this.activeController = undefined;
+            }
+        }
     }
 
     /**

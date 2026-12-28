@@ -77,6 +77,12 @@ export class AiChatHandler {
                 await vscode.window.showTextDocument(doc, { preview: false });
                 return true;
             }
+            case 'aiChatFetchModelsFromTarget':
+                await this.handleFetchModelsFromTarget(message);
+                return true;
+            case 'aiChatSaveModelsYaml':
+                await this.handleSaveModelsYaml(message);
+                return true;
             case 'aiChatSaveSkill':
                 await this.handleSaveSkill(message);
                 return true;
@@ -440,6 +446,79 @@ export class AiChatHandler {
             vscode.window.showErrorMessage(`Skill sync failed: ${msg}`);
         } finally {
             this.busy = false;
+        }
+    }
+
+    private async handleFetchModelsFromTarget(message: any): Promise<void> {
+        if (this.busy) {
+            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
+            return;
+        }
+        this.busy = true;
+        try {
+            const target = this.aiConfigService.getTargetById(String(message.targetId || ''));
+            if (!target) {
+                throw new Error('No AI Chat target configured.');
+            }
+            const existingModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
+            const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
+
+            this.postTerminal(`--- Fetch Models: ${target.name} ---`, 'info');
+            this.postProgress(1, 3, 'Chrome session', `Fetching models from ${target.name}`, 'running');
+            this.postStatus(`Fetching available models from ${target.name}...`);
+
+            const pulled = await this.playwrightService.fetchModelsFromTarget(target, existingModelsConfig, {
+                profileDir: this.getProfileDir(),
+                headless,
+                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+                debugDir: this.getDebugDir(),
+                onStatus: (text) => this.postStatus(text),
+                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+                onLog: (line, level) => this.postTerminal(line, level || 'info')
+            });
+
+            const preview = this.aiConfigService.buildProposedModelsYaml(pulled.targetModelsConfig);
+            this.panel.webview.postMessage({
+                command: 'aiChatModelsSyncPreview',
+                targetId: target.id,
+                targetName: target.name,
+                filePath: preview.activePath,
+                currentYaml: preview.currentYaml,
+                proposedYaml: preview.proposedYaml,
+                detectedModels: pulled.detectedModels,
+                detectedLevels: pulled.detectedLevels,
+                optionCount: pulled.targetModelsConfig.options.length,
+                sourceUrl: pulled.sourceUrl,
+                daemonStatus: this.browserDaemon.getStatus()
+            });
+            this.postStatus(`Fetched ${pulled.targetModelsConfig.options.length} model option(s) from ${target.name}. Review diff to apply.`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Fetch models failed: ${msg}`, 'error');
+            this.postProgress(0, 3, 'Fetch models failed', msg, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
+            vscode.window.showErrorMessage(`Fetch models failed: ${msg}`);
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    private async handleSaveModelsYaml(message: any): Promise<void> {
+        try {
+            const yamlContent = String(message.yamlContent || '');
+            const saved = await this.aiConfigService.saveModelsYamlRaw(yamlContent);
+            await this.handleLoadConfig(false);
+            this.postTerminal(`Updated models.yaml (${saved.activePath}).`, 'success');
+            this.panel.webview.postMessage({
+                command: 'aiChatModelsSaved',
+                filePath: saved.activePath
+            });
+            vscode.window.showInformationMessage(`Updated AI Chat models configuration (${path.basename(saved.activePath)}).`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to update models.yaml: ${msg}`, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatModelsSaveError', error: msg });
+            vscode.window.showErrorMessage(`Failed to update models.yaml: ${msg}`);
         }
     }
 
