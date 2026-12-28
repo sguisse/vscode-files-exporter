@@ -561,6 +561,10 @@ export class AiChatPlaywrightService {
         options: AiChatPlaywrightOptions
     ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
         const defaultSelectors = [
+            'simplified-input-menu button[aria-haspopup="menu"]',
+            'gem-icon-button.gem-menu-button button',
+            'button[aria-label*="Importation et outils" i]',
+            'button[aria-label*="Upload and tools" i]',
             'button[aria-label*="Open upload file menu" i]',
             'button[aria-label*="Ouvrir le menu d" i]',
             'button[aria-label*="Add files" i]',
@@ -588,7 +592,7 @@ export class AiChatPlaywrightService {
             ...(target.selectors.attachmentMenuButton || []),
             ...defaultSelectors
         ]));
-        const excludePattern = /new chat|nouvelle discussion|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share screen|partager|canvas|research|recherche|mode|model/i;
+        const excludePattern = /new chat|nouvelle discussion|send|envoyer|micro|voice|dictat|live|feedback|commentaire|share screen|partager|canvas|research|recherche|mode|model/i;
 
         const directMatch = await this.findFirstVisibleMatch(page, mergedSelectors, 3500, excludePattern);
         if (directMatch) {
@@ -644,7 +648,7 @@ export class AiChatPlaywrightService {
                 return true;
             });
 
-            const excludeRe = /new chat|nouvelle|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share|partager|canvas|research|recherche|auto|helium|neon|carbon|fast|thinking|pro|flash|submit|soumettre|stop|arr[eê]ter/i;
+            const excludeRe = /new chat|nouvelle|send|envoyer|micro|voice|dictat|live|feedback|commentaire|share|partager|canvas|research|recherche|auto|helium|neon|carbon|fast|thinking|pro|flash|submit|soumettre|stop|arr[eê]ter/i;
             const scored: Array<{ el: any; score: number; left: number; reason: string }> = [];
             const summaryParts: string[] = [];
 
@@ -669,10 +673,10 @@ export class AiChatPlaywrightService {
                 if (excludeRe.test(meta)) {
                     continue;
                 }
-                const inUploader = Boolean(btn.closest?.('uploader, file-uploader, [class*="upload" i]'));
+                const inUploader = Boolean(btn.closest?.('simplified-input-menu, gem-icon-button.gem-menu-button, uploader, file-uploader, [class*="upload" i]'));
                 let score = 0;
                 let reason = '';
-                if (inUploader || /upload|import|attach|joindre|fichier|file/i.test(`${aria} ${title} ${testId} ${cls}`)) {
+                if (inUploader || /upload|import|importation|attach|joindre|fichier|file/i.test(`${aria} ${title} ${testId} ${cls}`)) {
                     score = 100;
                     reason = inUploader ? 'uploader-container' : `attr(${aria || testId || cls.slice(0, 24)})`;
                 } else if (iconNames.some((n) => /^(add|add_2|add_circle|add_circle_outline|attach_file|upload|upload_file|\+)$/i.test(n)) || text === '+') {
@@ -714,6 +718,75 @@ export class AiChatPlaywrightService {
         return null;
     }
 
+    private async openNotebooksModalFromMenu(
+        page: PlaywrightPageLike,
+        target: AiChatTargetConfig,
+        options: AiChatPlaywrightOptions,
+        contextLabel: string
+    ): Promise<void> {
+        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
+        if (!attachBtn) {
+            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
+            throw new Error(`Attachment (+) button not found on ${target.name} (${contextLabel}). Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
+        }
+        options.onLog?.(`[debug] Clicking attachment menu button (${attachBtn.selector})`, 'debug');
+        await attachBtn.locator.click();
+        await page.waitForTimeout(350);
+
+        const notebookItemSelectors = Array.from(new Set([
+            ...(target.selectors.attachmentNotebooksItem || []),
+            '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
+            '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
+            '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
+            '.cdk-overlay-pane button:has-text("Notebooks")',
+            '.cdk-overlay-pane button:has-text("NotebookLM")'
+        ]));
+
+        let nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 900)
+            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 600);
+
+        if (!nbMenuMatch) {
+            const moreUploadsTexts = [
+                "Plus d'importations",
+                'Plus d’importations',
+                'More uploads',
+                'More imports',
+                'More'
+            ];
+            const moreMatch = await this.findVisibleMenuItemByTexts(page, moreUploadsTexts, 1500);
+            if (moreMatch) {
+                options.onLog?.(`[debug] Opening submenu "${moreMatch.text}" for Notebooks...`, 'debug');
+                const hoverFn = (moreMatch.locator as any).hover;
+                if (typeof hoverFn === 'function') {
+                    await hoverFn.call(moreMatch.locator).catch(() => {});
+                    await page.waitForTimeout(350);
+                }
+                nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 1200)
+                    || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 800);
+                if (!nbMenuMatch) {
+                    await moreMatch.locator.click().catch(() => {});
+                    await page.waitForTimeout(350);
+                    nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 1500)
+                        || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1000);
+                }
+            }
+        }
+
+        if (!nbMenuMatch) {
+            const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
+            if (overlayText.trim()) {
+                options.onLog?.(`[debug] Attachment menu overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 240)}`, 'debug');
+            }
+            await page.keyboard.press('Escape').catch(() => {});
+            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
+            throw new Error(`"Notebooks" item not found in attachment menu on ${target.name} (${contextLabel}).${shot ? ` Screenshot: ${shot}` : ''}`);
+        }
+
+        await nbMenuMatch.locator.click();
+        await this.findFirstVisible(page, ['notebooks-dialog', '[data-test-id="notebook-list"]', '.cdk-overlay-pane [role="dialog"]'], 3000);
+        await page.waitForTimeout(350);
+    }
+
     private async attachNotebooksInModal(
         page: PlaywrightPageLike,
         target: AiChatTargetConfig,
@@ -724,39 +797,27 @@ export class AiChatPlaywrightService {
             return;
         }
         options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
-        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
-        if (!attachBtn) {
-            throw new Error(`Attachment (+) button not found on ${target.name} while attaching notebooks.`);
-        }
-        await attachBtn.locator.click();
-        await page.waitForTimeout(350);
-
-        const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
-            ? target.selectors.attachmentNotebooksItem
-            : [
-                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
-                '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
-                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
-                '.cdk-overlay-pane button:has-text("Notebooks")',
-                '.cdk-overlay-pane button:has-text("NotebookLM")'
-            ];
-        const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
-            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
-        if (!nbMenuMatch) {
-            await page.keyboard.press('Escape').catch(() => {});
-            throw new Error(`"Notebooks" menu item not found on ${target.name} while attaching notebooks.`);
-        }
-        await nbMenuMatch.locator.click();
-        await page.waitForTimeout(550);
+        await this.openNotebooksModalFromMenu(page, target, options, 'attaching notebooks');
 
         const matchedIds: string[] = [];
         const remaining = [...notebooks];
-        const containerSelectors = target.selectors.notebookModalContainer?.length
-            ? target.selectors.notebookModalContainer
-            : ['.cdk-overlay-pane [role="dialog"]', '.cdk-overlay-pane mat-dialog-container', '.cdk-overlay-pane'];
-        const itemSelectors = target.selectors.notebookModalItem?.length
-            ? target.selectors.notebookModalItem
-            : ['[role="option"]', '[role="checkbox"]', '[role="listitem"]', 'button[aria-pressed]', 'mat-list-option'];
+        const containerSelectors = Array.from(new Set([
+            'notebooks-dialog',
+            ...(target.selectors.notebookModalContainer || []),
+            '.cdk-overlay-pane [role="dialog"]',
+            '.cdk-overlay-pane mat-dialog-container',
+            '.cdk-overlay-pane'
+        ]));
+        const itemSelectors = Array.from(new Set([
+            'mat-list-option.notebook-item-container',
+            '[data-test-id="notebook-list"] mat-list-option[role="option"]',
+            ...(target.selectors.notebookModalItem || []),
+            '[role="option"]',
+            '[role="checkbox"]',
+            '[role="listitem"]',
+            'button[aria-pressed]',
+            'mat-list-option'
+        ]));
 
         for (let pass = 0; pass < 20 && remaining.length > 0; pass++) {
             for (let idx = remaining.length - 1; idx >= 0; idx--) {
@@ -815,11 +876,14 @@ export class AiChatPlaywrightService {
                 const isBody = String(root?.tagName || '').toLowerCase() === 'body';
                 let dialog: any = isBody ? null : root;
                 if (!dialog) {
+                    dialog = doc.querySelector('notebooks-dialog');
+                }
+                if (!dialog) {
                     const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container')).filter(isElVisible);
                     dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))) || overlays[overlays.length - 1];
                 }
                 if (!dialog) return false;
-                const scrollCandidates = [dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
+                const scrollCandidates = [dialog.querySelector('infinite-scroller, .mat-mdc-dialog-content'), dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
                     if (!isElVisible(el)) return false;
                     const style = win.getComputedStyle(el);
                     const ov = style?.overflowY || '';
@@ -867,9 +931,12 @@ export class AiChatPlaywrightService {
             }
         }
 
-        const addSelectors = target.selectors.notebookModalAddButton?.length
-            ? target.selectors.notebookModalAddButton
-            : ['button:has-text("Add")', 'button:has-text("Ajouter")'];
+        const addSelectors = Array.from(new Set([
+            'notebooks-dialog #add-button',
+            ...(target.selectors.notebookModalAddButton || []),
+            'button:has-text("Add")',
+            'button:has-text("Ajouter")'
+        ]));
         const addBtn = await this.findFirstVisibleMatch(page, addSelectors, 2000);
         if (!addBtn) {
             await page.keyboard.press('Escape').catch(() => {});
@@ -1756,8 +1823,8 @@ export class AiChatPlaywrightService {
         if (cleanedLines.length === 0) {
             return null;
         }
-        const ignoreLineRe = /^(add notebook|ajouter un notebook|notebooks?|cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i;
-        const metaLineRe = /(\d+)\s+sources?|(created|cr[eé][eé])\s+/i;
+        const ignoreLineRe = /^(add notebook|ajouter un notebook|discussions r[eé]centes|recent chats|notebooks?|cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i;
+        const metaLineRe = /(\d+)\s+sources?|(created|date de cr[eé]ation|cr[eé]ation|cr[eé][eé])\s*[:\s]/i;
         const titleLine = cleanedLines.find((l) => !ignoreLineRe.test(l) && !metaLineRe.test(l));
         const attrClean = String(attrTitle || '').replace(/\s+/g, ' ').trim();
         const attrUsable = attrClean && !ignoreLineRe.test(attrClean) && !metaLineRe.test(attrClean) ? attrClean : '';
@@ -1785,7 +1852,7 @@ export class AiChatPlaywrightService {
                 }
             }
             const parts = metaLine.split(/[•·]/).map((p) => p.trim()).filter(Boolean);
-            const createdPart = parts.find((p) => /created|cr[eé][eé]/i.test(p))
+            const createdPart = parts.find((p) => /created|date de cr[eé]ation|cr[eé]ation|cr[eé][eé]/i.test(p))
                 || (parts.length > 1 ? parts[parts.length - 1] : '');
             if (createdPart && !/^\d+\s+sources?$/i.test(createdPart)) {
                 createdLabel = createdPart;
@@ -1850,37 +1917,7 @@ export class AiChatPlaywrightService {
             options.onProgress?.({ step: 3, total: 3, label: 'Inspect Notebooks modal', detail: target.name, state: 'running' });
             options.onStatus?.(`Opening Notebooks picker on ${target.name}...`);
 
-            const attachBtn = await this.findAttachmentMenuButton(page, target, options);
-            if (!attachBtn) {
-                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
-                throw new Error(`Attachment (+) button not found on ${target.name}. Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
-            }
-            options.onLog?.(`[3/3] Clicking attachment menu button (${attachBtn.selector})`, 'debug');
-            await attachBtn.locator.click();
-            await page.waitForTimeout(350);
-
-            const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
-                ? target.selectors.attachmentNotebooksItem
-                : [
-                    '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
-                    '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
-                    '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
-                    '.cdk-overlay-pane button:has-text("Notebooks")',
-                    '.cdk-overlay-pane button:has-text("NotebookLM")'
-                ];
-            const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
-                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
-            if (!nbMenuMatch) {
-                const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
-                if (overlayText.trim()) {
-                    options.onLog?.(`[debug] Attachment menu overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 240)}`, 'debug');
-                }
-                await page.keyboard.press('Escape').catch(() => {});
-                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
-                throw new Error(`"Notebooks" item not found in attachment menu on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
-            }
-            await nbMenuMatch.locator.click();
-            await page.waitForTimeout(550);
+            await this.openNotebooksModalFromMenu(page, target, options, 'fetching notebooks');
 
             const collected = new Map<string, AiChatNotebookItem>();
             let stagnantPasses = 0;
@@ -1936,59 +1973,79 @@ export class AiChatPlaywrightService {
                             .filter((s) => s.length > 0);
                     };
 
-                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container'))
-                        .filter(isElVisible);
-                    const dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || '')))
-                        || overlays[overlays.length - 1];
+                    let dialog: any = doc.querySelector('notebooks-dialog');
+                    if (!dialog || !isElVisible(dialog)) {
+                        const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container'))
+                            .filter(isElVisible);
+                        dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || '')))
+                            || overlays[overlays.length - 1];
+                    }
                     if (!dialog) {
                         return { foundDialog: false, cards: [], scrolledMore: false };
                     }
 
-                    const rawCandidates = Array.from(
-                        (dialog as any).querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], mat-list-option, button, li, div[tabindex]')
-                    ).filter((el: any) => {
-                        if (!isElVisible(el)) return false;
-                        const rect = el.getBoundingClientRect();
-                        if (rect.height < 24 || rect.height > 150 || rect.width < 120) return false;
-                        const txt = String(el.innerText || '').trim();
-                        if (!txt || /^(cancel|annuler|add|ajouter|add notebook|ajouter un notebook|\d+\s+selected)$/i.test(txt)) {
-                            return false;
-                        }
-                        const sourceMatches = txt.match(/\d+\s+sources?/gi);
-                        if (sourceMatches && sourceMatches.length > 1) {
-                            return false;
-                        }
-                        return true;
-                    });
-
-                    const candSet = new Set(rawCandidates);
                     const cards: Array<{ lines: string[]; attrTitle: string }> = [];
-                    for (const el of rawCandidates) {
-                        let hasParentCand = false;
-                        let cur = (el as any).parentElement;
-                        while (cur && cur !== dialog) {
-                            if (candSet.has(cur)) {
-                                hasParentCand = true;
-                                break;
-                            }
-                            cur = cur.parentElement;
-                        }
-                        if (hasParentCand) continue;
-                        const lines = extractCleanLines(el);
-                        if (lines.length === 0) continue;
-                        const titledNodes = [el, ...Array.from((el as any).querySelectorAll('[title], [aria-label]'))];
-                        let attrTitle = '';
-                        for (const tn of titledNodes) {
-                            const candidate = String((tn as any).getAttribute?.('title') || (tn as any).getAttribute?.('aria-label') || '').trim();
-                            if (candidate.length > attrTitle.length) {
-                                attrTitle = candidate;
+                    const structuredOptions: any[] = Array.from(
+                        dialog.querySelectorAll('mat-list-option.notebook-item-container, [data-test-id="notebook-list"] mat-list-option[role="option"]')
+                    ).filter(isElVisible);
+
+                    if (structuredOptions.length > 0) {
+                        for (const opt of structuredOptions) {
+                            const titleEl = opt.querySelector('[data-test-id="notebook-item-title"], .notebook-item-title');
+                            const metaEl = opt.querySelector('.notebook-item-metadata');
+                            const titleText = String(titleEl?.textContent || '').replace(/\s+/g, ' ').trim();
+                            const metaText = String(metaEl?.textContent || '').replace(/\s+/g, ' ').trim();
+                            const lines = [titleText, metaText].filter(Boolean);
+                            if (lines.length > 0) {
+                                cards.push({ lines, attrTitle: titleText });
                             }
                         }
-                        cards.push({ lines, attrTitle });
+                    } else {
+                        const rawCandidates = Array.from(
+                            (dialog as any).querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], mat-list-option, button, li, div[tabindex]')
+                        ).filter((el: any) => {
+                            if (!isElVisible(el)) return false;
+                            const rect = el.getBoundingClientRect();
+                            if (rect.height < 24 || rect.height > 150 || rect.width < 120) return false;
+                            const txt = String(el.innerText || '').trim();
+                            if (!txt || /^(cancel|annuler|add|ajouter|add notebook|ajouter un notebook|\d+\s+selected)$/i.test(txt)) {
+                                return false;
+                            }
+                            const sourceMatches = txt.match(/\d+\s+sources?/gi);
+                            if (sourceMatches && sourceMatches.length > 1) {
+                                return false;
+                            }
+                            return true;
+                        });
+
+                        const candSet = new Set(rawCandidates);
+                        for (const el of rawCandidates) {
+                            let hasParentCand = false;
+                            let cur = (el as any).parentElement;
+                            while (cur && cur !== dialog) {
+                                if (candSet.has(cur)) {
+                                    hasParentCand = true;
+                                    break;
+                                }
+                                cur = cur.parentElement;
+                            }
+                            if (hasParentCand) continue;
+                            const lines = extractCleanLines(el);
+                            if (lines.length === 0) continue;
+                            const titledNodes = [el, ...Array.from((el as any).querySelectorAll('[title], [aria-label]'))];
+                            let attrTitle = '';
+                            for (const tn of titledNodes) {
+                                const candidate = String((tn as any).getAttribute?.('title') || (tn as any).getAttribute?.('aria-label') || '').trim();
+                                if (candidate.length > attrTitle.length) {
+                                    attrTitle = candidate;
+                                }
+                            }
+                            cards.push({ lines, attrTitle });
+                        }
                     }
 
                     let scrolledMore = false;
-                    const scrollCandidates = [dialog, ...Array.from((dialog as any).querySelectorAll('*'))].filter((el: any) => {
+                    const scrollCandidates = [dialog.querySelector('infinite-scroller, .mat-mdc-dialog-content'), dialog, ...Array.from((dialog as any).querySelectorAll('*'))].filter((el: any) => {
                         if (!isElVisible(el)) return false;
                         const style = win.getComputedStyle(el);
                         const ov = style?.overflowY || '';
@@ -2047,9 +2104,12 @@ export class AiChatPlaywrightService {
                 await page.waitForTimeout(260);
             }
 
-            const cancelSelectors = target.selectors.notebookModalCancelButton?.length
-                ? target.selectors.notebookModalCancelButton
-                : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
+            const cancelSelectors = Array.from(new Set([
+                'notebooks-dialog .header button',
+                ...(target.selectors.notebookModalCancelButton || []),
+                'button:has-text("Cancel")',
+                'button:has-text("Annuler")'
+            ]));
             const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
             if (cancelBtn) {
                 await cancelBtn.locator.click().catch(() => {});

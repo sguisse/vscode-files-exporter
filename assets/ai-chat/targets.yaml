@@ -61,6 +61,10 @@ targets:
         - '[data-test-id="conversation-title"]'
         - '.conversation-title'
       attachmentMenuButton:
+        - 'simplified-input-menu button[aria-haspopup="menu"]'
+        - 'gem-icon-button.gem-menu-button button'
+        - 'button[aria-label*="Importation et outils" i]'
+        - 'button[aria-label*="Upload and tools" i]'
         - 'button[aria-label*="Open upload file menu" i]'
         - 'button[aria-label*="Ouvrir le menu d" i]'
         - 'button[aria-label*="Add files" i]'
@@ -96,19 +100,24 @@ targets:
         - '.cdk-overlay-pane button:has-text("Notebooks")'
         - '.cdk-overlay-pane button:has-text("NotebookLM")'
       notebookModalContainer:
+        - 'notebooks-dialog'
         - '.cdk-overlay-pane [role="dialog"]'
         - '.cdk-overlay-pane mat-dialog-container'
         - '.cdk-overlay-pane'
       notebookModalItem:
+        - 'mat-list-option.notebook-item-container'
+        - '[data-test-id="notebook-list"] mat-list-option[role="option"]'
         - '[role="option"]'
         - '[role="checkbox"]'
         - '[role="listitem"]'
         - 'button[aria-pressed]'
         - 'mat-list-option'
       notebookModalAddButton:
+        - 'notebooks-dialog #add-button'
         - 'button:has-text("Add")'
         - 'button:has-text("Ajouter")'
       notebookModalCancelButton:
+        - 'notebooks-dialog .header button'
         - 'button:has-text("Cancel")'
         - 'button:has-text("Annuler")'
       skillListItem:
