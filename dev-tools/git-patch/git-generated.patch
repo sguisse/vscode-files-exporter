@@ -1,590 +1,405 @@
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -57,5 +57,7 @@
-   | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'outputs'; id: string }
-   | { command: 'aiChatCopyText'; text: string; label?: string }
-   | { command: 'aiChatOpenModelsConfig' }
-+  | { command: 'aiChatFetchModelsFromTarget'; targetId?: string; headless?: boolean }
-+  | { command: 'aiChatSaveModelsYaml'; yamlContent: string }
-   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
-   | { command: 'aiChatCopySkill'; skillId: string }
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -23,11 +23,16 @@
+                     <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
+                 </vscode-button>
+             </div>
++
++            <div class="vertical-divider"></div>
+
+             <div class="ai-chat-toolbar-group">
+                 <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
+                 <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
++                <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
++                    <span class="codicon codicon-cloud-download"></span>
++                </vscode-button>
+                 <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
+                     <span class="codicon codicon-go-to-file"></span>
+                 </vscode-button>
+             </div>
+@@ -331,6 +336,53 @@
+             </vscode-button>
+         </div>
+     </dialog>
++
++    <!-- Sync Models from Web Chat Diff / Validation Modal -->
++    <dialog id="ai-chat-models-modal" class="vfe-modal ai-chat-models-modal" aria-labelledby="ai-chat-models-modal-title">
++        <div class="ai-chat-modal-header">
++            <div>
++                <div id="ai-chat-models-modal-title" class="ai-chat-modal-title">Sync Models from Web Chat</div>
++                <div id="ai-chat-models-modal-subtitle" class="ai-chat-modal-subtitle">Review diff, edit proposed models.yaml if needed, and validate to save</div>
++            </div>
++            <vscode-button id="btn-ai-chat-models-close" appearance="icon" class="icon-btn" aria-label="Close models sync dialog">
++                <span class="codicon codicon-close"></span>
++            </vscode-button>
++        </div>
++        <div id="ai-chat-models-summary" class="ai-chat-models-summary"></div>
++        <div id="ai-chat-models-error" class="ai-chat-banner ai-chat-banner-error" hidden></div>
++        <div class="ai-chat-modal-body ai-chat-models-modal-body">
++            <div class="ai-chat-models-diff-grid">
++                <div class="ai-chat-models-pane">
++                    <div class="ai-chat-models-pane-header">
++                        <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> Diff vs current models.yaml</span>
++                        <span id="ai-chat-models-diff-stats" class="ai-chat-pill ai-chat-pill-idle">No changes</span>
++                    </div>
++                    <div id="ai-chat-models-diff-view" class="ai-chat-models-diff-view" role="region" aria-label="models.yaml diff preview"></div>
++                </div>
++                <div class="ai-chat-models-pane">
++                    <div class="ai-chat-models-pane-header">
++                        <span class="ai-chat-block-title"><span class="codicon codicon-edit"></span> Proposed models.yaml (Editable)</span>
++                        <span class="ai-chat-hint-inline">Diff updates live as you edit</span>
++                    </div>
++                    <div class="ai-chat-models-editor-wrap">
++                        <textarea id="ai-chat-models-editor" class="ai-chat-textarea ai-chat-models-editor" spellcheck="false" aria-label="Proposed models.yaml content"></textarea>
++                    </div>
++                </div>
++            </div>
++        </div>
++        <div class="ai-chat-modal-actions">
++            <vscode-button id="btn-ai-chat-models-reset" appearance="secondary" data-tooltip="Reset editor back to the fetched web chat models">
++                <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Reset
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-models-open" appearance="secondary" data-tooltip="Open current models.yaml in VS Code">
++                <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open Current YAML
++            </vscode-button>
++            <div class="ai-chat-toolbar-spacer"></div>
++            <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary">Cancel</vscode-button>
++            <vscode-button id="btn-ai-chat-models-save" appearance="primary">
++                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Validate &amp; Update models.yaml
++            </vscode-button>
++        </div>
++    </dialog>
+
+     <!-- Add Context / Output Preset Modal -->
+     <dialog id="ai-chat-preset-modal" class="vfe-modal ai-chat-preset-modal" aria-labelledby="ai-chat-preset-modal-title">
+diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -270,8 +270,63 @@
-     public getTargetModelsConfig(targetId: string): AiChatTargetModelsConfig | undefined {
-         const { doc } = this.loadModels();
-         return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
-     }
-
-+    public readModelsYamlRaw(): { rawYaml: string; activePath: string; isOverridden: boolean } {
-+        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
-+        if (fs.existsSync(loc.writablePath)) {
-+            return {
-+                rawYaml: fs.readFileSync(loc.writablePath, 'utf8'),
-+                activePath: loc.writablePath,
-+                isOverridden: true
-+            };
-+        }
-+        if (fs.existsSync(loc.bundledPath)) {
-+            return {
-+                rawYaml: fs.readFileSync(loc.bundledPath, 'utf8'),
-+                activePath: loc.bundledPath,
-+                isOverridden: false
-+            };
-+        }
-+        return { rawYaml: '', activePath: loc.writablePath, isOverridden: false };
-+    }
-+
-+    public buildProposedModelsYaml(updatedTarget: AiChatTargetModelsConfig): {
-+        currentYaml: string;
-+        proposedYaml: string;
-+        activePath: string;
-+    } {
-+        const current = this.readModelsYamlRaw();
-+        const { doc } = this.loadModels();
-+        const idx = doc.targets.findIndex((t) => t.targetId === updatedTarget.targetId);
-+        const targets = idx >= 0
-+            ? doc.targets.map((t, i) => (i === idx ? updatedTarget : t))
-+            : [...doc.targets, updatedTarget];
-+        const proposedYaml = stringifySimpleYaml({ targets });
-+        return {
-+            currentYaml: current.rawYaml,
-+            proposedYaml,
-+            activePath: current.activePath
-+        };
-+    }
-+
-+    public async saveModelsYamlRaw(rawYaml: string): Promise<{ activePath: string; doc: AiChatModelsDocument }> {
-+        const normalized = String(rawYaml || '').replace(/\r\n/g, '\n');
-+        if (!normalized.trim()) {
-+            throw new Error('models.yaml content cannot be empty.');
-+        }
-+        const parsed = parseSimpleYaml<Partial<AiChatModelsDocument>>(normalized);
-+        if (!parsed || !Array.isArray(parsed.targets) || parsed.targets.length === 0) {
-+            throw new Error('Invalid models.yaml: expected a non-empty "targets" list.');
-+        }
-+        for (const t of parsed.targets) {
-+            if (!t || !String((t as any).targetId || '').trim() || !Array.isArray((t as any).options)) {
-+                throw new Error('Invalid models.yaml: each target entry must define "targetId" and an "options" list.');
-+            }
-+        }
-+        const targetPath = await this.ensureWritableConfigFile('models');
-+        const finalContent = normalized.endsWith('\n') ? normalized : `${normalized}\n`;
-+        await fs.promises.writeFile(targetPath, finalContent, 'utf8');
-+        const reloaded = this.loadModels();
-+        return { activePath: targetPath, doc: reloaded.doc };
-+    }
-+
-     public loadBundle(): AiChatConfigBundle {
-         const targets = this.loadTargets();
-         const models = this.loadModels();
-diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -502,5 +502,22 @@
+ .ai-chat-preset-modal { width: 620px; max-height: 82vh; display: none; flex-direction: column; gap: 10px; }
+ .ai-chat-preset-modal[open] { display: flex; }
++.ai-chat-models-modal { width: 1060px; max-width: 94vw; height: 84vh; max-height: 88vh; display: none; flex-direction: column; gap: 10px; }
++.ai-chat-models-modal[open] { display: flex; }
++.ai-chat-models-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--vscode-descriptionForeground); }
++.ai-chat-models-modal-body { min-height: 0; overflow: hidden; }
++.ai-chat-models-diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; height: 100%; }
++.ai-chat-models-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
++.ai-chat-models-pane-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
++.ai-chat-models-diff-view { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 1.45; }
++.ai-chat-diff-line { display: grid; grid-template-columns: 36px 36px 16px minmax(0, 1fr); gap: 4px; padding: 0 8px; white-space: pre; }
++.ai-chat-diff-line.is-add { background: rgba(76, 175, 80, 0.16); color: var(--vscode-testing-iconPassed, #73c991); }
++.ai-chat-diff-line.is-del { background: rgba(244, 67, 54, 0.16); color: var(--vscode-errorForeground, #f48771); }
++.ai-chat-diff-line.is-ctx { color: var(--vscode-foreground); opacity: 0.85; }
++.ai-chat-diff-ln { color: var(--vscode-descriptionForeground); text-align: right; user-select: none; opacity: 0.7; }
++.ai-chat-diff-sign { text-align: center; font-weight: 700; user-select: none; }
++.ai-chat-diff-code { white-space: pre; }
++.ai-chat-models-editor-wrap { flex: 1; min-height: 0; display: flex; }
++.ai-chat-models-editor { flex: 1; height: 100%; min-height: 220px; resize: none; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 1.45; white-space: pre; overflow: auto; }
+ .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
+ .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
+diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
---- a/src/services/ai-chat-playwright.service.ts
-+++ b/src/services/ai-chat-playwright.service.ts
-@@ -40,8 +40,15 @@
- export interface PulledSkillPayload {
-     name: string;
-     description: string;
-     instructions: string;
-     sourceUrl: string;
- }
-
-+export interface PulledModelsPayload {
-+    targetModelsConfig: AiChatTargetModelsConfig;
-+    detectedModels: string[];
-+    detectedLevels: string[];
-+    sourceUrl: string;
-+}
-+
- export class AiChatPlaywrightService {
-@@ -758,9 +765,303 @@
-         }
-         return '';
-     }
-
-+    private slugifyModelPart(value: string): string {
-+        const normalized = String(value || '')
-+            .normalize('NFD')
-+            .replace(/[\u0300-\u036f]/g, '')
-+            .toLowerCase()
-+            .replace(/[^a-z0-9]+/g, '-')
-+            .replace(/^-+|-+$/g, '');
-+        return normalized || 'option';
-+    }
-+
-+    private async readVisibleOverlayPanes(page: PlaywrightPageLike): Promise<string[][][]> {
-+        return page.locator('body').evaluate((body: any): string[][][] => {
-+            const doc = body?.ownerDocument;
-+            const win = doc?.defaultView;
-+            if (!doc || !win) {
-+                return [];
-+            }
-+            const isElVisible = (el: any): boolean => {
-+                if (!el || typeof el.getBoundingClientRect !== 'function') {
-+                    return false;
-+                }
-+                const style = win.getComputedStyle(el);
-+                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-+                    return false;
-+                }
-+                const rect = el.getBoundingClientRect();
-+                return rect.width > 0 && rect.height > 0;
-+            };
-+            const extractCleanLines = (root: any): string[] => {
-+                const chunks: string[] = [];
-+                const walk = (node: any): void => {
-+                    if (!node) return;
-+                    if (node.nodeType === 3) {
-+                        chunks.push(node.textContent || '');
-+                        return;
-+                    }
-+                    if (node.nodeType !== 1) return;
-+                    const tag = String(node.tagName || '').toLowerCase();
-+                    if (tag === 'mat-icon' || tag === 'svg' || tag === 'script' || tag === 'style') {
-+                        return;
-+                    }
-+                    if (node.getAttribute?.('aria-hidden') === 'true') {
-+                        return;
-+                    }
-+                    if (tag === 'br') {
-+                        chunks.push('\n');
-+                        return;
-+                    }
-+                    const isBlock = /^(div|p|span|li|h[1-6])$/.test(tag);
-+                    const children = node.childNodes ? Array.from(node.childNodes) : [];
-+                    for (const child of children) {
-+                        walk(child);
-+                    }
-+                    if (isBlock) {
-+                        chunks.push('\n');
-+                    }
-+                };
-+                walk(root);
-+                const badgeRe = /^(nouveau|new|beta|exp[eé]rimental|check|done|arrow_right|chevron_right|keyboard_arrow_right|expand_more|expand_less)$/i;
-+                return chunks
-+                    .join('')
-+                    .split('\n')
-+                    .map((s) => s.replace(/\s+/g, ' ').trim())
-+                    .filter((s) => s.length > 0 && !badgeRe.test(s));
-+            };
-+            let panes = Array.from(doc.querySelectorAll('.cdk-overlay-pane')).filter(isElVisible);
-+            if (panes.length === 0) {
-+                panes = Array.from(doc.querySelectorAll('[role="menu"], [role="listbox"]')).filter(isElVisible);
-+            }
-+            const result: string[][][] = [];
-+            for (const pane of panes) {
-+                const candidates = Array.from((pane as any).querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], .mat-mdc-menu-item, button'))
-+                    .filter(isElVisible);
-+                const itemSet = new Set(candidates);
-+                const items: string[][] = [];
-+                const seenKeys = new Set<string>();
-+                for (const el of candidates) {
-+                    let hasParentItem = false;
-+                    let cur = (el as any).parentElement;
-+                    while (cur && cur !== pane) {
-+                        if (itemSet.has(cur)) {
-+                            hasParentItem = true;
-+                            break;
-+                        }
-+                        cur = cur.parentElement;
-+                    }
-+                    if (hasParentItem) {
-+                        continue;
-+                    }
-+                    const lines = extractCleanLines(el);
-+                    if (lines.length === 0) {
-+                        continue;
-+                    }
-+                    const key = lines.join('|').toLowerCase();
-+                    if (!seenKeys.has(key)) {
-+                        seenKeys.add(key);
-+                        items.push(lines);
-+                    }
-+                }
-+                if (items.length > 0) {
-+                    result.push(items);
-+                }
-+            }
-+            return result;
-+        }).catch(() => []);
-+    }
-+
-+    private normalizeReflectionLevel(rawLabel: string): { level: string; matchTexts: string[] } {
-+        const trimmed = String(rawLabel || '').trim();
-+        const folded = trimmed.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-+        if (folded === 'bas' || folded === 'low' || folded === 'faible') {
-+            return { level: 'Low', matchTexts: Array.from(new Set([trimmed, 'Bas', 'Low'])) };
-+        }
-+        if (folded === 'moyen' || folded === 'medium' || folded === 'modere') {
-+            return { level: 'Medium', matchTexts: Array.from(new Set([trimmed, 'Moyen', 'Medium'])) };
-+        }
-+        if (folded === 'eleve' || folded === 'high' || folded === 'haut') {
-+            return { level: 'High', matchTexts: Array.from(new Set([trimmed, 'Élevé', 'High'])) };
-+        }
-+        return { level: trimmed, matchTexts: trimmed ? [trimmed] : [] };
-+    }
-+
-+    /**
-+     * Opens the web chat model picker and reflection-level submenu to discover
-+     * available models and reasoning levels for models.yaml preview and update.
-+     */
-+    public async fetchModelsFromTarget(
-+        target: AiChatTargetConfig,
-+        existingModelsConfig: AiChatTargetModelsConfig | undefined,
-+        options: AiChatPlaywrightOptions,
-+        _authRetry = false
-+    ): Promise<PulledModelsPayload> {
-+        const controller = new AbortController();
-+        this.activeController = controller;
-+        const combinedSignal = options.signal || controller.signal;
-+
-+        options.onProgress?.({ step: 1, total: 3, label: 'Chrome session', detail: 'Opening warm Chrome tab', state: 'running' });
-+        options.onLog?.(`[1/3] Acquiring warm Chrome tab to fetch models from ${target.name} (${options.headless ? 'headless' : 'visible'})...`);
-+        const page = await this.browserDaemon.getOrCreatePage(`ai-chat:${target.id}`, {
-+            profileDir: options.profileDir,
-+            headless: options.headless,
-+            idleTimeoutMs: options.idleTimeoutMs
+--- a/src/webview/components/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab.js
+@@ -20,6 +20,7 @@
+         this.hasRevertSnapshot = false;
+         this.rawViewOverride = false;
+         this.isStreamingResponse = false;
++        this.modelsModalState = null;
+         this.pendingContinueAfterApply = false;
+         this.isBusy = false;
+         this.initialized = false;
+@@ -41,6 +42,7 @@
+         this.bindHistoryEvents();
+         this.bindSkillModalEvents();
+         this.bindPresetModalEvents();
++        this.bindModelsModalEvents();
+         this.initSplitPane();
+         this.initResultVerticalSplit();
+         this.initTextareaCopyButtons();
+@@ -52,6 +54,18 @@
+         this.el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenModelsConfig');
+         });
++        this.el('btn-ai-chat-fetch-models')?.addEventListener('click', () => {
++            if (this.isBusy) return;
++            this.hideErrorBanner();
++            this.switchLeftTab('terminal');
++            this.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
++            this.setBusy(true, 'Fetching models from web chat...');
++            bridge.postMessage('aiChatFetchModelsFromTarget', {
++                targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
++                headless: !!this.el('ai-chat-headless')?.checked
++            });
 +        });
-+
-+        try {
-+            const currentUrl = page.url();
-+            const isOnTarget = currentUrl.startsWith(new URL(target.baseUrl).origin);
-+            options.onProgress?.({ step: 2, total: 3, label: 'Open & authenticate', detail: target.name, state: 'running' });
-+            if (!isOnTarget) {
-+                options.onStatus?.(`Opening ${target.name}...`);
-+                options.onLog?.(`[2/3] Navigating to ${target.baseUrl}...`);
-+                await page.goto(target.baseUrl, { waitUntil: 'domcontentloaded' });
-+            } else {
-+                options.onLog?.(`[2/3] Reusing active ${target.name} session (${currentUrl})`);
-+            }
-+
-+            await this.waitForAuthAndReady(page, target, target.selectors.input, {
-+                ...options,
-+                signal: combinedSignal
-+            });
-+
-+            options.onProgress?.({ step: 3, total: 3, label: 'Inspect model menu', detail: target.name, state: 'running' });
-+            options.onStatus?.(`Reading available models from ${target.name}...`);
-+
-+            const pickerSelectors = existingModelsConfig?.pickerSelectors?.length
-+                ? existingModelsConfig.pickerSelectors
-+                : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch', 'button.logo-pill-btn'];
-+            const levelMenuTexts = existingModelsConfig?.levelMenuTexts?.length
-+                ? existingModelsConfig.levelMenuTexts
-+                : ['Niveau de réflexion', 'Thinking level', 'Reasoning level'];
-+            const knownModelTexts = Array.from(new Set(
-+                (existingModelsConfig?.options || [])
-+                    .flatMap((o) => [o.model, ...o.modelMatchTexts])
-+                    .concat(['Auto', 'Helium', 'Neon', 'Carbon', 'Fast', 'Thinking', 'Pro', 'Flash'])
-+                    .map((t) => t.trim())
-+                    .filter(Boolean)
-+            ));
-+
-+            const openPicker = async (): Promise<boolean> => {
-+                const match = await this.findFirstVisibleMatch(
-+                    page,
-+                    pickerSelectors,
-+                    2000,
-+                    /upload|import|add|ajouter|tool|outil|micro|voice|dictat|send|envoyer|feedback|commentaire/i
-+                );
-+                if (match) {
-+                    await match.locator.click();
-+                    await page.waitForTimeout(350);
-+                    return true;
-+                }
-+                for (const text of knownModelTexts) {
-+                    const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-+                    const btn = page.locator(`input-area-v2 button:has-text("${safe}"), .input-area-container button:has-text("${safe}"), bard-mode-switcher button:has-text("${safe}")`).first();
-+                    if (await btn.isVisible().catch(() => false)) {
-+                        await btn.click();
-+                        await page.waitForTimeout(350);
-+                        return true;
-+                    }
-+                }
-+                return false;
-+            };
-+
-+            if (!(await openPicker())) {
-+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-models-picker-not-found');
-+                throw new Error(`Model picker button not found on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
-+            }
-+
-+            const mainPanes = await this.readVisibleOverlayPanes(page);
-+            const mainItems = mainPanes.flat();
-+            if (mainItems.length === 0) {
-+                await page.keyboard.press('Escape');
-+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-models-menu-empty');
-+                throw new Error(`Model menu opened on ${target.name}, but no menu items were detected.${shot ? ` Screenshot: ${shot}` : ''}`);
-+            }
-+
-+            const levelMenuLower = levelMenuTexts.map((t) => t.toLowerCase());
-+            const isLevelMenuItem = (lines: string[]): boolean => {
-+                const joined = lines.join(' ').toLowerCase();
-+                return levelMenuLower.some((t) => joined.includes(t))
-+                    || /r[eé]flexion|thinking level|reasoning level/i.test(joined);
-+            };
-+
-+            let hasAuto = false;
-+            const scrapedModels: Array<{ model: string; matchTexts: string[] }> = [];
-+            const seenModels = new Set<string>();
-+            const mainItemKeys = new Set<string>();
-+
-+            for (const lines of mainItems) {
-+                mainItemKeys.add(lines.join('|').toLowerCase());
-+                if (isLevelMenuItem(lines)) {
-+                    continue;
-+                }
-+                if (lines.some((l) => /^auto$/i.test(l))) {
-+                    hasAuto = true;
-+                    continue;
-+                }
-+                const first = lines[0];
-+                const second = lines[1];
-+                const modelName = (second && second.length <= 24 && second.length < first.length) ? second : first;
-+                const key = modelName.toLowerCase();
-+                if (!modelName || seenModels.has(key)) {
-+                    continue;
-+                }
-+                seenModels.add(key);
-+                const existingForModel = (existingModelsConfig?.options || []).find((o) => o.model.toLowerCase() === key);
-+                const matchTexts = Array.from(new Set([
-+                    modelName,
-+                    ...lines.slice(0, 2),
-+                    ...(existingForModel?.modelMatchTexts || [])
-+                ].map((s) => s.trim()).filter(Boolean)));
-+                scrapedModels.push({ model: modelName, matchTexts });
-+            }
-+
-+            let levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
-+            if (!levelTrigger && scrapedModels.length > 0) {
-+                const firstModelItem = await this.findVisibleMenuItemByTexts(page, scrapedModels[0].matchTexts, 1000);
-+                if (firstModelItem) {
-+                    await firstModelItem.locator.click();
-+                    await page.waitForTimeout(300);
-+                    levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
-+                    if (!levelTrigger && (await openPicker())) {
-+                        levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 1200);
-+                    }
-+                }
-+            }
-+
-+            const scrapedLevels: Array<{ level: string; matchTexts: string[] }> = [];
-+            const seenLevels = new Set<string>();
-+            if (levelTrigger) {
-+                await levelTrigger.locator.click();
-+                await page.waitForTimeout(350);
-+                const subPanes = await this.readVisibleOverlayPanes(page);
-+                const subItems = subPanes
-+                    .flat()
-+                    .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
-+                for (const lines of subItems) {
-+                    const normalized = this.normalizeReflectionLevel(lines[0]);
-+                    const key = normalized.level.toLowerCase();
-+                    if (!normalized.level || seenLevels.has(key)) {
-+                        continue;
-+                    }
-+                    seenLevels.add(key);
-+                    scrapedLevels.push(normalized);
-+                }
-+            }
-+
-+            await page.keyboard.press('Escape').catch(() => {});
-+            await page.waitForTimeout(150);
-+            await page.keyboard.press('Escape').catch(() => {});
-+
-+            const optionsList: AiChatModelOption[] = [];
-+            if (hasAuto) {
-+                optionsList.push({
-+                    id: 'auto',
-+                    label: 'Auto',
-+                    model: 'Auto',
-+                    level: '',
-+                    modelMatchTexts: ['Auto'],
-+                    levelMatchTexts: []
-+                });
-+            }
-+            for (const m of scrapedModels) {
-+                if (scrapedLevels.length > 0) {
-+                    for (const lvl of scrapedLevels) {
-+                        optionsList.push({
-+                            id: `${this.slugifyModelPart(m.model)}-${this.slugifyModelPart(lvl.level)}`,
-+                            label: `${m.model} - ${lvl.level}`,
-+                            model: m.model,
-+                            level: lvl.level,
-+                            modelMatchTexts: [...m.matchTexts],
-+                            levelMatchTexts: [...lvl.matchTexts]
-+                        });
-+                    }
-+                } else {
-+                    optionsList.push({
-+                        id: this.slugifyModelPart(m.model),
-+                        label: m.model,
-+                        model: m.model,
-+                        level: '',
-+                        modelMatchTexts: [...m.matchTexts],
-+                        levelMatchTexts: []
-+                    });
-+                }
-+            }
-+
-+            if (optionsList.length === 0) {
-+                throw new Error(`No models could be parsed from ${target.name} menu.`);
-+            }
-+
-+            const preferredDefault = existingModelsConfig?.defaultOptionId;
-+            const defaultOptionId = (preferredDefault && optionsList.some((o) => o.id === preferredDefault))
-+                ? preferredDefault
-+                : optionsList[0].id;
-+            const detectedModels = [
-+                ...(hasAuto ? ['Auto'] : []),
-+                ...scrapedModels.map((m) => m.model)
-+            ];
-+            const detectedLevels = scrapedLevels.map((l) => l.level);
-+
-+            options.onLog?.(
-+                `[3/3] Detected ${detectedModels.length} model(s) [${detectedModels.join(', ')}] and ${detectedLevels.length} reflection level(s) [${detectedLevels.join(', ') || 'none'}] -> ${optionsList.length} option(s).`,
-+                'success'
-+            );
-+            options.onProgress?.({ step: 3, total: 3, label: 'Models fetched', detail: `${optionsList.length} options`, state: 'done' });
-+
-+            return {
-+                targetModelsConfig: {
-+                    targetId: target.id,
-+                    defaultOptionId,
-+                    pickerSelectors: [...pickerSelectors],
-+                    levelMenuTexts: [...levelMenuTexts],
-+                    options: optionsList
-+                },
-+                detectedModels,
-+                detectedLevels,
-+                sourceUrl: page.url()
-+            };
-+        } catch (err: unknown) {
-+            const code = (err as { code?: string } | null)?.code;
-+            if (code === 'AUTH_REQUIRED' && options.headless && !_authRetry) {
-+                await this.browserDaemon.dispose();
-+                return this.fetchModelsFromTarget(
-+                    target,
-+                    existingModelsConfig,
-+                    { ...options, headless: false },
-+                    true
-+                );
-+            }
-+            throw err;
-+        } finally {
-+            if (this.activeController === controller) {
-+                this.activeController = undefined;
-+            }
-+        }
-+    }
-+
-     /**
-      * Pulls the latest skill definition (name, description, instructions) from
-      * Google Gemini Skills (not Gems) into the local reusable YAML preset.
-      */
-     public async syncSkillFromTarget(
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -71,9 +71,15 @@
-             case 'aiChatOpenModelsConfig': {
-                 const modelsPath = await this.aiConfigService.ensureWritableConfigFile('models');
-                 const doc = await vscode.workspace.openTextDocument(modelsPath);
-                 await vscode.window.showTextDocument(doc, { preview: false });
-                 return true;
-             }
-+            case 'aiChatFetchModelsFromTarget':
-+                await this.handleFetchModelsFromTarget(message);
-+                return true;
-+            case 'aiChatSaveModelsYaml':
-+                await this.handleSaveModelsYaml(message);
-+                return true;
-             case 'aiChatSaveSkill':
-                 await this.handleSaveSkill(message);
-                 return true;
-@@ -424,7 +430,78 @@
-         } finally {
-             this.busy = false;
-         }
+         this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
+             this.populateModelsForTarget(e.target.value);
+         });
+@@ -369,6 +383,167 @@
+             closeModal();
+         });
      }
-
-+    private async handleFetchModelsFromTarget(message: any): Promise<void> {
-+        if (this.busy) {
-+            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            return;
-+        }
-+        this.busy = true;
-+        try {
-+            const target = this.aiConfigService.getTargetById(String(message.targetId || ''));
-+            if (!target) {
-+                throw new Error('No AI Chat target configured.');
++
++    bindModelsModalEvents() {
++        const dialog = this.el('ai-chat-models-modal');
++        const closeModal = () => {
++            if (dialog?.open) {
++                dialog.close();
 +            }
-+            const existingModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
-+            const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
++            this.modelsModalState = null;
++        };
 +
-+            this.postTerminal(`--- Fetch Models: ${target.name} ---`, 'info');
-+            this.postProgress(1, 3, 'Chrome session', `Fetching models from ${target.name}`, 'running');
-+            this.postStatus(`Fetching available models from ${target.name}...`);
++        this.el('btn-ai-chat-models-close')?.addEventListener('click', closeModal);
++        this.el('btn-ai-chat-models-cancel')?.addEventListener('click', closeModal);
++        dialog?.addEventListener('click', (e) => {
++            if (e.target === dialog) {
++                closeModal();
++            }
++        });
++        this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
++            if (!this.modelsModalState) return;
++            const editor = this.el('ai-chat-models-editor');
++            if (editor) {
++                editor.value = this.modelsModalState.proposedYaml || '';
++            }
++            const errBanner = this.el('ai-chat-models-error');
++            if (errBanner) {
++                errBanner.textContent = '';
++                errBanner.hidden = true;
++            }
++            this.renderModelsDiffPreview();
++        });
++        this.el('btn-ai-chat-models-open')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenModelsConfig');
++        });
++        this.el('ai-chat-models-editor')?.addEventListener('input', () => {
++            const errBanner = this.el('ai-chat-models-error');
++            if (errBanner && !errBanner.hidden) {
++                errBanner.textContent = '';
++                errBanner.hidden = true;
++            }
++            this.renderModelsDiffPreview();
++        });
++        this.el('btn-ai-chat-models-save')?.addEventListener('click', () => {
++            const yamlContent = this.el('ai-chat-models-editor')?.value || '';
++            if (!yamlContent.trim()) {
++                const errBanner = this.el('ai-chat-models-error');
++                if (errBanner) {
++                    errBanner.textContent = 'models.yaml content cannot be empty.';
++                    errBanner.hidden = false;
++                }
++                return;
++            }
++            const saveBtn = this.el('btn-ai-chat-models-save');
++            if (saveBtn) saveBtn.disabled = true;
++            bridge.postMessage('aiChatSaveModelsYaml', { yamlContent });
++        });
++    }
 +
-+            const pulled = await this.playwrightService.fetchModelsFromTarget(target, existingModelsConfig, {
-+                profileDir: this.getProfileDir(),
-+                headless,
-+                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
-+                debugDir: this.getDebugDir(),
-+                onStatus: (text) => this.postStatus(text),
-+                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-+                onLog: (line, level) => this.postTerminal(line, level || 'info')
-+            });
++    openModelsDiffModal(payload) {
++        this.modelsModalState = {
++            targetId: payload.targetId || '',
++            targetName: payload.targetName || 'Web Chat',
++            filePath: payload.filePath || 'models.yaml',
++            currentYaml: String(payload.currentYaml || '').replace(/\r\n/g, '\n'),
++            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n')
++        };
 +
-+            const preview = this.aiConfigService.buildProposedModelsYaml(pulled.targetModelsConfig);
-+            this.panel.webview.postMessage({
-+                command: 'aiChatModelsSyncPreview',
-+                targetId: target.id,
-+                targetName: target.name,
-+                filePath: preview.activePath,
-+                currentYaml: preview.currentYaml,
-+                proposedYaml: preview.proposedYaml,
-+                detectedModels: pulled.detectedModels,
-+                detectedLevels: pulled.detectedLevels,
-+                optionCount: pulled.targetModelsConfig.options.length,
-+                sourceUrl: pulled.sourceUrl,
-+                daemonStatus: this.browserDaemon.getStatus()
-+            });
-+            this.postStatus(`Fetched ${pulled.targetModelsConfig.options.length} model option(s) from ${target.name}. Review diff to apply.`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Fetch models failed: ${msg}`, 'error');
-+            this.postProgress(0, 3, 'Fetch models failed', msg, 'error');
-+            this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
-+            vscode.window.showErrorMessage(`Fetch models failed: ${msg}`);
-+        } finally {
-+            this.busy = false;
++        const titleEl = this.el('ai-chat-models-modal-title');
++        const subEl = this.el('ai-chat-models-modal-subtitle');
++        const summaryEl = this.el('ai-chat-models-summary');
++        const errBanner = this.el('ai-chat-models-error');
++        const editor = this.el('ai-chat-models-editor');
++        const saveBtn = this.el('btn-ai-chat-models-save');
++
++        if (titleEl) {
++            titleEl.textContent = `Sync Models from ${this.modelsModalState.targetName}`;
++        }
++        if (subEl) {
++            subEl.textContent = this.modelsModalState.filePath;
++        }
++        if (summaryEl) {
++            const models = Array.isArray(payload.detectedModels) ? payload.detectedModels : [];
++            const levels = Array.isArray(payload.detectedLevels) ? payload.detectedLevels : [];
++            summaryEl.innerHTML = [
++                `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
++                `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
++                `<span class="ai-chat-pill ai-chat-pill-warm">${Number(payload.optionCount) || 0} option(s)</span>`
++            ].join('');
++        }
++        if (errBanner) {
++            errBanner.textContent = '';
++            errBanner.hidden = true;
++        }
++        if (editor) {
++            editor.value = this.modelsModalState.proposedYaml;
++        }
++        if (saveBtn) {
++            saveBtn.disabled = false;
++        }
++        this.renderModelsDiffPreview();
++        const dialog = this.el('ai-chat-models-modal');
++        if (dialog && !dialog.open) {
++            dialog.showModal();
 +        }
 +    }
 +
-+    private async handleSaveModelsYaml(message: any): Promise<void> {
-+        try {
-+            const yamlContent = String(message.yamlContent || '');
-+            const saved = await this.aiConfigService.saveModelsYamlRaw(yamlContent);
-+            await this.handleLoadConfig(false);
-+            this.postTerminal(`Updated models.yaml (${saved.activePath}).`, 'success');
-+            this.panel.webview.postMessage({
-+                command: 'aiChatModelsSaved',
-+                filePath: saved.activePath
-+            });
-+            vscode.window.showInformationMessage(`Updated AI Chat models configuration (${path.basename(saved.activePath)}).`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to update models.yaml: ${msg}`, 'error');
-+            this.panel.webview.postMessage({ command: 'aiChatModelsSaveError', error: msg });
-+            vscode.window.showErrorMessage(`Failed to update models.yaml: ${msg}`);
++    computeLineDiff(oldText, newText) {
++        const a = String(oldText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
++        const b = String(newText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
++        const oldLines = (a.length === 1 && a[0] === '') ? [] : a;
++        const newLines = (b.length === 1 && b[0] === '') ? [] : b;
++        const m = oldLines.length;
++        const n = newLines.length;
++
++        if (m * n > 400000) {
++            return [
++                ...oldLines.map((text, idx) => ({ type: 'del', oldLine: idx + 1, newLine: null, text })),
++                ...newLines.map((text, idx) => ({ type: 'add', oldLine: null, newLine: idx + 1, text }))
++            ];
 +        }
++
++        const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
++        for (let i = m - 1; i >= 0; i--) {
++            for (let j = n - 1; j >= 0; j--) {
++                dp[i][j] = oldLines[i] === newLines[j]
++                    ? dp[i + 1][j + 1] + 1
++                    : Math.max(dp[i + 1][j], dp[i][j + 1]);
++            }
++        }
++
++        const diff = [];
++        let i = 0;
++        let j = 0;
++        while (i < m && j < n) {
++            if (oldLines[i] === newLines[j]) {
++                diff.push({ type: 'ctx', oldLine: i + 1, newLine: j + 1, text: oldLines[i] });
++                i++;
++                j++;
++            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
++                diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
++                i++;
++            } else {
++                diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
++                j++;
++            }
++        }
++        while (i < m) {
++            diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
++            i++;
++        }
++        while (j < n) {
++            diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
++            j++;
++        }
++        return diff;
 +    }
 +
-     private async handleCopyPrompt(message: any): Promise<void> {
++    renderModelsDiffPreview() {
++        const viewEl = this.el('ai-chat-models-diff-view');
++        const statsEl = this.el('ai-chat-models-diff-stats');
++        const saveBtn = this.el('btn-ai-chat-models-save');
++        if (!viewEl || !this.modelsModalState) return;
++
++        const editedYaml = this.el('ai-chat-models-editor')?.value || '';
++        const diffRows = this.computeLineDiff(this.modelsModalState.currentYaml, editedYaml);
++        let added = 0;
++        let removed = 0;
++        const html = diffRows.map((row) => {
++            if (row.type === 'add') added++;
++            if (row.type === 'del') removed++;
++            const sign = row.type === 'add' ? '+' : (row.type === 'del' ? '-' : ' ');
++            const oldLn = row.oldLine === null ? '' : String(row.oldLine);
++            const newLn = row.newLine === null ? '' : String(row.newLine);
++            return `<div class="ai-chat-diff-line is-${row.type}"><span class="ai-chat-diff-ln">${oldLn}</span><span class="ai-chat-diff-ln">${newLn}</span><span class="ai-chat-diff-sign">${sign}</span><span class="ai-chat-diff-code">${escapeHtml(row.text)}</span></div>`;
++        }).join('');
++        viewEl.innerHTML = html || '<div class="ai-chat-empty-hint">Empty file</div>';
++
++        if (statsEl) {
++            if (added === 0 && removed === 0) {
++                statsEl.textContent = 'No changes';
++                statsEl.className = 'ai-chat-pill ai-chat-pill-idle';
++            } else {
++                statsEl.textContent = `+${added} / -${removed} line(s)`;
++                statsEl.className = 'ai-chat-pill ai-chat-pill-warm';
++            }
++        }
++        if (saveBtn) {
++            saveBtn.disabled = !editedYaml.trim();
++        }
++    }
+
+     openPresetModal(kind) {
+@@ -586,7 +761,8 @@
+             'ai-chat-skill-description': 'Skill description',
+             'ai-chat-skill-instructions': 'Skill instructions',
+-            'ai-chat-preset-content': 'Preset content'
++            'ai-chat-preset-content': 'Preset content',
++            'ai-chat-models-editor': 'Proposed models.yaml'
+         };
+
+         root.querySelectorAll('textarea').forEach((textarea) => {
+@@ -600,7 +776,8 @@
+             if (
+                 textarea.classList.contains('ai-chat-textarea-patch') ||
+-                textarea.classList.contains('ai-chat-textarea-commit')
++                textarea.classList.contains('ai-chat-textarea-commit') ||
++                textarea.classList.contains('ai-chat-models-editor')
+             ) {
+                 wrap.classList.add('is-fill');
+             }
+@@ -800,6 +977,7 @@
+         this.isBusy = busy;
+         const sendBtn = this.el('btn-ai-chat-run-playwright');
+         const stopBtn = this.el('btn-ai-chat-stop-run');
++        const fetchModelsBtn = this.el('btn-ai-chat-fetch-models');
+         if (sendBtn) {
+             sendBtn.disabled = busy;
+             sendBtn.classList.toggle('loading', busy);
+@@ -808,6 +986,9 @@
+             stopBtn.hidden = !busy;
+             stopBtn.disabled = !busy;
+         }
++        if (fetchModelsBtn) {
++            fetchModelsBtn.disabled = busy;
++        }
+         if (statusText) {
+             this.setStatus(statusText);
+         }
+@@ -1434,6 +1615,35 @@
+                     this.el('ai-chat-skill-modal-path').textContent = `${message.skill.filePath} (synced from Gemini)`;
+                 }
+                 break;
++            case 'aiChatModelsSyncPreview':
++                this.setBusy(false, `Fetched ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
++                this.updateDaemonStatus(message.daemonStatus);
++                this.switchLeftTab('prompt');
++                this.openModelsDiffModal(message);
++                break;
++            case 'aiChatModelsSaved': {
++                const saveBtn = this.el('btn-ai-chat-models-save');
++                if (saveBtn) saveBtn.disabled = false;
++                const dialog = this.el('ai-chat-models-modal');
++                if (dialog?.open) {
++                    dialog.close();
++                }
++                this.modelsModalState = null;
++                this.setStatus('Updated models.yaml.');
++                break;
++            }
++            case 'aiChatModelsSaveError': {
++                const saveBtn = this.el('btn-ai-chat-models-save');
++                if (saveBtn) saveBtn.disabled = false;
++                const errBanner = this.el('ai-chat-models-error');
++                if (errBanner) {
++                    errBanner.textContent = message.error || 'Failed to save models.yaml.';
++                    errBanner.hidden = false;
++                }
++                break;
++            }
+             case 'aiChatHistoryResults':
+                 this.renderHistoryList(message.entries || []);
+                 break;

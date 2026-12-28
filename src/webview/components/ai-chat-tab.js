@@ -21,6 +21,7 @@ export class AiChatTab {
         this.hasRevertSnapshot = false;
         this.rawViewOverride = false;
         this.isStreamingResponse = false;
+        this.modelsModalState = null;
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -42,6 +43,7 @@ export class AiChatTab {
         this.bindHistoryEvents();
         this.bindSkillModalEvents();
         this.bindPresetModalEvents();
+        this.bindModelsModalEvents();
         this.initSplitPane();
         this.initResultVerticalSplit();
         this.initTextareaCopyButtons();
@@ -55,6 +57,17 @@ export class AiChatTab {
         });
         this.el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenModelsConfig');
+        });
+        this.el('btn-ai-chat-fetch-models')?.addEventListener('click', () => {
+            if (this.isBusy) return;
+            this.hideErrorBanner();
+            this.switchLeftTab('terminal');
+            this.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
+            this.setBusy(true, 'Fetching models from web chat...');
+            bridge.postMessage('aiChatFetchModelsFromTarget', {
+                targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
+                headless: !!this.el('ai-chat-headless')?.checked
+            });
         });
         this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
             this.populateModelsForTarget(e.target.value);
@@ -383,6 +396,195 @@ export class AiChatTab {
         });
     }
 
+    bindModelsModalEvents() {
+        const dialog = this.el('ai-chat-models-modal');
+        const closeModal = () => {
+            if (dialog?.open) {
+                dialog.close();
+            }
+            this.modelsModalState = null;
+        };
+
+        this.el('btn-ai-chat-models-close')?.addEventListener('click', closeModal);
+        this.el('btn-ai-chat-models-cancel')?.addEventListener('click', closeModal);
+        dialog?.addEventListener('click', (e) => {
+            if (e.target === dialog) {
+                closeModal();
+            }
+        });
+        this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
+            if (!this.modelsModalState) return;
+            const editor = this.el('ai-chat-models-editor');
+            if (editor) {
+                editor.value = this.modelsModalState.proposedYaml || '';
+            }
+            const errBanner = this.el('ai-chat-models-error');
+            if (errBanner) {
+                errBanner.textContent = '';
+                errBanner.hidden = true;
+            }
+            this.renderModelsDiffPreview();
+        });
+        this.el('btn-ai-chat-models-open')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenModelsConfig');
+        });
+        this.el('ai-chat-models-editor')?.addEventListener('input', () => {
+            const errBanner = this.el('ai-chat-models-error');
+            if (errBanner && !errBanner.hidden) {
+                errBanner.textContent = '';
+                errBanner.hidden = true;
+            }
+            this.renderModelsDiffPreview();
+        });
+        this.el('btn-ai-chat-models-save')?.addEventListener('click', () => {
+            const yamlContent = this.el('ai-chat-models-editor')?.value || '';
+            if (!yamlContent.trim()) {
+                const errBanner = this.el('ai-chat-models-error');
+                if (errBanner) {
+                    errBanner.textContent = 'models.yaml content cannot be empty.';
+                    errBanner.hidden = false;
+                }
+                return;
+            }
+            const saveBtn = this.el('btn-ai-chat-models-save');
+            if (saveBtn) saveBtn.disabled = true;
+            bridge.postMessage('aiChatSaveModelsYaml', { yamlContent });
+        });
+    }
+
+    openModelsDiffModal(payload) {
+        this.modelsModalState = {
+            targetId: payload.targetId || '',
+            targetName: payload.targetName || 'Web Chat',
+            filePath: payload.filePath || 'models.yaml',
+            currentYaml: String(payload.currentYaml || '').replace(/\r\n/g, '\n'),
+            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n')
+        };
+
+        const titleEl = this.el('ai-chat-models-modal-title');
+        const subEl = this.el('ai-chat-models-modal-subtitle');
+        const summaryEl = this.el('ai-chat-models-summary');
+        const errBanner = this.el('ai-chat-models-error');
+        const editor = this.el('ai-chat-models-editor');
+        const saveBtn = this.el('btn-ai-chat-models-save');
+
+        if (titleEl) {
+            titleEl.textContent = `Sync Models from ${this.modelsModalState.targetName}`;
+        }
+        if (subEl) {
+            subEl.textContent = this.modelsModalState.filePath;
+        }
+        if (summaryEl) {
+            const models = Array.isArray(payload.detectedModels) ? payload.detectedModels : [];
+            const levels = Array.isArray(payload.detectedLevels) ? payload.detectedLevels : [];
+            summaryEl.innerHTML = [
+                `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
+                `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
+                `<span class="ai-chat-pill ai-chat-pill-warm">${Number(payload.optionCount) || 0} option(s)</span>`
+            ].join('');
+        }
+        if (errBanner) {
+            errBanner.textContent = '';
+            errBanner.hidden = true;
+        }
+        if (editor) {
+            editor.value = this.modelsModalState.proposedYaml;
+        }
+        if (saveBtn) {
+            saveBtn.disabled = false;
+        }
+        this.renderModelsDiffPreview();
+        const dialog = this.el('ai-chat-models-modal');
+        if (dialog && !dialog.open) {
+            dialog.showModal();
+        }
+    }
+
+    computeLineDiff(oldText, newText) {
+        const a = String(oldText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+        const b = String(newText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
+        const oldLines = (a.length === 1 && a[0] === '') ? [] : a;
+        const newLines = (b.length === 1 && b[0] === '') ? [] : b;
+        const m = oldLines.length;
+        const n = newLines.length;
+
+        if (m * n > 400000) {
+            return [
+                ...oldLines.map((text, idx) => ({ type: 'del', oldLine: idx + 1, newLine: null, text })),
+                ...newLines.map((text, idx) => ({ type: 'add', oldLine: null, newLine: idx + 1, text }))
+            ];
+        }
+
+        const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
+        for (let i = m - 1; i >= 0; i--) {
+            for (let j = n - 1; j >= 0; j--) {
+                dp[i][j] = oldLines[i] === newLines[j]
+                    ? dp[i + 1][j + 1] + 1
+                    : Math.max(dp[i + 1][j], dp[i][j + 1]);
+            }
+        }
+
+        const diff = [];
+        let i = 0;
+        let j = 0;
+        while (i < m && j < n) {
+            if (oldLines[i] === newLines[j]) {
+                diff.push({ type: 'ctx', oldLine: i + 1, newLine: j + 1, text: oldLines[i] });
+                i++;
+                j++;
+            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+                diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
+                i++;
+            } else {
+                diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
+                j++;
+            }
+        }
+        while (i < m) {
+            diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
+            i++;
+        }
+        while (j < n) {
+            diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
+            j++;
+        }
+        return diff;
+    }
+
+    renderModelsDiffPreview() {
+        const viewEl = this.el('ai-chat-models-diff-view');
+        const statsEl = this.el('ai-chat-models-diff-stats');
+        const saveBtn = this.el('btn-ai-chat-models-save');
+        if (!viewEl || !this.modelsModalState) return;
+
+        const editedYaml = this.el('ai-chat-models-editor')?.value || '';
+        const diffRows = this.computeLineDiff(this.modelsModalState.currentYaml, editedYaml);
+        let added = 0;
+        let removed = 0;
+        const html = diffRows.map((row) => {
+            if (row.type === 'add') added++;
+            if (row.type === 'del') removed++;
+            const sign = row.type === 'add' ? '+' : (row.type === 'del' ? '-' : ' ');
+            const oldLn = row.oldLine === null ? '' : String(row.oldLine);
+            const newLn = row.newLine === null ? '' : String(row.newLine);
+            return `<div class="ai-chat-diff-line is-${row.type}"><span class="ai-chat-diff-ln">${oldLn}</span><span class="ai-chat-diff-ln">${newLn}</span><span class="ai-chat-diff-sign">${sign}</span><span class="ai-chat-diff-code">${escapeHtml(row.text)}</span></div>`;
+        }).join('');
+        viewEl.innerHTML = html || '<div class="ai-chat-empty-hint">Empty file</div>';
+
+        if (statsEl) {
+            if (added === 0 && removed === 0) {
+                statsEl.textContent = 'No changes';
+                statsEl.className = 'ai-chat-pill ai-chat-pill-idle';
+            } else {
+                statsEl.textContent = `+${added} / -${removed} line(s)`;
+                statsEl.className = 'ai-chat-pill ai-chat-pill-warm';
+            }
+        }
+        if (saveBtn) {
+            saveBtn.disabled = !editedYaml.trim();
+        }
+    }
+
     openPresetModal(kind) {
         this.activePresetModalKind = kind === 'outputs' ? 'outputs' : 'contexts';
         const isOutput = this.activePresetModalKind === 'outputs';
@@ -581,7 +783,8 @@ export class AiChatTab {
             'ai-chat-commit-message': 'Git Commit Message',
             'ai-chat-skill-description': 'Skill description',
             'ai-chat-skill-instructions': 'Skill instructions',
-            'ai-chat-preset-content': 'Preset content'
+            'ai-chat-preset-content': 'Preset content',
+            'ai-chat-models-editor': 'Proposed models.yaml'
         };
 
         root.querySelectorAll('textarea').forEach((textarea) => {
@@ -595,7 +798,8 @@ export class AiChatTab {
             }
             if (
                 textarea.classList.contains('ai-chat-textarea-patch') ||
-                textarea.classList.contains('ai-chat-textarea-commit')
+                textarea.classList.contains('ai-chat-textarea-commit') ||
+                textarea.classList.contains('ai-chat-models-editor')
             ) {
                 wrap.classList.add('is-fill');
             }
@@ -856,6 +1060,7 @@ export class AiChatTab {
         this.isBusy = busy;
         const sendBtn = this.el('btn-ai-chat-run-playwright');
         const stopBtn = this.el('btn-ai-chat-stop-run');
+        const fetchModelsBtn = this.el('btn-ai-chat-fetch-models');
         if (sendBtn) {
             sendBtn.disabled = busy;
             sendBtn.classList.toggle('loading', busy);
@@ -863,6 +1068,9 @@ export class AiChatTab {
         if (stopBtn) {
             stopBtn.hidden = !busy;
             stopBtn.disabled = !busy;
+        }
+        if (fetchModelsBtn) {
+            fetchModelsBtn.disabled = busy;
         }
         if (statusText) {
             this.setStatus(statusText);
@@ -1577,6 +1785,33 @@ export class AiChatTab {
                     this.el('ai-chat-skill-modal-path').textContent = `${message.skill.filePath} (synced from Gemini)`;
                 }
                 break;
+            case 'aiChatModelsSyncPreview':
+                this.setBusy(false, `Fetched ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
+                this.updateDaemonStatus(message.daemonStatus);
+                this.switchLeftTab('prompt');
+                this.openModelsDiffModal(message);
+                break;
+            case 'aiChatModelsSaved': {
+                const saveBtn = this.el('btn-ai-chat-models-save');
+                if (saveBtn) saveBtn.disabled = false;
+                const dialog = this.el('ai-chat-models-modal');
+                if (dialog?.open) {
+                    dialog.close();
+                }
+                this.modelsModalState = null;
+                this.setStatus('Updated models.yaml.');
+                break;
+            }
+            case 'aiChatModelsSaveError': {
+                const saveBtn = this.el('btn-ai-chat-models-save');
+                if (saveBtn) saveBtn.disabled = false;
+                const errBanner = this.el('ai-chat-models-error');
+                if (errBanner) {
+                    errBanner.textContent = message.error || 'Failed to save models.yaml.';
+                    errBanner.hidden = false;
+                }
+                break;
+            }
             case 'aiChatHistoryResults':
                 this.renderHistoryList(message.entries || []);
                 break;
