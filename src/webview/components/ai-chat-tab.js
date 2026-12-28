@@ -21,9 +21,7 @@ export class AiChatTab {
         this.hasRevertSnapshot = false;
         this.rawViewOverride = false;
         this.isStreamingResponse = false;
-        this.modelsModalState = null;
-        this.modelsScrollSyncSource = '';
-        this.modelsScrollSyncTimer = null;
+        this.pendingModelsSync = null;
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -45,7 +43,7 @@ export class AiChatTab {
         this.bindHistoryEvents();
         this.bindSkillModalEvents();
         this.bindPresetModalEvents();
-        this.bindModelsModalEvents();
+        this.bindModelsSyncBarEvents();
         this.initSplitPane();
         this.initResultVerticalSplit();
         this.initTextareaCopyButtons();
@@ -398,298 +396,87 @@ export class AiChatTab {
         });
     }
 
-    bindModelsModalEvents() {
-        const dialog = this.el('ai-chat-models-modal');
-        const closeModal = () => {
-            if (dialog?.open) {
-                dialog.close();
-            }
-            this.modelsModalState = null;
-        };
-
-        this.el('btn-ai-chat-models-close')?.addEventListener('click', closeModal);
-        this.el('btn-ai-chat-models-cancel')?.addEventListener('click', closeModal);
-        dialog?.addEventListener('click', (e) => {
-            if (e.target === dialog) {
-                closeModal();
-            }
-        });
-        this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
-            if (!this.modelsModalState) return;
-            const editor = this.el('ai-chat-models-editor');
-            if (editor) {
-                editor.value = this.modelsModalState.proposedYaml || '';
-            }
-            const errBanner = this.el('ai-chat-models-error');
-            if (errBanner) {
-                errBanner.textContent = '';
-                errBanner.hidden = true;
-            }
-            this.renderModelsDiffPreview();
-        });
-        this.el('btn-ai-chat-models-open')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatOpenModelsConfig');
+    bindModelsSyncBarEvents() {
+        this.el('btn-ai-chat-models-open-diff')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenModelsDiff');
         });
         this.el('btn-ai-chat-models-copy-diff')?.addEventListener('click', () => {
-            const text = this.modelsModalState?.diffText || '';
-            bridge.postMessage('aiChatCopyText', { text, label: 'Diff vs current models.yaml' });
+            bridge.postMessage('aiChatCopyModelsDiff');
         });
         this.el('btn-ai-chat-models-download-diff')?.addEventListener('click', () => {
-            const text = this.modelsModalState?.diffText || '';
-            bridge.postMessage('aiChatDownloadText', {
-                text,
-                filename: 'models.yaml.diff',
-                label: 'Diff vs current models.yaml'
-            });
+            bridge.postMessage('aiChatDownloadModelsDiff');
         });
         this.el('btn-ai-chat-models-copy-yaml')?.addEventListener('click', () => {
-            const text = this.el('ai-chat-models-editor')?.value || '';
-            bridge.postMessage('aiChatCopyText', { text, label: 'Proposed models.yaml' });
+            bridge.postMessage('aiChatCopyModelsProposed');
         });
         this.el('btn-ai-chat-models-download-yaml')?.addEventListener('click', () => {
-            const text = this.el('ai-chat-models-editor')?.value || '';
-            bridge.postMessage('aiChatDownloadText', {
-                text,
-                filename: 'proposed-models.yaml',
-                label: 'Proposed models.yaml'
-            });
+            bridge.postMessage('aiChatDownloadModelsProposed');
         });
-        this.el('ai-chat-models-editor')?.addEventListener('input', () => {
-            const errBanner = this.el('ai-chat-models-error');
-            if (errBanner && !errBanner.hidden) {
-                errBanner.textContent = '';
-                errBanner.hidden = true;
+        this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
+            const errEl = this.el('ai-chat-models-sync-error');
+            if (errEl) {
+                errEl.textContent = '';
+                errEl.hidden = true;
             }
-            this.renderModelsDiffPreview();
+            bridge.postMessage('aiChatResetModelsProposal');
+        });
+        this.el('btn-ai-chat-models-cancel')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatDiscardModelsSync');
         });
         this.el('btn-ai-chat-models-save')?.addEventListener('click', () => {
-            const yamlContent = this.el('ai-chat-models-editor')?.value || '';
-            if (!yamlContent.trim()) {
-                const errBanner = this.el('ai-chat-models-error');
-                if (errBanner) {
-                    errBanner.textContent = 'models.yaml content cannot be empty.';
-                    errBanner.hidden = false;
-                }
-                return;
+            const errEl = this.el('ai-chat-models-sync-error');
+            if (errEl) {
+                errEl.textContent = '';
+                errEl.hidden = true;
             }
             const saveBtn = this.el('btn-ai-chat-models-save');
             if (saveBtn) saveBtn.disabled = true;
-            bridge.postMessage('aiChatSaveModelsYaml', { yamlContent });
+            bridge.postMessage('aiChatSaveModelsYaml', {});
         });
-        const diffView = this.el('ai-chat-models-diff-view');
-        const modelsEditor = this.el('ai-chat-models-editor');
-        diffView?.addEventListener('scroll', () => {
-            this.syncModelsVerticalScroll(diffView, modelsEditor, 'diff');
-        }, { passive: true });
-        modelsEditor?.addEventListener('scroll', () => {
-            this.syncModelsVerticalScroll(modelsEditor, diffView, 'editor');
-        }, { passive: true });
     }
 
-    syncModelsVerticalScroll(source, target, lockKey) {
-        if (!source || !target) return;
-        if (this.modelsScrollSyncSource && this.modelsScrollSyncSource !== lockKey) {
-            return;
-        }
-        this.modelsScrollSyncSource = lockKey;
-        const maxSource = source.scrollHeight - source.clientHeight;
-        const maxTarget = target.scrollHeight - target.clientHeight;
-        if (maxSource <= 0 || maxTarget <= 0) {
-            target.scrollTop = 0;
-        } else {
-            target.scrollTop = (source.scrollTop / maxSource) * maxTarget;
-        }
-        if (this.modelsScrollSyncTimer) {
-            clearTimeout(this.modelsScrollSyncTimer);
-        }
-        this.modelsScrollSyncTimer = setTimeout(() => {
-            this.modelsScrollSyncSource = '';
-            this.modelsScrollSyncTimer = null;
-        }, 60);
-    }
-
-    openModelsDiffModal(payload) {
-        this.modelsModalState = {
-            targetId: payload.targetId || '',
-            targetName: payload.targetName || 'Web Chat',
-            filePath: payload.filePath || 'models.yaml',
-            currentYaml: String(payload.currentYaml || '').replace(/\r\n/g, '\n'),
-            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n'),
-            diffText: ''
-        };
-
-        const titleEl = this.el('ai-chat-models-modal-title');
-        const subEl = this.el('ai-chat-models-modal-subtitle');
-        const summaryEl = this.el('ai-chat-models-summary');
-        const errBanner = this.el('ai-chat-models-error');
-        const editor = this.el('ai-chat-models-editor');
+    showModelsSyncBar(payload) {
+        this.pendingModelsSync = payload || null;
+        const bar = this.el('ai-chat-models-sync-bar');
+        const titleEl = this.el('ai-chat-models-sync-title');
+        const summaryEl = this.el('ai-chat-models-sync-summary');
+        const errEl = this.el('ai-chat-models-sync-error');
         const saveBtn = this.el('btn-ai-chat-models-save');
-
         if (titleEl) {
-            titleEl.textContent = `Sync Models from ${this.modelsModalState.targetName}`;
-        }
-        if (subEl) {
-            subEl.textContent = this.modelsModalState.filePath;
+            titleEl.textContent = `VS Code Diff Open: ${payload?.targetName || 'Web Chat'} models.yaml`;
         }
         if (summaryEl) {
-            const models = Array.isArray(payload.detectedModels) ? payload.detectedModels : [];
-            const levels = Array.isArray(payload.detectedLevels) ? payload.detectedLevels : [];
+            const models = Array.isArray(payload?.detectedModels) ? payload.detectedModels : [];
+            const levels = Array.isArray(payload?.detectedLevels) ? payload.detectedLevels : [];
             summaryEl.innerHTML = [
                 `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
                 `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
-                `<span class="ai-chat-pill ai-chat-pill-warm">${Number(payload.optionCount) || 0} option(s)</span>`
+                `<span class="ai-chat-pill ${payload?.hasChanges ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">${Number(payload?.optionCount) || 0} option(s)${payload?.hasChanges ? '' : ' (no diff)'}</span>`
             ].join('');
         }
-        if (errBanner) {
-            errBanner.textContent = '';
-            errBanner.hidden = true;
-        }
-        if (editor) {
-            editor.value = this.modelsModalState.proposedYaml;
-            editor.scrollTop = 0;
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.hidden = true;
         }
         if (saveBtn) {
             saveBtn.disabled = false;
         }
-        this.renderModelsDiffPreview();
-        const viewEl = this.el('ai-chat-models-diff-view');
-        if (viewEl) {
-            viewEl.scrollTop = 0;
-        }
-        const dialog = this.el('ai-chat-models-modal');
-        if (dialog && !dialog.open) {
-            dialog.showModal();
+        if (bar) {
+            bar.hidden = false;
         }
     }
 
-    computeLineDiff(oldText, newText) {
-        const a = String(oldText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-        const b = String(newText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-        const oldLines = (a.length === 1 && a[0] === '') ? [] : a;
-        const newLines = (b.length === 1 && b[0] === '') ? [] : b;
-        const m = oldLines.length;
-        const n = newLines.length;
-
-        if (m * n > 400000) {
-            return [
-                ...oldLines.map((text, idx) => ({ type: 'del', oldLine: idx + 1, newLine: null, text })),
-                ...newLines.map((text, idx) => ({ type: 'add', oldLine: null, newLine: idx + 1, text }))
-            ];
+    hideModelsSyncBar() {
+        this.pendingModelsSync = null;
+        const bar = this.el('ai-chat-models-sync-bar');
+        if (bar) bar.hidden = true;
+        const errEl = this.el('ai-chat-models-sync-error');
+        if (errEl) {
+            errEl.textContent = '';
+            errEl.hidden = true;
         }
-
-        const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-        for (let i = m - 1; i >= 0; i--) {
-            for (let j = n - 1; j >= 0; j--) {
-                dp[i][j] = oldLines[i] === newLines[j]
-                    ? dp[i + 1][j + 1] + 1
-                    : Math.max(dp[i + 1][j], dp[i][j + 1]);
-            }
-        }
-
-        const diff = [];
-        let i = 0;
-        let j = 0;
-        while (i < m && j < n) {
-            if (oldLines[i] === newLines[j]) {
-                diff.push({ type: 'ctx', oldLine: i + 1, newLine: j + 1, text: oldLines[i] });
-                i++;
-                j++;
-            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-                diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
-                i++;
-            } else {
-                diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
-                j++;
-            }
-        }
-        while (i < m) {
-            diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
-            i++;
-        }
-        while (j < n) {
-            diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
-            j++;
-        }
-        return diff;
-    }
-
-    formatUnifiedDiff(diffRows, fileName = 'models.yaml') {
-        const rows = Array.isArray(diffRows) ? diffRows : [];
-        const changeIndices = [];
-        rows.forEach((r, idx) => {
-            if (r.type !== 'ctx') changeIndices.push(idx);
-        });
-        if (changeIndices.length === 0) {
-            const body = rows.map((r) => ` ${r.text}`).join('\n');
-            return `# No changes vs current ${fileName}\n${body}${body ? '\n' : ''}`;
-        }
-
-        const context = 3;
-        const ranges = [];
-        for (const idx of changeIndices) {
-            const start = Math.max(0, idx - context);
-            const end = Math.min(rows.length - 1, idx + context);
-            if (ranges.length > 0 && start <= ranges[ranges.length - 1].end + 1) {
-                ranges[ranges.length - 1].end = Math.max(ranges[ranges.length - 1].end, end);
-            } else {
-                ranges.push({ start, end });
-            }
-        }
-
-        const lines = [`--- a/${fileName}`, `+++ b/${fileName}`];
-        for (const range of ranges) {
-            const slice = rows.slice(range.start, range.end + 1);
-            const oldCount = slice.filter((r) => r.type !== 'add').length;
-            const newCount = slice.filter((r) => r.type !== 'del').length;
-            const firstOld = slice.find((r) => r.oldLine !== null)?.oldLine ?? 1;
-            const firstNew = slice.find((r) => r.newLine !== null)?.newLine ?? 1;
-            const oldStart = oldCount === 0 ? 0 : firstOld;
-            const newStart = newCount === 0 ? 0 : firstNew;
-            lines.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
-            for (const r of slice) {
-                const sign = r.type === 'add' ? '+' : (r.type === 'del' ? '-' : ' ');
-                lines.push(`${sign}${r.text}`);
-            }
-        }
-        return `${lines.join('\n')}\n`;
-    }
-
-    renderModelsDiffPreview() {
-        const viewEl = this.el('ai-chat-models-diff-view');
-        const statsEl = this.el('ai-chat-models-diff-stats');
         const saveBtn = this.el('btn-ai-chat-models-save');
-        if (!viewEl || !this.modelsModalState) return;
-
-        const editedYaml = this.el('ai-chat-models-editor')?.value || '';
-        const diffRows = this.computeLineDiff(this.modelsModalState.currentYaml, editedYaml);
-        this.modelsModalState.diffText = this.formatUnifiedDiff(diffRows, 'models.yaml');
-        let added = 0;
-        let removed = 0;
-        const html = diffRows.map((row) => {
-            if (row.type === 'add') added++;
-            if (row.type === 'del') removed++;
-            const sign = row.type === 'add' ? '+' : (row.type === 'del' ? '-' : ' ');
-            const oldLn = row.oldLine === null ? '' : String(row.oldLine);
-            const newLn = row.newLine === null ? '' : String(row.newLine);
-            return `<div class="ai-chat-diff-line is-${row.type}"><span class="ai-chat-diff-ln">${oldLn}</span><span class="ai-chat-diff-ln">${newLn}</span><span class="ai-chat-diff-sign">${sign}</span><span class="ai-chat-diff-code">${escapeHtml(row.text)}</span></div>`;
-        }).join('');
-        const editorEl = this.el('ai-chat-models-editor');
-        this.modelsScrollSyncSource = 'editor';
-        viewEl.innerHTML = html || '<div class="ai-chat-empty-hint">Empty file</div>';
-        this.syncModelsVerticalScroll(editorEl, viewEl, 'editor');
-
-        if (statsEl) {
-            if (added === 0 && removed === 0) {
-                statsEl.textContent = 'No changes';
-                statsEl.className = 'ai-chat-pill ai-chat-pill-idle';
-            } else {
-                statsEl.textContent = `+${added} / -${removed} line(s)`;
-                statsEl.className = 'ai-chat-pill ai-chat-pill-warm';
-            }
-        }
-        if (saveBtn) {
-            saveBtn.disabled = !editedYaml.trim();
-        }
+        if (saveBtn) saveBtn.disabled = false;
     }
 
     openPresetModal(kind) {
@@ -890,8 +677,7 @@ export class AiChatTab {
             'ai-chat-commit-message': 'Git Commit Message',
             'ai-chat-skill-description': 'Skill description',
             'ai-chat-skill-instructions': 'Skill instructions',
-            'ai-chat-preset-content': 'Preset content',
-            'ai-chat-models-editor': 'Proposed models.yaml'
+            'ai-chat-preset-content': 'Preset content'
         };
 
         root.querySelectorAll('textarea').forEach((textarea) => {
@@ -905,8 +691,7 @@ export class AiChatTab {
             }
             if (
                 textarea.classList.contains('ai-chat-textarea-patch') ||
-                textarea.classList.contains('ai-chat-textarea-commit') ||
-                textarea.classList.contains('ai-chat-models-editor')
+                textarea.classList.contains('ai-chat-textarea-commit')
             ) {
                 wrap.classList.add('is-fill');
             }
@@ -1893,26 +1678,24 @@ export class AiChatTab {
                 }
                 break;
             case 'aiChatModelsSyncPreview':
-                this.setBusy(false, `Fetched ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
+                this.setBusy(false, `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
                 this.updateDaemonStatus(message.daemonStatus);
                 this.switchLeftTab('prompt');
-                this.openModelsDiffModal(message);
+                this.showModelsSyncBar(message);
                 break;
             case 'aiChatModelsSaved': {
-                const saveBtn = this.el('btn-ai-chat-models-save');
-                if (saveBtn) saveBtn.disabled = false;
-                const dialog = this.el('ai-chat-models-modal');
-                if (dialog?.open) {
-                    dialog.close();
-                }
-                this.modelsModalState = null;
+                this.hideModelsSyncBar();
                 this.setStatus('Updated models.yaml.');
                 break;
             }
+            case 'aiChatModelsDiscarded':
+                this.hideModelsSyncBar();
+                this.setStatus('Discarded pending models.yaml update.');
+                break;
             case 'aiChatModelsSaveError': {
                 const saveBtn = this.el('btn-ai-chat-models-save');
                 if (saveBtn) saveBtn.disabled = false;
-                const errBanner = this.el('ai-chat-models-error');
+                const errBanner = this.el('ai-chat-models-sync-error');
                 if (errBanner) {
                     errBanner.textContent = message.error || 'Failed to save models.yaml.';
                     errBanner.hidden = false;

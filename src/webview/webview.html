@@ -748,6 +748,41 @@
                         </div>
                     </div>
 
+                    <!-- Pending Models Sync Review Bar (Native VS Code Diff Editor) -->
+                    <div id="ai-chat-models-sync-bar" class="ai-chat-models-sync-bar" hidden>
+                        <div class="ai-chat-models-sync-info">
+                            <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> <span id="ai-chat-models-sync-title">Models Sync Pending</span></span>
+                            <span id="ai-chat-models-sync-summary" class="ai-chat-models-summary"></span>
+                            <span id="ai-chat-models-sync-error" class="ai-chat-models-sync-error" hidden></span>
+                        </div>
+                        <div class="ai-chat-models-sync-actions">
+                            <vscode-button id="btn-ai-chat-models-open-diff" appearance="secondary" data-tooltip="Open or focus the native VS Code Diff Editor (aligned scroll &amp; editable right pane)">
+                                <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Open VS Code Diff
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-models-copy-diff" appearance="secondary" data-tooltip="Copy unified diff vs current models.yaml to clipboard">
+                                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Diff
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-models-download-diff" appearance="icon" class="icon-btn" data-tooltip="Download unified diff vs current models.yaml to Downloads folder">
+                                <span class="codicon codicon-desktop-download"></span>
+                            </vscode-button>
+                            <div class="vertical-divider"></div>
+                            <vscode-button id="btn-ai-chat-models-copy-yaml" appearance="secondary" data-tooltip="Copy live Proposed models.yaml to clipboard">
+                                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy YAML
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-models-download-yaml" appearance="icon" class="icon-btn" data-tooltip="Download live Proposed models.yaml to Downloads folder">
+                                <span class="codicon codicon-desktop-download"></span>
+                            </vscode-button>
+                            <div class="vertical-divider"></div>
+                            <vscode-button id="btn-ai-chat-models-reset" appearance="icon" class="icon-btn" data-tooltip="Reset Proposed models.yaml in VS Code Diff back to fetched models">
+                                <span class="codicon codicon-discard"></span>
+                            </vscode-button>
+                            <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary" data-tooltip="Discard pending models.yaml update and close diff">Cancel</vscode-button>
+                            <vscode-button id="btn-ai-chat-models-save" appearance="primary" data-tooltip="Validate edited Proposed models.yaml from VS Code Diff and update models.yaml">
+                                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Validate &amp; Update models.yaml
+                            </vscode-button>
+                        </div>
+                    </div>
+
                     <!-- Searchable History Drawer -->
                     <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
                         <div class="ai-chat-history-filters">
@@ -1008,70 +1043,6 @@
                         <div class="ai-chat-toolbar-spacer"></div>
                         <vscode-button id="btn-ai-chat-skill-save" appearance="primary">
                             <span class="codicon codicon-save" style="margin-right: 4px;"></span>Save YAML
-                        </vscode-button>
-                    </div>
-                </dialog>
-
-                <!-- Sync Models from Web Chat Diff / Validation Modal -->
-                <dialog id="ai-chat-models-modal" class="vfe-modal ai-chat-models-modal" aria-labelledby="ai-chat-models-modal-title">
-                    <div class="ai-chat-modal-header">
-                        <div>
-                            <div id="ai-chat-models-modal-title" class="ai-chat-modal-title">Sync Models from Web Chat</div>
-                            <div id="ai-chat-models-modal-subtitle" class="ai-chat-modal-subtitle">Review diff, edit proposed models.yaml if needed, and validate to save</div>
-                        </div>
-                        <vscode-button id="btn-ai-chat-models-close" appearance="icon" class="icon-btn" aria-label="Close models sync dialog">
-                            <span class="codicon codicon-close"></span>
-                        </vscode-button>
-                    </div>
-                    <div id="ai-chat-models-summary" class="ai-chat-models-summary"></div>
-                    <div id="ai-chat-models-error" class="ai-chat-banner ai-chat-banner-error" hidden></div>
-                    <div class="ai-chat-modal-body ai-chat-models-modal-body">
-                        <div class="ai-chat-models-diff-grid">
-                            <div class="ai-chat-models-pane">
-                                <div class="ai-chat-models-pane-header">
-                                    <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> Diff vs current models.yaml</span>
-                                    <div class="ai-chat-models-pane-actions">
-                                        <span id="ai-chat-models-diff-stats" class="ai-chat-pill ai-chat-pill-idle">No changes</span>
-                                        <vscode-button id="btn-ai-chat-models-copy-diff" appearance="icon" class="icon-btn" data-tooltip="Copy diff vs current models.yaml to clipboard">
-                                            <span class="codicon codicon-copy"></span>
-                                        </vscode-button>
-                                        <vscode-button id="btn-ai-chat-models-download-diff" appearance="icon" class="icon-btn" data-tooltip="Download diff vs current models.yaml to Downloads folder">
-                                            <span class="codicon codicon-desktop-download"></span>
-                                        </vscode-button>
-                                    </div>
-                                </div>
-                                <div id="ai-chat-models-diff-view" class="ai-chat-models-diff-view" role="region" aria-label="models.yaml diff preview"></div>
-                            </div>
-                            <div class="ai-chat-models-pane">
-                                <div class="ai-chat-models-pane-header">
-                                    <span class="ai-chat-block-title"><span class="codicon codicon-edit"></span> Proposed models.yaml (Editable)</span>
-                                    <div class="ai-chat-models-pane-actions">
-                                        <span class="ai-chat-hint-inline">Diff updates live as you edit</span>
-                                        <vscode-button id="btn-ai-chat-models-copy-yaml" appearance="icon" class="icon-btn" data-tooltip="Copy Proposed models.yaml to clipboard">
-                                            <span class="codicon codicon-copy"></span>
-                                        </vscode-button>
-                                        <vscode-button id="btn-ai-chat-models-download-yaml" appearance="icon" class="icon-btn" data-tooltip="Download Proposed models.yaml to Downloads folder">
-                                            <span class="codicon codicon-desktop-download"></span>
-                                        </vscode-button>
-                                    </div>
-                                </div>
-                                <div class="ai-chat-models-editor-wrap">
-                                    <textarea id="ai-chat-models-editor" class="ai-chat-textarea ai-chat-models-editor" spellcheck="false" aria-label="Proposed models.yaml content"></textarea>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="ai-chat-modal-actions">
-                        <vscode-button id="btn-ai-chat-models-reset" appearance="secondary" data-tooltip="Reset editor back to the fetched web chat models">
-                            <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Reset
-                        </vscode-button>
-                        <vscode-button id="btn-ai-chat-models-open" appearance="secondary" data-tooltip="Open current models.yaml in VS Code">
-                            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open Current YAML
-                        </vscode-button>
-                        <div class="ai-chat-toolbar-spacer"></div>
-                        <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary">Cancel</vscode-button>
-                        <vscode-button id="btn-ai-chat-models-save" appearance="primary">
-                            <span class="codicon codicon-check" style="margin-right: 4px;"></span>Validate &amp; Update models.yaml
                         </vscode-button>
                     </div>
                 </dialog>

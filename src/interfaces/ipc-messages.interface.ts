@@ -60,7 +60,14 @@ export type WebviewInboundMessage =
   | { command: 'aiChatDownloadText'; text: string; filename: string; label?: string }
   | { command: 'aiChatOpenModelsConfig' }
   | { command: 'aiChatFetchModelsFromTarget'; targetId?: string; headless?: boolean }
-  | { command: 'aiChatSaveModelsYaml'; yamlContent: string }
+  | { command: 'aiChatSaveModelsYaml'; yamlContent?: string }
+  | { command: 'aiChatOpenModelsDiff' }
+  | { command: 'aiChatResetModelsProposal' }
+  | { command: 'aiChatDiscardModelsSync' }
+  | { command: 'aiChatCopyModelsDiff' }
+  | { command: 'aiChatDownloadModelsDiff' }
+  | { command: 'aiChatCopyModelsProposed' }
+  | { command: 'aiChatDownloadModelsProposed' }
   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
   | { command: 'aiChatCopySkill'; skillId: string }
   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
