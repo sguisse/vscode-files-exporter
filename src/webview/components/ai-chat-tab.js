@@ -22,6 +22,8 @@ export class AiChatTab {
         this.rawViewOverride = false;
         this.isStreamingResponse = false;
         this.modelsModalState = null;
+        this.modelsScrollSyncSource = '';
+        this.modelsScrollSyncTimer = null;
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -474,6 +476,36 @@ export class AiChatTab {
             if (saveBtn) saveBtn.disabled = true;
             bridge.postMessage('aiChatSaveModelsYaml', { yamlContent });
         });
+        const diffView = this.el('ai-chat-models-diff-view');
+        const modelsEditor = this.el('ai-chat-models-editor');
+        diffView?.addEventListener('scroll', () => {
+            this.syncModelsVerticalScroll(diffView, modelsEditor, 'diff');
+        }, { passive: true });
+        modelsEditor?.addEventListener('scroll', () => {
+            this.syncModelsVerticalScroll(modelsEditor, diffView, 'editor');
+        }, { passive: true });
+    }
+
+    syncModelsVerticalScroll(source, target, lockKey) {
+        if (!source || !target) return;
+        if (this.modelsScrollSyncSource && this.modelsScrollSyncSource !== lockKey) {
+            return;
+        }
+        this.modelsScrollSyncSource = lockKey;
+        const maxSource = source.scrollHeight - source.clientHeight;
+        const maxTarget = target.scrollHeight - target.clientHeight;
+        if (maxSource <= 0 || maxTarget <= 0) {
+            target.scrollTop = 0;
+        } else {
+            target.scrollTop = (source.scrollTop / maxSource) * maxTarget;
+        }
+        if (this.modelsScrollSyncTimer) {
+            clearTimeout(this.modelsScrollSyncTimer);
+        }
+        this.modelsScrollSyncTimer = setTimeout(() => {
+            this.modelsScrollSyncSource = '';
+            this.modelsScrollSyncTimer = null;
+        }, 60);
     }
 
     openModelsDiffModal(payload) {
@@ -514,11 +546,16 @@ export class AiChatTab {
         }
         if (editor) {
             editor.value = this.modelsModalState.proposedYaml;
+            editor.scrollTop = 0;
         }
         if (saveBtn) {
             saveBtn.disabled = false;
         }
         this.renderModelsDiffPreview();
+        const viewEl = this.el('ai-chat-models-diff-view');
+        if (viewEl) {
+            viewEl.scrollTop = 0;
+        }
         const dialog = this.el('ai-chat-models-modal');
         if (dialog && !dialog.open) {
             dialog.showModal();
@@ -636,7 +673,10 @@ export class AiChatTab {
             const newLn = row.newLine === null ? '' : String(row.newLine);
             return `<div class="ai-chat-diff-line is-${row.type}"><span class="ai-chat-diff-ln">${oldLn}</span><span class="ai-chat-diff-ln">${newLn}</span><span class="ai-chat-diff-sign">${sign}</span><span class="ai-chat-diff-code">${escapeHtml(row.text)}</span></div>`;
         }).join('');
+        const editorEl = this.el('ai-chat-models-editor');
+        this.modelsScrollSyncSource = 'editor';
         viewEl.innerHTML = html || '<div class="ai-chat-empty-hint">Empty file</div>';
+        this.syncModelsVerticalScroll(editorEl, viewEl, 'editor');
 
         if (statsEl) {
             if (added === 0 && removed === 0) {
