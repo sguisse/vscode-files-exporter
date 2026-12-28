@@ -1853,10 +1853,71 @@ export class AiChatTab {
         this.refreshReferenceKitButtons();
     }
 
+    getReferenceKitDiffParts(kit) {
+        if (!kit) return [];
+        const normalizeIds = (arr) => Array.from(new Set(
+            (Array.isArray(arr) ? arr : []).map((v) => String(v || '').trim()).filter(Boolean)
+        )).sort();
+        const normalizeFiles = (arr) => Array.from(new Set(
+            (Array.isArray(arr) ? arr : [])
+                .map((f) => {
+                    const p = String(f?.path || '').trim();
+                    if (!p) return '';
+                    const src = String(f?.source || 'disk').trim().toLowerCase() || 'disk';
+                    return `${p}|${src}`;
+                })
+                .filter(Boolean)
+        )).sort();
+        const normalizePolicy = (val) => (val === 'always' ? 'always' : 'new-session-or-changed');
+
+        const changed = [];
+        if (JSON.stringify(normalizeIds(this.selectedNotebookIds)) !== JSON.stringify(normalizeIds(kit.notebookIds))) {
+            changed.push('Notebooks');
+        }
+        if (Boolean(this.includeLatestExport) !== Boolean(kit.includeLatestExport)) {
+            changed.push('Latest Export');
+        }
+        if (JSON.stringify(normalizeFiles(this.externalFiles)) !== JSON.stringify(normalizeFiles(kit.externalFiles))) {
+            changed.push('External Files');
+        }
+        if (JSON.stringify(normalizeIds(this.selectedExtraSkillIds)) !== JSON.stringify(normalizeIds(kit.extraSkillIds))) {
+            changed.push('Extra Skills');
+        }
+        if (normalizePolicy(this.attachPolicy) !== normalizePolicy(kit.attachPolicy)) {
+            changed.push('Attach Policy');
+        }
+        return changed;
+    }
+
     refreshReferenceKitButtons() {
+        const selectEl = this.el('ai-chat-ref-kit-select');
+        const saveBtn = this.el('btn-ai-chat-ref-kit-save');
         const hasSelection = Boolean(this.selectedReferenceKitId);
         const delBtn = this.el('btn-ai-chat-ref-kit-delete');
         if (delBtn) delBtn.disabled = !hasSelection;
+
+        const kit = hasSelection
+            ? (this.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === this.selectedReferenceKitId)
+            : null;
+        const diffParts = kit ? this.getReferenceKitDiffParts(kit) : [];
+        const isDirty = diffParts.length > 0;
+        if (selectEl) {
+            selectEl.classList.toggle('is-dirty', isDirty);
+            selectEl.setAttribute(
+                'data-tooltip',
+                isDirty
+                    ? `Configuration changed (${diffParts.join(', ')}) — save Reference Kit "${kit.label}" or unsaved changes will be lost on refresh`
+                    : 'Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy'
+            );
+        }
+        if (saveBtn) {
+            saveBtn.setAttribute(
+                'data-tooltip',
+                isDirty
+                    ? `Save unsaved changes (${diffParts.join(', ')}) to Reference Kit "${kit.label}" in reference-kits.yaml`
+                    : 'Save current References selection as a Reference Kit in reference-kits.yaml'
+            );
+        }
     }
 
     applyReferenceKit(kitId) {
@@ -2104,6 +2165,7 @@ export class AiChatTab {
             this.el('ai-chat-ref-notebooks-search')?.focus();
         });
         this.renderContextBudgetBar();
+        this.refreshReferenceKitButtons();
     }
 
     openPresetModal(kind) {

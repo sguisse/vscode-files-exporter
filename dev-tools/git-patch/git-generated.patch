@@ -1,46 +1,97 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -219,12 +219,9 @@
-                         <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
-                             <span class="codicon codicon-package"></span> Kit
-                         </label>
--                        <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset">
-+                        <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset" data-tooltip="Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy">
-                             <option value="">— Select Reference Kit —</option>
-                         </select>
--                        <vscode-button id="btn-ai-chat-ref-kit-apply" appearance="secondary" data-tooltip="Apply selected Reference Kit (Notebooks, External Files, Extra Skills)" disabled>
--                            <span class="codicon codicon-play" style="margin-right: 4px;"></span>Apply
--                        </vscode-button>
-                         <vscode-button id="btn-ai-chat-ref-kit-save" appearance="icon" class="icon-btn" data-tooltip="Save current References selection as a Reference Kit in reference-kits.yaml">
-                             <span class="codicon codicon-save"></span>
-                         </vscode-button>
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -529,4 +529,6 @@
+ .ai-chat-ref-chip.is-skill { border-color: var(--vscode-symbolIcon-eventForeground, #b180d7); }
+ .ai-chat-ref-kits-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
+ .ai-chat-ref-kit-select { flex: 1 1 160px; min-width: 140px; }
++.ai-chat-ref-kit-select.is-dirty { background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.14)); border-color: var(--vscode-inputValidation-warningBorder, #cca700); box-shadow: 0 0 0 1px var(--vscode-inputValidation-warningBorder, #cca700); }
++.ai-chat-ref-kit-select.is-dirty:focus { outline: 1px solid var(--vscode-inputValidation-warningBorder, #cca700); border-color: var(--vscode-inputValidation-warningBorder, #cca700); }
+ .ai-chat-ref-mini-pill.is-token { background: rgba(128, 128, 128, 0.14); color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family, monospace); }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -692,10 +692,9 @@
-         this.el('ai-chat-ref-kit-select')?.addEventListener('change', (e) => {
-             this.selectedReferenceKitId = String(e.target?.value || '');
-             this.refreshReferenceKitButtons();
-+            if (this.selectedReferenceKitId) {
-+                this.applyReferenceKit(this.selectedReferenceKitId);
-+            }
-         });
--        this.el('btn-ai-chat-ref-kit-apply')?.addEventListener('click', () => {
--            if (!this.selectedReferenceKitId) return;
--            this.applyReferenceKit(this.selectedReferenceKitId);
--        });
-         this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatPromptSaveReferenceKit', {
-@@ -1748,9 +1747,7 @@
+@@ -1744,10 +1744,71 @@
+         this.refreshReferenceKitButtons();
+     }
+
++    getReferenceKitDiffParts(kit) {
++        if (!kit) return [];
++        const normalizeIds = (arr) => Array.from(new Set(
++            (Array.isArray(arr) ? arr : []).map((v) => String(v || '').trim()).filter(Boolean)
++        )).sort();
++        const normalizeFiles = (arr) => Array.from(new Set(
++            (Array.isArray(arr) ? arr : [])
++                .map((f) => {
++                    const p = String(f?.path || '').trim();
++                    if (!p) return '';
++                    const src = String(f?.source || 'disk').trim().toLowerCase() || 'disk';
++                    return `${p}|${src}`;
++                })
++                .filter(Boolean)
++        )).sort();
++        const normalizePolicy = (val) => (val === 'always' ? 'always' : 'new-session-or-changed');
++
++        const changed = [];
++        if (JSON.stringify(normalizeIds(this.selectedNotebookIds)) !== JSON.stringify(normalizeIds(kit.notebookIds))) {
++            changed.push('Notebooks');
++        }
++        if (Boolean(this.includeLatestExport) !== Boolean(kit.includeLatestExport)) {
++            changed.push('Latest Export');
++        }
++        if (JSON.stringify(normalizeFiles(this.externalFiles)) !== JSON.stringify(normalizeFiles(kit.externalFiles))) {
++            changed.push('External Files');
++        }
++        if (JSON.stringify(normalizeIds(this.selectedExtraSkillIds)) !== JSON.stringify(normalizeIds(kit.extraSkillIds))) {
++            changed.push('Extra Skills');
++        }
++        if (normalizePolicy(this.attachPolicy) !== normalizePolicy(kit.attachPolicy)) {
++            changed.push('Attach Policy');
++        }
++        return changed;
++    }
++
      refreshReferenceKitButtons() {
++        const selectEl = this.el('ai-chat-ref-kit-select');
++        const saveBtn = this.el('btn-ai-chat-ref-kit-save');
          const hasSelection = Boolean(this.selectedReferenceKitId);
--        const applyBtn = this.el('btn-ai-chat-ref-kit-apply');
          const delBtn = this.el('btn-ai-chat-ref-kit-delete');
--        if (applyBtn) applyBtn.disabled = !hasSelection;
          if (delBtn) delBtn.disabled = !hasSelection;
++
++        const kit = hasSelection
++            ? (this.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === this.selectedReferenceKitId)
++            : null;
++        const diffParts = kit ? this.getReferenceKitDiffParts(kit) : [];
++        const isDirty = diffParts.length > 0;
++        if (selectEl) {
++            selectEl.classList.toggle('is-dirty', isDirty);
++            selectEl.setAttribute(
++                'data-tooltip',
++                isDirty
++                    ? `Configuration changed (${diffParts.join(', ')}) — save Reference Kit "${kit.label}" or unsaved changes will be lost on refresh`
++                    : 'Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy'
++            );
++        }
++        if (saveBtn) {
++            saveBtn.setAttribute(
++                'data-tooltip',
++                isDirty
++                    ? `Save unsaved changes (${diffParts.join(', ')}) to Reference Kit "${kit.label}" in reference-kits.yaml`
++                    : 'Save current References selection as a Reference Kit in reference-kits.yaml'
++            );
++        }
      }
 
      applyReferenceKit(kitId) {
+@@ -1910,8 +1971,9 @@
+         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
+             this.switchLeftTab('references');
+             this.el('ai-chat-ref-notebooks-search')?.focus();
+         });
+         this.renderContextBudgetBar();
++        this.refreshReferenceKitButtons();
+     }
+
+     openPresetModal(kind) {
