@@ -1,229 +1,103 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+diff --git a/assets/ai-chat/models.yaml b/assets/ai-chat/models.yaml
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -220,6 +220,6 @@
-             <!-- Right Pane: Captured / Pasted LLM Result (Patch Block + Locked Commit Footer) -->
-             <div id="ai-chat-split-right" class="ai-chat-pane ai-chat-pane-right">
-                 <div class="ai-chat-block-header ai-chat-result-header">
--                    <span class="ai-chat-block-title"><span class="codicon codicon-git-compare"></span> Git Patch / LLM Response</span>
-+                    <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
-                     <div class="ai-chat-block-controls">
-                         <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+--- a/assets/ai-chat/models.yaml
++++ b/assets/ai-chat/models.yaml
+@@ -4,8 +4,7 @@
+     pickerSelectors:
+       - 'button[data-test-id="bard-mode-menu-button"]'
+       - 'bard-mode-switcher button'
+       - 'button.input-area-switch'
+-      - 'input-area-v2 button[aria-haspopup="menu"]'
+-      - '.input-area-container button[aria-haspopup="menu"]'
++      - 'button.logo-pill-btn'
+     levelMenuTexts:
+       - "Niveau de réflexion"
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -432,5 +432,8 @@
- .ai-chat-patch-wrapper { flex: 1 1 0; min-height: 120px; display: flex; }
- .ai-chat-textarea-patch { flex: 1; height: 100%; resize: none; }
- .ai-chat-result-resizer { height: 5px; cursor: row-resize; background: var(--vscode-panel-border); border-radius: 2px; flex-shrink: 0; margin: 0 -10px; transition: background 0.15s; }
- .ai-chat-result-resizer:hover { background: var(--vscode-focusBorder); }
-+.ai-chat-result-resizer[hidden], .ai-chat-commit-footer[hidden] { display: none; }
-+.ai-chat-pane-right.is-std-response .ai-chat-patch-wrapper { min-height: 0; }
-+.ai-chat-textarea:disabled { opacity: 0.55; cursor: not-allowed; }
- .ai-chat-commit-footer { flex: 0 0 128px; min-height: 92px; max-height: 65%; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; overflow: hidden; }
-diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab.js
-@@ -17,6 +17,8 @@
-         this.lastParsed = null;
-         this.lastErrorContextForChat = '';
-         this.lastMissingFiles = [];
-+        this.resultMode = 'patch';
-+        this.hasRevertSnapshot = false;
-         this.pendingContinueAfterApply = false;
-         this.isBusy = false;
-         this.initialized = false;
-@@ -155,7 +157,15 @@
-         const patchEl = this.el('ai-chat-patch-output');
-         const commitEl = this.el('ai-chat-commit-message');
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -150,7 +150,9 @@
+                 const selectors = [
+                     `.cdk-overlay-pane [role="menuitem"]:has-text("${safe}")`,
+                     `.cdk-overlay-pane [role="menuitemradio"]:has-text("${safe}")`,
++                    `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
++                    `.cdk-overlay-pane .mat-mdc-menu-item:has-text("${safe}")`,
+                     `.cdk-overlay-pane button:has-text("${safe}")`,
+                     `[role="menu"] [role="menuitem"]:has-text("${safe}")`,
+                     `[role="menu"] button:has-text("${safe}")`
+                 ];
+@@ -183,26 +185,55 @@
+         const pickerSelectors = modelsConfig.pickerSelectors.length > 0
+             ? modelsConfig.pickerSelectors
+             : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch'];
 
--        patchEl?.addEventListener('input', () => this.refreshActionButtons());
-+        patchEl?.addEventListener('input', () => {
-+            const raw = (patchEl.value || '').trim();
-+            if (!raw) {
-+                this.setResultMode('patch');
-+            } else {
-+                this.setResultMode(this.isDiffContent(raw) ? 'patch' : 'text');
-+            }
-+            this.refreshActionButtons();
-+        });
-         commitEl?.addEventListener('input', () => this.refreshActionButtons());
-
-         patchEl?.addEventListener('paste', () => {
-@@ -555,7 +565,8 @@
-                 e.preventDefault();
-                 e.stopPropagation();
-                 const value = textarea.value || '';
--                bridge.postMessage('aiChatCopyText', { text: value, label });
-+                const currentLabel = textarea.dataset.copyLabel || label;
-+                bridge.postMessage('aiChatCopyText', { text: value, label: currentLabel });
-                 if (value.trim()) {
-                     copyBtn.classList.add('is-copied');
-                     icon.className = 'codicon codicon-check';
-@@ -767,16 +778,76 @@
-         }
-     }
-
-+    isDiffContent(text) {
-+        const value = String(text || '');
-+        return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));
-+    }
++        const knownModelTexts = Array.from(new Set(
++            modelsConfig.options
++                .flatMap((o) => [o.model, ...o.modelMatchTexts])
++                .map((t) => t.trim())
++                .filter(Boolean)
++        ));
 +
-+    setResultMode(mode) {
-+        const isStdResponse = mode === 'text';
-+        this.resultMode = isStdResponse ? 'text' : 'patch';
-+
-+        const rightPane = this.el('ai-chat-split-right');
-+        const titleText = this.el('ai-chat-result-title-text');
-+        const titleIcon = this.el('ai-chat-result-title-icon');
-+        const resizer = this.el('ai-chat-result-resizer');
-+        const commitFooter = this.el('ai-chat-commit-footer');
-+        const commitEl = this.el('ai-chat-commit-message');
-+        const patchEl = this.el('ai-chat-patch-output');
-+
-+        if (rightPane) {
-+            rightPane.classList.toggle('is-std-response', isStdResponse);
-+        }
-+        if (titleText) {
-+            titleText.textContent = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
-+        }
-+        if (titleIcon) {
-+            titleIcon.className = isStdResponse ? 'codicon codicon-comment-discussion' : 'codicon codicon-git-compare';
-+        }
-+        if (resizer) {
-+            resizer.hidden = isStdResponse;
-+        }
-+        if (commitFooter) {
-+            commitFooter.hidden = isStdResponse;
-+        }
-+        if (commitEl) {
-+            commitEl.disabled = isStdResponse;
-+        }
-+        if (patchEl) {
-+            const label = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
-+            patchEl.dataset.copyLabel = label;
-+            const copyBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-copy-btn');
-+            if (copyBtn) {
-+                copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
-+                copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
-+            }
-+        }
-+        if (isStdResponse) {
-+            const phaseBanner = this.el('ai-chat-phase-banner');
-+            if (phaseBanner) phaseBanner.hidden = true;
-+            const fixBtn = this.el('btn-ai-chat-fix-error');
-+            if (fixBtn) fixBtn.hidden = true;
-+        }
-+    }
-+
-     refreshActionButtons() {
--        const hasPatch = Boolean((this.el('ai-chat-patch-output')?.value || '').trim());
--        const hasCommit = Boolean((this.el('ai-chat-commit-message')?.value || '').trim());
-+        const rawText = (this.el('ai-chat-patch-output')?.value || '').trim();
-+        const isPatchMode = this.resultMode === 'patch';
-+        const hasDiffPatch = isPatchMode && Boolean(rawText) && this.isDiffContent(rawText);
-+        const hasCommit = isPatchMode && Boolean((this.el('ai-chat-commit-message')?.value || '').trim());
-+        const alreadyParsedAsStd = !isPatchMode && Boolean(this.lastParsed) && rawText === (this.lastParsed.rawResponse || '').trim();
-
-+        const parseBtn = this.el('btn-ai-chat-parse-result');
-         const previewBtn = this.el('btn-ai-chat-preview-diff');
-+        const revertBtn = this.el('btn-ai-chat-revert-patch');
-         const applyOnlyBtn = this.el('btn-ai-chat-apply-only');
-         const applyCommitBtn = this.el('btn-ai-chat-apply-commit');
-+        const commitEl = this.el('ai-chat-commit-message');
-
--        if (previewBtn) previewBtn.disabled = this.isBusy || !hasPatch;
--        if (applyOnlyBtn) applyOnlyBtn.disabled = this.isBusy || !hasPatch;
--        if (applyCommitBtn) applyCommitBtn.disabled = this.isBusy || !hasPatch || !hasCommit;
-+        if (parseBtn) parseBtn.disabled = this.isBusy || !rawText || alreadyParsedAsStd;
-+        if (previewBtn) previewBtn.disabled = this.isBusy || !hasDiffPatch;
-+        if (revertBtn) revertBtn.disabled = this.isBusy || !isPatchMode || !this.hasRevertSnapshot;
-+        if (applyOnlyBtn) applyOnlyBtn.disabled = this.isBusy || !hasDiffPatch;
-+        if (applyCommitBtn) applyCommitBtn.disabled = this.isBusy || !hasDiffPatch || !hasCommit;
-+        if (commitEl) commitEl.disabled = this.isBusy || !isPatchMode;
-     }
-@@ -835,14 +906,16 @@
-         if (!parsed) return;
-         this.lastParsed = parsed;
-
-+        const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
-         const patchEl = this.el('ai-chat-patch-output');
-         const commitEl = this.el('ai-chat-commit-message');
-
-         if (patchEl) {
--            patchEl.value = parsed.patchText || parsed.rawResponse || '';
-+            patchEl.value = isPatch ? parsed.patchText : (parsed.rawResponse || '');
-         }
--        if (commitEl && parsed.commitMessage) {
--            commitEl.value = parsed.commitMessage;
-+        if (commitEl) {
-+            commitEl.value = isPatch ? (parsed.commitMessage || '') : '';
-         }
-+        this.setResultMode(isPatch ? 'patch' : 'text');
-
-         this.lastMissingFiles = Array.isArray(parsed.missingFiles) ? parsed.missingFiles : [];
-@@ -860,14 +933,14 @@
-         const phaseBanner = this.el('ai-chat-phase-banner');
-         const phaseText = this.el('ai-chat-phase-text');
-         if (phaseBanner && phaseText) {
--            if (parsed.phaseMarker?.hasNext) {
-+            if (isPatch && parsed.phaseMarker?.hasNext) {
-                 phaseText.textContent = `Multi-phase patch detected: Phase ${parsed.phaseMarker.current} / ${parsed.phaseMarker.total}.`;
-                 phaseBanner.hidden = false;
-             } else {
-                 phaseBanner.hidden = true;
+         const openPicker = async (): Promise<boolean> => {
+-            const match = await this.findFirstVisibleMatch(page, pickerSelectors, 2500);
+-            if (!match) {
+-                return false;
++            const match = await this.findFirstVisibleMatch(
++                page,
++                pickerSelectors,
++                1500,
++                /upload|import|add|ajouter|tool|outil|micro|voice|dictat|send|envoyer|feedback|commentaire/i
++            );
++            if (match) {
++                const btnText = (await match.locator.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
++                options.onLog?.(`[debug] Clicking model picker (${match.selector}, text="${btnText}")`, 'debug');
++                await match.locator.click();
++                await page.waitForTimeout(300);
++                return true;
              }
+-            await match.locator.click();
+-            await page.waitForTimeout(250);
+-            return true;
++            for (const text of knownModelTexts) {
++                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
++                const btn = page.locator(`input-area-v2 button:has-text("${safe}"), .input-area-container button:has-text("${safe}"), bard-mode-switcher button:has-text("${safe}")`).first();
++                if (await btn.isVisible().catch(() => false)) {
++                    const btnText = (await btn.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
++                    options.onLog?.(`[debug] Clicking model picker by label ("${btnText}")`, 'debug');
++                    await btn.click();
++                    await page.waitForTimeout(300);
++                    return true;
++                }
++            }
++            return false;
+         };
+
+         options.onLog?.(`[debug] Selecting model "${option.label}"...`, 'debug');
+         if (!(await openPicker())) {
+             options.onLog?.(`Model picker button not found; keeping current model instead of "${option.label}".`, 'warn');
+             return;
          }
 
--        this.renderAffectedFiles(parsed.affectedFiles || []);
-+        this.renderAffectedFiles(isPatch ? (parsed.affectedFiles || []) : []);
-         this.refreshActionButtons();
-     }
-@@ -982,14 +1055,22 @@
-         if (entry.outputPresetId && this.el('ai-chat-output-select')) {
-             this.el('ai-chat-output-select').value = entry.outputPresetId;
+         const modelItem = await this.findVisibleMenuItemByTexts(page, option.modelMatchTexts, 2000);
+         if (!modelItem) {
++            const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
++            if (overlayText.trim()) {
++                options.onLog?.(`[debug] Opened overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 200)}`, 'debug');
++            }
+             options.onLog?.(`Model menu item not found for "${option.label}"; closing menu.`, 'warn');
+             await page.keyboard.press('Escape');
+             return;
          }
-+        const hasDiff = Boolean((entry.patchText || '').trim()) || this.isDiffContent(entry.rawResponse || '');
-         if (this.el('ai-chat-context-text')) this.el('ai-chat-context-text').value = entry.contextText || '';
-         if (this.el('ai-chat-expected-text')) this.el('ai-chat-expected-text').value = entry.expectedText || '';
-         if (this.el('ai-chat-output-text')) this.el('ai-chat-output-text').value = entry.outputText || '';
--        if (this.el('ai-chat-patch-output')) this.el('ai-chat-patch-output').value = entry.patchText || entry.rawResponse || '';
--        if (this.el('ai-chat-commit-message')) this.el('ai-chat-commit-message').value = entry.commitMessage || '';
-+        if (this.el('ai-chat-patch-output')) this.el('ai-chat-patch-output').value = hasDiff ? (entry.patchText || entry.rawResponse || '') : (entry.rawResponse || '');
-+        if (this.el('ai-chat-commit-message')) this.el('ai-chat-commit-message').value = hasDiff ? (entry.commitMessage || '') : '';
-         if (this.el('ai-chat-session-name')) this.el('ai-chat-session-name').value = entry.sessionName || '';
-         if (this.el('ai-chat-new-session')) this.el('ai-chat-new-session').checked = false;
-
-+        this.lastParsed = hasDiff ? null : { rawResponse: entry.rawResponse || '', responseKind: 'text' };
-+        this.setResultMode(hasDiff ? 'patch' : 'text');
-+        if (!hasDiff) {
-+            this.renderAffectedFiles([]);
-+            this.renderValidators([]);
-+        }
-+
-         if (entry.sessionUrl) {
-             this.updateActiveSession({
-@@ -1039,9 +1120,7 @@
-                 if (firstLoad && this.el('ai-chat-timeout-seconds')) {
-                     this.el('ai-chat-timeout-seconds').value = String(this.bundle?.responseTimeoutSeconds || 60);
+@@ -540,9 +571,13 @@
+                 if (now - lastHeartbeatAt >= 3000) {
+                     lastHeartbeatAt = now;
+                     const elapsedSec = Math.round((now - startedAt) / 1000);
++                    if (!sawNewContent && isGenerating) {
++                        options.onStatus?.(`Gemini is thinking / searching (${elapsedSec}s)...`);
++                        options.onProgress?.({ step: 4, total: 5, label: 'Thinking / searching', detail: `${elapsedSec}s`, state: 'running' });
++                    }
+                     options.onLog?.(
+                         `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
+                         'debug'
+                     );
                  }
--                if (this.el('btn-ai-chat-revert-patch')) {
--                    this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
--                }
-+                this.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
-                 this.updateDaemonStatus(message.daemonStatus);
-                 if (message.activeSession) {
-@@ -1107,9 +1186,8 @@
-                 this.setBusy(false, res.committed
-                     ? `Committed (${res.commitSha || 'HEAD'}).`
-                     : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
--                if (this.el('btn-ai-chat-revert-patch')) {
--                    this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
--                }
-+                this.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
-+                this.refreshActionButtons();
-                 this.renderAffectedFiles(res.affectedFiles || []);
-                 this.renderValidators(res.validators || []);

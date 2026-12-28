@@ -153,6 +153,8 @@ export class AiChatPlaywrightService {
                 const selectors = [
                     `.cdk-overlay-pane [role="menuitem"]:has-text("${safe}")`,
                     `.cdk-overlay-pane [role="menuitemradio"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane .mat-mdc-menu-item:has-text("${safe}")`,
                     `.cdk-overlay-pane button:has-text("${safe}")`,
                     `[role="menu"] [role="menuitem"]:has-text("${safe}")`,
                     `[role="menu"] button:has-text("${safe}")`
@@ -186,14 +188,39 @@ export class AiChatPlaywrightService {
             ? modelsConfig.pickerSelectors
             : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch'];
 
+        const knownModelTexts = Array.from(new Set(
+            modelsConfig.options
+                .flatMap((o) => [o.model, ...o.modelMatchTexts])
+                .map((t) => t.trim())
+                .filter(Boolean)
+        ));
+
         const openPicker = async (): Promise<boolean> => {
-            const match = await this.findFirstVisibleMatch(page, pickerSelectors, 2500);
-            if (!match) {
-                return false;
+            const match = await this.findFirstVisibleMatch(
+                page,
+                pickerSelectors,
+                1500,
+                /upload|import|add|ajouter|tool|outil|micro|voice|dictat|send|envoyer|feedback|commentaire/i
+            );
+            if (match) {
+                const btnText = (await match.locator.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+                options.onLog?.(`[debug] Clicking model picker (${match.selector}, text="${btnText}")`, 'debug');
+                await match.locator.click();
+                await page.waitForTimeout(300);
+                return true;
             }
-            await match.locator.click();
-            await page.waitForTimeout(250);
-            return true;
+            for (const text of knownModelTexts) {
+                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                const btn = page.locator(`input-area-v2 button:has-text("${safe}"), .input-area-container button:has-text("${safe}"), bard-mode-switcher button:has-text("${safe}")`).first();
+                if (await btn.isVisible().catch(() => false)) {
+                    const btnText = (await btn.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+                    options.onLog?.(`[debug] Clicking model picker by label ("${btnText}")`, 'debug');
+                    await btn.click();
+                    await page.waitForTimeout(300);
+                    return true;
+                }
+            }
+            return false;
         };
 
         options.onLog?.(`[debug] Selecting model "${option.label}"...`, 'debug');
@@ -204,6 +231,10 @@ export class AiChatPlaywrightService {
 
         const modelItem = await this.findVisibleMenuItemByTexts(page, option.modelMatchTexts, 2000);
         if (!modelItem) {
+            const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
+            if (overlayText.trim()) {
+                options.onLog?.(`[debug] Opened overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 200)}`, 'debug');
+            }
             options.onLog?.(`Model menu item not found for "${option.label}"; closing menu.`, 'warn');
             await page.keyboard.press('Escape');
             return;
@@ -553,6 +584,10 @@ export class AiChatPlaywrightService {
                 if (now - lastHeartbeatAt >= 3000) {
                     lastHeartbeatAt = now;
                     const elapsedSec = Math.round((now - startedAt) / 1000);
+                    if (!sawNewContent && isGenerating) {
+                        options.onStatus?.(`Gemini is thinking / searching (${elapsedSec}s)...`);
+                        options.onProgress?.({ step: 4, total: 5, label: 'Thinking / searching', detail: `${elapsedSec}s`, state: 'running' });
+                    }
                     options.onLog?.(
                         `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
                         'debug'
