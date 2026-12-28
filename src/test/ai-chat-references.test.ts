@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { AiChatConfigService } from '../services/ai-chat-config.service';
+import { AiChatConfigService, GEMINI_SKILLS_URL, normalizeGeminiSkillsUrl } from '../services/ai-chat-config.service';
 import { AiChatNotebookItem, AiChatTargetNotebooksConfig } from '../interfaces/ai-chat.interface';
 import {
     buildExternalFileFingerprint,
@@ -289,5 +289,13 @@ suite('AI Chat References (Story S6)', () => {
             sortExtraSkills(skills, 'modified-asc').map((s) => s.id),
             ['ux', 'sec', 'arch']
         );
+    });
+
+    test('normalizeGeminiSkillsUrl upgrades legacy /skills URL to /customize/skills', () => {
+        assert.strictEqual(normalizeGeminiSkillsUrl(), GEMINI_SKILLS_URL);
+        assert.strictEqual(normalizeGeminiSkillsUrl('https://gemini.google.com/skills'), GEMINI_SKILLS_URL);
+        assert.strictEqual(normalizeGeminiSkillsUrl('https://gemini.google.com/skills/'), GEMINI_SKILLS_URL);
+        assert.strictEqual(normalizeGeminiSkillsUrl('https://gemini.google.com/customize/skills'), GEMINI_SKILLS_URL);
+        assert.strictEqual(normalizeGeminiSkillsUrl('https://custom.example/skills'), 'https://custom.example/skills');
     });
 });

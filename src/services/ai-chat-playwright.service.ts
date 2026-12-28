@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -14,7 +15,9 @@ import {
     PlaywrightLocatorLike,
     PlaywrightPageLike
 } from './browser-daemon.service';
+import { normalizeGeminiSkillsUrl } from './ai-chat-config.service';
 import { parseAiChatResponse } from './ai-chat-response-parser.util';
+import { parseSimpleYaml } from './simple-yaml.util';
 
 export interface AiChatProgressEvent {
     step: number;
@@ -2217,39 +2220,172 @@ export class AiChatPlaywrightService {
         return null;
     }
 
+    private parseSkillDocument(raw: string): { name: string; description: string; instructions: string } {
+        const text = String(raw || '').replace(/^\uFEFF/, '').trim();
+        if (!text) {
+            return { name: '', description: '', instructions: '' };
+        }
+        const fmMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/);
+        if (fmMatch) {
+            const fm = parseSimpleYaml<Record<string, unknown>>(fmMatch[1]) || {};
+            const body = fmMatch[2].trim();
+            return {
+                name: String(fm.name || '').trim(),
+                description: String(fm.description || '').trim(),
+                instructions: body || String(fm.instructions || '').trim()
+            };
+        }
+        if (/^(name|description|instructions)\s*:/m.test(text)) {
+            const parsed = parseSimpleYaml<Record<string, unknown>>(text) || {};
+            if (parsed.instructions || parsed.description) {
+                return {
+                    name: String(parsed.name || '').trim(),
+                    description: String(parsed.description || '').trim(),
+                    instructions: String(parsed.instructions || '').trim()
+                };
+            }
+        }
+        return { name: '', description: '', instructions: text };
+    }
+
+    private readSkillTextFromZip(zipPath: string): Promise<string> {
+        const py = [
+            'import sys, zipfile',
+            'with zipfile.ZipFile(sys.argv[1]) as z:',
+            '    names = [n for n in z.namelist() if not n.endswith("/")]',
+            '    target = next((n for n in names if n.lower().endswith("skill.md")), None)',
+            '    if not target:',
+            '        target = next((n for n in names if n.lower().endswith((".md", ".yaml", ".yml", ".txt"))), None)',
+            '    if target:',
+            '        sys.stdout.write(z.read(target).decode("utf-8", errors="replace"))'
+        ].join('\n');
+        const run = (bin: string): Promise<string> => new Promise((resolve, reject) => {
+            execFile(bin, ['-c', py, zipPath], { maxBuffer: 10 * 1024 * 1024 }, (err, stdout) => {
+                if (err) {
+                    reject(err);
+                } else {
+                    resolve(String(stdout || ''));
+                }
+            });
+        });
+        return run('python3').catch(() => run('python')).catch(() => '');
+    }
+
     private async readCustomizeSkillModalFields(page: PlaywrightPageLike): Promise<{
         name: string;
         description: string;
         instructions: string;
     }> {
-        return page.locator('body').evaluate((body: any): {
-            name: string;
-            description: string;
-            instructions: string;
-        } => {
-            const doc = body?.ownerDocument;
-            if (!doc) return { name: '', description: '', instructions: '' };
-            const dialog = doc.querySelector('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container') || body;
-            const controls: any[] = Array.from(dialog.querySelectorAll('input:not([type="search"]), textarea, [contenteditable="true"]'));
-            const readVal = (el: any): string => {
-                if (!el) return '';
-                if (typeof el.value === 'string') return el.value.trim();
-                return String(el.innerText || el.textContent || '').trim();
-            };
-            const labelOf = (el: any): string => String(
-                el.getAttribute?.('aria-label') || el.getAttribute?.('placeholder') || el.getAttribute?.('formcontrolname') || ''
-            );
-            const named = controls.find((el) => /name|nom|title|titre/i.test(labelOf(el)) && !/search|recherch/i.test(labelOf(el)));
-            const desc = controls.find((el) => /desc/i.test(labelOf(el)));
-            const instr = controls.find((el) => /instruction|prompt|body|content|contenu/i.test(labelOf(el)));
-            const textareas = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'textarea');
-            const inputs = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'input' && !/search|recherch/i.test(labelOf(el)));
-            return {
-                name: readVal(named || (dialog !== body ? inputs[0] : null)),
-                description: readVal(desc || (textareas.length > 1 ? textareas[0] : null)),
-                instructions: readVal(instr || textareas[textareas.length - 1])
-            };
-        }).catch(() => ({ name: '', description: '', instructions: '' }));
+        const deadline = Date.now() + 3000;
+        let last = { name: '', description: '', instructions: '' };
+        while (Date.now() < deadline) {
+            const raw = await page.locator('body').evaluate((body: any): {
+                name: string;
+                description: string;
+                instructions: string;
+            } => {
+                const doc = body?.ownerDocument;
+                if (!doc) return { name: '', description: '', instructions: '' };
+                const dialog = doc.querySelector('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container') || body;
+                const controls: any[] = Array.from(dialog.querySelectorAll('input:not([type="search"]), textarea, [contenteditable="true"]'));
+                const readVal = (el: any): string => {
+                    if (!el) return '';
+                    if (typeof el.value === 'string') return el.value.trim();
+                    return String(el.innerText || el.textContent || '').trim();
+                };
+                const labelOf = (el: any): string => String(
+                    el.getAttribute?.('aria-label') || el.getAttribute?.('placeholder') || el.getAttribute?.('formcontrolname') || ''
+                );
+                const named = controls.find((el) => /name|nom|title|titre/i.test(labelOf(el)) && !/search|recherch/i.test(labelOf(el)));
+                const desc = controls.find((el) => /desc/i.test(labelOf(el)));
+                const instr = controls.find((el) => /instruction|prompt|body|content|contenu|skill/i.test(labelOf(el)));
+                const textareas = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'textarea');
+                const inputs = controls.filter((el) => String(el.tagName || '').toLowerCase() === 'input' && !/search|recherch/i.test(labelOf(el)));
+                const editables = controls.filter((el) => el.getAttribute?.('contenteditable') === 'true');
+                return {
+                    name: readVal(named || (dialog !== body ? inputs[0] : null)),
+                    description: readVal(desc || (textareas.length > 1 ? textareas[0] : null)),
+                    instructions: readVal(instr || textareas[textareas.length - 1] || editables[editables.length - 1])
+                };
+            }).catch(() => ({ name: '', description: '', instructions: '' }));
+
+            if (raw.instructions && /^---\r?\n/.test(raw.instructions)) {
+                const parsed = this.parseSkillDocument(raw.instructions);
+                last = {
+                    name: raw.name || parsed.name,
+                    description: raw.description || parsed.description,
+                    instructions: parsed.instructions || raw.instructions
+                };
+            } else {
+                last = raw;
+            }
+            if (last.instructions || last.description) {
+                return last;
+            }
+            await page.waitForTimeout(200);
+        }
+        return last;
+    }
+
+    private async openCustomizeSkillCardMenu(
+        page: PlaywrightPageLike,
+        cardIndex: number
+    ): Promise<boolean> {
+        const cardAttrSel = `[data-vfe-skill-card-idx="${cardIndex}"]`;
+        const menuBtns = page.locator(
+            `${cardAttrSel} .card-action-container button, `
+            + `${cardAttrSel} button[aria-haspopup="menu"], `
+            + `${cardAttrSel} button[aria-expanded], `
+            + `${cardAttrSel} button[aria-label*="More" i], `
+            + `${cardAttrSel} button[aria-label*="Plus" i], `
+            + `${cardAttrSel} button[aria-label*="Option" i]`
+        );
+        const menuCount = await menuBtns.count().catch(() => 0);
+        if (menuCount === 0) {
+            return false;
+        }
+        const menuBtn = menuBtns.nth(menuCount - 1);
+        if (!(await menuBtn.isVisible().catch(() => false))) {
+            return false;
+        }
+        await menuBtn.click();
+        await page.waitForTimeout(350);
+        return true;
+    }
+
+    private async downloadCustomizeSkillFromMenu(
+        page: PlaywrightPageLike,
+        options: AiChatPlaywrightOptions
+    ): Promise<{ name: string; description: string; instructions: string }> {
+        const downloadItem = await this.findVisibleMenuItemByTexts(page, ['Télécharger', 'Download'], 1500);
+        if (!downloadItem) {
+            return { name: '', description: '', instructions: '' };
+        }
+        const anyPage = page as any;
+        if (typeof anyPage.waitForEvent !== 'function') {
+            return { name: '', description: '', instructions: '' };
+        }
+        options.onLog?.('[4/4] Downloading skill package from Gemini Skills...');
+        try {
+            const [download] = await Promise.all([
+                anyPage.waitForEvent('download', { timeout: 8000 }),
+                downloadItem.locator.click()
+            ]);
+            const filePath = typeof download?.path === 'function' ? await download.path() : '';
+            const suggested = typeof download?.suggestedFilename === 'function' ? String(download.suggestedFilename() || '') : '';
+            if (!filePath || !fs.existsSync(filePath)) {
+                return { name: '', description: '', instructions: '' };
+            }
+            const rawText = /\.zip$/i.test(suggested) || /\.zip$/i.test(filePath)
+                ? await this.readSkillTextFromZip(filePath)
+                : await fs.promises.readFile(filePath, 'utf8');
+            if (typeof download?.delete === 'function') {
+                await download.delete().catch(() => {});
+            }
+            return this.parseSkillDocument(rawText);
+        } catch {
+            return { name: '', description: '', instructions: '' };
+        }
     }
 
     /**
@@ -2266,7 +2402,7 @@ export class AiChatPlaywrightService {
         this.activeController = controller;
         const combinedSignal = options.signal || controller.signal;
 
-        const skillsUrl = target.skillsUrl || 'https://gemini.google.com/customize/skills';
+        const skillsUrl = normalizeGeminiSkillsUrl(target.skillsUrl);
         options.onProgress?.({ step: 1, total: 4, label: 'Chrome session', detail: 'Opening warm Chrome tab', state: 'running' });
         options.onLog?.(`[1/4] Acquiring warm Chrome tab for Gemini Skills sync...`);
         const page = await this.browserDaemon.getOrCreatePage(`ai-chat-skill:${target.id}`, {
@@ -2283,9 +2419,19 @@ export class AiChatPlaywrightService {
             await this.waitForAuthAndReady(
                 page,
                 target,
-                [...target.selectors.skillListItem, ...target.selectors.skillNameField, 'main'],
+                [
+                    ...target.selectors.skillListItem,
+                    'input[type="search"]',
+                    'input[placeholder*="Rechercher" i]',
+                    'input[placeholder*="Search" i]',
+                    ...target.selectors.skillNameField,
+                    'main'
+                ],
                 { ...options, signal: combinedSignal }
             );
+            if (!/\/customize\/skills/i.test(page.url())) {
+                await page.goto(skillsUrl, { waitUntil: 'domcontentloaded' });
+            }
 
             options.onProgress?.({ step: 3, total: 4, label: 'Locate skill', detail: skill.name, state: 'running' });
             options.onLog?.(`[3/4] Searching for Gemini skill "${skill.name}"...`);
@@ -2299,7 +2445,20 @@ export class AiChatPlaywrightService {
                 String(skill.id || '').replace(/-builder$/i, '')
             ].filter(Boolean)));
 
-            let cardMatch = await this.findCustomizeSkillCard(page, candidates);
+            let cardMatch: { cardIndex: number; matchedName: string } | null = null;
+            const loadDeadline = Date.now() + 8000;
+            while (Date.now() < loadDeadline) {
+                this.throwIfAborted(combinedSignal);
+                cardMatch = await this.findCustomizeSkillCard(page, candidates);
+                if (cardMatch) {
+                    break;
+                }
+                const renderedCount = await page.locator('customize-card, .skills-grid > *').count().catch(() => 0);
+                if (renderedCount > 0) {
+                    break;
+                }
+                await page.waitForTimeout(250);
+            }
             if (!cardMatch) {
                 const searchInput = await this.findFirstVisibleMatch(page, [
                     'input[type="search"]',
@@ -2308,7 +2467,7 @@ export class AiChatPlaywrightService {
                 ], 1500);
                 if (searchInput) {
                     await searchInput.locator.fill(strippedName || skill.id).catch(() => {});
-                    await page.waitForTimeout(450);
+                    await page.waitForTimeout(500);
                     cardMatch = await this.findCustomizeSkillCard(page, candidates);
                 }
             }
@@ -2339,27 +2498,30 @@ export class AiChatPlaywrightService {
             let extracted = { name: '', description: '', instructions: '' };
             if (cardMatch) {
                 const cardAttrSel = `[data-vfe-skill-card-idx="${cardMatch.cardIndex}"]`;
-                const menuBtns = page.locator(
-                    `${cardAttrSel} .card-action-container button, ${cardAttrSel} button[aria-haspopup="menu"], ${cardAttrSel} button[aria-expanded]`
-                );
-                const menuCount = await menuBtns.count().catch(() => 0);
-                if (menuCount > 0) {
-                    const menuBtn = menuBtns.nth(menuCount - 1);
-                    if (await menuBtn.isVisible().catch(() => false)) {
-                        await menuBtn.click();
-                        await page.waitForTimeout(350);
-                        const editItem = await this.findVisibleMenuItemByTexts(page, [
-                            'Modifier',
-                            'Edit',
-                            'Afficher',
-                            'View',
-                            'Ouvrir',
-                            'Open'
-                        ], 1500);
-                        if (editItem) {
-                            await editItem.locator.click();
-                            await page.waitForTimeout(550);
-                            extracted = await this.readCustomizeSkillModalFields(page);
+                if (await this.openCustomizeSkillCardMenu(page, cardMatch.cardIndex)) {
+                    const manualEditItem = await this.findVisibleMenuItemByTexts(page, [
+                        'Modifier manuellement',
+                        'Edit manually'
+                    ], 1500);
+                    if (manualEditItem) {
+                        options.onLog?.(`[4/4] Opening "${manualEditItem.text}"...`);
+                        await manualEditItem.locator.click();
+                        await page.waitForTimeout(450);
+                        extracted = await this.readCustomizeSkillModalFields(page);
+                        await page.keyboard.press('Escape').catch(() => {});
+                    } else {
+                        extracted = await this.downloadCustomizeSkillFromMenu(page, options);
+                    }
+                }
+                if (!extracted.instructions) {
+                    if (await this.openCustomizeSkillCardMenu(page, cardMatch.cardIndex)) {
+                        const downloaded = await this.downloadCustomizeSkillFromMenu(page, options);
+                        if (downloaded.instructions || downloaded.description) {
+                            extracted = {
+                                name: extracted.name || downloaded.name,
+                                description: extracted.description || downloaded.description,
+                                instructions: downloaded.instructions || extracted.instructions
+                            };
                         } else {
                             await page.keyboard.press('Escape').catch(() => {});
                         }

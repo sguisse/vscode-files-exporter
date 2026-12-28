@@ -23,6 +23,16 @@ import {
 import { ConfigService } from './config.service';
 import { parseSimpleYaml, stringifySimpleYaml } from './simple-yaml.util';
 
+export const GEMINI_SKILLS_URL = 'https://gemini.google.com/customize/skills';
+
+export function normalizeGeminiSkillsUrl(rawUrl?: string): string {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed || /^https?:\/\/gemini\.google\.com\/skills\/?$/i.test(trimmed)) {
+        return GEMINI_SKILLS_URL;
+    }
+    return trimmed;
+}
+
 export const AI_CHAT_SKILL_IDS: AiChatSkillId[] = [
     'git-patch-manifest-builder',
     'missing-files-list-builder'
@@ -144,7 +154,7 @@ export class AiChatConfigService {
             name: String(t?.name || 'Google Gemini'),
             baseUrl: String(t?.baseUrl || 'https://gemini.google.com/app'),
             newChatUrl: String(t?.newChatUrl || t?.baseUrl || 'https://gemini.google.com/app'),
-            skillsUrl: t?.skillsUrl ? String(t.skillsUrl) : 'https://gemini.google.com/skills',
+            skillsUrl: normalizeGeminiSkillsUrl(t?.skillsUrl),
             timing: {
                 stabilityMs: Number(t?.timing?.stabilityMs) || 1400,
                 responseTimeoutMs: Number(t?.timing?.responseTimeoutMs) || 300000,
