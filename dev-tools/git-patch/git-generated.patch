@@ -1,13 +1,47 @@
+diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
+index 0000000..0000000
+--- a/assets/ai-chat/targets.yaml
++++ b/assets/ai-chat/targets.yaml
+@@ -28,16 +28,21 @@
+         - 'button[mattooltip*="Send" i]'
+       stopButton:
+         - 'button.stop-button'
++        - 'button.send-button.stop'
++        - '.send-button-container button.stop'
+         - 'button[aria-label*="Stop response" i]'
+         - 'button[aria-label*="Stop generating" i]'
+         - 'button[aria-label*="Arrêter la réponse" i]'
+         - 'button[aria-label*="Arrêter la génération" i]'
++        - 'button[aria-label*="Stop" i]'
++        - 'button[aria-label*="Arrêter" i]'
++        - 'button[aria-label*="Interrompre" i]'
+         - 'button[aria-label="Stop" i]'
+         - 'button[aria-label="Arrêter" i]'
+       newChatButton:
+         - 'button[aria-label*="New chat" i]'
+         - 'button[aria-label*="Nouvelle discussion" i]'
+         - 'a[href="/app"]'
+       responseContainer:
++        - 'div.markdown.markdown-main-panel'
+         - 'model-response .markdown'
+         - 'model-response message-content'
+         - 'message-content .markdown'
 diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
 --- a/src/services/ai-chat-playwright.service.ts
 +++ b/src/services/ai-chat-playwright.service.ts
-@@ -449,7 +449,7 @@
-                         const candidates = Array.from(body.querySelectorAll('model-response, message-content, [data-message-author-role], .response-container, .markdown, main article, main section'))
-                             .slice(-5)
-                             .map((el: any) => `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).trim().split(/\s+/).slice(0, 2).join('.') : ''}`);
--                        return `url=${window.location.href}, bodyChars=${(body.innerText || '').length}, candidates=[${candidates.join(', ')}]`;
-+                        return `url=${body.ownerDocument?.location?.href || ''}, bodyChars=${(body.innerText || '').length}, candidates=[${candidates.join(', ')}]`;
-                     }).catch(() => 'dom-inspect-failed');
-                     options.onLog?.(`[debug] DOM snapshot: ${domHint}`, 'debug');
+@@ -435,9 +435,12 @@
+                     );
                      break;
+                 }
+-                if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= 30000) {
++                const modelResponseCount = await page.locator('model-response').count().catch(() => 0);
++                const isThinkingOrSearching = modelResponseCount > beforeCount;
++                const nonStartTimeoutMs = isThinkingOrSearching ? 120000 : 45000;
++                if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= nonStartTimeoutMs) {
+                     options.onLog?.(
+-                        'No response started after 30s (no stop button, no new response). Check targets.yaml selectors and submission state.',
++                        `No response started after ${Math.round(nonStartTimeoutMs / 1000)}s (no stop button, no new response). Check targets.yaml selectors and submission state.`,
+                         'warn'
+                     );
+                     const domHint = await page.locator('body').evaluate((body: any): string => {

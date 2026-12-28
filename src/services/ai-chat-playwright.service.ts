@@ -440,9 +440,12 @@ export class AiChatPlaywrightService {
                     );
                     break;
                 }
-                if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= 30000) {
+                const modelResponseCount = await page.locator('model-response').count().catch(() => 0);
+                const isThinkingOrSearching = modelResponseCount > beforeCount;
+                const nonStartTimeoutMs = isThinkingOrSearching ? 120000 : 45000;
+                if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= nonStartTimeoutMs) {
                     options.onLog?.(
-                        'No response started after 30s (no stop button, no new response). Check targets.yaml selectors and submission state.',
+                        `No response started after ${Math.round(nonStartTimeoutMs / 1000)}s (no stop button, no new response). Check targets.yaml selectors and submission state.`,
                         'warn'
                     );
                     const domHint = await page.locator('body').evaluate((body: any): string => {

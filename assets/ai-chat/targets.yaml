@@ -31,10 +31,15 @@ targets:
         - 'button[mattooltip*="Send" i]'
       stopButton:
         - 'button.stop-button'
+        - 'button.send-button.stop'
+        - '.send-button-container button.stop'
         - 'button[aria-label*="Stop response" i]'
         - 'button[aria-label*="Stop generating" i]'
         - 'button[aria-label*="Arrêter la réponse" i]'
         - 'button[aria-label*="Arrêter la génération" i]'
+        - 'button[aria-label*="Stop" i]'
+        - 'button[aria-label*="Arrêter" i]'
+        - 'button[aria-label*="Interrompre" i]'
         - 'button[aria-label="Stop" i]'
         - 'button[aria-label="Arrêter" i]'
       newChatButton:
@@ -42,6 +47,7 @@ targets:
         - 'button[aria-label*="Nouvelle discussion" i]'
         - 'a[href="/app"]'
       responseContainer:
+        - 'div.markdown.markdown-main-panel'
         - 'model-response .markdown'
         - 'model-response message-content'
         - 'message-content .markdown'
