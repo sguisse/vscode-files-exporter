@@ -17,6 +17,8 @@ export class AiChatTab {
         this.lastParsed = null;
         this.lastErrorContextForChat = '';
         this.lastMissingFiles = [];
+        this.resultMode = 'patch';
+        this.hasRevertSnapshot = false;
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -158,7 +160,15 @@ export class AiChatTab {
         const patchEl = this.el('ai-chat-patch-output');
         const commitEl = this.el('ai-chat-commit-message');
 
-        patchEl?.addEventListener('input', () => this.refreshActionButtons());
+        patchEl?.addEventListener('input', () => {
+            const raw = (patchEl.value || '').trim();
+            if (!raw) {
+                this.setResultMode('patch');
+            } else {
+                this.setResultMode(this.isDiffContent(raw) ? 'patch' : 'text');
+            }
+            this.refreshActionButtons();
+        });
         commitEl?.addEventListener('input', () => this.refreshActionButtons());
 
         patchEl?.addEventListener('paste', () => {
@@ -552,7 +562,8 @@ export class AiChatTab {
                 e.preventDefault();
                 e.stopPropagation();
                 const value = textarea.value || '';
-                bridge.postMessage('aiChatCopyText', { text: value, label });
+                const currentLabel = textarea.dataset.copyLabel || label;
+                bridge.postMessage('aiChatCopyText', { text: value, label: currentLabel });
                 if (value.trim()) {
                     copyBtn.classList.add('is-copied');
                     icon.className = 'codicon codicon-check';
@@ -781,17 +792,78 @@ export class AiChatTab {
         }
     }
 
-    refreshActionButtons() {
-        const hasPatch = Boolean((this.el('ai-chat-patch-output')?.value || '').trim());
-        const hasCommit = Boolean((this.el('ai-chat-commit-message')?.value || '').trim());
+    isDiffContent(text) {
+        const value = String(text || '');
+        return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));
+    }
 
+    setResultMode(mode) {
+        const isStdResponse = mode === 'text';
+        this.resultMode = isStdResponse ? 'text' : 'patch';
+
+        const rightPane = this.el('ai-chat-split-right');
+        const titleText = this.el('ai-chat-result-title-text');
+        const titleIcon = this.el('ai-chat-result-title-icon');
+        const resizer = this.el('ai-chat-result-resizer');
+        const commitFooter = this.el('ai-chat-commit-footer');
+        const commitEl = this.el('ai-chat-commit-message');
+        const patchEl = this.el('ai-chat-patch-output');
+
+        if (rightPane) {
+            rightPane.classList.toggle('is-std-response', isStdResponse);
+        }
+        if (titleText) {
+            titleText.textContent = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
+        }
+        if (titleIcon) {
+            titleIcon.className = isStdResponse ? 'codicon codicon-comment-discussion' : 'codicon codicon-git-compare';
+        }
+        if (resizer) {
+            resizer.hidden = isStdResponse;
+        }
+        if (commitFooter) {
+            commitFooter.hidden = isStdResponse;
+        }
+        if (commitEl) {
+            commitEl.disabled = isStdResponse;
+        }
+        if (patchEl) {
+            const label = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
+            patchEl.dataset.copyLabel = label;
+            const copyBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-copy-btn');
+            if (copyBtn) {
+                copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
+                copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
+            }
+        }
+        if (isStdResponse) {
+            const phaseBanner = this.el('ai-chat-phase-banner');
+            if (phaseBanner) phaseBanner.hidden = true;
+            const fixBtn = this.el('btn-ai-chat-fix-error');
+            if (fixBtn) fixBtn.hidden = true;
+        }
+    }
+
+    refreshActionButtons() {
+        const rawText = (this.el('ai-chat-patch-output')?.value || '').trim();
+        const isPatchMode = this.resultMode === 'patch';
+        const hasDiffPatch = isPatchMode && Boolean(rawText) && this.isDiffContent(rawText);
+        const hasCommit = isPatchMode && Boolean((this.el('ai-chat-commit-message')?.value || '').trim());
+        const alreadyParsedAsStd = !isPatchMode && Boolean(this.lastParsed) && rawText === (this.lastParsed.rawResponse || '').trim();
+
+        const parseBtn = this.el('btn-ai-chat-parse-result');
         const previewBtn = this.el('btn-ai-chat-preview-diff');
+        const revertBtn = this.el('btn-ai-chat-revert-patch');
         const applyOnlyBtn = this.el('btn-ai-chat-apply-only');
         const applyCommitBtn = this.el('btn-ai-chat-apply-commit');
+        const commitEl = this.el('ai-chat-commit-message');
 
-        if (previewBtn) previewBtn.disabled = this.isBusy || !hasPatch;
-        if (applyOnlyBtn) applyOnlyBtn.disabled = this.isBusy || !hasPatch;
-        if (applyCommitBtn) applyCommitBtn.disabled = this.isBusy || !hasPatch || !hasCommit;
+        if (parseBtn) parseBtn.disabled = this.isBusy || !rawText || alreadyParsedAsStd;
+        if (previewBtn) previewBtn.disabled = this.isBusy || !hasDiffPatch;
+        if (revertBtn) revertBtn.disabled = this.isBusy || !isPatchMode || !this.hasRevertSnapshot;
+        if (applyOnlyBtn) applyOnlyBtn.disabled = this.isBusy || !hasDiffPatch;
+        if (applyCommitBtn) applyCommitBtn.disabled = this.isBusy || !hasDiffPatch || !hasCommit;
+        if (commitEl) commitEl.disabled = this.isBusy || !isPatchMode;
     }
 
     updateDaemonStatus(daemonStatus) {
@@ -853,15 +925,17 @@ export class AiChatTab {
         if (!parsed) return;
         this.lastParsed = parsed;
 
+        const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
         const patchEl = this.el('ai-chat-patch-output');
         const commitEl = this.el('ai-chat-commit-message');
 
         if (patchEl) {
-            patchEl.value = parsed.patchText || parsed.rawResponse || '';
+            patchEl.value = isPatch ? parsed.patchText : (parsed.rawResponse || '');
         }
-        if (commitEl && parsed.commitMessage) {
-            commitEl.value = parsed.commitMessage;
+        if (commitEl) {
+            commitEl.value = isPatch ? (parsed.commitMessage || '') : '';
         }
+        this.setResultMode(isPatch ? 'patch' : 'text');
 
         this.lastMissingFiles = Array.isArray(parsed.missingFiles) ? parsed.missingFiles : [];
         const missingBanner = this.el('ai-chat-missing-files-banner');
@@ -878,7 +952,7 @@ export class AiChatTab {
         const phaseBanner = this.el('ai-chat-phase-banner');
         const phaseText = this.el('ai-chat-phase-text');
         if (phaseBanner && phaseText) {
-            if (parsed.phaseMarker?.hasNext) {
+            if (isPatch && parsed.phaseMarker?.hasNext) {
                 phaseText.textContent = `Multi-phase patch detected: Phase ${parsed.phaseMarker.current} / ${parsed.phaseMarker.total}.`;
                 phaseBanner.hidden = false;
             } else {
@@ -886,7 +960,7 @@ export class AiChatTab {
             }
         }
 
-        this.renderAffectedFiles(parsed.affectedFiles || []);
+        this.renderAffectedFiles(isPatch ? (parsed.affectedFiles || []) : []);
         this.refreshActionButtons();
     }
 
@@ -1009,13 +1083,21 @@ export class AiChatTab {
         if (entry.outputPresetId && this.el('ai-chat-output-select')) {
             this.el('ai-chat-output-select').value = entry.outputPresetId;
         }
+        const hasDiff = Boolean((entry.patchText || '').trim()) || this.isDiffContent(entry.rawResponse || '');
         if (this.el('ai-chat-context-text')) this.el('ai-chat-context-text').value = entry.contextText || '';
         if (this.el('ai-chat-expected-text')) this.el('ai-chat-expected-text').value = entry.expectedText || '';
         if (this.el('ai-chat-output-text')) this.el('ai-chat-output-text').value = entry.outputText || '';
-        if (this.el('ai-chat-patch-output')) this.el('ai-chat-patch-output').value = entry.patchText || entry.rawResponse || '';
-        if (this.el('ai-chat-commit-message')) this.el('ai-chat-commit-message').value = entry.commitMessage || '';
+        if (this.el('ai-chat-patch-output')) this.el('ai-chat-patch-output').value = hasDiff ? (entry.patchText || entry.rawResponse || '') : (entry.rawResponse || '');
+        if (this.el('ai-chat-commit-message')) this.el('ai-chat-commit-message').value = hasDiff ? (entry.commitMessage || '') : '';
         if (this.el('ai-chat-session-name')) this.el('ai-chat-session-name').value = entry.sessionName || '';
         if (this.el('ai-chat-new-session')) this.el('ai-chat-new-session').checked = false;
+
+        this.lastParsed = hasDiff ? null : { rawResponse: entry.rawResponse || '', responseKind: 'text' };
+        this.setResultMode(hasDiff ? 'patch' : 'text');
+        if (!hasDiff) {
+            this.renderAffectedFiles([]);
+            this.renderValidators([]);
+        }
 
         if (entry.sessionUrl) {
             this.updateActiveSession({
@@ -1065,9 +1147,7 @@ export class AiChatTab {
                 if (firstLoad && this.el('ai-chat-timeout-seconds')) {
                     this.el('ai-chat-timeout-seconds').value = String(this.bundle?.responseTimeoutSeconds || 60);
                 }
-                if (this.el('btn-ai-chat-revert-patch')) {
-                    this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
-                }
+                this.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
                 this.updateDaemonStatus(message.daemonStatus);
                 if (message.activeSession) {
                     this.updateActiveSession(message.activeSession);
@@ -1140,9 +1220,8 @@ export class AiChatTab {
                 this.setBusy(false, res.committed
                     ? `Committed (${res.commitSha || 'HEAD'}).`
                     : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
-                if (this.el('btn-ai-chat-revert-patch')) {
-                    this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
-                }
+                this.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
+                this.refreshActionButtons();
                 this.renderAffectedFiles(res.affectedFiles || []);
                 this.renderValidators(res.validators || []);
 
