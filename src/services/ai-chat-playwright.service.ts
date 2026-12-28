@@ -1843,6 +1843,7 @@ export class AiChatPlaywrightService {
         const metaLine = cleanedLines.find((l) => l !== title && metaLineRe.test(l)) || '';
         let sourcesCount: number | undefined;
         let createdLabel: string | undefined;
+        let updatedLabel: string | undefined;
         if (metaLine) {
             const countMatch = metaLine.match(/(\d+)\s+sources?/i);
             if (countMatch) {
@@ -1852,8 +1853,12 @@ export class AiChatPlaywrightService {
                 }
             }
             const parts = metaLine.split(/[•·]/).map((p) => p.trim()).filter(Boolean);
+            const updatedPart = parts.find((p) => /updated|modified|modifi[eé]|mise [aà] jour|derni[eè]re modification/i.test(p));
+            if (updatedPart && !/^\d+\s+sources?$/i.test(updatedPart)) {
+                updatedLabel = updatedPart;
+            }
             const createdPart = parts.find((p) => /created|date de cr[eé]ation|cr[eé]ation|cr[eé][eé]/i.test(p))
-                || (parts.length > 1 ? parts[parts.length - 1] : '');
+                || parts.find((p) => p !== updatedPart && !/^\d+\s+sources?$/i.test(p));
             if (createdPart && !/^\d+\s+sources?$/i.test(createdPart)) {
                 createdLabel = createdPart;
             }
@@ -1872,6 +1877,7 @@ export class AiChatPlaywrightService {
             title,
             ...(sourcesCount !== undefined ? { sourcesCount } : {}),
             ...(createdLabel ? { createdLabel } : {}),
+            ...(updatedLabel ? { updatedLabel } : {}),
             matchTexts
         };
     }
@@ -2118,7 +2124,10 @@ export class AiChatPlaywrightService {
             }
             await page.waitForTimeout(150);
 
-            const notebooks = Array.from(collected.values());
+            const notebooks = Array.from(collected.values()).map((nb, idx) => ({
+                ...nb,
+                recentOrder: idx + 1
+            }));
             if (notebooks.length === 0) {
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-empty');
                 throw new Error(`Opened Notebooks dialog on ${target.name}, but no notebook items were detected.${shot ? ` Screenshot: ${shot}` : ''}`);

@@ -6,7 +6,9 @@ import {
     computePreFlightBudget,
     computeSessionAttachmentDelta,
     hasExtraSkillPatchConflict,
+    parseNotebookDateMs,
     SessionAttachmentLedgerEntry,
+    sortNotebooks,
     sortNotebooksAlphabetically
 } from '../services/ai-chat-references.util';
 
@@ -227,5 +229,31 @@ suite('AI Chat References (Story S6)', () => {
         assert.strictEqual(broken.level, 'error');
         const warn = computePreFlightBudget({ promptText: 'a'.repeat(52000), extraSkillTexts: [], fileBytes: 0, missingCount: 0 });
         assert.strictEqual(warn.level, 'warn');
+    });
+
+    test('parseNotebookDateMs and sortNotebooks support English/French creation dates and latest modification', () => {
+        assert.strictEqual(parseNotebookDateMs('Date de création : décembre 8, 2026'), Date.UTC(2026, 11, 8));
+        assert.strictEqual(parseNotebookDateMs('Created Sep 12, 2026'), Date.UTC(2026, 8, 12));
+        assert.strictEqual(parseNotebookDateMs('13 décembre 2026'), Date.UTC(2026, 11, 13));
+
+        const sample: AiChatNotebookItem[] = [
+            { id: 'vfe', title: '🔥 vscode-file-exporter - codebase sync', createdLabel: 'Date de création : décembre 8, 2026', recentOrder: 1, matchTexts: [] },
+            { id: 'bmad', title: '01 - SDLC + BMAD V6.12 Method', createdLabel: 'Date de création : septembre 12, 2026', recentOrder: 2, matchTexts: [] },
+            { id: 'pre', title: '🔥 Preseason Component Planning - codebase sync', createdLabel: 'Date de création : décembre 24, 2026', recentOrder: 4, matchTexts: [] },
+            { id: 'smart', title: '🔥 Smart Supply - codebase sync', createdLabel: 'Date de création : décembre 13, 2026', lastModifiedAt: '2026-12-28T14:00:00.000Z', recentOrder: 7, matchTexts: [] }
+        ];
+
+        assert.deepStrictEqual(
+            sortNotebooks(sample, 'created-desc').map((n) => n.id),
+            ['pre', 'smart', 'vfe', 'bmad']
+        );
+        assert.deepStrictEqual(
+            sortNotebooks(sample, 'created-asc').map((n) => n.id),
+            ['bmad', 'vfe', 'smart', 'pre']
+        );
+        assert.deepStrictEqual(
+            sortNotebooks(sample, 'modified-desc').map((n) => n.id),
+            ['smart', 'vfe', 'bmad', 'pre']
+        );
     });
 });

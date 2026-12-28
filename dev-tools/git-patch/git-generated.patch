@@ -1,445 +1,385 @@
-diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/assets/ai-chat/targets.yaml
-+++ b/assets/ai-chat/targets.yaml
-@@ -61,6 +61,10 @@
-         - '[data-test-id="conversation-title"]'
-         - '.conversation-title'
-       attachmentMenuButton:
-+        - 'simplified-input-menu button[aria-haspopup="menu"]'
-+        - 'gem-icon-button.gem-menu-button button'
-+        - 'button[aria-label*="Importation et outils" i]'
-+        - 'button[aria-label*="Upload and tools" i]'
-         - 'button[aria-label*="Open upload file menu" i]'
-         - 'button[aria-label*="Ouvrir le menu d" i]'
-         - 'button[aria-label*="Add files" i]'
-@@ -96,17 +100,22 @@
-         - '.cdk-overlay-pane button:has-text("Notebooks")'
-         - '.cdk-overlay-pane button:has-text("NotebookLM")'
-       notebookModalContainer:
-+        - 'notebooks-dialog'
-         - '.cdk-overlay-pane [role="dialog"]'
-         - '.cdk-overlay-pane mat-dialog-container'
-         - '.cdk-overlay-pane'
-       notebookModalItem:
-+        - 'mat-list-option.notebook-item-container'
-+        - '[data-test-id="notebook-list"] mat-list-option[role="option"]'
-         - '[role="option"]'
-         - '[role="checkbox"]'
-         - '[role="listitem"]'
-         - 'button[aria-pressed]'
-         - 'mat-list-option'
-       notebookModalAddButton:
-+        - 'notebooks-dialog #add-button'
-         - 'button:has-text("Add")'
-         - 'button:has-text("Ajouter")'
-       notebookModalCancelButton:
-+        - 'notebooks-dialog .header button'
-         - 'button:has-text("Cancel")'
-         - 'button:has-text("Annuler")'
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -95,12 +95,23 @@
+ export type AiChatYamlSyncKind = 'models' | 'notebooks';
+
++export type AiChatNotebookSortMode =
++    | 'alpha-asc'
++    | 'alpha-desc'
++    | 'created-desc'
++    | 'created-asc'
++    | 'modified-desc'
++    | 'modified-asc';
++
+ export interface AiChatNotebookItem {
+     id: string;
+     title: string;
+     sourcesCount?: number;
+     createdLabel?: string;
++    updatedLabel?: string;
++    lastModifiedAt?: string;
++    recentOrder?: number;
+     matchTexts: string[];
+     alias?: string;
+     tags?: string[];
+ }
+diff --git a/src/services/ai-chat-references.util.ts b/src/services/ai-chat-references.util.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-references.util.ts
++++ b/src/services/ai-chat-references.util.ts
+@@ -1,6 +1,7 @@
+ import {
+     AiChatAttachPolicy,
+-    AiChatNotebookItem
++    AiChatNotebookItem,
++    AiChatNotebookSortMode
+ } from '../interfaces/ai-chat.interface';
+
+ export interface SessionAttachmentLedgerEntry {
+@@ -50,15 +51,148 @@
+         .toLowerCase();
+ }
+
++const NOTEBOOK_MONTH_MAP: Record<string, number> = {
++    jan: 0, january: 0, janv: 0, janvier: 0,
++    feb: 1, february: 1, fev: 1, fevr: 1, fevrier: 1,
++    mar: 2, march: 2, mars: 2,
++    apr: 3, april: 3, avr: 3, avril: 3,
++    may: 4, mai: 4,
++    jun: 5, june: 5, juin: 5,
++    jul: 6, july: 6, juil: 6, juillet: 6,
++    aug: 7, august: 7, aout: 7,
++    sep: 8, sept: 8, september: 8, septembre: 8,
++    oct: 9, october: 9, octobre: 9,
++    nov: 10, november: 10, novembre: 10,
++    dec: 11, december: 11, decembre: 11
++};
++
++export function parseNotebookDateMs(raw: string | undefined): number | null {
++    const input = String(raw || '').trim();
++    if (!input) {
++        return null;
++    }
++    if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(input)) {
++        const parsedIso = Date.parse(input);
++        return Number.isFinite(parsedIso) ? parsedIso : null;
++    }
++    const stripped = input
++        .replace(/^(?:date\s+de\s+cr[eé]ation|derni[eè]re\s+modification|last\s+modified|modified|updated|modifi[eé]e?\s*(?:le)?|cr[eé][eé]e?\s*(?:le)?|created(?:\s+on)?)\s*[:\-]?\s*/i, '')
++        .trim();
++    if (!stripped) {
++        return null;
++    }
++    const folded = stripped
++        .normalize('NFD')
++        .replace(/[\u0300-\u036f]/g, '')
++        .replace(/\./g, '')
++        .replace(/\s+/g, ' ')
++        .trim()
++        .toLowerCase();
++
++    const monthFirst = folded.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);
++    if (monthFirst) {
++        const monthIdx = NOTEBOOK_MONTH_MAP[monthFirst[1]];
++        const day = Number(monthFirst[2]);
++        const year = Number(monthFirst[3]);
++        if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
++            return Date.UTC(year, monthIdx, day);
++        }
++    }
++
++    const dayFirst = folded.match(/^(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})$/);
++    if (dayFirst) {
++        const day = Number(dayFirst[1]);
++        const monthIdx = NOTEBOOK_MONTH_MAP[dayFirst[2]];
++        const year = Number(dayFirst[3]);
++        if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
++            return Date.UTC(year, monthIdx, day);
++        }
++    }
++
++    const slashDate = folded.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
++    if (slashDate) {
++        const day = Number(slashDate[1]);
++        const month = Number(slashDate[2]);
++        const year = Number(slashDate[3]);
++        if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1970) {
++            return Date.UTC(year, month - 1, day);
++        }
++    }
++
++    const fallback = Date.parse(stripped);
++    return Number.isFinite(fallback) ? fallback : null;
++}
++
++function compareNotebookAlpha(aTitle: string, bTitle: string): number {
++    const keyA = normalizeNotebookSortKey(aTitle);
++    const keyB = normalizeNotebookSortKey(bTitle);
++    const primary = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
++    if (primary !== 0) {
++        return primary;
++    }
++    return String(aTitle || '').localeCompare(String(bTitle || ''), undefined, { numeric: true, sensitivity: 'variant' });
++}
++
++function compareNullableNumbers(a: number | null, b: number | null, descending: boolean): number {
++    if (a !== null && b !== null) {
++        if (a !== b) {
++            return descending ? (b - a) : (a - b);
++        }
++        return 0;
++    }
++    if (a !== null) return -1;
++    if (b !== null) return 1;
++    return 0;
++}
++
+ export function sortNotebooksAlphabetically<T extends Pick<AiChatNotebookItem, 'title'>>(notebooks: T[]): T[] {
+-    return [...notebooks].sort((a, b) => {
+-        const keyA = normalizeNotebookSortKey(a.title);
+-        const keyB = normalizeNotebookSortKey(b.title);
+-        const primary = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
+-        if (primary !== 0) {
+-            return primary;
++    return [...notebooks].sort((a, b) => compareNotebookAlpha(a.title, b.title));
++}
++
++export function sortNotebooks<
++    T extends Pick<AiChatNotebookItem, 'title' | 'createdLabel' | 'updatedLabel' | 'lastModifiedAt' | 'recentOrder'>
++>(notebooks: T[], mode: AiChatNotebookSortMode = 'alpha-asc'): T[] {
++    const list = [...(notebooks || [])];
++    if (mode === 'alpha-asc') {
++        return list.sort((a, b) => compareNotebookAlpha(a.title, b.title));
++    }
++    if (mode === 'alpha-desc') {
++        return list.sort((a, b) => compareNotebookAlpha(b.title, a.title));
++    }
++    if (mode === 'created-desc' || mode === 'created-asc') {
++        const desc = mode === 'created-desc';
++        return list.sort((a, b) => {
++            const cmp = compareNullableNumbers(
++                parseNotebookDateMs(a.createdLabel),
++                parseNotebookDateMs(b.createdLabel),
++                desc
++            );
++            return cmp !== 0 ? cmp : compareNotebookAlpha(a.title, b.title);
++        });
++    }
++
++    const desc = mode === 'modified-desc';
++    return list.sort((a, b) => {
++        const modA = parseNotebookDateMs(a.lastModifiedAt) ?? parseNotebookDateMs(a.updatedLabel);
++        const modB = parseNotebookDateMs(b.lastModifiedAt) ?? parseNotebookDateMs(b.updatedLabel);
++        const modCmp = compareNullableNumbers(modA, modB, desc);
++        if (modCmp !== 0) {
++            return modCmp;
+         }
+-        return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
++
++        const rankA = (typeof a.recentOrder === 'number' && Number.isFinite(a.recentOrder) && a.recentOrder > 0)
++            ? a.recentOrder
++            : null;
++        const rankB = (typeof b.recentOrder === 'number' && Number.isFinite(b.recentOrder) && b.recentOrder > 0)
++            ? b.recentOrder
++            : null;
++        const rankCmp = compareNullableNumbers(rankA, rankB, !desc);
++        if (rankCmp !== 0) {
++            return rankCmp;
++        }
++
++        const createdCmp = compareNullableNumbers(
++            parseNotebookDateMs(a.createdLabel),
++            parseNotebookDateMs(b.createdLabel),
++            desc
++        );
++        return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(a.title, b.title);
+     });
+ }
+diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-config.service.ts
++++ b/src/services/ai-chat-config.service.ts
+@@ -426,6 +426,15 @@
+         if (item.createdLabel) {
+             out.createdLabel = item.createdLabel;
+         }
++        if (item.updatedLabel) {
++            out.updatedLabel = item.updatedLabel;
++        }
++        if (item.lastModifiedAt) {
++            out.lastModifiedAt = item.lastModifiedAt;
++        }
++        if (typeof item.recentOrder === 'number' && Number.isFinite(item.recentOrder) && item.recentOrder > 0) {
++            out.recentOrder = item.recentOrder;
++        }
+         out.matchTexts = Array.from(new Set(item.matchTexts.map((t) => String(t || '').trim()).filter(Boolean)));
+         if (item.alias) {
+@@ -449,6 +458,9 @@
+                     const parsedCount = nb?.sourcesCount !== undefined && nb?.sourcesCount !== ''
+                         ? Number(nb.sourcesCount)
+                         : undefined;
++                    const parsedRecentOrder = nb?.recentOrder !== undefined && nb?.recentOrder !== ''
++                        ? Number(nb.recentOrder)
++                        : undefined;
+                     const matchTexts = Array.isArray(nb?.matchTexts)
+                         ? nb.matchTexts.map((m: unknown) => String(m || '').trim()).filter(Boolean)
+                         : (title ? [title] : []);
+@@ -457,6 +469,9 @@
+                         title: title || id,
+                         ...(parsedCount !== undefined && Number.isFinite(parsedCount) ? { sourcesCount: parsedCount } : {}),
+                         ...(nb?.createdLabel ? { createdLabel: String(nb.createdLabel).trim() } : {}),
++                        ...(nb?.updatedLabel ? { updatedLabel: String(nb.updatedLabel).trim() } : {}),
++                        ...(nb?.lastModifiedAt ? { lastModifiedAt: String(nb.lastModifiedAt).trim() } : {}),
++                        ...(parsedRecentOrder !== undefined && Number.isFinite(parsedRecentOrder) && parsedRecentOrder > 0 ? { recentOrder: parsedRecentOrder } : {}),
+                         matchTexts: matchTexts.length > 0 ? matchTexts : [title || id],
+                         ...(nb?.alias ? { alias: String(nb.alias).trim() } : {}),
+@@ -564,17 +579,36 @@
+                 const countDiffers = typeof scraped.sourcesCount === 'number'
+                     && Number.isFinite(scraped.sourcesCount)
+                     && scraped.sourcesCount !== existing.sourcesCount;
+                 const createdDiffers = Boolean(scraped.createdLabel)
+                     && scraped.createdLabel !== existing.createdLabel;
+-                if (countDiffers || createdDiffers) {
++                const updatedDiffers = Boolean(scraped.updatedLabel)
++                    && scraped.updatedLabel !== existing.updatedLabel;
++                const recentDiffers = typeof scraped.recentOrder === 'number'
++                    && Number.isFinite(scraped.recentOrder)
++                    && scraped.recentOrder !== existing.recentOrder;
++                const titleDiffers = chosenTitle !== existing.title;
++                if (countDiffers || createdDiffers || updatedDiffers || recentDiffers) {
+                     countsChanged++;
+                 }
+
+                 const effectiveCount = ignoreCountsOnly
+                     ? (existing.sourcesCount !== undefined ? existing.sourcesCount : scraped.sourcesCount)
+                     : (scraped.sourcesCount !== undefined ? scraped.sourcesCount : existing.sourcesCount);
+                 const effectiveCreated = ignoreCountsOnly
+                     ? (existing.createdLabel || scraped.createdLabel)
+                     : (scraped.createdLabel || existing.createdLabel);
++                const effectiveUpdated = ignoreCountsOnly
++                    ? (existing.updatedLabel || scraped.updatedLabel)
++                    : (scraped.updatedLabel || existing.updatedLabel);
++                const effectiveRecentOrder = ignoreCountsOnly
++                    ? (existing.recentOrder !== undefined ? existing.recentOrder : scraped.recentOrder)
++                    : (scraped.recentOrder !== undefined ? scraped.recentOrder : existing.recentOrder);
++                const effectiveLastModifiedAt = ignoreCountsOnly
++                    ? (existing.lastModifiedAt || scraped.lastModifiedAt)
++                    : (scraped.lastModifiedAt
++                        || ((countDiffers || titleDiffers || updatedDiffers) ? new Date().toISOString() : existing.lastModifiedAt));
+                 const strippedTitle = this.stripLeadingEmoji(chosenTitle);
+                 const matchTexts = Array.from(new Set([
+@@ -590,6 +624,9 @@
+                     id: existing.id,
+                     title: chosenTitle,
+                     ...(effectiveCount !== undefined && Number.isFinite(effectiveCount) ? { sourcesCount: effectiveCount } : {}),
+                     ...(effectiveCreated ? { createdLabel: effectiveCreated } : {}),
++                    ...(effectiveUpdated ? { updatedLabel: effectiveUpdated } : {}),
++                    ...(effectiveLastModifiedAt ? { lastModifiedAt: effectiveLastModifiedAt } : {}),
++                    ...(effectiveRecentOrder !== undefined && Number.isFinite(effectiveRecentOrder) && effectiveRecentOrder > 0 ? { recentOrder: effectiveRecentOrder } : {}),
+                     matchTexts,
+                     ...(existing.alias ? { alias: existing.alias } : {}),
+@@ -612,6 +649,9 @@
+                     id: uniqueId,
+                     title: scrapedTitle,
+                     ...(typeof scraped.sourcesCount === 'number' && Number.isFinite(scraped.sourcesCount) ? { sourcesCount: scraped.sourcesCount } : {}),
+                     ...(scraped.createdLabel ? { createdLabel: scraped.createdLabel } : {}),
++                    ...(scraped.updatedLabel ? { updatedLabel: scraped.updatedLabel } : {}),
++                    ...(scraped.lastModifiedAt ? { lastModifiedAt: scraped.lastModifiedAt } : {}),
++                    ...(typeof scraped.recentOrder === 'number' && Number.isFinite(scraped.recentOrder) && scraped.recentOrder > 0 ? { recentOrder: scraped.recentOrder } : {}),
+                     matchTexts
+                 });
 diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
 --- a/src/services/ai-chat-playwright.service.ts
 +++ b/src/services/ai-chat-playwright.service.ts
-@@ -481,6 +481,10 @@
-         options: AiChatPlaywrightOptions
-     ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
-         const defaultSelectors = [
-+            'simplified-input-menu button[aria-haspopup="menu"]',
-+            'gem-icon-button.gem-menu-button button',
-+            'button[aria-label*="Importation et outils" i]',
-+            'button[aria-label*="Upload and tools" i]',
-             'button[aria-label*="Open upload file menu" i]',
-             'button[aria-label*="Ouvrir le menu d" i]',
-             'button[aria-label*="Add files" i]',
-@@ -508,7 +512,7 @@
-             ...(target.selectors.attachmentMenuButton || []),
-             ...defaultSelectors
-         ]));
--        const excludePattern = /new chat|nouvelle discussion|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share screen|partager|canvas|research|recherche|mode|model/i;
-+        const excludePattern = /new chat|nouvelle discussion|send|envoyer|micro|voice|dictat|live|feedback|commentaire|share screen|partager|canvas|research|recherche|mode|model/i;
-
-         const directMatch = await this.findFirstVisibleMatch(page, mergedSelectors, 3500, excludePattern);
-         if (directMatch) {
-@@ -564,7 +568,7 @@
-                 return true;
-             });
-
--            const excludeRe = /new chat|nouvelle|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share|partager|canvas|research|recherche|auto|helium|neon|carbon|fast|thinking|pro|flash|submit|soumettre|stop|arr[eê]ter/i;
-+            const excludeRe = /new chat|nouvelle|send|envoyer|micro|voice|dictat|live|feedback|commentaire|share|partager|canvas|research|recherche|auto|helium|neon|carbon|fast|thinking|pro|flash|submit|soumettre|stop|arr[eê]ter/i;
-             const scored: Array<{ el: any; score: number; left: number; reason: string }> = [];
-             const summaryParts: string[] = [];
-
-@@ -589,10 +593,10 @@
-                 if (excludeRe.test(meta)) {
-                     continue;
-                 }
--                const inUploader = Boolean(btn.closest?.('uploader, file-uploader, [class*="upload" i]'));
-+                const inUploader = Boolean(btn.closest?.('simplified-input-menu, gem-icon-button.gem-menu-button, uploader, file-uploader, [class*="upload" i]'));
-                 let score = 0;
-                 let reason = '';
--                if (inUploader || /upload|import|attach|joindre|fichier|file/i.test(`${aria} ${title} ${testId} ${cls}`)) {
-+                if (inUploader || /upload|import|importation|attach|joindre|fichier|file/i.test(`${aria} ${title} ${testId} ${cls}`)) {
-                     score = 100;
-                     reason = inUploader ? 'uploader-container' : `attr(${aria || testId || cls.slice(0, 24)})`;
-                 } else if (iconNames.some((n) => /^(add|add_2|add_circle|add_circle_outline|attach_file|upload|upload_file|\+)$/i.test(n)) || text === '+') {
-@@ -634,6 +638,74 @@
-         return null;
-     }
-
-+    private async openNotebooksModalFromMenu(
-+        page: PlaywrightPageLike,
-+        target: AiChatTargetConfig,
-+        options: AiChatPlaywrightOptions,
-+        contextLabel: string
-+    ): Promise<void> {
-+        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
-+        if (!attachBtn) {
-+            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
-+            throw new Error(`Attachment (+) button not found on ${target.name} (${contextLabel}). Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
-+        }
-+        options.onLog?.(`[debug] Clicking attachment menu button (${attachBtn.selector})`, 'debug');
-+        await attachBtn.locator.click();
-+        await page.waitForTimeout(350);
-+
-+        const notebookItemSelectors = Array.from(new Set([
-+            ...(target.selectors.attachmentNotebooksItem || []),
-+            '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
-+            '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
-+            '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
-+            '.cdk-overlay-pane button:has-text("Notebooks")',
-+            '.cdk-overlay-pane button:has-text("NotebookLM")'
-+        ]));
-+
-+        let nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 900)
-+            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 600);
-+
-+        if (!nbMenuMatch) {
-+            const moreUploadsTexts = [
-+                "Plus d'importations",
-+                'Plus d’importations',
-+                'More uploads',
-+                'More imports',
-+                'More'
-+            ];
-+            const moreMatch = await this.findVisibleMenuItemByTexts(page, moreUploadsTexts, 1500);
-+            if (moreMatch) {
-+                options.onLog?.(`[debug] Opening submenu "${moreMatch.text}" for Notebooks...`, 'debug');
-+                const hoverFn = (moreMatch.locator as any).hover;
-+                if (typeof hoverFn === 'function') {
-+                    await hoverFn.call(moreMatch.locator).catch(() => {});
-+                    await page.waitForTimeout(350);
-+                }
-+                nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 1200)
-+                    || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 800);
-+                if (!nbMenuMatch) {
-+                    await moreMatch.locator.click().catch(() => {});
-+                    await page.waitForTimeout(350);
-+                    nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 1500)
-+                        || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1000);
-+                }
-+            }
-+        }
-+
-+        if (!nbMenuMatch) {
-+            const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
-+            if (overlayText.trim()) {
-+                options.onLog?.(`[debug] Attachment menu overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 240)}`, 'debug');
-+            }
-+            await page.keyboard.press('Escape').catch(() => {});
-+            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
-+            throw new Error(`"Notebooks" item not found in attachment menu on ${target.name} (${contextLabel}).${shot ? ` Screenshot: ${shot}` : ''}`);
-+        }
-+
-+        await nbMenuMatch.locator.click();
-+        await this.findFirstVisible(page, ['notebooks-dialog', '[data-test-id="notebook-list"]', '.cdk-overlay-pane [role="dialog"]'], 3000);
-+        await page.waitForTimeout(350);
-+    }
-+
-     private async attachNotebooksInModal(
-         page: PlaywrightPageLike,
-         target: AiChatTargetConfig,
-         notebooks: AiChatNotebookItem[],
-         options: AiChatPlaywrightOptions
-     ): Promise<void> {
-         if (!notebooks || notebooks.length === 0) {
-             return;
-         }
--        options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
--        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
--        if (!attachBtn) {
--            throw new Error(`Attachment (+) button not found on ${target.name} while attaching notebooks.`);
--        }
--        await attachBtn.locator.click();
--        await page.waitForTimeout(350);
--
--        const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
--            ? target.selectors.attachmentNotebooksItem
--            : [
--                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
--                '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
--                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
--                '.cdk-overlay-pane button:has-text("Notebooks")',
--                '.cdk-overlay-pane button:has-text("NotebookLM")'
--            ];
--        const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
--            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
--        if (!nbMenuMatch) {
--            await page.keyboard.press('Escape').catch(() => {});
--            throw new Error(`"Notebooks" menu item not found on ${target.name} while attaching notebooks.`);
--        }
--        await nbMenuMatch.locator.click();
--        await page.waitForTimeout(550);
-+        options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
-+        await this.openNotebooksModalFromMenu(page, target, options, 'attaching notebooks');
-
-         const matchedIds: string[] = [];
-         const remaining = [...notebooks];
--        const containerSelectors = target.selectors.notebookModalContainer?.length
--            ? target.selectors.notebookModalContainer
--            : ['.cdk-overlay-pane [role="dialog"]', '.cdk-overlay-pane mat-dialog-container', '.cdk-overlay-pane'];
--        const itemSelectors = target.selectors.notebookModalItem?.length
--            ? target.selectors.notebookModalItem
--            : ['[role="option"]', '[role="checkbox"]', '[role="listitem"]', 'button[aria-pressed]', 'mat-list-option'];
-+        const containerSelectors = Array.from(new Set([
-+            'notebooks-dialog',
-+            ...(target.selectors.notebookModalContainer || []),
-+            '.cdk-overlay-pane [role="dialog"]',
-+            '.cdk-overlay-pane mat-dialog-container',
-+            '.cdk-overlay-pane'
-+        ]));
-+        const itemSelectors = Array.from(new Set([
-+            'mat-list-option.notebook-item-container',
-+            '[data-test-id="notebook-list"] mat-list-option[role="option"]',
-+            ...(target.selectors.notebookModalItem || []),
-+            '[role="option"]',
-+            '[role="checkbox"]',
-+            '[role="listitem"]',
-+            'button[aria-pressed]',
-+            'mat-list-option'
-+        ]));
-
-         for (let pass = 0; pass < 20 && remaining.length > 0; pass++) {
-@@ -718,9 +790,11 @@
-                 let dialog: any = isBody ? null : root;
-                 if (!dialog) {
--                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container')).filter(isElVisible);
-+                    dialog = doc.querySelector('notebooks-dialog');
-+                }
-+                if (!dialog) {
-+                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container')).filter(isElVisible);
-                     dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))) || overlays[overlays.length - 1];
-                 }
-                 if (!dialog) return false;
--                const scrollCandidates = [dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
-+                const scrollCandidates = [dialog.querySelector('infinite-scroller, .mat-mdc-dialog-content'), dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
-                     if (!isElVisible(el)) return false;
-                     const style = win.getComputedStyle(el);
-                     const ov = style?.overflowY || '';
-@@ -767,9 +841,12 @@
-             }
-         }
-
--        const addSelectors = target.selectors.notebookModalAddButton?.length
--            ? target.selectors.notebookModalAddButton
--            : ['button:has-text("Add")', 'button:has-text("Ajouter")'];
-+        const addSelectors = Array.from(new Set([
-+            'notebooks-dialog #add-button',
-+            ...(target.selectors.notebookModalAddButton || []),
-+            'button:has-text("Add")',
-+            'button:has-text("Ajouter")'
-+        ]));
-         const addBtn = await this.findFirstVisibleMatch(page, addSelectors, 2000);
-         if (!addBtn) {
-@@ -1626,8 +1703,8 @@
-         if (cleanedLines.length === 0) {
-             return null;
-         }
--        const ignoreLineRe = /^(add notebook|ajouter un notebook|notebooks?|cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i;
--        const metaLineRe = /(\d+)\s+sources?|(created|cr[eé][eé])\s+/i;
-+        const ignoreLineRe = /^(add notebook|ajouter un notebook|discussions r[eé]centes|recent chats|notebooks?|cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i;
-+        const metaLineRe = /(\d+)\s+sources?|(created|date de cr[eé]ation|cr[eé]ation|cr[eé][eé])\s*[:\s]/i;
-         const titleLine = cleanedLines.find((l) => !ignoreLineRe.test(l) && !metaLineRe.test(l));
-         const attrClean = String(attrTitle || '').replace(/\s+/g, ' ').trim();
-         const attrUsable = attrClean && !ignoreLineRe.test(attrClean) && !metaLineRe.test(attrClean) ? attrClean : '';
-@@ -1655,7 +1732,7 @@
+@@ -1722,6 +1722,7 @@
+         const metaLine = cleanedLines.find((l) => l !== title && metaLineRe.test(l)) || '';
+         let sourcesCount: number | undefined;
+         let createdLabel: string | undefined;
++        let updatedLabel: string | undefined;
+         if (metaLine) {
+             const countMatch = metaLine.match(/(\d+)\s+sources?/i);
+             if (countMatch) {
+@@ -1731,11 +1732,15 @@
                  }
              }
              const parts = metaLine.split(/[•·]/).map((p) => p.trim()).filter(Boolean);
--            const createdPart = parts.find((p) => /created|cr[eé][eé]/i.test(p))
-+            const createdPart = parts.find((p) => /created|date de cr[eé]ation|cr[eé]ation|cr[eé][eé]/i.test(p))
-                 || (parts.length > 1 ? parts[parts.length - 1] : '');
++            const updatedPart = parts.find((p) => /updated|modified|modifi[eé]|mise [aà] jour|derni[eè]re modification/i.test(p));
++            if (updatedPart && !/^\d+\s+sources?$/i.test(updatedPart)) {
++                updatedLabel = updatedPart;
++            }
+             const createdPart = parts.find((p) => /created|date de cr[eé]ation|cr[eé]ation|cr[eé][eé]/i.test(p))
+-                || (parts.length > 1 ? parts[parts.length - 1] : '');
++                || parts.find((p) => p !== updatedPart && !/^\d+\s+sources?$/i.test(p));
              if (createdPart && !/^\d+\s+sources?$/i.test(createdPart)) {
                  createdLabel = createdPart;
-@@ -1751,33 +1828,7 @@
-             options.onProgress?.({ step: 3, total: 3, label: 'Inspect Notebooks modal', detail: target.name, state: 'running' });
-             options.onStatus?.(`Opening Notebooks picker on ${target.name}...`);
-
--            const attachBtn = await this.findAttachmentMenuButton(page, target, options);
--            if (!attachBtn) {
--                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
--                throw new Error(`Attachment (+) button not found on ${target.name}. Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
--            }
--            options.onLog?.(`[3/3] Clicking attachment menu button (${attachBtn.selector})`, 'debug');
--            await attachBtn.locator.click();
--            await page.waitForTimeout(350);
--
--            const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
--                ? target.selectors.attachmentNotebooksItem
--                : [
--                    '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
--                    '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
--                    '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
--                    '.cdk-overlay-pane button:has-text("Notebooks")',
--                    '.cdk-overlay-pane button:has-text("NotebookLM")'
--                ];
--            const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
--                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
--            if (!nbMenuMatch) {
--                const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
--                if (overlayText.trim()) {
--                    options.onLog?.(`[debug] Attachment menu overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 240)}`, 'debug');
--                }
--                await page.keyboard.press('Escape').catch(() => {});
--                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
--                throw new Error(`"Notebooks" item not found in attachment menu on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
--            }
--            await nbMenuMatch.locator.click();
--            await page.waitForTimeout(550);
-+            await this.openNotebooksModalFromMenu(page, target, options, 'fetching notebooks');
-
-             const collected = new Map<string, AiChatNotebookItem>();
-@@ -1836,46 +1887,60 @@
-                             .filter((s) => s.length > 0);
-                     };
-
--                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container'))
--                        .filter(isElVisible);
--                    const dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || '')))
--                        || overlays[overlays.length - 1];
-+                    let dialog: any = doc.querySelector('notebooks-dialog');
-+                    if (!dialog || !isElVisible(dialog)) {
-+                        const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container'))
-+                            .filter(isElVisible);
-+                        dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || '')))
-+                            || overlays[overlays.length - 1];
-+                    }
-                     if (!dialog) {
-                         return { foundDialog: false, cards: [], scrolledMore: false };
-                     }
-
--                    const rawCandidates = Array.from(
--                        (dialog as any).querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], mat-list-option, button, li, div[tabindex]')
--                    ).filter((el: any) => {
--                        if (!isElVisible(el)) return false;
--                        const rect = el.getBoundingClientRect();
--                        if (rect.height < 24 || rect.height > 150 || rect.width < 120) return false;
--                        const txt = String(el.innerText || '').trim();
--                        if (!txt || /^(cancel|annuler|add|ajouter|add notebook|ajouter un notebook|\d+\s+selected)$/i.test(txt)) {
--                            return false;
--                        }
--                        const sourceMatches = txt.match(/\d+\s+sources?/gi);
--                        if (sourceMatches && sourceMatches.length > 1) {
--                            return false;
--                        }
--                        return true;
--                    });
--
--                    const candSet = new Set(rawCandidates);
-                     const cards: Array<{ lines: string[]; attrTitle: string }> = [];
--                    for (const el of rawCandidates) {
--                        let hasParentCand = false;
--                        let cur = (el as any).parentElement;
--                        while (cur && cur !== dialog) {
--                            if (candSet.has(cur)) {
--                                hasParentCand = true;
--                                break;
-+                    const structuredOptions: any[] = Array.from(
-+                        dialog.querySelectorAll('mat-list-option.notebook-item-container, [data-test-id="notebook-list"] mat-list-option[role="option"]')
-+                    ).filter(isElVisible);
-+
-+                    if (structuredOptions.length > 0) {
-+                        for (const opt of structuredOptions) {
-+                            const titleEl = opt.querySelector('[data-test-id="notebook-item-title"], .notebook-item-title');
-+                            const metaEl = opt.querySelector('.notebook-item-metadata');
-+                            const titleText = String(titleEl?.textContent || '').replace(/\s+/g, ' ').trim();
-+                            const metaText = String(metaEl?.textContent || '').replace(/\s+/g, ' ').trim();
-+                            const lines = [titleText, metaText].filter(Boolean);
-+                            if (lines.length > 0) {
-+                                cards.push({ lines, attrTitle: titleText });
-                             }
--                            cur = cur.parentElement;
-                         }
--                        if (hasParentCand) continue;
--                        const lines = extractCleanLines(el);
--                        if (lines.length === 0) continue;
--                        const titledNodes = [el, ...Array.from((el as any).querySelectorAll('[title], [aria-label]'))];
--                        let attrTitle = '';
--                        for (const tn of titledNodes) {
--                            const candidate = String((tn as any).getAttribute?.('title') || (tn as any).getAttribute?.('aria-label') || '').trim();
--                            if (candidate.length > attrTitle.length) {
--                                attrTitle = candidate;
-+                    } else {
-+                        const rawCandidates = Array.from(
-+                            (dialog as any).querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], mat-list-option, button, li, div[tabindex]')
-+                        ).filter((el: any) => {
-+                            if (!isElVisible(el)) return false;
-+                            const rect = el.getBoundingClientRect();
-+                            if (rect.height < 24 || rect.height > 150 || rect.width < 120) return false;
-+                            const txt = String(el.innerText || '').trim();
-+                            if (!txt || /^(cancel|annuler|add|ajouter|add notebook|ajouter un notebook|\d+\s+selected)$/i.test(txt)) {
-+                                return false;
-+                            }
-+                            const sourceMatches = txt.match(/\d+\s+sources?/gi);
-+                            if (sourceMatches && sourceMatches.length > 1) {
-+                                return false;
-+                            }
-+                            return true;
-+                        });
-+
-+                        const candSet = new Set(rawCandidates);
-+                        for (const el of rawCandidates) {
-+                            let hasParentCand = false;
-+                            let cur = (el as any).parentElement;
-+                            while (cur && cur !== dialog) {
-+                                if (candSet.has(cur)) {
-+                                    hasParentCand = true;
-+                                    break;
-+                                }
-+                                cur = cur.parentElement;
-                             }
-+                            if (hasParentCand) continue;
-+                            const lines = extractCleanLines(el);
-+                            if (lines.length === 0) continue;
-+                            const titledNodes = [el, ...Array.from((el as any).querySelectorAll('[title], [aria-label]'))];
-+                            let attrTitle = '';
-+                            for (const tn of titledNodes) {
-+                                const candidate = String((tn as any).getAttribute?.('title') || (tn as any).getAttribute?.('aria-label') || '').trim();
-+                                if (candidate.length > attrTitle.length) {
-+                                    attrTitle = candidate;
-+                                }
-+                            }
-+                            cards.push({ lines, attrTitle });
-                         }
--                        cards.push({ lines, attrTitle });
-                     }
-
-                     let scrolledMore = false;
--                    const scrollCandidates = [dialog, ...Array.from((dialog as any).querySelectorAll('*'))].filter((el: any) => {
-+                    const scrollCandidates = [dialog.querySelector('infinite-scroller, .mat-mdc-dialog-content'), dialog, ...Array.from((dialog as any).querySelectorAll('*'))].filter((el: any) => {
-                         if (!isElVisible(el)) return false;
-@@ -1940,9 +2005,12 @@
-                 await page.waitForTimeout(260);
              }
+         }
+@@ -1750,6 +1755,7 @@
+             title,
+             ...(sourcesCount !== undefined ? { sourcesCount } : {}),
+             ...(createdLabel ? { createdLabel } : {}),
++            ...(updatedLabel ? { updatedLabel } : {}),
+             matchTexts
+         };
+     }
+@@ -2016,7 +2022,10 @@
+             await page.waitForTimeout(150);
 
--            const cancelSelectors = target.selectors.notebookModalCancelButton?.length
--                ? target.selectors.notebookModalCancelButton
--                : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
-+            const cancelSelectors = Array.from(new Set([
-+                'notebooks-dialog .header button',
-+                ...(target.selectors.notebookModalCancelButton || []),
-+                'button:has-text("Cancel")',
-+                'button:has-text("Annuler")'
-+            ]));
-             const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
-             if (cancelBtn) {
+-            const notebooks = Array.from(collected.values());
++            const notebooks = Array.from(collected.values()).map((nb, idx) => ({
++                ...nb,
++                recentOrder: idx + 1
++            }));
+             if (notebooks.length === 0) {
+                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-empty');
+                 throw new Error(`Opened Notebooks dialog on ${target.name}, but no notebook items were detected.${shot ? ` Screenshot: ${shot}` : ''}`);
+diff --git a/src/test/ai-chat-references.test.ts b/src/test/ai-chat-references.test.ts
+index 0000000..0000000
+--- a/src/test/ai-chat-references.test.ts
++++ b/src/test/ai-chat-references.test.ts
+@@ -6,7 +6,9 @@
+     computePreFlightBudget,
+     computeSessionAttachmentDelta,
+     hasExtraSkillPatchConflict,
++    parseNotebookDateMs,
+     SessionAttachmentLedgerEntry,
++    sortNotebooks,
+     sortNotebooksAlphabetically
+ } from '../services/ai-chat-references.util';
+
+@@ -225,5 +227,31 @@
+         const broken = computePreFlightBudget({ promptText: 'hello world', extraSkillTexts: [], fileBytes: 0, missingCount: 1 });
+         assert.strictEqual(broken.level, 'error');
+         const warn = computePreFlightBudget({ promptText: 'a'.repeat(52000), extraSkillTexts: [], fileBytes: 0, missingCount: 0 });
+         assert.strictEqual(warn.level, 'warn');
+     });
++
++    test('parseNotebookDateMs and sortNotebooks support English/French creation dates and latest modification', () => {
++        assert.strictEqual(parseNotebookDateMs('Date de création : décembre 8, 2026'), Date.UTC(2026, 11, 8));
++        assert.strictEqual(parseNotebookDateMs('Created Sep 12, 2026'), Date.UTC(2026, 8, 12));
++        assert.strictEqual(parseNotebookDateMs('13 décembre 2026'), Date.UTC(2026, 11, 13));
++
++        const sample: AiChatNotebookItem[] = [
++            { id: 'vfe', title: '🔥 vscode-file-exporter - codebase sync', createdLabel: 'Date de création : décembre 8, 2026', recentOrder: 1, matchTexts: [] },
++            { id: 'bmad', title: '01 - SDLC + BMAD V6.12 Method', createdLabel: 'Date de création : septembre 12, 2026', recentOrder: 2, matchTexts: [] },
++            { id: 'pre', title: '🔥 Preseason Component Planning - codebase sync', createdLabel: 'Date de création : décembre 24, 2026', recentOrder: 4, matchTexts: [] },
++            { id: 'smart', title: '🔥 Smart Supply - codebase sync', createdLabel: 'Date de création : décembre 13, 2026', lastModifiedAt: '2026-12-28T14:00:00.000Z', recentOrder: 7, matchTexts: [] }
++        ];
++
++        assert.deepStrictEqual(
++            sortNotebooks(sample, 'created-desc').map((n) => n.id),
++            ['pre', 'smart', 'vfe', 'bmad']
++        );
++        assert.deepStrictEqual(
++            sortNotebooks(sample, 'created-asc').map((n) => n.id),
++            ['bmad', 'vfe', 'smart', 'pre']
++        );
++        assert.deepStrictEqual(
++            sortNotebooks(sample, 'modified-desc').map((n) => n.id),
++            ['smart', 'vfe', 'bmad', 'pre']
++        );
++    });
+ });

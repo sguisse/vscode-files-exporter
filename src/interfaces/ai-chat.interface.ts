@@ -103,11 +103,22 @@ export interface AiChatModelsDocument {
 
 export type AiChatYamlSyncKind = 'models' | 'notebooks';
 
+export type AiChatNotebookSortMode =
+    | 'alpha-asc'
+    | 'alpha-desc'
+    | 'created-desc'
+    | 'created-asc'
+    | 'modified-desc'
+    | 'modified-asc';
+
 export interface AiChatNotebookItem {
     id: string;
     title: string;
     sourcesCount?: number;
     createdLabel?: string;
+    updatedLabel?: string;
+    lastModifiedAt?: string;
+    recentOrder?: number;
     matchTexts: string[];
     alias?: string;
     tags?: string[];

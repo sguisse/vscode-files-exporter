@@ -438,6 +438,15 @@ export class AiChatConfigService {
         if (item.createdLabel) {
             out.createdLabel = item.createdLabel;
         }
+        if (item.updatedLabel) {
+            out.updatedLabel = item.updatedLabel;
+        }
+        if (item.lastModifiedAt) {
+            out.lastModifiedAt = item.lastModifiedAt;
+        }
+        if (typeof item.recentOrder === 'number' && Number.isFinite(item.recentOrder) && item.recentOrder > 0) {
+            out.recentOrder = item.recentOrder;
+        }
         out.matchTexts = Array.from(new Set(item.matchTexts.map((t) => String(t || '').trim()).filter(Boolean)));
         if (item.alias) {
             out.alias = item.alias;
@@ -461,6 +470,9 @@ export class AiChatConfigService {
                     const parsedCount = nb?.sourcesCount !== undefined && nb?.sourcesCount !== ''
                         ? Number(nb.sourcesCount)
                         : undefined;
+                    const parsedRecentOrder = nb?.recentOrder !== undefined && nb?.recentOrder !== ''
+                        ? Number(nb.recentOrder)
+                        : undefined;
                     const matchTexts = Array.isArray(nb?.matchTexts)
                         ? nb.matchTexts.map((m: unknown) => String(m || '').trim()).filter(Boolean)
                         : (title ? [title] : []);
@@ -469,6 +481,9 @@ export class AiChatConfigService {
                         title: title || id,
                         ...(parsedCount !== undefined && Number.isFinite(parsedCount) ? { sourcesCount: parsedCount } : {}),
                         ...(nb?.createdLabel ? { createdLabel: String(nb.createdLabel).trim() } : {}),
+                        ...(nb?.updatedLabel ? { updatedLabel: String(nb.updatedLabel).trim() } : {}),
+                        ...(nb?.lastModifiedAt ? { lastModifiedAt: String(nb.lastModifiedAt).trim() } : {}),
+                        ...(parsedRecentOrder !== undefined && Number.isFinite(parsedRecentOrder) && parsedRecentOrder > 0 ? { recentOrder: parsedRecentOrder } : {}),
                         matchTexts: matchTexts.length > 0 ? matchTexts : [title || id],
                         ...(nb?.alias ? { alias: String(nb.alias).trim() } : {}),
                         ...(Array.isArray(nb?.tags) && nb.tags.length > 0 ? { tags: nb.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean) } : {})
@@ -578,7 +593,13 @@ export class AiChatConfigService {
                     && scraped.sourcesCount !== existing.sourcesCount;
                 const createdDiffers = Boolean(scraped.createdLabel)
                     && scraped.createdLabel !== existing.createdLabel;
-                if (countDiffers || createdDiffers) {
+                const updatedDiffers = Boolean(scraped.updatedLabel)
+                    && scraped.updatedLabel !== existing.updatedLabel;
+                const recentDiffers = typeof scraped.recentOrder === 'number'
+                    && Number.isFinite(scraped.recentOrder)
+                    && scraped.recentOrder !== existing.recentOrder;
+                const titleDiffers = chosenTitle !== existing.title;
+                if (countDiffers || createdDiffers || updatedDiffers || recentDiffers) {
                     countsChanged++;
                 }
 
@@ -588,6 +609,16 @@ export class AiChatConfigService {
                 const effectiveCreated = ignoreCountsOnly
                     ? (existing.createdLabel || scraped.createdLabel)
                     : (scraped.createdLabel || existing.createdLabel);
+                const effectiveUpdated = ignoreCountsOnly
+                    ? (existing.updatedLabel || scraped.updatedLabel)
+                    : (scraped.updatedLabel || existing.updatedLabel);
+                const effectiveRecentOrder = ignoreCountsOnly
+                    ? (existing.recentOrder !== undefined ? existing.recentOrder : scraped.recentOrder)
+                    : (scraped.recentOrder !== undefined ? scraped.recentOrder : existing.recentOrder);
+                const effectiveLastModifiedAt = ignoreCountsOnly
+                    ? (existing.lastModifiedAt || scraped.lastModifiedAt)
+                    : (scraped.lastModifiedAt
+                        || ((countDiffers || titleDiffers || updatedDiffers) ? new Date().toISOString() : existing.lastModifiedAt));
                 const strippedTitle = this.stripLeadingEmoji(chosenTitle);
                 const matchTexts = Array.from(new Set([
                     chosenTitle,
@@ -602,6 +633,9 @@ export class AiChatConfigService {
                     title: chosenTitle,
                     ...(effectiveCount !== undefined && Number.isFinite(effectiveCount) ? { sourcesCount: effectiveCount } : {}),
                     ...(effectiveCreated ? { createdLabel: effectiveCreated } : {}),
+                    ...(effectiveUpdated ? { updatedLabel: effectiveUpdated } : {}),
+                    ...(effectiveLastModifiedAt ? { lastModifiedAt: effectiveLastModifiedAt } : {}),
+                    ...(effectiveRecentOrder !== undefined && Number.isFinite(effectiveRecentOrder) && effectiveRecentOrder > 0 ? { recentOrder: effectiveRecentOrder } : {}),
                     matchTexts,
                     ...(existing.alias ? { alias: existing.alias } : {}),
                     ...(existing.tags && existing.tags.length > 0 ? { tags: existing.tags } : {})
@@ -626,6 +660,9 @@ export class AiChatConfigService {
                     title: scrapedTitle,
                     ...(typeof scraped.sourcesCount === 'number' && Number.isFinite(scraped.sourcesCount) ? { sourcesCount: scraped.sourcesCount } : {}),
                     ...(scraped.createdLabel ? { createdLabel: scraped.createdLabel } : {}),
+                    ...(scraped.updatedLabel ? { updatedLabel: scraped.updatedLabel } : {}),
+                    ...(scraped.lastModifiedAt ? { lastModifiedAt: scraped.lastModifiedAt } : {}),
+                    ...(typeof scraped.recentOrder === 'number' && Number.isFinite(scraped.recentOrder) && scraped.recentOrder > 0 ? { recentOrder: scraped.recentOrder } : {}),
                     matchTexts
                 });
             }
