@@ -1,756 +1,233 @@
-diff --git a/src/webview/components/webview/tabs/import-tab.html b/src/webview/components/webview/tabs/import-tab.html
+diff --git a/src/webview/components/webview/header-bar.html b/src/webview/components/webview/header-bar.html
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/import-tab.html
-+++ b/src/webview/components/webview/tabs/import-tab.html
-@@ -1,34 +1,41 @@
- <vscode-panel-view id="view-main-import">
--    <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 6px;">
--        <div style="display: flex; gap: 6px; align-items: center; width: 100%;">
-+    <div class="import-root">
-+        <div class="import-top-bar">
-             <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
--            <span class="field-label" style="margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;">Export Reports Path</span>
-+            <span class="field-label import-top-bar-label">Export Reports Path</span>
-             <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
--            <vscode-button id="btn-import-refresh" appearance="icon" class="icon-btn" title="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
--            <vscode-button id="btn-import-reveal-dir" appearance="icon" class="icon-btn" title="Reveal folder in VS Code Explorer" aria-label="Reveal folder in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
--            <vscode-button id="btn-import-open-dir" appearance="icon" class="icon-btn" title="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-+            <vscode-button id="btn-import-refresh" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Refresh reports list" aria-label="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
-+            <vscode-button id="btn-import-reveal-dir" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal folder in VS Code Explorer" aria-label="Reveal folder in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
-+            <vscode-button id="btn-import-open-dir" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal folder in OS Explorer" aria-label="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-         </div>
-
-         <div class="import-layout">
--            <div class="import-sidebar">
--                <div style="padding: 6px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3); display: flex; align-items: center; justify-content: space-between;">
--                    <span style="display: inline-flex; align-items: center; gap: 6px;">
-+            <div id="import-split-left" class="import-sidebar">
-+                <div class="import-sidebar-header">
-+                    <span class="import-sidebar-title">
-                         <span class="codicon codicon-file-submodule"></span>
-                         <span>Export Reports <span id="import-reports-count">(0)</span></span>
-                     </span>
-                 </div>
-                 <div class="import-sidebar-toolbar">
-                     <vscode-text-field id="importReportsSearchInput" class="full-width" placeholder="Search configurations..."></vscode-text-field>
--                    <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" style="height: 24px; width: 24px;">
-+                    <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" aria-label="Sort reports by timestamp">
-                         <span class="codicon codicon-arrow-down"></span>
-                     </vscode-button>
-                 </div>
--                <div id="import-reports-list" style="flex: 1; overflow-y: auto;"></div>
-+                <div id="import-reports-list" class="import-reports-list"></div>
-             </div>
-+            <div id="import-split-resizer" class="import-split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize Export Reports list and Detail pane"></div>
-             <div id="import-report-detail" class="import-detail-pane">
--                <div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">
--                    Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
-+                <div class="import-empty-state">
-+                    <span class="codicon codicon-cloud-download import-empty-state-icon" aria-hidden="true"></span>
-+                    <div class="import-empty-state-title">No Export Report Selected</div>
-+                    <div class="import-empty-state-hint">
-+                        Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
-+                    </div>
-                 </div>
-             </div>
-         </div>
+--- a/src/webview/components/webview/header-bar.html
++++ b/src/webview/components/webview/header-bar.html
+@@ -21,16 +21,17 @@
      </div>
-diff --git a/src/webview/components/import-tab/import-reports-sidebar.js b/src/webview/components/import-tab/import-reports-sidebar.js
-index 0000000..0000000
---- a/src/webview/components/import-tab/import-reports-sidebar.js
-+++ b/src/webview/components/import-tab/import-reports-sidebar.js
-@@ -99,7 +99,7 @@
-     requestReportsList(destDir = '') {
-         const listEl = document.getElementById('import-reports-list');
-         if (listEl) {
--            listEl.innerHTML = '<div style="padding: 10px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Scanning export reports...</div>';
-+            listEl.innerHTML = '<div class="import-list-hint">⏳ Scanning export reports...</div>';
-         }
-         this.syncHomeFieldHighlight(destDir);
-         bridge.postMessage('listExportReports', { destDir });
-@@ -125,7 +125,7 @@
-         if (this.reports.length === 0) {
-             if (countBadge) countBadge.textContent = '(0)';
--            listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No <code>*-report.json</code> files found in:<br/><code>${escapeHtml(this.currentDir || '(unknown)')}</code></div>`;
-+            listEl.innerHTML = `<div class="import-list-hint">No <code>*-report.json</code> files found in:<br/><code>${escapeHtml(this.currentDir || '(unknown)')}</code></div>`;
-             return;
-         }
-@@ -144,7 +144,7 @@
-         if (filtered.length === 0) {
--            listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No configurations match "<strong>${escapeHtml(this.searchQuery)}</strong>".</div>`;
-+            listEl.innerHTML = `<div class="import-list-hint">No configurations match "<strong>${escapeHtml(this.searchQuery)}</strong>".</div>`;
-             return;
-         }
-@@ -166,12 +166,11 @@
-             return `
-                 <div class="import-report-item ${isSelected ? 'selected-row' : ''}"
--                     data-path="${escapeAttr(r.filePath)}"
--                     style="position: relative; padding: 8px 34px 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
--                    <button type="button" class="import-report-delete" title="Move this export folder and its contents to Trash" aria-label="Remove export ${escapeAttr(r.fileName)}" ${this.pendingRemovals.has(r.filePath) ? 'disabled' : ''}><span class="codicon codicon-trash"></span></button>
--                    <div class="${r.compressed ? 'import-report-compressed' : ''}" style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${escapeHtml(r.fileName)}</span></div>
-+                     data-path="${escapeAttr(r.filePath)}">
-+                    <button type="button" class="import-report-delete tooltip-left" data-tooltip="Move this export folder and its contents to Trash" aria-label="Remove export ${escapeAttr(r.fileName)}" ${this.pendingRemovals.has(r.filePath) ? 'disabled' : ''}><span class="codicon codicon-trash"></span></button>
-+                    <div class="import-report-title ${r.compressed ? 'import-report-compressed' : ''}">${iconHtml}<span>${escapeHtml(r.fileName)}</span></div>
-                     <div class="import-report-meta">
--                        <span><span class="codicon codicon-history" style="font-size: 11px; vertical-align: middle;"></span> ${escapeHtml(r.modifiedAt)}</span>
-+                        <span><span class="codicon codicon-history import-meta-icon"></span> ${escapeHtml(r.modifiedAt)}</span>
-                         <span>${sizeKb} KB</span>
-                     </div>
-                 </div>
-diff --git a/src/webview/components/import-tab/import-report-detail.js b/src/webview/components/import-tab/import-report-detail.js
-index 0000000..0000000
---- a/src/webview/components/import-tab/import-report-detail.js
-+++ b/src/webview/components/import-tab/import-report-detail.js
-@@ -16,13 +16,19 @@
-         this.currentImportCommand = '';
-         const detailEl = document.getElementById('import-report-detail');
-         if (detailEl) {
--            detailEl.innerHTML = '<div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.</div>';
-+            detailEl.innerHTML = `
-+                <div class="import-empty-state">
-+                    <span class="codicon codicon-cloud-download import-empty-state-icon" aria-hidden="true"></span>
-+                    <div class="import-empty-state-title">No Export Report Selected</div>
-+                    <div class="import-empty-state-hint">Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.</div>
-+                </div>
-+            `;
-         }
-     }
-
-     showLoading() {
-         const detailEl = document.getElementById('import-report-detail');
-         if (detailEl) {
--            detailEl.innerHTML = '<div style="padding: 16px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Loading report details...</div>';
-+            detailEl.innerHTML = '<div class="import-empty-state is-loading"><span class="codicon codicon-loading spin-anim import-empty-state-icon" aria-hidden="true"></span><div class="import-empty-state-hint">Loading report details...</div></div>';
-         }
-     }
-@@ -59,6 +65,6 @@
-         if (!detailEl) return;
-
-         if (payload.error) {
--            detailEl.innerHTML = `<div style="padding: 16px; color: #f44336;">❌ ${escapeHtml(payload.error)}</div>`;
-+            detailEl.innerHTML = `<div class="import-detail-error"><span class="codicon codicon-error"></span><span>${escapeHtml(payload.error)}</span></div>`;
-             return;
-         }
-@@ -89,11 +95,11 @@
-                 const rejStr = rej > 0 ? `${rej} (${m.size_rejected.min} / ${m.size_rejected.max})` : '-';
-                 return `
-                     <tr>
--                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${escapeHtml(ext || 'no_ext')}</td>
--                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.exported || '-'}</td>
--                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.estimated_tokens ? m.estimated_tokens.toLocaleString() : '-'}</td>
--                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${escapeHtml(rejStr)}</td>
--                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.regex_excluded || '-'}</td>
-+                        <td>${escapeHtml(ext || 'no_ext')}</td>
-+                        <td>${m.exported || '-'}</td>
-+                        <td>${m.estimated_tokens ? m.estimated_tokens.toLocaleString() : '-'}</td>
-+                        <td>${escapeHtml(rejStr)}</td>
-+                        <td>${m.regex_excluded || '-'}</td>
-                     </tr>
-                 `;
-             }).join('');
-@@ -101,46 +107,46 @@
-         const exportFilesList = (generated.exports || []).map((fp) => {
-             const name = fp.split(/[\\/]/).pop() || fp;
-             return `
--                <div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; border-bottom: 1px solid var(--vscode-panel-border);">
--                    <span class="import-open-file" data-path="${escapeAttr(fp)}" style="color: var(--vscode-textLink-foreground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 11px;"><span class="codicon codicon-file" style="vertical-align: middle; margin-right: 4px;"></span>${escapeHtml(name)}</span>
--                    <vscode-button appearance="icon" class="import-reveal-file" data-path="${escapeAttr(fp)}" style="height: 20px; width: 20px;" title="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-+                <div class="import-file-row">
-+                    <span class="import-open-file" data-path="${escapeAttr(fp)}"><span class="codicon codicon-file"></span><span>${escapeHtml(name)}</span></span>
-+                    <vscode-button appearance="icon" class="import-reveal-file tooltip-left icon-btn" data-path="${escapeAttr(fp)}" data-tooltip="Reveal in OS Explorer" aria-label="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                 </div>
-             `;
--        }).join('') || '<div style="padding: 6px; font-style: italic; color: var(--vscode-descriptionForeground);">No export chunks listed.</div>';
-+        }).join('') || '<div class="import-list-hint">No export chunks listed.</div>';
-
-         const treeSectionHtml = payload.hasTree
-             ? `
--                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
--                    <vscode-button id="btn-import-tree-toggle-mode" appearance="icon" class="icon-btn" title="Toggle Tree View mode (Folders / By Extension)">
-+                <div class="import-tree-toolbar">
-+                    <vscode-button id="btn-import-tree-toggle-mode" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Toggle Tree View mode (Folders / By Extension)" aria-label="Toggle Tree View mode">
-                         <span class="codicon ${treeViewMode === 'extension' ? 'codicon-file' : 'codicon-list-flat'}"></span>
-                     </vscode-button>
--                    <span id="import-tree-mode-label" style="font-size: 11px; color: var(--vscode-descriptionForeground);">
-+                    <span id="import-tree-mode-label" class="import-tree-mode-label">
-                         Mode: <strong>${treeViewMode === 'extension' ? 'Grouped by Extension' : 'Folder Hierarchy'}</strong>
-                     </span>
-                 </div>
--                <div id="import-lazy-tree" style="font-family: var(--vscode-font-family); font-size: 11px; max-height: 420px; overflow-y: auto; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px; background: var(--vscode-editor-background);"></div>
-+                <div id="import-lazy-tree" class="import-lazy-tree-box"></div>
-             `
--            : '<div style="padding: 10px; font-style: italic; color: var(--vscode-descriptionForeground); font-size: 12px;">No tree manifest available for this report (enable Tree View during export to browse files here).</div>';
-+            : '<div class="import-list-hint">No tree manifest available for this report (enable Tree View during export to browse files here).</div>';
-
-         detailEl.innerHTML = `
--            <div style="display: flex; flex-direction: column; gap: 12px; padding: 10px;">
--                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
--                    <div>
--                        <div style="font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
-+            <div class="import-detail-body">
-+                <div class="import-detail-header">
-+                    <div class="import-detail-heading">
-+                        <div class="import-detail-title">
-                             <span class="codicon codicon-graph"></span>
--                            <span class="import-reveal-report" data-path="${escapeAttr(payload.reportPath || '')}" style="cursor: pointer;" title="Select this file in the workspace Explorer (or reveal in Finder if outside the workspace)">${escapeHtml(payload.fileName || 'Export Report')}</span>
-+                            <span class="import-reveal-report tooltip-bottom" data-path="${escapeAttr(payload.reportPath || '')}" data-tooltip="Select this file in the workspace Explorer (or reveal in Finder if outside the workspace)">${escapeHtml(payload.fileName || 'Export Report')}</span>
-                         </div>
--                        <div style="font-size: 11px; color: var(--vscode-descriptionForeground);">Timestamp: ${escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
-+                        <div class="import-detail-subtitle">Timestamp: ${escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
-                     </div>
--                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
--                        <vscode-button id="btn-import-extract-workspace" appearance="primary" title="Extract exported files relatively into the current workspace"><span class="codicon codicon-desktop-download" style="margin-right: 4px;"></span>Extract to Workspace</vscode-button>
--                        <vscode-button id="btn-import-extract-folder" appearance="secondary" title="Choose a destination folder to extract exported files"><span class="codicon codicon-folder-opened" style="margin-right: 4px;"></span>Extract to Folder...</vscode-button>
-+                    <div class="import-detail-actions">
-+                        <vscode-button id="btn-import-extract-workspace" appearance="primary" class="tooltip-left" data-tooltip="Extract exported files relatively into the current workspace"><span class="codicon codicon-desktop-download" style="margin-right: 4px;"></span>Extract to Workspace</vscode-button>
-+                        <vscode-button id="btn-import-extract-folder" appearance="secondary" class="tooltip-left" data-tooltip="Choose a destination folder to extract exported files"><span class="codicon codicon-folder-opened" style="margin-right: 4px;"></span>Extract to Folder...</vscode-button>
-                         <vscode-button id="btn-import-open-raw" appearance="secondary"><span class="codicon codicon-json" style="margin-right: 4px;"></span>Open JSON</vscode-button>
--                        <vscode-button id="btn-import-reveal-raw" appearance="icon" title="Reveal report in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-+                        <vscode-button id="btn-import-reveal-raw" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal report in OS Explorer" aria-label="Reveal report in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                     </div>
-                 </div>
-
-                 <div class="import-kpi-grid">
-                     <div class="import-kpi-card"><div class="import-kpi-label">Exported Files</div><div class="import-kpi-value">${summary.total_exported ?? 0}</div></div>
-@@ -147,26 +153,26 @@
-                     <div class="import-kpi-card"><div class="import-kpi-label">Chunks</div><div class="import-kpi-value">${summary.chunks_generated ?? 0}</div></div>
-                     <div class="import-kpi-card"><div class="import-kpi-label">Est. Tokens</div><div class="import-kpi-value">${estTokens.toLocaleString()}</div></div>
--                    <div class="import-kpi-card"><div class="import-kpi-label">Size Rejected</div><div class="import-kpi-value" style="color: #ffc107;">${summary.total_size_rejected ?? 0}</div></div>
--                    <div class="import-kpi-card"><div class="import-kpi-label">Excluded</div><div class="import-kpi-value" style="color: #f44336;">${summary.total_regex_excluded ?? 0}</div></div>
-+                    <div class="import-kpi-card"><div class="import-kpi-label">Size Rejected</div><div class="import-kpi-value is-warn">${summary.total_size_rejected ?? 0}</div></div>
-+                    <div class="import-kpi-card"><div class="import-kpi-label">Excluded</div><div class="import-kpi-value is-error">${summary.total_regex_excluded ?? 0}</div></div>
-                 </div>
-
--                <div style="background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 6px;">
-+                <div class="import-summary-card">
-                     <div>
--                        <div style="font-weight: 600; margin-bottom: 4px;">Sources:</div>
-+                        <div class="import-summary-label">Sources:</div>
-                         <vscode-text-area id="import-sources-textarea" class="full-width" rows="3" resize="vertical" readonly></vscode-text-area>
-                     </div>
--                    <div style="display: flex; align-items: center; gap: 4px;"><strong>Destination:</strong> <code>${escapeHtml(config.dest_dir || '-')}</code>
--                        <vscode-button appearance="icon" class="import-reveal-dest" data-path="${escapeAttr(config.dest_dir || '')}" style="height: 20px; width: 20px;" title="Select this folder in the workspace Explorer (or reveal in Finder if outside the workspace)"><span class="codicon codicon-folder-opened"></span></vscode-button>
-+                    <div class="import-summary-row"><strong>Destination:</strong> <code>${escapeHtml(config.dest_dir || '-')}</code>
-+                        <vscode-button appearance="icon" class="import-reveal-dest tooltip-right icon-btn" data-path="${escapeAttr(config.dest_dir || '')}" data-tooltip="Select this folder in the workspace Explorer (or reveal in Finder if outside the workspace)" aria-label="Reveal destination"><span class="codicon codicon-folder-opened"></span></vscode-button>
-                     </div>
-                     <div><strong>Limits:</strong> Max File: ${config.max_file_size_kb ?? '-'} KB • Max Chunk: ${config.max_output_size_kb ? config.max_output_size_kb + ' KB' : 'Unlimited'}</div>
--                    ${activeAiFlags ? `<div style="margin-top: 2px;"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
-+                    ${activeAiFlags ? `<div class="import-summary-options"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
-                 </div>
-
--                <div class="collapsible-block import-collapsible" id="import-block-cmd">
-+                <div class="collapsible-block import-collapsible import-card-cmd" id="import-block-cmd">
-                     <div class="collapsible-block-header">
-                         <div class="collapsible-title-group">
-                             <span class="codicon codicon-chevron-down" id="icon-import-block-cmd"></span>
-                             <span class="codicon codicon-terminal"></span>
-                             <span>Bash command to run to import files (like for a zip archive)</span>
-                         </div>
-                         <span class="collapsible-summary-text" id="summary-import-block-cmd"></span>
-@@ -173,17 +179,17 @@
-                     </div>
--                    <div class="collapsible-block-content" id="content-import-block-cmd" style="display: block; padding-top: 5px;">
--                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
--                            <div class="terminal" id="import-terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
--                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
--                                <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy import command to clipboard">
-+                    <div class="collapsible-block-content" id="content-import-block-cmd" style="display: block;">
-+                        <div class="import-terminal-row">
-+                            <div class="terminal import-terminal-box" id="import-terminal-cmd"></div>
-+                            <div class="import-terminal-actions">
-+                                <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy import command to clipboard">
-                                     <span class="codicon codicon-copy"></span>
-                                 </vscode-button>
--                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download complete standalone import bundle (.zip) with files-importer.py, run-import.sh, and all exported configuration files">
-+                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Download complete standalone import bundle (.zip) with files-importer.py, run-import.sh, and all exported configuration files">
-                                     <span class="codicon codicon-cloud-download"></span>
-                                 </vscode-button>
--                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy complete standalone import bundle (files-importer.py, run-import.sh, and all exported configuration files) to a selected folder">
-+                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy complete standalone import bundle (files-importer.py, run-import.sh, and all exported configuration files) to a selected folder">
-                                     <span class="codicon codicon-folder-library"></span>
-                                 </vscode-button>
-                             </div>
-                         </div>
-                     </div>
-@@ -190,6 +196,6 @@
-                 </div>
-
--                <div class="collapsible-block import-collapsible" id="import-block-tree">
-+                <div class="collapsible-block import-collapsible import-card-tree" id="import-block-tree">
-                     <div class="collapsible-block-header">
-                         <div class="collapsible-title-group">
-                             <span class="codicon codicon-chevron-down" id="icon-import-block-tree"></span>
-@@ -204,15 +210,15 @@
-                 </div>
-
--                <div class="collapsible-block import-collapsible" id="import-block-files">
-+                <div class="collapsible-block import-collapsible import-card-files" id="import-block-files">
-                     <div class="collapsible-block-header">
-                         <div class="collapsible-title-group">
-                             <span class="codicon codicon-chevron-down" id="icon-import-block-files"></span>
-                             <span class="codicon codicon-files"></span>
-                             <span>Generated Export Files (${(generated.exports || []).length})</span>
-                         </div>
-                         <span class="collapsible-summary-text" id="summary-import-block-files"></span>
-                     </div>
-                     <div class="collapsible-block-content" id="content-import-block-files" style="display: block;">
--                        <div class="paths-list" style="max-height: 180px;">${exportFilesList}</div>
-+                        <div class="paths-list import-files-list">${exportFilesList}</div>
-                     </div>
-                 </div>
-@@ -219,25 +225,25 @@
-
--                <div class="collapsible-block import-collapsible" id="import-block-metrics">
-+                <div class="collapsible-block import-collapsible import-card-metrics" id="import-block-metrics">
-                     <div class="collapsible-block-header">
-                         <div class="collapsible-title-group">
-                             <span class="codicon codicon-chevron-down" id="icon-import-block-metrics"></span>
-                             <span class="codicon codicon-graph-line"></span>
-                             <span>Metrics by Extension</span>
-                         </div>
-                         <span class="collapsible-summary-text" id="summary-import-block-metrics"></span>
-                     </div>
-                     <div class="collapsible-block-content" id="content-import-block-metrics" style="display: block;">
--                        <table style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
-+                        <table class="import-metrics-table">
-                             <thead>
--                                <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
--                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Extension</th>
--                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Exported</th>
--                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Est. Tokens</th>
--                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Size Rejected</th>
--                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Excluded</th>
-+                                <tr>
-+                                    <th>Extension</th>
-+                                    <th>Exported</th>
-+                                    <th>Est. Tokens</th>
-+                                    <th>Size Rejected</th>
-+                                    <th>Excluded</th>
-                                 </tr>
-                             </thead>
--                            <tbody>${extRows || '<tr><td colspan="5" style="padding: 8px; font-style: italic;">No metrics</td></tr>'}</tbody>
-+                            <tbody>${extRows || '<tr><td colspan="5" class="import-list-hint">No metrics</td></tr>'}</tbody>
-                         </table>
-                     </div>
-                 </div>
-@@ -244,24 +250,24 @@
-
--                <div class="collapsible-block import-collapsible" id="import-block-python-logs">
-+                <div class="collapsible-block import-collapsible import-card-logs" id="import-block-python-logs">
-                     <div class="collapsible-block-header">
-                         <div class="collapsible-title-group">
-                             <span class="codicon codicon-chevron-down" id="import-icon-python-logs"></span>
-                             <span class="codicon codicon-output"></span>
-                             <span>Python script Logs</span>
-                         </div>
-                         <span class="collapsible-summary-text" id="summary-import-block-python-logs"></span>
-                     </div>
--                    <div class="collapsible-block-content" id="import-content-python-logs" style="display: block; padding-top: 5px;">
--                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
--                            <div class="terminal" id="import-terminal-logs" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 120px; height: 180px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
--                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
--                                <vscode-button id="btn-import-copy-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy Python import logs to clipboard">
-+                    <div class="collapsible-block-content" id="import-content-python-logs" style="display: block;">
-+                        <div class="import-terminal-row">
-+                            <div class="terminal import-terminal-box is-logs" id="import-terminal-logs"></div>
-+                            <div class="import-terminal-actions">
-+                                <vscode-button id="btn-import-copy-logs" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy Python import logs to clipboard">
-                                     <span class="codicon codicon-copy"></span>
-                                 </vscode-button>
--                                <vscode-button id="btn-import-clear-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear Python import logs">
-+                                <vscode-button id="btn-import-clear-logs" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Clear Python import logs">
-                                     <span class="codicon codicon-trash"></span>
-                                 </vscode-button>
-                             </div>
-                         </div>
-                     </div>
-                 </div>
-diff --git a/src/webview/main.js b/src/webview/main.js
-index 0000000..0000000
---- a/src/webview/main.js
-+++ b/src/webview/main.js
-@@ -66,6 +66,7 @@
-     EmojiPicker.init();
-     InitializationManager.init(tabs);
-     SplitPane.init('split-resizer', 'split-left-table', 'split-right-tree');
-+    SplitPane.init('import-split-resizer', 'import-split-left', 'import-report-detail');
- };
-
- if (document.readyState === 'loading') {
+ </div>
+ <vscode-panel-tab id="tab-main-export">
+-    <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export
++    <span class="codicon codicon-cloud-upload main-tab-icon" aria-hidden="true"></span><span>Export</span>
+ </vscode-panel-tab>
+ <vscode-panel-tab id="tab-main-ai-chat">
+-    <span class="codicon codicon-comment-discussion" style="margin-right: 5px; vertical-align: middle;"></span>AI Chat
++    <span class="codicon codicon-comment-discussion main-tab-icon" aria-hidden="true"></span><span>AI Chat</span>
+ </vscode-panel-tab>
+ <vscode-panel-tab id="tab-main-import">
+-    <span class="codicon codicon-cloud-download" style="margin-right: 5px; vertical-align: middle;"></span>Import
++    <span class="codicon codicon-cloud-download main-tab-icon" aria-hidden="true"></span><span>Import</span>
+ </vscode-panel-tab>
+ <vscode-panel-tab id="tab-main-config">
+-    <span class="codicon codicon-settings-gear" style="margin-right: 5px; vertical-align: middle;"></span>Config
+-</vscode-panel-tab><vscode-panel-tab id="tab-main-help">
+-    <span class="codicon codicon-question" style="margin-right: 5px; vertical-align: middle;"></span>Help
++    <span class="codicon codicon-settings-gear main-tab-icon" aria-hidden="true"></span><span>Config</span>
++</vscode-panel-tab>
++<vscode-panel-tab id="tab-main-help">
++    <span class="codicon codicon-question main-tab-icon" aria-hidden="true"></span><span>Help</span>
+ </vscode-panel-tab>
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -135,14 +135,51 @@
- .import-home-dir { --input-background: var(--vscode-inputValidation-infoBackground) !important; --background-color: var(--vscode-inputValidation-infoBackground) !important; outline: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder)) !important; border-radius: 2px; }
- .import-home-dir::part(control), .import-home-dir::part(root) { background-color: var(--vscode-inputValidation-infoBackground) !important; }
--.import-layout { display: flex; gap: 12px; width: 100%; min-height: 540px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow: hidden; background: var(--vscode-editor-background); }
--.import-sidebar { width: 320px; min-width: 240px; border-right: 1px solid var(--vscode-panel-border); display: flex; flex-direction: column; background: var(--vscode-sideBar-background); }
--.import-sidebar-toolbar { padding: 6px 8px; border-bottom: 1px solid var(--vscode-panel-border); display: flex; align-items: center; gap: 6px; }
--.import-detail-pane { flex: 1; overflow-y: auto; min-width: 0; }
-+.import-root { width: 100%; max-width: 100%; min-width: 0; height: calc(100vh - 64px); min-height: 560px; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
-+.import-top-bar { display: flex; gap: 6px; align-items: center; width: 100%; flex-shrink: 0; }
-+.import-top-bar-label { margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
-+.import-layout { display: flex; flex: 1; min-height: 0; width: 100%; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow: hidden; background: var(--vscode-editor-background); }
-+.import-sidebar { flex: 0 0 320px; min-width: 240px; max-width: 55%; display: flex; flex-direction: column; min-height: 0; background: var(--vscode-sideBar-background); }
-+.import-sidebar-header { padding: 7px 10px; font-weight: 600; font-size: 12px; border-bottom: 1px solid var(--vscode-panel-border); color: var(--vscode-textLink-foreground, #2196f3); display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-+.import-sidebar-title { display: inline-flex; align-items: center; gap: 6px; }
-+.import-sidebar-toolbar { padding: 6px 8px; border-bottom: 1px solid var(--vscode-panel-border); display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-+.import-reports-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-+.import-report-item { position: relative; padding: 8px 34px 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px; transition: background-color 0.12s ease, border-color 0.12s ease; }
-+.import-report-item:hover { background: var(--vscode-list-hoverBackground); }
-+.import-report-title { font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px; }
-+.import-report-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.import-meta-icon { font-size: 11px; vertical-align: middle; }
-+.import-list-hint { padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px; }
-+.import-split-resizer { width: 4px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.15s; }
-+.import-split-resizer:hover { background: var(--vscode-focusBorder); }
-+.import-detail-pane { flex: 1; overflow-y: auto; min-width: 0; min-height: 0; }
-+.import-empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 260px; height: 100%; padding: 28px; text-align: center; color: var(--vscode-descriptionForeground); }
-+.import-empty-state-icon { font-size: 28px !important; opacity: 0.55; }
-+.import-empty-state-title { font-size: 13px; font-weight: 600; color: var(--vscode-foreground); }
-+.import-empty-state-hint { max-width: 420px; font-size: 12px; line-height: 1.5; }
-+.import-detail-error { margin: 12px; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--vscode-inputValidation-errorBorder, #f44336); background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12)); color: var(--vscode-errorForeground, #f44336); display: flex; align-items: center; gap: 8px; font-size: 12px; }
-+.import-detail-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; }
-+.import-detail-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
-+.import-detail-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-+.import-detail-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
-+.import-reveal-report { cursor: pointer; }
-+.import-reveal-report:hover { text-decoration: underline; }
-+.import-detail-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.import-detail-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
- .import-kpi-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
- .import-kpi-card { border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px; background: var(--vscode-sideBar-background); text-align: center; }
- .import-kpi-label { font-size: 10px; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
- .import-kpi-value { font-size: 16px; font-weight: 700; margin-top: 2px; }
-+.import-kpi-value.is-warn { color: var(--vscode-editorWarning-foreground, #ffc107); }
-+.import-kpi-value.is-error { color: var(--vscode-errorForeground, #f44336); }
- .import-badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 11px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); margin-right: 4px; }
-+.import-summary-card { background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
-+.import-summary-label { font-weight: 600; margin-bottom: 4px; }
-+.import-summary-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-+.import-summary-options { margin-top: 2px; }
-+.import-terminal-row { display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box; }
-+.import-terminal-box { flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-editor-font-family, var(--vscode-font-family)); font-size: 12px; margin: 0; }
-+.import-terminal-box.is-logs { min-height: 120px; height: 180px; }
-+.import-terminal-actions { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px; }
-+.import-tree-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-+.import-tree-mode-label { font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.import-lazy-tree-box { font-family: var(--vscode-font-family); font-size: 11px; max-height: 420px; overflow-y: auto; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px; background: var(--vscode-editor-background); }
-+.import-files-list { max-height: 180px; padding: 4px; }
-+.import-file-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; border-bottom: 1px solid var(--vscode-panel-border); }
-+.import-file-row:last-child { border-bottom: none; }
-+.import-open-file { display: inline-flex; align-items: center; gap: 5px; color: var(--vscode-textLink-foreground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 11px; min-width: 0; word-break: break-all; }
-+.import-open-file:hover { text-decoration: underline; }
-+.import-metrics-table { width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px; }
-+.import-metrics-table thead tr { background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left; }
-+.import-metrics-table th { padding: 6px 8px; border: 1px solid var(--vscode-panel-border); }
-+.import-metrics-table td { padding: 4px 8px; border: 1px solid var(--vscode-panel-border); }
+@@ -119,10 +119,48 @@
+ .section-title { font-size: 14px; font-weight: 600; color: var(--vscode-textLink-foreground, #2196f3); border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; margin-bottom: 10px; }
 
- .options-groups-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 6px; width: 100%; align-items: start; }
- .options-groups-grid-export { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-@@ -1462,70 +1499,221 @@
- /* Import Tab Homogeneous Styling */
- html[data-ui-theme="calm"] #view-main-import,
- html[data-ui-theme="pastel"] #view-main-import {
-     padding-top: 8px;
- }
--html[data-ui-theme="calm"] #view-main-import > div,
--html[data-ui-theme="pastel"] #view-main-import > div {
-+html[data-ui-theme="calm"] .import-root,
-+html[data-ui-theme="pastel"] .import-root {
-     background: var(--vfe-canvas-bg);
-     border-radius: var(--vfe-radius-lg);
--    padding: 8px !important;
--    gap: 8px !important;
-+    padding: 6px;
-+    gap: 8px;
- }
--html[data-ui-theme="calm"] #view-main-import > div > div:first-child,
--html[data-ui-theme="pastel"] #view-main-import > div > div:first-child {
-+html[data-ui-theme="calm"] .import-top-bar,
-+html[data-ui-theme="pastel"] .import-top-bar {
-     background: var(--vfe-surface);
-     border: 1px solid var(--vfe-border-subtle);
-     border-radius: var(--vfe-radius-lg);
--    padding: 8px 10px;
-+    padding: 6px 10px;
-     box-shadow: var(--vfe-shadow-sm);
- }
--html[data-ui-theme="pastel"] #view-main-import > div > div:first-child {
-+html[data-ui-theme="calm"] .import-top-bar {
-+    background: var(--vfe-surface-soft);
++vscode-panels {
++    --panel-tab-active-border: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc));
++    --panel-tab-active-foreground: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
 +}
-+html[data-ui-theme="pastel"] .import-top-bar {
-     background: var(--vfe-surface-muted);
- }
-+html[data-ui-theme="calm"] .import-home-dir,
-+html[data-ui-theme="pastel"] .import-home-dir {
-+    outline: none !important;
-+    border-radius: var(--vfe-radius-sm);
-+    --input-background: var(--vfe-tint-brand-soft) !important;
++vscode-panels::part(activeIndicator) { display: none; }
++vscode-panels::part(tablist) { display: flex; align-items: flex-end; justify-content: flex-start; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); }
++vscode-panel-tab {
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    gap: 6px;
++    height: auto;
++    margin: 0 0 -1px 0;
++    padding: 6px 12px;
++    border-bottom: 2px solid transparent !important;
++    border-radius: 4px 4px 0 0;
++    color: var(--vscode-descriptionForeground);
++    font-weight: 500;
++    white-space: nowrap;
++    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 +}
-+html[data-ui-theme="calm"] .import-home-dir::part(root),
-+html[data-ui-theme="pastel"] .import-home-dir::part(root) {
-+    background-color: var(--vfe-tint-brand-soft) !important;
-+    border-color: var(--vfe-border-brand) !important;
-+}
- html[data-ui-theme="calm"] .import-layout,
- html[data-ui-theme="pastel"] .import-layout {
--    border-color: var(--vfe-border-subtle);
--    border-radius: var(--vfe-radius-lg);
--    box-shadow: var(--vfe-shadow-sm);
--    background: var(--vfe-surface);
-+    border: none;
-+    border-radius: 0;
-+    box-shadow: none;
-+    background: transparent;
-+    overflow: visible;
- }
- html[data-ui-theme="calm"] .import-sidebar,
- html[data-ui-theme="pastel"] .import-sidebar {
--    border-right-color: var(--vfe-border-hairline);
--    background: var(--vfe-surface-soft);
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-sm);
-+    overflow: hidden;
- }
- html[data-ui-theme="pastel"] .import-sidebar {
-     background: var(--vfe-tint-lavender);
- }
--html[data-ui-theme="calm"] .import-sidebar > div:first-child,
--html[data-ui-theme="pastel"] .import-sidebar > div:first-child {
--    border-bottom-color: var(--vfe-border-hairline) !important;
--    color: var(--vscode-foreground) !important;
-+html[data-ui-theme="calm"] .import-sidebar-header,
-+html[data-ui-theme="pastel"] .import-sidebar-header {
-+    border-bottom-color: var(--vfe-border-hairline);
-+    background: var(--vfe-surface-soft);
++vscode-panel-tab:hover {
 +    color: var(--vscode-foreground);
++    background: var(--vscode-list-hoverBackground);
 +}
-+html[data-ui-theme="calm"] .import-sidebar-header .codicon {
-+    color: var(--vfe-brand);
++vscode-panel-tab[aria-selected="true"] {
++    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
++    font-weight: 600;
++    border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc)) !important;
 +}
-+html[data-ui-theme="pastel"] .import-sidebar-header {
-+    background: var(--vfe-tint-lavender);
-+    border-left: 3px solid var(--vfe-accent-lavender);
- }
- html[data-ui-theme="calm"] .import-sidebar-toolbar,
- html[data-ui-theme="pastel"] .import-sidebar-toolbar {
-     border-bottom-color: var(--vfe-border-hairline);
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] .import-reports-list,
-+html[data-ui-theme="pastel"] .import-reports-list {
-+    padding: 6px;
-+    gap: 5px;
-+}
-+html[data-ui-theme="calm"] .import-report-item,
-+html[data-ui-theme="pastel"] .import-report-item {
-+    border: 1px solid var(--vfe-border-hairline);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .import-report-item:hover,
-+html[data-ui-theme="pastel"] .import-report-item:hover {
-+    border-color: var(--vfe-border-subtle);
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="calm"] .import-report-item.selected-row {
-+    background: var(--vfe-tint-brand-soft) !important;
-+    color: var(--vscode-foreground) !important;
-+    border-color: var(--vfe-border-brand);
-+    border-left: 3px solid var(--vfe-brand);
-+}
-+html[data-ui-theme="pastel"] .import-report-item.selected-row {
-+    background: var(--vfe-tint-lavender) !important;
-+    color: var(--vscode-foreground) !important;
-+    border-color: color-mix(in srgb, #8b5cf6 32%, transparent);
-+    border-left: 3px solid var(--vfe-accent-lavender);
-+}
-+html[data-ui-theme="calm"] .import-report-item.selected-row .import-report-meta,
-+html[data-ui-theme="calm"] .import-report-item.selected-row .import-report-meta span,
-+html[data-ui-theme="pastel"] .import-report-item.selected-row .import-report-meta,
-+html[data-ui-theme="pastel"] .import-report-item.selected-row .import-report-meta span {
-+    color: var(--vscode-descriptionForeground) !important;
-+    opacity: 1;
-+}
-+html[data-ui-theme="calm"] .import-report-compressed,
-+html[data-ui-theme="pastel"] .import-report-compressed {
-+    color: var(--vfe-text-warn);
-+}
-+html[data-ui-theme="calm"] .import-split-resizer,
-+html[data-ui-theme="pastel"] .import-split-resizer {
-+    width: 10px;
-+    background: transparent;
-+    position: relative;
-+}
-+html[data-ui-theme="calm"] .import-split-resizer::after,
-+html[data-ui-theme="pastel"] .import-split-resizer::after {
-+    content: '';
-+    position: absolute;
-+    top: 50%;
-+    left: 50%;
-+    transform: translate(-50%, -50%);
-+    width: 3px;
-+    height: 40px;
-+    border-radius: var(--vfe-radius-pill);
-+    background: var(--vfe-border-subtle);
-+    transition: background-color 0.15s ease, height 0.15s ease;
-+}
-+html[data-ui-theme="calm"] .import-split-resizer:hover,
-+html[data-ui-theme="pastel"] .import-split-resizer:hover {
-+    background: transparent;
-+}
-+html[data-ui-theme="calm"] .import-split-resizer:hover::after,
-+html[data-ui-theme="pastel"] .import-split-resizer:hover::after {
-+    height: 64px;
-+    background: var(--vfe-brand);
-+}
-+html[data-ui-theme="calm"] .import-detail-pane,
-+html[data-ui-theme="pastel"] .import-detail-pane {
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="calm"] .import-detail-header,
-+html[data-ui-theme="pastel"] .import-detail-header {
-+    padding: 8px 12px;
-+    border: 1px solid var(--vfe-border-hairline);
-+    border-left: 3px solid var(--vfe-brand);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface-soft);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .import-detail-title > .codicon {
-+    color: var(--vfe-brand);
-+}
-+html[data-ui-theme="pastel"] .import-detail-header {
-+    border-color: color-mix(in srgb, #10b981 30%, transparent);
-+    border-left: 3px solid var(--vfe-accent-mint);
-+    background: var(--vfe-tint-mint);
- }
- html[data-ui-theme="calm"] .import-kpi-card,
- html[data-ui-theme="pastel"] .import-kpi-card {
-     border-color: var(--vfe-border-hairline);
-     border-radius: var(--vfe-radius-md);
-     background: var(--vfe-surface-soft);
-     box-shadow: var(--vfe-shadow-xs);
- }
- html[data-ui-theme="pastel"] .import-kpi-card {
-     background: var(--vfe-tint-sky);
-+    border-color: color-mix(in srgb, #3b82f6 24%, transparent);
-+}
-+html[data-ui-theme="calm"] .import-kpi-value.is-warn,
-+html[data-ui-theme="pastel"] .import-kpi-value.is-warn {
-+    color: var(--vfe-text-warn);
-+}
-+html[data-ui-theme="calm"] .import-kpi-value.is-error,
-+html[data-ui-theme="pastel"] .import-kpi-value.is-error {
-+    color: var(--vfe-text-err);
- }
- html[data-ui-theme="calm"] .import-badge,
- html[data-ui-theme="pastel"] .import-badge {
-     border-radius: var(--vfe-radius-pill);
-     padding: 2px 8px;
-     background: var(--vfe-tint-brand-soft);
-     color: var(--vfe-text-info);
-     border: 1px solid var(--vfe-border-brand);
- }
-+html[data-ui-theme="calm"] .import-summary-card,
-+html[data-ui-theme="pastel"] .import-summary-card {
-+    border-color: var(--vfe-border-hairline);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface-soft);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .import-collapsible,
-+html[data-ui-theme="pastel"] .import-collapsible {
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-xs);
-+    overflow: hidden;
-+}
-+html[data-ui-theme="calm"] .import-collapsible > .collapsible-block-header,
-+html[data-ui-theme="pastel"] .import-collapsible > .collapsible-block-header {
+ #main-mode-panels { margin-top: 0px; padding-top: 0px; border-top: none; width: 100%; max-width: 100%; overflow: visible; }
+ #main-mode-panels::part(tablist),
+ #main-mode-panels::part(end) { position: sticky; top: 0; z-index: 20; background: var(--vscode-editor-background); align-self: stretch; }
+-#main-mode-panels::part(tablist) { width: 100%; align-content: end; }
++#main-mode-panels::part(tablist) { width: 100%; padding: 2px 8px 0 2px; border-bottom: 1px solid var(--vscode-panel-border); }
++#main-mode-panels::part(end) { display: flex; align-items: center; border-bottom: 1px solid var(--vscode-panel-border); }
+ #main-mode-panels::part(tabpanel) { overflow: visible; }
++#main-mode-panels > vscode-panel-tab {
++    padding: 8px 14px;
 +    font-size: 12.5px;
-+    padding: 7px 10px;
-+    margin-bottom: 0;
-+    border-bottom: 1px solid var(--vfe-border-hairline);
-+    background: var(--vfe-surface-soft);
++    letter-spacing: 0.1px;
 +}
-+html[data-ui-theme="calm"] .import-collapsible:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header,
-+html[data-ui-theme="pastel"] .import-collapsible:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header {
-+    border-bottom-color: transparent;
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] .import-collapsible > .collapsible-block-content,
-+html[data-ui-theme="pastel"] .import-collapsible > .collapsible-block-content {
-+    padding: 8px 10px;
-+    margin-bottom: 0;
-+}
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-cmd { border-left: 3px solid var(--vfe-accent-sky); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-cmd > .collapsible-block-header { background: var(--vfe-tint-sky); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-tree { border-left: 3px solid var(--vfe-accent-lavender); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-tree > .collapsible-block-header { background: var(--vfe-tint-lavender); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-files { border-left: 3px solid var(--vfe-accent-cyan); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-files > .collapsible-block-header { background: var(--vfe-tint-cyan); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-metrics { border-left: 3px solid var(--vfe-accent-mint); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-metrics > .collapsible-block-header { background: var(--vfe-tint-mint); }
-+html[data-ui-theme="pastel"] .import-collapsible.import-card-logs { border-left: 3px solid var(--vfe-border-strong); }
-+html[data-ui-theme="calm"] .import-detail-error,
-+html[data-ui-theme="pastel"] .import-detail-error {
-+    border-radius: var(--vfe-radius-md);
-+    border-color: var(--vfe-border-rose);
-+    background: var(--vfe-tint-rose);
-+    color: var(--vfe-text-err);
-+}
- html[data-ui-theme="calm"] .import-detail-pane .paths-list,
- html[data-ui-theme="pastel"] .import-detail-pane .paths-list,
- html[data-ui-theme="calm"] .import-detail-pane .terminal,
--html[data-ui-theme="pastel"] .import-detail-pane .terminal {
-+html[data-ui-theme="pastel"] .import-detail-pane .terminal,
-+html[data-ui-theme="calm"] .import-lazy-tree-box,
-+html[data-ui-theme="pastel"] .import-lazy-tree-box {
-     border-color: var(--vfe-border-subtle);
-     border-radius: var(--vfe-radius-md);
++.main-tab-icon { font-size: 14px; line-height: 1; flex-shrink: 0; }
+ #view-main-export { overflow: visible; }
+@@ -330,7 +368,7 @@
+ .ai-chat-left-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 6px; flex-shrink: 0; }
+-.ai-chat-left-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 12px; font-weight: 600; }
++.ai-chat-left-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 12px; font-weight: 600; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
+ .ai-chat-left-tab:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
+-.ai-chat-left-tab.active { background: var(--vscode-sideBar-background); border-color: var(--vscode-panel-border); color: var(--vscode-foreground); }
++.ai-chat-left-tab.active { background: var(--vscode-sideBar-background); border-color: var(--vscode-panel-border); border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc)); color: var(--vscode-foreground); }
+ .ai-chat-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; font-size: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
+@@ -789,18 +827,26 @@
+ .ai-chat-root .ai-chat-left-tab {
+     border: 1px solid transparent;
++    border-bottom: 2px solid transparent;
+     border-radius: var(--ai-radius-sm);
+     padding: 5px 10px;
+-    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
++    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
  }
-+html[data-ui-theme="calm"] .import-detail-pane .paths-list,
-+html[data-ui-theme="pastel"] .import-detail-pane .paths-list {
-+    background: var(--vfe-surface-recessed);
+ .ai-chat-root .ai-chat-left-tab:hover {
+     background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+ }
+ .ai-chat-root .ai-chat-left-tab.active {
+     background: var(--ai-surface);
+     border-color: var(--ai-border-hairline);
++    border-bottom: 2px solid var(--ai-accent-sky);
+     box-shadow: var(--ai-shadow-xs);
+ }
+ .ai-chat-root #btn-ai-chat-left-tab-prompt.active {
+     color: var(--vscode-textLink-foreground, #2563eb);
++    border-bottom-color: var(--ai-accent-sky);
+ }
+ .ai-chat-root #btn-ai-chat-left-tab-references.active {
+     color: color-mix(in srgb, #7c3aed 82%, var(--vscode-foreground));
++    border-bottom-color: var(--ai-accent-lavender);
 +}
-+html[data-ui-theme="calm"] .import-file-row,
-+html[data-ui-theme="pastel"] .import-file-row {
++.ai-chat-root #btn-ai-chat-left-tab-terminal.active {
++    color: var(--vscode-foreground);
++    border-bottom-color: var(--ai-border-strong);
+ }
+
+ /* Tier 1A — Prompt Textareas & Output Skills */
+@@ -1007,7 +1053,8 @@
+ html[data-ui-theme="calm"] .ai-chat-root #btn-ai-chat-left-tab-references.active,
+ html[data-ui-theme="calm"] .ai-chat-root #btn-ai-chat-left-tab-terminal.active {
+     color: var(--vscode-foreground);
+-    box-shadow: var(--ai-shadow-xs), inset 0 -2px 0 var(--ai-brand);
++    border-bottom: 2px solid var(--ai-brand);
++    box-shadow: var(--ai-shadow-xs);
+ }
+ html[data-ui-theme="calm"] .ai-chat-root .ai-chat-left-tab.active > .codicon {
+     color: var(--ai-brand);
+@@ -1185,6 +1232,14 @@
+ html[data-ui-theme="classic"] .ai-chat-root .ai-chat-split-resizer::after,
+ html[data-ui-theme="classic"] .ai-chat-root .ai-chat-result-resizer::after {
+     display: none;
+ }
++html[data-ui-theme="classic"] .ai-chat-root .ai-chat-left-tab.active,
++html[data-ui-theme="classic"] .ai-chat-root #btn-ai-chat-left-tab-prompt.active,
++html[data-ui-theme="classic"] .ai-chat-root #btn-ai-chat-left-tab-references.active,
++html[data-ui-theme="classic"] .ai-chat-root #btn-ai-chat-left-tab-terminal.active {
++    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
++    border-color: var(--vscode-panel-border);
++    border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc));
++    box-shadow: none;
++}
+ /* Cross-Tab Theme Tokens & Homogeneous Rendering (Export, Import, Config, Help, Modals) */
+@@ -1291,12 +1346,84 @@
+ html[data-ui-theme="calm"] #main-mode-panels::part(tablist),
+ html[data-ui-theme="calm"] #main-mode-panels::part(end),
+ html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
+ html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
+     border-bottom: 1px solid var(--vfe-border-hairline);
+ }
+ html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
+ html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
+     background: var(--vfe-surface-soft);
+ }
++html[data-ui-theme="calm"] vscode-panels::part(tablist),
++html[data-ui-theme="pastel"] vscode-panels::part(tablist) {
 +    border-bottom-color: var(--vfe-border-hairline);
 +}
-+html[data-ui-theme="calm"] .import-open-file,
-+html[data-ui-theme="pastel"] .import-open-file {
-+    color: var(--vfe-text-info);
++html[data-ui-theme="calm"] vscode-panel-tab,
++html[data-ui-theme="pastel"] vscode-panel-tab {
++    border-radius: var(--vfe-radius-sm) var(--vfe-radius-sm) 0 0;
 +}
-+html[data-ui-theme="calm"] .import-metrics-table th,
-+html[data-ui-theme="calm"] .import-metrics-table td,
-+html[data-ui-theme="pastel"] .import-metrics-table th,
-+html[data-ui-theme="pastel"] .import-metrics-table td {
-+    border-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] .import-metrics-table thead tr {
++html[data-ui-theme="calm"] vscode-panel-tab:hover,
++html[data-ui-theme="pastel"] vscode-panel-tab:hover {
 +    background: var(--vfe-surface-soft);
-+    color: var(--vfe-text-info);
 +}
-+html[data-ui-theme="pastel"] .import-metrics-table thead tr {
-+    background: var(--vfe-tint-sky);
-+    color: var(--vfe-text-info);
++html[data-ui-theme="calm"] vscode-panels {
++    --panel-tab-active-foreground: var(--vscode-foreground);
++    --panel-tab-active-border: var(--vfe-brand);
 +}
-+html[data-ui-theme="calm"] .import-detail-pane .import-terminal-box {
-+    background: var(--vfe-surface-recessed);
++html[data-ui-theme="calm"] vscode-panel-tab[aria-selected="true"] {
 +    color: var(--vscode-foreground);
-+    border-color: var(--vfe-border-subtle);
++    background: var(--vfe-tint-brand-soft);
++    border-bottom: 2px solid var(--vfe-brand) !important;
 +}
-
- /* Config Tab Homogeneous Styling */
- html[data-ui-theme="calm"] #view-main-config,
++html[data-ui-theme="calm"] #main-mode-panels > vscode-panel-tab[aria-selected="true"] .main-tab-icon {
++    color: var(--vfe-brand);
++}
++html[data-ui-theme="pastel"] vscode-panels {
++    --panel-tab-active-foreground: var(--vscode-foreground);
++    --panel-tab-active-border: var(--vfe-accent-sky);
++}
++html[data-ui-theme="pastel"] vscode-panel-tab[aria-selected="true"] {
++    color: var(--vscode-foreground);
++    background: var(--vfe-tint-sky);
++    border-bottom: 2px solid var(--vfe-accent-sky) !important;
++}
++html[data-ui-theme="pastel"] #tab-main-export[aria-selected="true"] {
++    --panel-tab-active-border: var(--vfe-accent-sky);
++    background: var(--vfe-tint-sky);
++    border-bottom-color: var(--vfe-accent-sky) !important;
++}
++html[data-ui-theme="pastel"] #tab-main-export[aria-selected="true"] .main-tab-icon {
++    color: var(--vfe-text-info);
++}
++html[data-ui-theme="pastel"] #tab-main-ai-chat[aria-selected="true"] {
++    --panel-tab-active-border: var(--vfe-accent-lavender);
++    background: var(--vfe-tint-lavender);
++    border-bottom-color: var(--vfe-accent-lavender) !important;
++}
++html[data-ui-theme="pastel"] #tab-main-ai-chat[aria-selected="true"] .main-tab-icon {
++    color: color-mix(in srgb, #7c3aed 82%, var(--vscode-foreground));
++}
++html[data-ui-theme="pastel"] #tab-main-import[aria-selected="true"] {
++    --panel-tab-active-border: var(--vfe-accent-cyan);
++    background: var(--vfe-tint-cyan);
++    border-bottom-color: var(--vfe-accent-cyan) !important;
++}
++html[data-ui-theme="pastel"] #tab-main-import[aria-selected="true"] .main-tab-icon {
++    color: color-mix(in srgb, #0284c7 82%, var(--vscode-foreground));
++}
++html[data-ui-theme="pastel"] #tab-main-config[aria-selected="true"] {
++    --panel-tab-active-border: var(--vfe-accent-mint);
++    background: var(--vfe-tint-mint);
++    border-bottom-color: var(--vfe-accent-mint) !important;
++}
++html[data-ui-theme="pastel"] #tab-main-config[aria-selected="true"] .main-tab-icon {
++    color: var(--vfe-text-ok);
++}
++html[data-ui-theme="pastel"] #tab-main-help[aria-selected="true"] {
++    --panel-tab-active-border: var(--vfe-brand);
++    background: var(--vfe-tint-brand-soft);
++    border-bottom-color: var(--vfe-brand) !important;
++}
++html[data-ui-theme="pastel"] #tab-main-help[aria-selected="true"] .main-tab-icon {
++    color: var(--vfe-text-info);
++}
++body.vscode-high-contrast vscode-panel-tab[aria-selected="true"],
++body.vscode-high-contrast .ai-chat-left-tab.active {
++    border-bottom-color: var(--vscode-focusBorder, var(--vscode-contrastActiveBorder, currentColor)) !important;
++}
+ html[data-ui-theme="calm"] .workspace-toggle-btn,

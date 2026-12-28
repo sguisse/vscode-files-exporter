@@ -125,11 +125,48 @@ vscode-panels { margin-top: 10px; min-height: 500px; border-top: 1px solid var(-
 
 .section-title { font-size: 14px; font-weight: 600; color: var(--vscode-textLink-foreground, #2196f3); border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 4px; margin-bottom: 10px; }
 
+vscode-panels {
+    --panel-tab-active-border: var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc));
+    --panel-tab-active-foreground: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
+}
+vscode-panels::part(activeIndicator) { display: none; }
+vscode-panels::part(tablist) { display: flex; align-items: flex-end; justify-content: flex-start; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); }
+vscode-panel-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: auto;
+    margin: 0 0 -1px 0;
+    padding: 6px 12px;
+    border-bottom: 2px solid transparent !important;
+    border-radius: 4px 4px 0 0;
+    color: var(--vscode-descriptionForeground);
+    font-weight: 500;
+    white-space: nowrap;
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+vscode-panel-tab:hover {
+    color: var(--vscode-foreground);
+    background: var(--vscode-list-hoverBackground);
+}
+vscode-panel-tab[aria-selected="true"] {
+    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
+    font-weight: 600;
+    border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc)) !important;
+}
 #main-mode-panels { margin-top: 0px; padding-top: 0px; border-top: none; width: 100%; max-width: 100%; overflow: visible; }
 #main-mode-panels::part(tablist),
 #main-mode-panels::part(end) { position: sticky; top: 0; z-index: 20; background: var(--vscode-editor-background); align-self: stretch; }
-#main-mode-panels::part(tablist) { width: 100%; align-content: end; }
+#main-mode-panels::part(tablist) { width: 100%; padding: 2px 8px 0 2px; border-bottom: 1px solid var(--vscode-panel-border); }
+#main-mode-panels::part(end) { display: flex; align-items: center; border-bottom: 1px solid var(--vscode-panel-border); }
 #main-mode-panels::part(tabpanel) { overflow: visible; }
+#main-mode-panels > vscode-panel-tab {
+    padding: 8px 14px;
+    font-size: 12.5px;
+    letter-spacing: 0.1px;
+}
+.main-tab-icon { font-size: 14px; line-height: 1; flex-shrink: 0; }
 #view-main-export { overflow: visible; }
 #view-main-export .export-tab-layout { width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px; }
 #view-main-export #block-history {
@@ -476,9 +513,9 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-pane { display: flex; flex-direction: column; min-width: 280px; min-height: 0; padding: 10px; gap: 8px; }
 .ai-chat-pane-left { width: 48%; overflow: hidden; }
 .ai-chat-left-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 6px; flex-shrink: 0; }
-.ai-chat-left-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 12px; font-weight: 600; }
+.ai-chat-left-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid transparent; border-bottom: 2px solid transparent; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 12px; font-weight: 600; transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease; }
 .ai-chat-left-tab:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
-.ai-chat-left-tab.active { background: var(--vscode-sideBar-background); border-color: var(--vscode-panel-border); color: var(--vscode-foreground); }
+.ai-chat-left-tab.active { background: var(--vscode-sideBar-background); border-color: var(--vscode-panel-border); border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc)); color: var(--vscode-foreground); }
 .ai-chat-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; font-size: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 .ai-chat-tab-badge[hidden] { display: none; }
 .ai-chat-left-tabpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px; }
@@ -1011,9 +1048,10 @@ body.vscode-high-contrast .ai-chat-root {
 }
 .ai-chat-root .ai-chat-left-tab {
     border: 1px solid transparent;
+    border-bottom: 2px solid transparent;
     border-radius: var(--ai-radius-sm);
     padding: 5px 10px;
-    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .ai-chat-root .ai-chat-left-tab:hover {
     background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
@@ -1021,13 +1059,20 @@ body.vscode-high-contrast .ai-chat-root {
 .ai-chat-root .ai-chat-left-tab.active {
     background: var(--ai-surface);
     border-color: var(--ai-border-hairline);
+    border-bottom: 2px solid var(--ai-accent-sky);
     box-shadow: var(--ai-shadow-xs);
 }
 .ai-chat-root #btn-ai-chat-left-tab-prompt.active {
     color: var(--vscode-textLink-foreground, #2563eb);
+    border-bottom-color: var(--ai-accent-sky);
 }
 .ai-chat-root #btn-ai-chat-left-tab-references.active {
     color: color-mix(in srgb, #7c3aed 82%, var(--vscode-foreground));
+    border-bottom-color: var(--ai-accent-lavender);
+}
+.ai-chat-root #btn-ai-chat-left-tab-terminal.active {
+    color: var(--vscode-foreground);
+    border-bottom-color: var(--ai-border-strong);
 }
 
 /* Tier 1A — Prompt Textareas & Output Skills */
@@ -1437,7 +1482,8 @@ html[data-ui-theme="calm"] .ai-chat-root #btn-ai-chat-left-tab-prompt.active,
 html[data-ui-theme="calm"] .ai-chat-root #btn-ai-chat-left-tab-references.active,
 html[data-ui-theme="calm"] .ai-chat-root #btn-ai-chat-left-tab-terminal.active {
     color: var(--vscode-foreground);
-    box-shadow: var(--ai-shadow-xs), inset 0 -2px 0 var(--ai-brand);
+    border-bottom: 2px solid var(--ai-brand);
+    box-shadow: var(--ai-shadow-xs);
 }
 html[data-ui-theme="calm"] .ai-chat-root .ai-chat-left-tab.active > .codicon {
     color: var(--ai-brand);
@@ -1740,6 +1786,15 @@ html[data-ui-theme="classic"] .ai-chat-root .ai-chat-split-resizer::after,
 html[data-ui-theme="classic"] .ai-chat-root .ai-chat-result-resizer::after {
     display: none;
 }
+html[data-ui-theme="classic"] .ai-chat-root .ai-chat-left-tab.active,
+html[data-ui-theme="classic"] .ai-chat-root #btn-ai-chat-left-tab-prompt.active,
+html[data-ui-theme="classic"] .ai-chat-root #btn-ai-chat-left-tab-references.active,
+html[data-ui-theme="classic"] .ai-chat-root #btn-ai-chat-left-tab-terminal.active {
+    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
+    border-color: var(--vscode-panel-border);
+    border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc));
+    box-shadow: none;
+}
 /* Cross-Tab Theme Tokens & Homogeneous Rendering (Export, Import, Config, Help, Modals) */
 html[data-ui-theme="calm"],
 html[data-ui-theme="pastel"] {
@@ -1832,6 +1887,83 @@ html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
 html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
 html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
     background: var(--vfe-surface-soft);
+}
+html[data-ui-theme="calm"] vscode-panels::part(tablist),
+html[data-ui-theme="pastel"] vscode-panels::part(tablist) {
+    border-bottom-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] vscode-panel-tab,
+html[data-ui-theme="pastel"] vscode-panel-tab {
+    border-radius: var(--vfe-radius-sm) var(--vfe-radius-sm) 0 0;
+}
+html[data-ui-theme="calm"] vscode-panel-tab:hover,
+html[data-ui-theme="pastel"] vscode-panel-tab:hover {
+    background: var(--vfe-surface-soft);
+}
+html[data-ui-theme="calm"] vscode-panels {
+    --panel-tab-active-foreground: var(--vscode-foreground);
+    --panel-tab-active-border: var(--vfe-brand);
+}
+html[data-ui-theme="calm"] vscode-panel-tab[aria-selected="true"] {
+    color: var(--vscode-foreground);
+    background: var(--vfe-tint-brand-soft);
+    border-bottom: 2px solid var(--vfe-brand) !important;
+}
+html[data-ui-theme="calm"] #main-mode-panels > vscode-panel-tab[aria-selected="true"] .main-tab-icon {
+    color: var(--vfe-brand);
+}
+html[data-ui-theme="pastel"] vscode-panels {
+    --panel-tab-active-foreground: var(--vscode-foreground);
+    --panel-tab-active-border: var(--vfe-accent-sky);
+}
+html[data-ui-theme="pastel"] vscode-panel-tab[aria-selected="true"] {
+    color: var(--vscode-foreground);
+    background: var(--vfe-tint-sky);
+    border-bottom: 2px solid var(--vfe-accent-sky) !important;
+}
+html[data-ui-theme="pastel"] #tab-main-export[aria-selected="true"] {
+    --panel-tab-active-border: var(--vfe-accent-sky);
+    background: var(--vfe-tint-sky);
+    border-bottom-color: var(--vfe-accent-sky) !important;
+}
+html[data-ui-theme="pastel"] #tab-main-export[aria-selected="true"] .main-tab-icon {
+    color: var(--vfe-text-info);
+}
+html[data-ui-theme="pastel"] #tab-main-ai-chat[aria-selected="true"] {
+    --panel-tab-active-border: var(--vfe-accent-lavender);
+    background: var(--vfe-tint-lavender);
+    border-bottom-color: var(--vfe-accent-lavender) !important;
+}
+html[data-ui-theme="pastel"] #tab-main-ai-chat[aria-selected="true"] .main-tab-icon {
+    color: color-mix(in srgb, #7c3aed 82%, var(--vscode-foreground));
+}
+html[data-ui-theme="pastel"] #tab-main-import[aria-selected="true"] {
+    --panel-tab-active-border: var(--vfe-accent-cyan);
+    background: var(--vfe-tint-cyan);
+    border-bottom-color: var(--vfe-accent-cyan) !important;
+}
+html[data-ui-theme="pastel"] #tab-main-import[aria-selected="true"] .main-tab-icon {
+    color: color-mix(in srgb, #0284c7 82%, var(--vscode-foreground));
+}
+html[data-ui-theme="pastel"] #tab-main-config[aria-selected="true"] {
+    --panel-tab-active-border: var(--vfe-accent-mint);
+    background: var(--vfe-tint-mint);
+    border-bottom-color: var(--vfe-accent-mint) !important;
+}
+html[data-ui-theme="pastel"] #tab-main-config[aria-selected="true"] .main-tab-icon {
+    color: var(--vfe-text-ok);
+}
+html[data-ui-theme="pastel"] #tab-main-help[aria-selected="true"] {
+    --panel-tab-active-border: var(--vfe-brand);
+    background: var(--vfe-tint-brand-soft);
+    border-bottom-color: var(--vfe-brand) !important;
+}
+html[data-ui-theme="pastel"] #tab-main-help[aria-selected="true"] .main-tab-icon {
+    color: var(--vfe-text-info);
+}
+body.vscode-high-contrast vscode-panel-tab[aria-selected="true"],
+body.vscode-high-contrast .ai-chat-left-tab.active {
+    border-bottom-color: var(--vscode-focusBorder, var(--vscode-contrastActiveBorder, currentColor)) !important;
 }
 html[data-ui-theme="calm"] .workspace-toggle-btn,
 html[data-ui-theme="pastel"] .workspace-toggle-btn {
