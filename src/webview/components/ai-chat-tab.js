@@ -35,6 +35,7 @@ export class AiChatTab {
         this.isRefreshingExport = false;
         this.selectedExtraSkillIds = [];
         this.extraSkillSearchQuery = '';
+        this.extraSkillSortMode = 'alpha-asc';
         this.extraSkillsCardCollapsed = true;
         this.selectedReferenceKitId = '';
         this.attachPolicy = 'new-session-or-changed';
@@ -751,6 +752,11 @@ export class AiChatTab {
             this.extraSkillSearchQuery = String(e.target?.value || '');
             this.renderExtraSkillsList();
         });
+        this.el('ai-chat-ref-skills-sort')?.addEventListener('change', (e) => {
+            this.extraSkillSortMode = this.normalizeNotebookSortMode(e.target?.value);
+            this.savePersistedReferencesForRepo();
+            this.renderExtraSkillsList();
+        });
         this.el('ai-chat-ref-attach-policy')?.addEventListener('change', (e) => {
             this.attachPolicy = e.target?.value === 'always' ? 'always' : 'new-session-or-changed';
             this.savePersistedReferencesForRepo();
@@ -998,6 +1004,7 @@ export class AiChatTab {
                 this.selectedExtraSkillIds = [];
                 this.attachPolicy = 'new-session-or-changed';
                 this.notebookSortMode = 'alpha-asc';
+                this.extraSkillSortMode = 'alpha-asc';
                 return;
             }
             const parsed = JSON.parse(raw);
@@ -1029,6 +1036,7 @@ export class AiChatTab {
                 : [];
             this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
             this.notebookSortMode = this.normalizeNotebookSortMode(parsed?.notebookSortMode);
+            this.extraSkillSortMode = this.normalizeNotebookSortMode(parsed?.extraSkillSortMode);
         } catch {
             this.selectedNotebookIds = [];
             this.includeLatestExport = false;
@@ -1036,6 +1044,7 @@ export class AiChatTab {
             this.selectedExtraSkillIds = [];
             this.attachPolicy = 'new-session-or-changed';
             this.notebookSortMode = 'alpha-asc';
+            this.extraSkillSortMode = 'alpha-asc';
         }
     }
 
@@ -1051,7 +1060,8 @@ export class AiChatTab {
                 })),
                 extraSkillIds: [...this.selectedExtraSkillIds],
                 attachPolicy: this.attachPolicy,
-                notebookSortMode: this.notebookSortMode
+                notebookSortMode: this.notebookSortMode,
+                extraSkillSortMode: this.extraSkillSortMode
             }));
         } catch {
             // ignore storage errors in restricted webviews
@@ -1105,6 +1115,10 @@ export class AiChatTab {
         const sortEl = this.el('ai-chat-ref-notebooks-sort');
         if (sortEl) {
             sortEl.value = this.normalizeNotebookSortMode(this.notebookSortMode);
+        }
+        const skillsSortEl = this.el('ai-chat-ref-skills-sort');
+        if (skillsSortEl) {
+            skillsSortEl.value = this.normalizeNotebookSortMode(this.extraSkillSortMode);
         }
     }
 
@@ -1618,11 +1632,38 @@ export class AiChatTab {
         return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
     }
 
+    sortExtraSkillsByMode(list, mode = this.extraSkillSortMode) {
+        const normalized = this.normalizeNotebookSortMode(mode);
+        const labelOf = (s) => String(s?.name || s?.id || '');
+        const compareAlpha = (a, b) => {
+            const cmp = this.normalizeNotebookKey(labelOf(a)).localeCompare(this.normalizeNotebookKey(labelOf(b)), undefined, { numeric: true, sensitivity: 'base' });
+            return cmp !== 0 ? cmp : labelOf(a).localeCompare(labelOf(b), undefined, { numeric: true, sensitivity: 'variant' });
+        };
+        if (normalized === 'alpha-asc') {
+            return [...(list || [])].sort(compareAlpha);
+        }
+        if (normalized === 'alpha-desc') {
+            return [...(list || [])].sort((a, b) => compareAlpha(b, a));
+        }
+        if (normalized === 'created-desc' || normalized === 'created-asc') {
+            const desc = normalized === 'created-desc';
+            return [...(list || [])].sort((a, b) => {
+                const cmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdAt), this.parseNotebookDateMs(b.createdAt), desc);
+                return cmp !== 0 ? cmp : compareAlpha(a, b);
+            });
+        }
+        const desc = normalized === 'modified-desc';
+        return [...(list || [])].sort((a, b) => {
+            const modCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.modifiedAt), this.parseNotebookDateMs(b.modifiedAt), desc);
+            if (modCmp !== 0) return modCmp;
+            const createdCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdAt), this.parseNotebookDateMs(b.createdAt), desc);
+            return createdCmp !== 0 ? createdCmp : compareAlpha(a, b);
+        });
+    }
+
     getExtraSkills() {
         const list = Array.isArray(this.bundle?.extraSkills) ? this.bundle.extraSkills : [];
-        return [...list].sort((a, b) =>
-            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
-        );
+        return this.sortExtraSkillsByMode(list, this.extraSkillSortMode);
     }
 
     findExtraSkillById(skillId) {
@@ -1680,8 +1721,12 @@ export class AiChatTab {
             countEl.textContent = `${selectedItems.length} selected`;
             countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
         }
+        const sortEl = this.el('ai-chat-ref-skills-sort');
+        if (sortEl && sortEl.value !== this.extraSkillSortMode) {
+            sortEl.value = this.extraSkillSortMode;
+        }
         if (metaEl) {
-            metaEl.textContent = `${allSkills.length} available • A→Z`;
+            metaEl.textContent = `${allSkills.length} available • ${this.getNotebookSortMetaLabel(this.extraSkillSortMode)}`;
         }
         if (clearBtn) {
             clearBtn.disabled = selectedItems.length === 0;
@@ -1713,6 +1758,19 @@ export class AiChatTab {
             if (isMissing) {
                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
             }
+            const metaParts = [skill.description || skill.id];
+            if (!isMissing) {
+                const createdMs = this.parseNotebookDateMs(skill.createdAt);
+                const modifiedMs = this.parseNotebookDateMs(skill.modifiedAt);
+                const createdDateStr = createdMs !== null ? new Date(createdMs).toISOString().slice(0, 10) : '';
+                const modifiedDateStr = modifiedMs !== null ? new Date(modifiedMs).toISOString().slice(0, 10) : '';
+                if (createdDateStr) {
+                    metaParts.push(`Created ${createdDateStr}`);
+                }
+                if (modifiedDateStr && (modifiedDateStr !== createdDateStr || this.extraSkillSortMode === 'modified-desc' || this.extraSkillSortMode === 'modified-asc')) {
+                    metaParts.push(`Modified ${modifiedDateStr}`);
+                }
+            }
             return `
                 <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-extra-skill-id="${escapeAttr(skill.id)}">
                     <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(skill.name || skill.id)}" />
@@ -1722,7 +1780,7 @@ export class AiChatTab {
                             <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
                         </div>
                         <div class="ai-chat-ref-row-meta">
-                            <span>${escapeHtml(skill.description || skill.id)}</span>
+                            <span>${escapeHtml(metaParts.join(' • '))}</span>
                         </div>
                     </div>
                     ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}

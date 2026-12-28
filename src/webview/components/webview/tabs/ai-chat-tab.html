@@ -381,6 +381,14 @@
                         <div id="ai-chat-ref-skills-body" class="ai-chat-ref-card-body" hidden>
                             <div class="ai-chat-ref-search-row">
                                 <input id="ai-chat-ref-skills-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Filter extra skills (excludes patch &amp; missing-files)..." aria-label="Filter Extra Skills" />
+                                <select id="ai-chat-ref-skills-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort extra skills" data-tooltip="Sort extra skills by name, creation date, or latest modification">
+                                    <option value="alpha-asc">Name (A→Z)</option>
+                                    <option value="alpha-desc">Name (Z→A)</option>
+                                    <option value="created-desc">Created (Newest)</option>
+                                    <option value="created-asc">Created (Oldest)</option>
+                                    <option value="modified-desc">Modified (Latest)</option>
+                                    <option value="modified-asc">Modified (Oldest)</option>
+                                </select>
                                 <span id="ai-chat-ref-skills-meta" class="ai-chat-hint-inline">0 available • A→Z</span>
                             </div>
                             <div id="ai-chat-ref-skills-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Extra Skills"></div>

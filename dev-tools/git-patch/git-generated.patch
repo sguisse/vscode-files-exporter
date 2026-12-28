@@ -1,172 +1,190 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -57,5 +57,7 @@
-     name: string;
-     description: string;
-     instructions: string;
-     isExtra?: boolean;
-+    createdAt?: string;
-+    modifiedAt?: string;
- }
-@@ -100,4 +102,6 @@
-     | 'modified-desc'
-     | 'modified-asc';
-
-+export type AiChatSkillSortMode = AiChatNotebookSortMode;
-+
- export interface AiChatNotebookItem {
-diff --git a/src/services/ai-chat-references.util.ts b/src/services/ai-chat-references.util.ts
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -379,5 +379,13 @@
+                         <div id="ai-chat-ref-skills-body" class="ai-chat-ref-card-body" hidden>
+                             <div class="ai-chat-ref-search-row">
+                                 <input id="ai-chat-ref-skills-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Filter extra skills (excludes patch &amp; missing-files)..." aria-label="Filter Extra Skills" />
++                                <select id="ai-chat-ref-skills-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort extra skills" data-tooltip="Sort extra skills by name, creation date, or latest modification">
++                                    <option value="alpha-asc">Name (A→Z)</option>
++                                    <option value="alpha-desc">Name (Z→A)</option>
++                                    <option value="created-desc">Created (Newest)</option>
++                                    <option value="created-asc">Created (Oldest)</option>
++                                    <option value="modified-desc">Modified (Latest)</option>
++                                    <option value="modified-asc">Modified (Oldest)</option>
++                                </select>
+                                 <span id="ai-chat-ref-skills-meta" class="ai-chat-hint-inline">0 available • A→Z</span>
+                             </div>
+                             <div id="ai-chat-ref-skills-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Extra Skills"></div>
+diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
---- a/src/services/ai-chat-references.util.ts
-+++ b/src/services/ai-chat-references.util.ts
-@@ -1,5 +1,6 @@
- import {
-     AiChatAttachPolicy,
-     AiChatNotebookItem,
--    AiChatNotebookSortMode
-+    AiChatNotebookSortMode,
-+    AiChatSkillSortMode
- } from '../interfaces/ai-chat.interface';
-@@ -194,5 +195,45 @@
-         return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(a.title, b.title);
-     });
- }
-
-+export function sortExtraSkills<
-+    T extends { id?: string; name?: string; createdAt?: string; modifiedAt?: string }
-+>(skills: T[], mode: AiChatSkillSortMode = 'alpha-asc'): T[] {
-+    const list = [...(skills || [])];
-+    const labelOf = (s: T): string => String(s.name || s.id || '');
-+    if (mode === 'alpha-asc') {
-+        return list.sort((a, b) => compareNotebookAlpha(labelOf(a), labelOf(b)));
-+    }
-+    if (mode === 'alpha-desc') {
-+        return list.sort((a, b) => compareNotebookAlpha(labelOf(b), labelOf(a)));
-+    }
-+    if (mode === 'created-desc' || mode === 'created-asc') {
-+        const desc = mode === 'created-desc';
-+        return list.sort((a, b) => {
-+            const cmp = compareNullableNumbers(
-+                parseNotebookDateMs(a.createdAt),
-+                parseNotebookDateMs(b.createdAt),
-+                desc
-+            );
-+            return cmp !== 0 ? cmp : compareNotebookAlpha(labelOf(a), labelOf(b));
+--- a/src/webview/components/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab.js
+@@ -32,4 +32,5 @@
+         this.selectedExtraSkillIds = [];
+         this.extraSkillSearchQuery = '';
++        this.extraSkillSortMode = 'alpha-asc';
+         this.extraSkillsCardCollapsed = true;
+         this.selectedReferenceKitId = '';
+@@ -727,5 +728,10 @@
+         this.el('ai-chat-ref-skills-search')?.addEventListener('input', (e) => {
+             this.extraSkillSearchQuery = String(e.target?.value || '');
+             this.renderExtraSkillsList();
+         });
++        this.el('ai-chat-ref-skills-sort')?.addEventListener('change', (e) => {
++            this.extraSkillSortMode = this.normalizeNotebookSortMode(e.target?.value);
++            this.savePersistedReferencesForRepo();
++            this.renderExtraSkillsList();
++        });
+         this.el('ai-chat-ref-attach-policy')?.addEventListener('change', (e) => {
+@@ -960,4 +966,5 @@
+                 this.attachPolicy = 'new-session-or-changed';
+                 this.notebookSortMode = 'alpha-asc';
++                this.extraSkillSortMode = 'alpha-asc';
+                 return;
+             }
+@@ -993,11 +1000,13 @@
+             this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
+             this.notebookSortMode = this.normalizeNotebookSortMode(parsed?.notebookSortMode);
++            this.extraSkillSortMode = this.normalizeNotebookSortMode(parsed?.extraSkillSortMode);
+         } catch {
+             this.selectedNotebookIds = [];
+             this.includeLatestExport = false;
+             this.externalFiles = [];
+             this.selectedExtraSkillIds = [];
+             this.attachPolicy = 'new-session-or-changed';
+             this.notebookSortMode = 'alpha-asc';
++            this.extraSkillSortMode = 'alpha-asc';
+         }
+     }
+@@ -1013,5 +1022,6 @@
+                 extraSkillIds: [...this.selectedExtraSkillIds],
+                 attachPolicy: this.attachPolicy,
+-                notebookSortMode: this.notebookSortMode
++                notebookSortMode: this.notebookSortMode,
++                extraSkillSortMode: this.extraSkillSortMode
+             }));
+         } catch {
+@@ -1061,5 +1071,9 @@
+         const sortEl = this.el('ai-chat-ref-notebooks-sort');
+         if (sortEl) {
+             sortEl.value = this.normalizeNotebookSortMode(this.notebookSortMode);
+         }
++        const skillsSortEl = this.el('ai-chat-ref-skills-sort');
++        if (skillsSortEl) {
++            skillsSortEl.value = this.normalizeNotebookSortMode(this.extraSkillSortMode);
++        }
+     }
+@@ -1520,6 +1534,32 @@
++    sortExtraSkillsByMode(list, mode = this.extraSkillSortMode) {
++        const normalized = this.normalizeNotebookSortMode(mode);
++        const labelOf = (s) => String(s?.name || s?.id || '');
++        const compareAlpha = (a, b) => {
++            const cmp = this.normalizeNotebookKey(labelOf(a)).localeCompare(this.normalizeNotebookKey(labelOf(b)), undefined, { numeric: true, sensitivity: 'base' });
++            return cmp !== 0 ? cmp : labelOf(a).localeCompare(labelOf(b), undefined, { numeric: true, sensitivity: 'variant' });
++        };
++        if (normalized === 'alpha-asc') {
++            return [...(list || [])].sort(compareAlpha);
++        }
++        if (normalized === 'alpha-desc') {
++            return [...(list || [])].sort((a, b) => compareAlpha(b, a));
++        }
++        if (normalized === 'created-desc' || normalized === 'created-asc') {
++            const desc = normalized === 'created-desc';
++            return [...(list || [])].sort((a, b) => {
++                const cmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdAt), this.parseNotebookDateMs(b.createdAt), desc);
++                return cmp !== 0 ? cmp : compareAlpha(a, b);
++            });
++        }
++        const desc = normalized === 'modified-desc';
++        return [...(list || [])].sort((a, b) => {
++            const modCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.modifiedAt), this.parseNotebookDateMs(b.modifiedAt), desc);
++            if (modCmp !== 0) return modCmp;
++            const createdCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdAt), this.parseNotebookDateMs(b.createdAt), desc);
++            return createdCmp !== 0 ? createdCmp : compareAlpha(a, b);
 +        });
 +    }
-+    const desc = mode === 'modified-desc';
-+    return list.sort((a, b) => {
-+        const modCmp = compareNullableNumbers(
-+            parseNotebookDateMs(a.modifiedAt),
-+            parseNotebookDateMs(b.modifiedAt),
-+            desc
-+        );
-+        if (modCmp !== 0) {
-+            return modCmp;
-+        }
-+        const createdCmp = compareNullableNumbers(
-+            parseNotebookDateMs(a.createdAt),
-+            parseNotebookDateMs(b.createdAt),
-+            desc
-+        );
-+        return createdCmp !== 0 ? createdCmp : compareNotebookAlpha(labelOf(a), labelOf(b));
-+    });
-+}
 +
- export function buildExternalFileFingerprint(file: AttachableFileCandidate): string {
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -211,13 +211,34 @@
-             instructions?: string;
-         }>(writablePath, bundledPath);
-
-+        let createdAt: string | undefined;
-+        let modifiedAt: string | undefined;
-+        try {
-+            if (activePath && fs.existsSync(activePath)) {
-+                const stat = fs.statSync(activePath);
-+                const birthMs = stat.birthtimeMs > 0
-+                    ? stat.birthtimeMs
-+                    : (stat.ctimeMs > 0 ? stat.ctimeMs : stat.mtimeMs);
-+                if (Number.isFinite(birthMs) && birthMs > 0) {
-+                    createdAt = new Date(birthMs).toISOString();
+     getExtraSkills() {
+         const list = Array.isArray(this.bundle?.extraSkills) ? this.bundle.extraSkills : [];
+-        return [...list].sort((a, b) =>
+-            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
+-        );
++        return this.sortExtraSkillsByMode(list, this.extraSkillSortMode);
+     }
+@@ -1580,7 +1620,11 @@
+             countEl.textContent = `${selectedItems.length} selected`;
+             countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
+         }
++        const sortEl = this.el('ai-chat-ref-skills-sort');
++        if (sortEl && sortEl.value !== this.extraSkillSortMode) {
++            sortEl.value = this.extraSkillSortMode;
++        }
+         if (metaEl) {
+-            metaEl.textContent = `${allSkills.length} available • A→Z`;
++            metaEl.textContent = `${allSkills.length} available • ${this.getNotebookSortMetaLabel(this.extraSkillSortMode)}`;
+         }
+         if (clearBtn) {
+             clearBtn.disabled = selectedItems.length === 0;
+@@ -1613,17 +1657,31 @@
+             if (isMissing) {
+                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
+             }
++            const metaParts = [skill.description || skill.id];
++            if (!isMissing) {
++                const createdMs = this.parseNotebookDateMs(skill.createdAt);
++                const modifiedMs = this.parseNotebookDateMs(skill.modifiedAt);
++                const createdDateStr = createdMs !== null ? new Date(createdMs).toISOString().slice(0, 10) : '';
++                const modifiedDateStr = modifiedMs !== null ? new Date(modifiedMs).toISOString().slice(0, 10) : '';
++                if (createdDateStr) {
++                    metaParts.push(`Created ${createdDateStr}`);
 +                }
-+                if (Number.isFinite(stat.mtimeMs) && stat.mtimeMs > 0) {
-+                    modifiedAt = new Date(stat.mtimeMs).toISOString();
++                if (modifiedDateStr && (modifiedDateStr !== createdDateStr || this.extraSkillSortMode === 'modified-desc' || this.extraSkillSortMode === 'modified-asc')) {
++                    metaParts.push(`Modified ${modifiedDateStr}`);
 +                }
 +            }
-+        } catch {
-+            // ignore filesystem stat errors
-+        }
-+
-         return {
-             id: skillId as AiChatSkillId,
-             filePath: activePath,
-             isOverridden,
-             isExtra: !AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId),
-             name: String(data.name || skillId),
-             description: String(data.description || ''),
--            instructions: String(data.instructions || '')
-+            instructions: String(data.instructions || ''),
-+            ...(createdAt ? { createdAt } : {}),
-+            ...(modifiedAt ? { modifiedAt } : {})
-         };
-     }
-diff --git a/src/test/ai-chat-references.test.ts b/src/test/ai-chat-references.test.ts
+             return `
+                 <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-extra-skill-id="${escapeAttr(skill.id)}">
+                     <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(skill.name || skill.id)}" />
+                     <div class="ai-chat-ref-row-main">
+                         <div class="ai-chat-ref-row-top">
+                             <span class="ai-chat-ref-row-title" title="${escapeAttr(skill.name || skill.id)}">${escapeHtml(skill.name || skill.id)}</span>
+                             <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
+                         </div>
+                         <div class="ai-chat-ref-row-meta">
+-                            <span>${escapeHtml(skill.description || skill.id)}</span>
++                            <span>${escapeHtml(metaParts.join(' • '))}</span>
+                         </div>
+                     </div>
+                     ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
+                 </div>
+             `;
+diff --git a/scripts/tests/ai_chat_references_ts_test.py b/scripts/tests/ai_chat_references_ts_test.py
 index 0000000..0000000
---- a/src/test/ai-chat-references.test.ts
-+++ b/src/test/ai-chat-references.test.ts
-@@ -6,8 +6,9 @@
-     computePreFlightBudget,
-     computeSessionAttachmentDelta,
-     hasExtraSkillPatchConflict,
-     parseNotebookDateMs,
-     SessionAttachmentLedgerEntry,
-+    sortExtraSkills,
-     sortNotebooks,
-     sortNotebooksAlphabetically
- } from '../services/ai-chat-references.util';
-@@ -253,6 +254,39 @@
-         assert.deepStrictEqual(
-             sortNotebooks(sample, 'modified-desc').map((n) => n.id),
-             ['smart', 'vfe', 'bmad', 'pre']
-         );
-     });
+--- a/scripts/tests/ai_chat_references_ts_test.py
++++ b/scripts/tests/ai_chat_references_ts_test.py
+@@ -64,6 +64,24 @@
+ assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-desc').map((x) => x.id), ['smart', 'vfe', 'bmad', 'pre']);
+ assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-asc').map((x) => x.id), ['smart', 'pre', 'bmad', 'vfe']);
+ """)
 +
-+    test('sortExtraSkills supports alphabetical, creation date, and latest modification ordering', () => {
-+        const skills = [
-+            { id: 'ux', name: '🎨 UX Reviewer', createdAt: '2026-12-10T10:00:00.000Z', modifiedAt: '2026-12-20T09:00:00.000Z' },
-+            { id: 'arch', name: '01 - Architect', createdAt: '2026-11-05T08:00:00.000Z', modifiedAt: '2026-12-26T15:00:00.000Z' },
-+            { id: 'sec', name: 'Security Auditor', createdAt: '2026-12-24T12:00:00.000Z', modifiedAt: '2026-12-24T12:00:00.000Z' }
-+        ];
-+
-+        assert.deepStrictEqual(
-+            sortExtraSkills(skills, 'alpha-asc').map((s) => s.id),
-+            ['arch', 'sec', 'ux']
-+        );
-+        assert.deepStrictEqual(
-+            sortExtraSkills(skills, 'alpha-desc').map((s) => s.id),
-+            ['ux', 'sec', 'arch']
-+        );
-+        assert.deepStrictEqual(
-+            sortExtraSkills(skills, 'created-desc').map((s) => s.id),
-+            ['sec', 'ux', 'arch']
-+        );
-+        assert.deepStrictEqual(
-+            sortExtraSkills(skills, 'created-asc').map((s) => s.id),
-+            ['arch', 'ux', 'sec']
-+        );
-+        assert.deepStrictEqual(
-+            sortExtraSkills(skills, 'modified-desc').map((s) => s.id),
-+            ['arch', 'sec', 'ux']
-+        );
-+        assert.deepStrictEqual(
-+            sortExtraSkills(skills, 'modified-asc').map((s) => s.id),
-+            ['ux', 'sec', 'arch']
-+        );
-+    });
- });
++    def test_sort_extra_skills_by_creation_and_modification(self):
++        self._run_node(f"""
++const assert = require('assert');
++const mod = require({self.util_js!r});
++const skills = [
++  {{ id: 'ux', name: '🎨 UX Reviewer', createdAt: '2026-12-10T10:00:00.000Z', modifiedAt: '2026-12-20T09:00:00.000Z' }},
++  {{ id: 'arch', name: '01 - Architect', createdAt: '2026-11-05T08:00:00.000Z', modifiedAt: '2026-12-26T15:00:00.000Z' }},
++  {{ id: 'sec', name: 'Security Auditor', createdAt: '2026-12-24T12:00:00.000Z', modifiedAt: '2026-12-24T12:00:00.000Z' }}
++];
++assert.deepStrictEqual(mod.sortExtraSkills(skills, 'alpha-asc').map((x) => x.id), ['arch', 'sec', 'ux']);
++assert.deepStrictEqual(mod.sortExtraSkills(skills, 'alpha-desc').map((x) => x.id), ['ux', 'sec', 'arch']);
++assert.deepStrictEqual(mod.sortExtraSkills(skills, 'created-desc').map((x) => x.id), ['sec', 'ux', 'arch']);
++assert.deepStrictEqual(mod.sortExtraSkills(skills, 'created-asc').map((x) => x.id), ['arch', 'ux', 'sec']);
++assert.deepStrictEqual(mod.sortExtraSkills(skills, 'modified-desc').map((x) => x.id), ['arch', 'sec', 'ux']);
++assert.deepStrictEqual(mod.sortExtraSkills(skills, 'modified-asc').map((x) => x.id), ['ux', 'sec', 'arch']);
++""")
+
+     def test_session_attachment_ledger_delta_and_fingerprint(self):
+         self._run_node(f"""

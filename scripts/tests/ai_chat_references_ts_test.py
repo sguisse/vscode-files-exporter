@@ -68,6 +68,23 @@ assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-desc').map((x) => x.i
 assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-asc').map((x) => x.id), ['smart', 'pre', 'bmad', 'vfe']);
 """)
 
+    def test_sort_extra_skills_by_creation_and_modification(self):
+        self._run_node(f"""
+const assert = require('assert');
+const mod = require({self.util_js!r});
+const skills = [
+  {{ id: 'ux', name: '🎨 UX Reviewer', createdAt: '2026-12-10T10:00:00.000Z', modifiedAt: '2026-12-20T09:00:00.000Z' }},
+  {{ id: 'arch', name: '01 - Architect', createdAt: '2026-11-05T08:00:00.000Z', modifiedAt: '2026-12-26T15:00:00.000Z' }},
+  {{ id: 'sec', name: 'Security Auditor', createdAt: '2026-12-24T12:00:00.000Z', modifiedAt: '2026-12-24T12:00:00.000Z' }}
+];
+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'alpha-asc').map((x) => x.id), ['arch', 'sec', 'ux']);
+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'alpha-desc').map((x) => x.id), ['ux', 'sec', 'arch']);
+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'created-desc').map((x) => x.id), ['sec', 'ux', 'arch']);
+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'created-asc').map((x) => x.id), ['arch', 'ux', 'sec']);
+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'modified-desc').map((x) => x.id), ['arch', 'sec', 'ux']);
+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'modified-asc').map((x) => x.id), ['ux', 'sec', 'arch']);
+""")
+
     def test_session_attachment_ledger_delta_and_fingerprint(self):
         self._run_node(f"""
 const assert = require('assert');
