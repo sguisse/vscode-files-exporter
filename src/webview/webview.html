@@ -756,6 +756,10 @@
                             <span id="ai-chat-models-sync-error" class="ai-chat-models-sync-error" hidden></span>
                         </div>
                         <div class="ai-chat-models-sync-actions">
+                            <label id="ai-chat-yaml-ignore-counts-wrap" class="ai-chat-checkbox-label ai-chat-ignore-counts-toggle" hidden data-tooltip="Ignore sourcesCount/createdLabel-only changes so VS Code Diff shows only added, removed, or renamed notebooks">
+                                <input id="ai-chat-yaml-ignore-counts" type="checkbox" />
+                                <span>Ignore counts only</span>
+                            </label>
                             <vscode-button id="btn-ai-chat-models-open-diff" appearance="secondary" data-tooltip="Open or focus the native VS Code Diff Editor (aligned scroll &amp; editable right pane)">
                                 <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Open VS Code Diff
                             </vscode-button>
@@ -778,7 +782,7 @@
                             </vscode-button>
                             <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary" data-tooltip="Discard pending models.yaml update and close diff">Cancel</vscode-button>
                             <vscode-button id="btn-ai-chat-models-save" appearance="primary" data-tooltip="Validate edited Proposed models.yaml from VS Code Diff and update models.yaml">
-                                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Validate &amp; Update models.yaml
+                                <span class="codicon codicon-check" style="margin-right: 4px;"></span><span id="ai-chat-models-save-label">Validate &amp; Update models.yaml</span>
                             </vscode-button>
                         </div>
                     </div>
@@ -810,12 +814,17 @@
 
                     <!-- Main Split-Pane Workspace -->
                     <div class="ai-chat-workspace">
-                        <!-- Left Pane: Context & Prompt + Terminal Tabs -->
+                        <!-- Left Pane: Context & Prompt + References + Terminal Tabs -->
                         <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
                             <div class="ai-chat-left-tabs" role="tablist" aria-label="AI Chat Left Panel Tabs">
                                 <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
                                     <span class="codicon codicon-edit"></span>
                                     <span>Context &amp; Prompt</span>
+                                </button>
+                                <button id="btn-ai-chat-left-tab-references" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-references">
+                                    <span class="codicon codicon-references"></span>
+                                    <span>References</span>
+                                    <span id="ai-chat-references-badge" class="ai-chat-tab-badge" hidden>0</span>
                                 </button>
                                 <button id="btn-ai-chat-left-tab-terminal" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-terminal">
                                     <span class="codicon codicon-terminal"></span>
@@ -889,6 +898,37 @@
                                 </div>
                             </div>
 
+                            <div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
+                                <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
+                                    <div class="ai-chat-ref-card-header">
+                                        <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
+                                            <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-down"></span>
+                                            <span class="codicon codicon-book"></span>
+                                            <span class="ai-chat-ref-card-title">Notebooks</span>
+                                            <span id="ai-chat-ref-notebooks-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
+                                        </button>
+                                        <div class="ai-chat-ref-card-actions">
+                                            <vscode-button id="btn-ai-chat-fetch-notebooks" appearance="icon" class="icon-btn" data-tooltip="Fetch available notebooks from web chat and review notebooks.yaml in VS Code Diff">
+                                                <span class="codicon codicon-cloud-download"></span>
+                                            </vscode-button>
+                                            <vscode-button id="btn-ai-chat-open-notebooks-yaml" appearance="icon" class="icon-btn" data-tooltip="Open notebooks.yaml in VS Code">
+                                                <span class="codicon codicon-go-to-file"></span>
+                                            </vscode-button>
+                                            <vscode-button id="btn-ai-chat-clear-notebooks" appearance="icon" class="icon-btn" data-tooltip="Clear selected notebooks" disabled>
+                                                <span class="codicon codicon-clear-all"></span>
+                                            </vscode-button>
+                                        </div>
+                                    </div>
+                                    <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body">
+                                        <div class="ai-chat-ref-search-row">
+                                            <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
+                                            <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • A→Z</span>
+                                        </div>
+                                        <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
                                 <div class="ai-chat-block-header">
                                     <span class="ai-chat-block-title"><span class="codicon codicon-terminal"></span> Background Task Logs</span>
@@ -905,6 +945,14 @@
                             </div>
 
                             <div class="ai-chat-left-footer">
+                                <div id="ai-chat-active-refs-bar" class="ai-chat-active-refs-bar" aria-label="Active references">
+                                    <span class="ai-chat-active-refs-label" data-tooltip="References attached to this prompt">
+                                        <span class="codicon codicon-references"></span>
+                                    </span>
+                                    <div id="ai-chat-active-refs-chips" class="ai-chat-active-refs-chips">
+                                        <span class="ai-chat-hint-inline">No active references</span>
+                                    </div>
+                                </div>
                                 <div class="ai-chat-run-actions">
                                     <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
                                         <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt

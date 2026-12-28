@@ -7,6 +7,7 @@ export class AiChatTab {
     constructor() {
         this.bundle = null;
         this.currentRepo = '';
+        this.repoGitInfo = { headTimestampMs: null, recentCommitTimestampsMs: [] };
         this.activeSession = null;
         this.activeHistoryId = '';
         this.activeSkillModalId = '';
@@ -21,7 +22,11 @@ export class AiChatTab {
         this.hasRevertSnapshot = false;
         this.rawViewOverride = false;
         this.isStreamingResponse = false;
-        this.pendingModelsSync = null;
+        this.pendingYamlSync = null;
+        this.selectedNotebookIds = [];
+        this.notebookSearchQuery = '';
+        this.notebooksCardCollapsed = false;
+        this.persistedRepoKey = '';
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -43,7 +48,8 @@ export class AiChatTab {
         this.bindHistoryEvents();
         this.bindSkillModalEvents();
         this.bindPresetModalEvents();
-        this.bindModelsSyncBarEvents();
+        this.bindYamlSyncBarEvents();
+        this.bindReferencesEvents();
         this.initSplitPane();
         this.initResultVerticalSplit();
         this.initTextareaCopyButtons();
@@ -71,6 +77,8 @@ export class AiChatTab {
         });
         this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
             this.populateModelsForTarget(e.target.value);
+            this.renderNotebooksReferenceList();
+            this.renderActiveRefsBar();
         });
         this.el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
             bridge.postMessage('aiChatReloadConfig');
@@ -110,6 +118,9 @@ export class AiChatTab {
     bindLeftTabsEvents() {
         this.el('btn-ai-chat-left-tab-prompt')?.addEventListener('click', () => {
             this.switchLeftTab('prompt');
+        });
+        this.el('btn-ai-chat-left-tab-references')?.addEventListener('click', () => {
+            this.switchLeftTab('references');
         });
         this.el('btn-ai-chat-left-tab-terminal')?.addEventListener('click', () => {
             this.switchLeftTab('terminal');
@@ -396,21 +407,28 @@ export class AiChatTab {
         });
     }
 
-    bindModelsSyncBarEvents() {
+    bindYamlSyncBarEvents() {
+        const getKind = () => this.pendingYamlSync?.kind || 'models';
         this.el('btn-ai-chat-models-open-diff')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatOpenModelsDiff');
+            bridge.postMessage('aiChatOpenYamlDiff', { kind: getKind() });
         });
         this.el('btn-ai-chat-models-copy-diff')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatCopyModelsDiff');
+            bridge.postMessage('aiChatCopyYamlDiff', { kind: getKind() });
         });
         this.el('btn-ai-chat-models-download-diff')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatDownloadModelsDiff');
+            bridge.postMessage('aiChatDownloadYamlDiff', { kind: getKind() });
         });
         this.el('btn-ai-chat-models-copy-yaml')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatCopyModelsProposed');
+            bridge.postMessage('aiChatCopyYamlProposed', { kind: getKind() });
         });
         this.el('btn-ai-chat-models-download-yaml')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatDownloadModelsProposed');
+            bridge.postMessage('aiChatDownloadYamlProposed', { kind: getKind() });
+        });
+        this.el('ai-chat-yaml-ignore-counts')?.addEventListener('change', (e) => {
+            if (getKind() !== 'notebooks') return;
+            bridge.postMessage('aiChatToggleNotebooksIgnoreCounts', {
+                ignoreCountsOnly: Boolean(e.target?.checked)
+            });
         });
         this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
             const errEl = this.el('ai-chat-models-sync-error');
@@ -418,10 +436,10 @@ export class AiChatTab {
                 errEl.textContent = '';
                 errEl.hidden = true;
             }
-            bridge.postMessage('aiChatResetModelsProposal');
+            bridge.postMessage('aiChatResetYamlProposal', { kind: getKind() });
         });
         this.el('btn-ai-chat-models-cancel')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatDiscardModelsSync');
+            bridge.postMessage('aiChatDiscardYamlSync', { kind: getKind() });
         });
         this.el('btn-ai-chat-models-save')?.addEventListener('click', () => {
             const errEl = this.el('ai-chat-models-sync-error');
@@ -431,45 +449,73 @@ export class AiChatTab {
             }
             const saveBtn = this.el('btn-ai-chat-models-save');
             if (saveBtn) saveBtn.disabled = true;
-            bridge.postMessage('aiChatSaveModelsYaml', {});
+            bridge.postMessage('aiChatSaveYamlDiff', { kind: getKind() });
         });
     }
 
-    showModelsSyncBar(payload) {
-        this.pendingModelsSync = payload || null;
+    showYamlSyncBar(payload) {
+        const kind = payload?.kind === 'notebooks' ? 'notebooks' : 'models';
+        const fileName = payload?.fileName || (kind === 'notebooks' ? 'notebooks.yaml' : 'models.yaml');
+        this.pendingYamlSync = { ...(payload || {}), kind, fileName };
         const bar = this.el('ai-chat-models-sync-bar');
         const titleEl = this.el('ai-chat-models-sync-title');
         const summaryEl = this.el('ai-chat-models-sync-summary');
         const errEl = this.el('ai-chat-models-sync-error');
         const saveBtn = this.el('btn-ai-chat-models-save');
+        const saveLabel = this.el('ai-chat-models-save-label');
+        const ignoreWrap = this.el('ai-chat-yaml-ignore-counts-wrap');
+        const ignoreChk = this.el('ai-chat-yaml-ignore-counts');
         if (titleEl) {
-            titleEl.textContent = `VS Code Diff Open: ${payload?.targetName || 'Web Chat'} models.yaml`;
+            titleEl.textContent = `VS Code Diff Open: ${payload?.targetName || 'Web Chat'} ${fileName}`;
+        }
+        if (saveLabel) {
+            saveLabel.textContent = `Validate & Update ${fileName}`;
+        }
+        if (saveBtn) {
+            saveBtn.setAttribute('data-tooltip', `Validate edited Proposed ${fileName} from VS Code Diff and update ${fileName}`);
+            saveBtn.disabled = false;
+        }
+        if (ignoreWrap) {
+            ignoreWrap.hidden = kind !== 'notebooks';
+        }
+        if (ignoreChk) {
+            ignoreChk.checked = Boolean(payload?.notebooksSummary?.ignoreCountsOnly);
         }
         if (summaryEl) {
-            const models = Array.isArray(payload?.detectedModels) ? payload.detectedModels : [];
-            const levels = Array.isArray(payload?.detectedLevels) ? payload.detectedLevels : [];
-            summaryEl.innerHTML = [
-                `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
-                `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
-                `<span class="ai-chat-pill ${payload?.hasChanges ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">${Number(payload?.optionCount) || 0} option(s)${payload?.hasChanges ? '' : ' (no diff)'}</span>`
-            ].join('');
+            if (kind === 'notebooks') {
+                const s = payload?.notebooksSummary || { added: 0, removed: 0, countsChanged: 0, total: 0 };
+                const pills = [
+                    `<span class="ai-chat-pill ${s.added > 0 ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">+${Number(s.added) || 0} added</span>`,
+                    `<span class="ai-chat-pill ${s.removed > 0 ? 'ai-chat-pill-error' : 'ai-chat-pill-idle'}">-${Number(s.removed) || 0} removed</span>`,
+                    `<span class="ai-chat-pill ${s.countsChanged > 0 ? 'ai-chat-pill-warn' : 'ai-chat-pill-idle'}">~${Number(s.countsChanged) || 0} counts</span>`,
+                    `<span class="ai-chat-pill ai-chat-pill-muted">${Number(s.total) || 0} total${payload?.hasChanges ? '' : ' (no diff)'}</span>`
+                ];
+                summaryEl.innerHTML = pills.join('');
+            } else {
+                const models = Array.isArray(payload?.detectedModels) ? payload.detectedModels : [];
+                const levels = Array.isArray(payload?.detectedLevels) ? payload.detectedLevels : [];
+                summaryEl.innerHTML = [
+                    `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
+                    `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
+                    `<span class="ai-chat-pill ${payload?.hasChanges ? 'ai-chat-pill-warm' : 'ai-chat-pill-idle'}">${Number(payload?.optionCount) || 0} option(s)${payload?.hasChanges ? '' : ' (no diff)'}</span>`
+                ].join('');
+            }
         }
         if (errEl) {
             errEl.textContent = '';
             errEl.hidden = true;
-        }
-        if (saveBtn) {
-            saveBtn.disabled = false;
         }
         if (bar) {
             bar.hidden = false;
         }
     }
 
-    hideModelsSyncBar() {
-        this.pendingModelsSync = null;
+    hideYamlSyncBar() {
+        this.pendingYamlSync = null;
         const bar = this.el('ai-chat-models-sync-bar');
         if (bar) bar.hidden = true;
+        const ignoreWrap = this.el('ai-chat-yaml-ignore-counts-wrap');
+        if (ignoreWrap) ignoreWrap.hidden = true;
         const errEl = this.el('ai-chat-models-sync-error');
         if (errEl) {
             errEl.textContent = '';
@@ -477,6 +523,364 @@ export class AiChatTab {
         }
         const saveBtn = this.el('btn-ai-chat-models-save');
         if (saveBtn) saveBtn.disabled = false;
+    }
+
+    bindReferencesEvents() {
+        this.el('btn-ai-chat-ref-notebooks-toggle')?.addEventListener('click', () => {
+            this.notebooksCardCollapsed = !this.notebooksCardCollapsed;
+            const card = this.el('ai-chat-ref-notebooks-card');
+            const body = this.el('ai-chat-ref-notebooks-body');
+            const btn = this.el('btn-ai-chat-ref-notebooks-toggle');
+            const chev = this.el('ai-chat-ref-notebooks-chevron');
+            if (card) card.classList.toggle('is-collapsed', this.notebooksCardCollapsed);
+            if (body) body.hidden = this.notebooksCardCollapsed;
+            if (btn) btn.setAttribute('aria-expanded', this.notebooksCardCollapsed ? 'false' : 'true');
+            if (chev) chev.className = this.notebooksCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+        });
+        this.el('btn-ai-chat-fetch-notebooks')?.addEventListener('click', () => {
+            if (this.isBusy) return;
+            this.hideErrorBanner();
+            this.switchLeftTab('terminal');
+            this.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching notebooks', state: 'running' });
+            this.setBusy(true, 'Fetching notebooks from web chat...');
+            bridge.postMessage('aiChatFetchNotebooksFromTarget', {
+                targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
+                headless: !!this.el('ai-chat-headless')?.checked
+            });
+        });
+        this.el('btn-ai-chat-open-notebooks-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenNotebooksConfig');
+        });
+        this.el('btn-ai-chat-clear-notebooks')?.addEventListener('click', () => {
+            if (this.selectedNotebookIds.length === 0) return;
+            this.selectedNotebookIds = [];
+            this.savePersistedReferencesForRepo();
+            this.renderNotebooksReferenceList();
+            this.renderActiveRefsBar();
+        });
+        this.el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
+            this.notebookSearchQuery = String(e.target?.value || '');
+            this.renderNotebooksReferenceList();
+        });
+    }
+
+    normalizeNotebookKey(text) {
+        const raw = String(text || '').trim();
+        const stripped = raw
+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
+            .trim();
+        return (stripped || raw)
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+    }
+
+    sortNotebooksAlpha(list) {
+        return [...(list || [])].sort((a, b) => {
+            const keyA = this.normalizeNotebookKey(a.title);
+            const keyB = this.normalizeNotebookKey(b.title);
+            const cmp = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
+            if (cmp !== 0) return cmp;
+            return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
+        });
+    }
+
+    getNotebooksForCurrentTarget() {
+        const targetId = this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
+        const targets = this.bundle?.notebooksDoc?.targets || [];
+        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
+        return this.sortNotebooksAlpha(targetCfg?.notebooks || []);
+    }
+
+    tokenizeRepoMatcher(text) {
+        return this.normalizeNotebookKey(text)
+            .split(/[^a-z0-9]+/)
+            .map((tok) => (tok.length > 3 && tok.endsWith('s') ? tok.slice(0, -1) : tok))
+            .filter((tok) => tok.length >= 2);
+    }
+
+    isCurrentRepoNotebook(notebook) {
+        if (!this.currentRepo || this.currentRepo === 'no-workspace' || !notebook) {
+            return false;
+        }
+        const repoTokens = this.tokenizeRepoMatcher(this.currentRepo);
+        if (repoTokens.length === 0) return false;
+        const candidateText = `${notebook.title || ''} ${notebook.alias || ''} ${notebook.id || ''}`;
+        const nbTokens = new Set(this.tokenizeRepoMatcher(candidateText));
+        if (repoTokens.every((t) => nbTokens.has(t))) {
+            return true;
+        }
+        const coreTitle = String(notebook.title || '').replace(/\s*[-–—]\s*codebase\s*sync.*$/i, '');
+        const coreTokens = this.tokenizeRepoMatcher(coreTitle);
+        const repoSet = new Set(repoTokens);
+        return coreTokens.length >= 2 && coreTokens.every((t) => repoSet.has(t));
+    }
+
+    computeNotebookFreshness(notebook) {
+        const timestamps = this.repoGitInfo?.recentCommitTimestampsMs || [];
+        if (!notebook || timestamps.length === 0) {
+            return { commitsBehind: 0, isBehind: false };
+        }
+        const createdLabel = String(notebook.createdLabel || '').trim();
+        const dateMatch = createdLabel.match(/(?:created|cr[eé][eé])\s+(.+)$/i);
+        const parsedMs = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN;
+        if (!Number.isFinite(parsedMs)) {
+            return { commitsBehind: 0, isBehind: false };
+        }
+        const endOfDayMs = parsedMs + (24 * 60 * 60 * 1000) - 1;
+        const commitsBehind = timestamps.filter((ts) => ts > endOfDayMs).length;
+        return { commitsBehind, isBehind: commitsBehind > 0 };
+    }
+
+    triggerRepoNotebookSync() {
+        const panels = document.getElementById('main-mode-panels');
+        if (panels) {
+            panels.setAttribute('activeid', 'tab-main-export');
+        }
+        document.getElementById('tab-main-export')?.click();
+        const openNbBtn = document.getElementById('openNotebook');
+        if (openNbBtn && !openNbBtn.classList.contains('is-disabled')) {
+            setTimeout(() => openNbBtn.click(), 60);
+        } else {
+            bridge.postMessage('showNotification', {
+                type: 'info',
+                text: 'Configure a Notebook ID in the Export tab to run Notebook Auto Sync for this repository.'
+            });
+        }
+    }
+
+    getRefsStorageKey() {
+        return `vfe.aiChat.refs.${this.currentRepo || 'default'}`;
+    }
+
+    loadPersistedReferencesForRepo() {
+        const key = this.getRefsStorageKey();
+        this.persistedRepoKey = key;
+        try {
+            const raw = window.localStorage.getItem(key);
+            if (!raw) {
+                this.selectedNotebookIds = [];
+                return;
+            }
+            const parsed = JSON.parse(raw);
+            this.selectedNotebookIds = Array.isArray(parsed?.notebookIds)
+                ? Array.from(new Set(parsed.notebookIds.map((v) => String(v || '').trim()).filter(Boolean)))
+                : [];
+        } catch {
+            this.selectedNotebookIds = [];
+        }
+    }
+
+    savePersistedReferencesForRepo() {
+        try {
+            window.localStorage.setItem(this.getRefsStorageKey(), JSON.stringify({
+                notebookIds: this.selectedNotebookIds
+            }));
+        } catch {
+            // ignore storage errors in restricted webviews
+        }
+    }
+
+    toggleNotebookSelection(notebookId) {
+        const id = String(notebookId || '').trim();
+        if (!id) return;
+        if (this.selectedNotebookIds.includes(id)) {
+            this.selectedNotebookIds = this.selectedNotebookIds.filter((item) => item !== id);
+        } else {
+            this.selectedNotebookIds = [...this.selectedNotebookIds, id];
+        }
+        this.savePersistedReferencesForRepo();
+        this.renderNotebooksReferenceList();
+        this.renderActiveRefsBar();
+    }
+
+    collectReferencesSelection() {
+        return {
+            notebookIds: [...this.selectedNotebookIds],
+            includeLatestExport: false,
+            externalFiles: [],
+            extraSkillIds: [],
+            attachPolicy: 'new-session-or-changed'
+        };
+    }
+
+    renderNotebooksReferenceList() {
+        const listEl = this.el('ai-chat-ref-notebooks-list');
+        const countEl = this.el('ai-chat-ref-notebooks-count');
+        const metaEl = this.el('ai-chat-ref-notebooks-meta');
+        const clearBtn = this.el('btn-ai-chat-clear-notebooks');
+        if (!listEl) return;
+
+        const allNotebooks = this.getNotebooksForCurrentTarget();
+        const byId = new Map(allNotebooks.map((nb) => [nb.id, nb]));
+        const selectedSet = new Set(this.selectedNotebookIds);
+        const queryNorm = this.normalizeNotebookKey(this.notebookSearchQuery);
+
+        const matchesQuery = (nb) => {
+            if (!queryNorm) return true;
+            const hay = this.normalizeNotebookKey(
+                `${nb.title || ''} ${nb.alias || ''} ${nb.createdLabel || ''} ${(nb.tags || []).join(' ')} ${nb.id || ''}`
+            );
+            return hay.includes(queryNorm);
+        };
+
+        const selectedPresent = allNotebooks.filter((nb) => selectedSet.has(nb.id));
+        const missingSelected = this.selectedNotebookIds
+            .filter((id) => !byId.has(id))
+            .map((id) => ({ id, title: id, missingOnTarget: true }));
+        const selectedItems = [...selectedPresent, ...missingSelected];
+        const unselectedItems = allNotebooks.filter((nb) => !selectedSet.has(nb.id) && matchesQuery(nb));
+
+        if (countEl) {
+            countEl.textContent = `${selectedItems.length} selected`;
+            countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
+        }
+        if (metaEl) {
+            metaEl.textContent = `${allNotebooks.length} cached • A→Z`;
+        }
+        if (clearBtn) {
+            clearBtn.disabled = selectedItems.length === 0;
+        }
+
+        if (allNotebooks.length === 0 && selectedItems.length === 0) {
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No cached notebooks yet. Click the cloud-download icon above to sync from Gemini and review notebooks.yaml in VS Code Diff.</div>';
+            return;
+        }
+
+        const renderRow = (nb, isSelected) => {
+            const isMissing = Boolean(nb.missingOnTarget);
+            const isCurrentRepo = !isMissing && this.isCurrentRepoNotebook(nb);
+            const freshness = isCurrentRepo ? this.computeNotebookFreshness(nb) : { commitsBehind: 0, isBehind: false };
+            const unmatchedWhileSearching = isSelected && Boolean(queryNorm) && !matchesQuery(nb);
+            const rowClasses = [
+                'ai-chat-ref-row',
+                isSelected ? 'is-selected' : '',
+                unmatchedWhileSearching ? 'is-unmatched-selected' : '',
+                isMissing ? 'is-missing' : ''
+            ].filter(Boolean).join(' ');
+
+            const metaParts = [];
+            if (typeof nb.sourcesCount === 'number') {
+                metaParts.push(`${nb.sourcesCount} source${nb.sourcesCount === 1 ? '' : 's'}`);
+            }
+            if (nb.createdLabel) {
+                metaParts.push(nb.createdLabel);
+            }
+            if (nb.alias) {
+                metaParts.push(`Alias: ${nb.alias}`);
+            }
+
+            const badges = [];
+            if (isCurrentRepo) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-repo" data-tooltip="Matches active VS Code repository">Current Repo</span>');
+            }
+            if (freshness.isBehind) {
+                const lbl = freshness.commitsBehind >= 50 ? '50+ commits' : `${freshness.commitsBehind} commit${freshness.commitsBehind === 1 ? '' : 's'}`;
+                badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="Local Git HEAD has newer commits than this notebook date">Behind HEAD (${escapeHtml(lbl)})</span>`);
+            }
+            if (isMissing) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Not found in current notebooks.yaml">Missing on Gemini</span>');
+            }
+
+            const syncBtn = isCurrentRepo
+                ? '<button type="button" class="ai-chat-ref-sync-btn" data-tooltip="Open Notebook Auto Sync in Export tab"><span class="codicon codicon-sync"></span><span>Sync Notebook</span></button>'
+                : '';
+
+            return `
+                <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-notebook-id="${escapeAttr(nb.id)}">
+                    <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(nb.title)}" />
+                    <div class="ai-chat-ref-row-main">
+                        <div class="ai-chat-ref-row-top">
+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(nb.title)}">${escapeHtml(nb.title)}</span>
+                            ${badges.length > 0 ? `<span class="ai-chat-ref-row-badges">${badges.join('')}</span>` : ''}
+                        </div>
+                        <div class="ai-chat-ref-row-meta">
+                            <span>${escapeHtml(metaParts.join(' • ') || (isMissing ? 'Previously selected notebook' : 'Cached notebook'))}</span>
+                        </div>
+                    </div>
+                    ${syncBtn}
+                </div>
+            `;
+        };
+
+        const htmlParts = [];
+        if (selectedItems.length > 0) {
+            htmlParts.push(...selectedItems.map((nb) => renderRow(nb, true)));
+            htmlParts.push(`<div class="ai-chat-ref-divider">Selected (${selectedItems.length}) above</div>`);
+        }
+        if (unselectedItems.length > 0) {
+            htmlParts.push(...unselectedItems.map((nb) => renderRow(nb, false)));
+        } else if (queryNorm) {
+            htmlParts.push('<div class="ai-chat-empty-hint">No other notebooks match your search.</div>');
+        }
+
+        listEl.innerHTML = htmlParts.join('');
+        listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
+            row.addEventListener('click', (e) => {
+                if (e.target.closest('.ai-chat-ref-sync-btn')) {
+                    return;
+                }
+                this.toggleNotebookSelection(row.dataset.notebookId);
+            });
+        });
+        listEl.querySelectorAll('.ai-chat-ref-sync-btn').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.triggerRepoNotebookSync();
+            });
+        });
+    }
+
+    renderActiveRefsBar() {
+        const chipsEl = this.el('ai-chat-active-refs-chips');
+        const tabBadge = this.el('ai-chat-references-badge');
+        const totalCount = this.selectedNotebookIds.length;
+
+        if (tabBadge) {
+            tabBadge.hidden = totalCount === 0;
+            tabBadge.textContent = totalCount > 99 ? '99+' : String(totalCount);
+        }
+        if (!chipsEl) return;
+
+        const byId = new Map(this.getNotebooksForCurrentTarget().map((nb) => [nb.id, nb]));
+        const chips = this.selectedNotebookIds.map((id) => {
+            const nb = byId.get(id);
+            const title = nb?.title || id;
+            const isMissing = !nb;
+            const details = nb
+                ? [nb.title, typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
+                : `${id} (missing in notebooks.yaml)`;
+            return `
+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
+                    <span class="codicon codicon-book"></span>
+                    <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-notebook-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(title)}">
+                        <span class="codicon codicon-close"></span>
+                    </button>
+                </span>
+            `;
+        });
+
+        if (chips.length === 0) {
+            chips.push('<span class="ai-chat-hint-inline">No active references</span>');
+        }
+        chips.push('<button id="btn-ai-chat-quick-open-refs" type="button" class="ai-chat-ref-chip-add" data-tooltip="Manage Notebooks and References"><span class="codicon codicon-add"></span><span>Ref</span></button>');
+
+        chipsEl.innerHTML = chips.join('');
+        chipsEl.querySelectorAll('[data-remove-notebook-id]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.toggleNotebookSelection(btn.dataset.removeNotebookId);
+            });
+        });
+        this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
+            this.switchLeftTab('references');
+            this.el('ai-chat-ref-notebooks-search')?.focus();
+        });
     }
 
     openPresetModal(kind) {
@@ -512,22 +916,29 @@ export class AiChatTab {
     }
 
     switchLeftTab(tab) {
-        const target = tab === 'terminal' ? 'terminal' : 'prompt';
+        const target = tab === 'terminal' ? 'terminal' : (tab === 'references' ? 'references' : 'prompt');
         this.activeLeftTab = target;
         const promptBtn = this.el('btn-ai-chat-left-tab-prompt');
+        const refsBtn = this.el('btn-ai-chat-left-tab-references');
         const termBtn = this.el('btn-ai-chat-left-tab-terminal');
         const promptPanel = this.el('ai-chat-left-panel-prompt');
+        const refsPanel = this.el('ai-chat-left-panel-references');
         const termPanel = this.el('ai-chat-left-panel-terminal');
 
         if (promptBtn) {
             promptBtn.classList.toggle('active', target === 'prompt');
             promptBtn.setAttribute('aria-selected', target === 'prompt' ? 'true' : 'false');
         }
+        if (refsBtn) {
+            refsBtn.classList.toggle('active', target === 'references');
+            refsBtn.setAttribute('aria-selected', target === 'references' ? 'true' : 'false');
+        }
         if (termBtn) {
             termBtn.classList.toggle('active', target === 'terminal');
             termBtn.setAttribute('aria-selected', target === 'terminal' ? 'true' : 'false');
         }
         if (promptPanel) promptPanel.hidden = target !== 'prompt';
+        if (refsPanel) refsPanel.hidden = target !== 'references';
         if (termPanel) termPanel.hidden = target !== 'terminal';
 
         if (target === 'terminal') {
@@ -859,7 +1270,8 @@ export class AiChatTab {
             sessionName: this.el('ai-chat-session-name')?.value || '',
             sessionUrl: this.activeSession?.sessionUrl || '',
             headless: !!this.el('ai-chat-headless')?.checked,
-            injectSkills
+            injectSkills,
+            references: this.collectReferencesSelection()
         };
     }
 
@@ -953,6 +1365,7 @@ export class AiChatTab {
         const sendBtn = this.el('btn-ai-chat-run-playwright');
         const stopBtn = this.el('btn-ai-chat-stop-run');
         const fetchModelsBtn = this.el('btn-ai-chat-fetch-models');
+        const fetchNotebooksBtn = this.el('btn-ai-chat-fetch-notebooks');
         if (sendBtn) {
             sendBtn.disabled = busy;
             sendBtn.classList.toggle('loading', busy);
@@ -963,6 +1376,9 @@ export class AiChatTab {
         }
         if (fetchModelsBtn) {
             fetchModelsBtn.disabled = busy;
+        }
+        if (fetchNotebooksBtn) {
+            fetchNotebooksBtn.disabled = busy;
         }
         if (statusText) {
             this.setStatus(statusText);
@@ -1497,6 +1913,12 @@ export class AiChatTab {
                 turnCount: 0
             });
         }
+        if (Array.isArray(entry.references?.notebookIds)) {
+            this.selectedNotebookIds = [...entry.references.notebookIds];
+            this.savePersistedReferencesForRepo();
+            this.renderNotebooksReferenceList();
+            this.renderActiveRefsBar();
+        }
         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
         this.refreshActionButtons();
     }
@@ -1510,6 +1932,11 @@ export class AiChatTab {
                 const firstLoad = !this.bundle;
                 this.bundle = message.bundle;
                 this.currentRepo = message.currentRepo || '';
+                this.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
+                const repoKey = this.getRefsStorageKey();
+                if (firstLoad || this.persistedRepoKey !== repoKey) {
+                    this.loadPersistedReferencesForRepo();
+                }
                 this.populateSelect(
                     this.el('ai-chat-target-select'),
                     this.bundle?.targetsDoc?.targets || [],
@@ -1545,6 +1972,8 @@ export class AiChatTab {
                 if (Array.isArray(message.history)) {
                     this.renderHistoryList(message.history);
                 }
+                this.renderNotebooksReferenceList();
+                this.renderActiveRefsBar();
                 this.refreshPresetDeleteButtons();
                 this.refreshActionButtons();
                 break;
@@ -1677,27 +2106,32 @@ export class AiChatTab {
                     this.el('ai-chat-skill-modal-path').textContent = `${message.skill.filePath} (synced from Gemini)`;
                 }
                 break;
-            case 'aiChatModelsSyncPreview':
-                this.setBusy(false, `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
+            case 'aiChatYamlSyncPreview': {
+                const isNotebooks = message.kind === 'notebooks';
+                const statusText = isNotebooks
+                    ? `Opened VS Code Diff for ${message.notebooksSummary?.total || 0} notebook(s) from ${message.targetName || 'web chat'}.`
+                    : `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`;
+                this.setBusy(false, statusText);
                 this.updateDaemonStatus(message.daemonStatus);
-                this.switchLeftTab('prompt');
-                this.showModelsSyncBar(message);
-                break;
-            case 'aiChatModelsSaved': {
-                this.hideModelsSyncBar();
-                this.setStatus('Updated models.yaml.');
+                this.switchLeftTab(isNotebooks ? 'references' : 'prompt');
+                this.showYamlSyncBar(message);
                 break;
             }
-            case 'aiChatModelsDiscarded':
-                this.hideModelsSyncBar();
-                this.setStatus('Discarded pending models.yaml update.');
+            case 'aiChatYamlSyncSaved': {
+                this.hideYamlSyncBar();
+                this.setStatus(`Updated ${message.fileName || 'YAML configuration'}.`);
                 break;
-            case 'aiChatModelsSaveError': {
+            }
+            case 'aiChatYamlSyncDiscarded':
+                this.hideYamlSyncBar();
+                this.setStatus(`Discarded pending ${message.fileName || 'YAML'} update.`);
+                break;
+            case 'aiChatYamlSyncSaveError': {
                 const saveBtn = this.el('btn-ai-chat-models-save');
                 if (saveBtn) saveBtn.disabled = false;
                 const errBanner = this.el('ai-chat-models-sync-error');
                 if (errBanner) {
-                    errBanner.textContent = message.error || 'Failed to save models.yaml.';
+                    errBanner.textContent = message.error || 'Failed to save YAML configuration.';
                     errBanner.hidden = false;
                 }
                 break;
