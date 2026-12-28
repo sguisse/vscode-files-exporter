@@ -679,18 +679,6 @@
                         <div class="vertical-divider"></div>
 
                         <div class="ai-chat-toolbar-group">
-                            <span class="ai-chat-inline-label"><span class="codicon codicon-sparkle"></span> Skills</span>
-                            <vscode-button id="btn-ai-chat-skill-patch" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
-                                <span class="codicon codicon-diff" style="margin-right: 4px;"></span>git-patch-manifest-builder
-                            </vscode-button>
-                            <vscode-button id="btn-ai-chat-skill-missing" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
-                                <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
-                            </vscode-button>
-                        </div>
-
-                        <div class="vertical-divider"></div>
-
-                        <div class="ai-chat-toolbar-group">
                             <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
                             <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
                             <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
@@ -887,14 +875,29 @@
                                 </div>
 
                                 <div class="ai-chat-inject-skills">
-                                    <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
-                                        <input id="ai-chat-inject-skill-patch" type="checkbox" />
-                                        <span>Embed patch skill</span>
-                                    </label>
-                                    <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
-                                        <input id="ai-chat-inject-skill-missing" type="checkbox" />
-                                        <span>Embed missing-files skill</span>
-                                    </label>
+                                    <span class="ai-chat-inline-label" data-tooltip="Dedicated output skills: check to embed in prompt, or click edit to view, update, copy, or sync from Gemini Skills">
+                                        <span class="codicon codicon-sparkle"></span> Output Skills
+                                    </span>
+                                    <div class="ai-chat-output-skill-pill">
+                                        <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
+                                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
+                                            <span class="codicon codicon-diff"></span>
+                                            <span>git-patch-manifest-builder</span>
+                                        </label>
+                                        <button id="btn-ai-chat-skill-patch" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync git-patch-manifest-builder" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
+                                            <span class="codicon codicon-edit"></span>
+                                        </button>
+                                    </div>
+                                    <div class="ai-chat-output-skill-pill">
+                                        <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed missing-files-list-builder instructions directly inside the prompt">
+                                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
+                                            <span class="codicon codicon-list-selection"></span>
+                                            <span>missing-files-list-builder</span>
+                                        </label>
+                                        <button id="btn-ai-chat-skill-missing" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync missing-files-list-builder" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
+                                            <span class="codicon codicon-edit"></span>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
 

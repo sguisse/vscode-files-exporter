@@ -2,70 +2,132 @@ diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/
 index 0000000..0000000
 --- a/src/webview/components/webview/tabs/ai-chat-tab.html
 +++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -55,8 +55,8 @@
-                 <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
-                     <span class="codicon codicon-checklist"></span>
-                 </vscode-button>
--                <vscode-button id="btn-ai-chat-toggle-history" appearance="secondary" data-tooltip="Search and replay previous AI Chat prompt executions">
--                    <span class="codicon codicon-history" style="margin-right: 4px;"></span>History
--                </vscode-button>
-+                <button id="btn-ai-chat-toggle-history" type="button" class="ai-chat-toggle-btn" aria-pressed="false" aria-expanded="false" aria-controls="ai-chat-history-panel" data-tooltip="Search and replay previous AI Chat prompt executions">
-+                    <span class="codicon codicon-history"></span><span>History</span>
-+                </button>
+@@ -15,17 +15,6 @@
              </div>
-         </div>
+
+             <div class="vertical-divider"></div>
+-
+-            <div class="ai-chat-toolbar-group">
+-                <span class="ai-chat-inline-label"><span class="codicon codicon-sparkle"></span> Skills</span>
+-                <vscode-button id="btn-ai-chat-skill-patch" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
+-                    <span class="codicon codicon-diff" style="margin-right: 4px;"></span>git-patch-manifest-builder
+-                </vscode-button>
+-                <vscode-button id="btn-ai-chat-skill-missing" appearance="secondary" class="ai-chat-skill-btn" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
+-                    <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
+-                </vscode-button>
+-            </div>
+-
+-            <div class="vertical-divider"></div>
+
+             <div class="ai-chat-toolbar-group">
+                 <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
+@@ -216,13 +205,28 @@
+                     </div>
+
+                     <div class="ai-chat-inject-skills">
+-                        <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
+-                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
+-                            <span>Embed patch skill</span>
+-                        </label>
+-                        <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
+-                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
+-                            <span>Embed missing-files skill</span>
+-                        </label>
++                        <span class="ai-chat-inline-label" data-tooltip="Dedicated output skills: check to embed in prompt, or click edit to view, update, copy, or sync from Gemini Skills">
++                            <span class="codicon codicon-sparkle"></span> Output Skills
++                        </span>
++                        <div class="ai-chat-output-skill-pill">
++                            <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
++                                <input id="ai-chat-inject-skill-patch" type="checkbox" />
++                                <span class="codicon codicon-diff"></span>
++                                <span>git-patch-manifest-builder</span>
++                            </label>
++                            <button id="btn-ai-chat-skill-patch" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync git-patch-manifest-builder" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
++                                <span class="codicon codicon-edit"></span>
++                            </button>
++                        </div>
++                        <div class="ai-chat-output-skill-pill">
++                            <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed missing-files-list-builder instructions directly inside the prompt">
++                                <input id="ai-chat-inject-skill-missing" type="checkbox" />
++                                <span class="codicon codicon-list-selection"></span>
++                                <span>missing-files-list-builder</span>
++                            </label>
++                            <button id="btn-ai-chat-skill-missing" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync missing-files-list-builder" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
++                                <span class="codicon codicon-edit"></span>
++                            </button>
++                        </div>
+                     </div>
+                 </div>
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -315,5 +315,8 @@
- .ai-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
- .ai-chat-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
- .ai-chat-toolbar-spacer { flex: 1; min-width: 8px; }
-+.ai-chat-toggle-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-input-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 12px; cursor: pointer; opacity: 0.72; transition: all 0.2s ease; }
-+.ai-chat-toggle-btn:hover, .ai-chat-toggle-btn:focus-visible { opacity: 1; border-color: var(--vscode-focusBorder); outline: 1px solid var(--vscode-focusBorder); }
-+.ai-chat-toggle-btn.active, .ai-chat-toggle-btn[aria-pressed="true"] { opacity: 1; font-weight: 600; background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.22)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground)); box-shadow: 0 0 0 1px var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
- .ai-chat-inline-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
- .ai-chat-select, .ai-chat-input { background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
+@@ -438,5 +438,12 @@
+ .ai-chat-textarea-expected::placeholder { color: #64748b; }
+ .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
+-.ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }
++.ai-chat-inject-skills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
++.ai-chat-output-skill-pill { display: inline-flex; align-items: stretch; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
++.ai-chat-output-skill-pill:hover { border-color: var(--vscode-focusBorder); }
++.ai-chat-output-skill-pill.is-selected, .ai-chat-output-skill-pill:has(input:checked) { background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.18)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); box-shadow: 0 0 0 1px var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
++.ai-chat-output-skill-check { padding: 3px 7px; gap: 5px; font-size: 11.5px; color: var(--vscode-foreground); }
++.ai-chat-output-skill-pill.is-selected .ai-chat-output-skill-check, .ai-chat-output-skill-pill:has(input:checked) .ai-chat-output-skill-check { font-weight: 600; }
++.ai-chat-output-skill-edit-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding: 0; border: none; border-left: 1px solid var(--vscode-panel-border); background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; flex-shrink: 0; transition: background-color 0.12s ease, color 0.12s ease; }
++.ai-chat-output-skill-edit-btn:hover, .ai-chat-output-skill-edit-btn:focus-visible { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-textLink-foreground, #3794ff); outline: none; }
+ .ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+ .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -85,12 +85,9 @@
-         this.el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
+@@ -156,7 +156,12 @@
+         this.el('ai-chat-inject-skill-patch')?.addEventListener('change', () => {
++            this.syncOutputSkillPills();
+             this.renderExtraSkillsList();
+             this.renderContextBudgetBar();
          });
-         this.el('btn-ai-chat-toggle-history')?.addEventListener('click', () => {
-             const panel = this.el('ai-chat-history-panel');
-             if (!panel) return;
--            panel.hidden = !panel.hidden;
--            if (!panel.hidden) {
--                this.searchHistory();
--            }
-+            this.setHistoryPanelOpen(panel.hidden);
-         });
-         this.el('btn-ai-chat-open-session')?.addEventListener('click', () => {
-@@ -2082,6 +2079,23 @@
-         };
++        this.el('ai-chat-inject-skill-missing')?.addEventListener('change', () => {
++            this.syncOutputSkillPills();
++            this.renderContextBudgetBar();
++        });
+         this.el('ai-chat-context-text')?.addEventListener('input', () => this.renderContextBudgetBar());
+         this.el('ai-chat-expected-text')?.addEventListener('input', () => this.renderContextBudgetBar());
+@@ -1629,7 +1634,7 @@
+         if (allSkills.length === 0 && selectedItems.length === 0) {
+-            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills stay in the top toolbar).</div>';
++            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills are managed under &lt;output&gt;).</div>';
+             return;
+         }
+@@ -1740,11 +1745,28 @@
+         this.setStatus(`Applied Reference Kit "${kit.label}".`);
      }
 
-+    setHistoryPanelOpen(open) {
-+        const panel = this.el('ai-chat-history-panel');
-+        const btn = this.el('btn-ai-chat-toggle-history');
-+        const isOpen = Boolean(open);
-+        if (panel) {
-+            panel.hidden = !isOpen;
-+        }
-+        if (btn) {
-+            btn.classList.toggle('active', isOpen);
-+            btn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
-+            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-+        }
-+        if (isOpen) {
-+            this.searchHistory();
-+        }
++    syncOutputSkillPills() {
++        ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
++            const input = this.el(id);
++            input?.closest('.ai-chat-output-skill-pill')?.classList.toggle('is-selected', Boolean(input?.checked));
++        });
 +    }
 +
-     searchHistory() {
-         bridge.postMessage('aiChatSearchHistory', { filter: this.collectHistoryFilter() });
-     }
+     renderContextBudgetBar() {
+         const statusEl = this.el('ai-chat-ref-budget-status');
+         const fillEl = this.el('ai-chat-ref-budget-fill');
+         const textEl = this.el('ai-chat-ref-budget-text');
+         if (!statusEl || !fillEl || !textEl) return;
+
++        const embeddedOutputSkills = [];
++        if (this.el('ai-chat-inject-skill-patch')?.checked && this.bundle?.skills?.['git-patch-manifest-builder']) {
++            const sk = this.bundle.skills['git-patch-manifest-builder'];
++            embeddedOutputSkills.push(`${sk.name}\n${sk.description}\n${sk.instructions}`);
++        }
++        if (this.el('ai-chat-inject-skill-missing')?.checked && this.bundle?.skills?.['missing-files-list-builder']) {
++            const sk = this.bundle.skills['missing-files-list-builder'];
++            embeddedOutputSkills.push(`${sk.name}\n${sk.description}\n${sk.instructions}`);
++        }
+         const promptText = [
+             this.el('ai-chat-context-text')?.value || '',
+             this.el('ai-chat-expected-text')?.value || '',
+-            this.el('ai-chat-output-text')?.value || ''
++            this.el('ai-chat-output-text')?.value || '',
++            ...embeddedOutputSkills
+         ].join('\n');

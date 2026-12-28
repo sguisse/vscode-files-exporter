@@ -152,7 +152,12 @@ export class AiChatTab {
             this.applySelectedPreset('outputs', e.target.value);
         });
         this.el('ai-chat-inject-skill-patch')?.addEventListener('change', () => {
+            this.syncOutputSkillPills();
             this.renderExtraSkillsList();
+            this.renderContextBudgetBar();
+        });
+        this.el('ai-chat-inject-skill-missing')?.addEventListener('change', () => {
+            this.syncOutputSkillPills();
             this.renderContextBudgetBar();
         });
         this.el('ai-chat-context-text')?.addEventListener('input', () => this.renderContextBudgetBar());
@@ -1730,7 +1735,7 @@ export class AiChatTab {
         }
 
         if (allSkills.length === 0 && selectedItems.length === 0) {
-            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills stay in the top toolbar).</div>';
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills are managed under &lt;output&gt;).</div>';
             return;
         }
 
@@ -1891,16 +1896,33 @@ export class AiChatTab {
         this.setStatus(`Applied Reference Kit "${kit.label}".`);
     }
 
+    syncOutputSkillPills() {
+        ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
+            const input = this.el(id);
+            input?.closest('.ai-chat-output-skill-pill')?.classList.toggle('is-selected', Boolean(input?.checked));
+        });
+    }
+
     renderContextBudgetBar() {
         const statusEl = this.el('ai-chat-ref-budget-status');
         const fillEl = this.el('ai-chat-ref-budget-fill');
         const textEl = this.el('ai-chat-ref-budget-text');
         if (!statusEl || !fillEl || !textEl) return;
 
+        const embeddedOutputSkills = [];
+        if (this.el('ai-chat-inject-skill-patch')?.checked && this.bundle?.skills?.['git-patch-manifest-builder']) {
+            const sk = this.bundle.skills['git-patch-manifest-builder'];
+            embeddedOutputSkills.push(`${sk.name}\n${sk.description}\n${sk.instructions}`);
+        }
+        if (this.el('ai-chat-inject-skill-missing')?.checked && this.bundle?.skills?.['missing-files-list-builder']) {
+            const sk = this.bundle.skills['missing-files-list-builder'];
+            embeddedOutputSkills.push(`${sk.name}\n${sk.description}\n${sk.instructions}`);
+        }
         const promptText = [
             this.el('ai-chat-context-text')?.value || '',
             this.el('ai-chat-expected-text')?.value || '',
-            this.el('ai-chat-output-text')?.value || ''
+            this.el('ai-chat-output-text')?.value || '',
+            ...embeddedOutputSkills
         ].join('\n');
         const promptTokens = this.estimateTokens(promptText);
         const skillMap = new Map(this.getExtraSkills().map((s) => [s.id, s]));
