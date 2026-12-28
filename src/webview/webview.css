@@ -383,7 +383,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-pill-muted { background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
 .ai-chat-session-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); font-size: 12px; }
 .ai-chat-session-left, .ai-chat-session-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ai-chat-session-input { min-width: 220px; }
+.ai-chat-session-input { min-width: 330px; width: 330px; }
 .ai-chat-checkbox-label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; font-size: 12px; user-select: none; }
 .ai-chat-status-text { font-size: 11px; color: var(--vscode-descriptionForeground); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-chat-history-panel { border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); padding: 8px; display: flex; flex-direction: column; gap: 8px; max-height: 240px; }
