@@ -165,9 +165,7 @@ export class AiChatTab {
         patchEl?.addEventListener('input', () => {
             const raw = (patchEl.value || '').trim();
             if (!raw) {
-                this.rawViewOverride = false;
-                this.renderHtmlResponse('', false);
-                this.setResultMode('patch');
+                this.clearResultOutput(false);
             } else {
                 this.lastParsed = null;
                 const nextMode = this.isDiffContent(raw) ? 'patch' : 'text';
@@ -200,6 +198,11 @@ export class AiChatTab {
             this.rawViewOverride = false;
             this.isStreamingResponse = false;
             this.parseCurrentResponse(true);
+        });
+        this.el('btn-ai-chat-clear-response-html')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.clearResultOutput(false);
         });
         const htmlCopyBtn = this.el('btn-ai-chat-copy-response-html');
         let htmlCopyResetTimer = null;
@@ -598,9 +601,35 @@ export class AiChatTab {
             }
 
             const label = labelById[textarea.id] || 'Textarea content';
+            const actions = document.createElement('div');
+            actions.className = 'ai-chat-textarea-actions';
+
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'ai-chat-textarea-action-btn ai-chat-textarea-clear-btn';
+            clearBtn.setAttribute('aria-label', `Clear ${label}`);
+            clearBtn.setAttribute('data-tooltip', `Clear ${label}`);
+
+            const clearIcon = document.createElement('span');
+            clearIcon.className = 'codicon codicon-trash';
+            clearBtn.appendChild(clearIcon);
+
+            clearBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (textarea.disabled || textarea.readOnly) {
+                    return;
+                }
+                if (textarea.value) {
+                    textarea.value = '';
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                textarea.focus();
+            });
+
             const copyBtn = document.createElement('button');
             copyBtn.type = 'button';
-            copyBtn.className = 'ai-chat-textarea-copy-btn';
+            copyBtn.className = 'ai-chat-textarea-action-btn ai-chat-textarea-copy-btn';
             copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
             copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
 
@@ -628,7 +657,9 @@ export class AiChatTab {
 
             textarea.parentNode?.insertBefore(wrap, textarea);
             wrap.appendChild(textarea);
-            wrap.appendChild(copyBtn);
+            actions.appendChild(clearBtn);
+            actions.appendChild(copyBtn);
+            wrap.appendChild(actions);
         });
     }
 
@@ -743,16 +774,10 @@ export class AiChatTab {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Fill at least one prompt block before sending.' });
             return;
         }
-        this.hideErrorBanner();
-        this.rawViewOverride = false;
+        this.clearResultOutput(true);
         this.isStreamingResponse = true;
-        this.lastParsed = null;
-        const patchEl = this.el('ai-chat-patch-output');
-        if (patchEl) patchEl.value = '';
         this.renderHtmlResponse('', true);
         this.setResultMode('text');
-        this.renderAffectedFiles([]);
-        this.renderValidators([]);
         this.switchLeftTab('terminal');
         this.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
         this.setBusy(true, 'Launching Playwright prompt run...');
@@ -999,6 +1024,34 @@ export class AiChatTab {
         }
     }
 
+    clearResultOutput(includeCommit = true) {
+        this.rawViewOverride = false;
+        this.isStreamingResponse = false;
+        this.lastParsed = null;
+        this.lastMissingFiles = [];
+        this.lastErrorContextForChat = '';
+        const patchEl = this.el('ai-chat-patch-output');
+        if (patchEl) {
+            patchEl.value = '';
+        }
+        if (includeCommit) {
+            const commitEl = this.el('ai-chat-commit-message');
+            if (commitEl) {
+                commitEl.value = '';
+            }
+        }
+        this.renderHtmlResponse('', false);
+        this.hideErrorBanner();
+        const missingBanner = this.el('ai-chat-missing-files-banner');
+        if (missingBanner) missingBanner.hidden = true;
+        const phaseBanner = this.el('ai-chat-phase-banner');
+        if (phaseBanner) phaseBanner.hidden = true;
+        this.renderAffectedFiles([]);
+        this.renderValidators([]);
+        this.setResultMode('patch');
+        this.refreshActionButtons();
+    }
+
     setResultMode(mode) {
         const isStdResponse = mode === 'text';
         this.resultMode = isStdResponse ? 'text' : 'patch';
@@ -1058,6 +1111,11 @@ export class AiChatTab {
             if (copyBtn) {
                 copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
                 copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
+            }
+            const clearBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-clear-btn');
+            if (clearBtn) {
+                clearBtn.setAttribute('aria-label', `Clear ${label}`);
+                clearBtn.setAttribute('data-tooltip', `Clear ${label}`);
             }
         }
         if (isStdResponse) {

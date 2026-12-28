@@ -273,9 +273,14 @@
                     <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
                     <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
                         <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>
-                        <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
-                            <span class="codicon codicon-copy"></span>
-                        </button>
+                        <div class="ai-chat-textarea-actions">
+                            <button id="btn-ai-chat-clear-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-clear-btn" aria-label="Clear LLM Response" data-tooltip="Clear LLM Response">
+                                <span class="codicon codicon-trash"></span>
+                            </button>
+                            <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
+                                <span class="codicon codicon-copy"></span>
+                            </button>
+                        </div>
                     </div>
                 </div>
 

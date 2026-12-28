@@ -429,9 +429,11 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-textarea-wrap { position: relative; display: flex; width: 100%; min-width: 0; flex-shrink: 0; }
 .ai-chat-textarea-wrap.is-grow { flex: 1; min-height: 120px; }
 .ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
-.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 34px; }
-.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 5px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
-.ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
+.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 62px; }
+.ai-chat-textarea-actions { position: absolute; top: 5px; right: 5px; z-index: 3; display: inline-flex; align-items: center; gap: 4px; }
+.ai-chat-textarea-action-btn, .ai-chat-textarea-copy-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+.ai-chat-textarea-action-btn:hover, .ai-chat-textarea-action-btn:focus-visible, .ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
+.ai-chat-textarea-clear-btn:hover, .ai-chat-textarea-clear-btn:focus-visible { color: var(--vscode-errorForeground, #f48771); border-color: var(--vscode-errorForeground, #f48771); }
 .ai-chat-textarea-copy-btn.is-copied { opacity: 1; color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
 .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
 .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
@@ -461,7 +463,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-pane-right.is-std-response:not(.is-raw-view) .ai-chat-patch-wrapper > .ai-chat-textarea-wrap { display: none; }
 .ai-chat-response-html-wrap { position: relative; width: 100%; height: 100%; min-height: 120px; }
 .ai-chat-response-html-wrap[hidden] { display: none; }
-.ai-chat-response-html { width: 100%; min-height: 120px; height: 100%; overflow: auto; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 10px 38px 10px 12px; font-family: var(--vscode-font-family); font-size: 13px; line-height: 1.55; user-select: text; word-break: break-word; }
+.ai-chat-response-html { width: 100%; min-height: 120px; height: 100%; overflow: auto; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 10px 72px 10px 12px; font-family: var(--vscode-font-family); font-size: 13px; line-height: 1.55; user-select: text; word-break: break-word; }
 .ai-chat-response-html:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
 .ai-chat-response-html:empty::before { content: attr(data-placeholder); color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); font-style: italic; }
 .ai-chat-response-html > :first-child { margin-top: 0; }
@@ -483,7 +485,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-response-html table { width: 100%; border-collapse: collapse; margin: 0.6em 0; font-size: 12px; }
 .ai-chat-response-html th, .ai-chat-response-html td { border: 1px solid var(--vscode-panel-border); padding: 4px 8px; text-align: left; vertical-align: top; }
 .ai-chat-response-html th { background: var(--vscode-sideBar-background); font-weight: 600; }
-.ai-chat-response-html-wrap > .ai-chat-textarea-copy-btn { right: 16px; }
+.ai-chat-response-html-wrap > .ai-chat-textarea-actions { right: 16px; }
 .ai-chat-response-html.is-streaming::after { content: '▍'; display: inline-block; margin-left: 2px; color: var(--vscode-textLink-foreground, #3794ff); animation: ai-chat-blink 1s steps(1, end) infinite; }
 @keyframes ai-chat-blink { 50% { opacity: 0; } }
 .ai-chat-textarea:disabled { opacity: 0.55; cursor: not-allowed; }
