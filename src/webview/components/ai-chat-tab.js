@@ -777,6 +777,7 @@ export class AiChatTab {
         }
         if (stopBtn) {
             stopBtn.hidden = !busy;
+            stopBtn.disabled = !busy;
         }
         if (statusText) {
             this.setStatus(statusText);

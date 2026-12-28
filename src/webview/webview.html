@@ -837,33 +837,15 @@
                                     <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
                                 </div>
 
-                                <div class="ai-chat-left-footer">
-                                    <div class="ai-chat-inject-skills">
-                                        <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
-                                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
-                                            <span>Embed patch skill</span>
-                                        </label>
-                                        <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
-                                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
-                                            <span>Embed missing-files skill</span>
-                                        </label>
-                                    </div>
-                                    <div class="ai-chat-run-actions">
-                                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-                                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-                                        </vscode-button>
-                                        <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
-                                            <span class="codicon codicon-watch"></span>
-                                            <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
-                                            <span class="ai-chat-timeout-unit">s</span>
-                                        </label>
-                                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
-                                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
-                                        </button>
-                                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
-                                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
-                                        </button>
-                                    </div>
+                                <div class="ai-chat-inject-skills">
+                                    <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
+                                        <input id="ai-chat-inject-skill-patch" type="checkbox" />
+                                        <span>Embed patch skill</span>
+                                    </label>
+                                    <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
+                                        <input id="ai-chat-inject-skill-missing" type="checkbox" />
+                                        <span>Embed missing-files skill</span>
+                                    </label>
                                 </div>
                             </div>
 
@@ -880,6 +862,25 @@
                                     </div>
                                 </div>
                                 <div id="ai-chat-terminal-output" class="terminal ai-chat-terminal-output" role="log" aria-live="polite"></div>
+                            </div>
+
+                            <div class="ai-chat-left-footer">
+                                <div class="ai-chat-run-actions">
+                                    <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
+                                        <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+                                    </vscode-button>
+                                    <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
+                                        <span class="codicon codicon-watch"></span>
+                                        <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
+                                        <span class="ai-chat-timeout-unit">s</span>
+                                    </label>
+                                    <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
+                                        <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
+                                    </button>
+                                    <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
+                                        <span class="codicon codicon-debug-stop"></span><span>Stop</span>
+                                    </button>
+                                </div>
                             </div>
                         </div>
 

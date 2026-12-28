@@ -434,11 +434,12 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
 .ai-chat-textarea-copy-btn.is-copied { opacity: 1; color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
 .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
-.ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
+.ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
 .ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }
 .ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
 .ai-chat-stop-btn { background: #b71c1c; border-color: #d32f2f; }
+.ai-chat-stop-btn[hidden] { display: none; }
 .ai-chat-commit-btn { background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%); border-color: #43a047; }
 .ai-chat-commit-btn:hover:not(:disabled) { background: linear-gradient(135deg, #388e3c 0%, #2e7d32 100%); box-shadow: 0 3px 8px rgba(46, 125, 50, 0.45); }
 .ai-chat-banner { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 4px; font-size: 12px; flex-wrap: wrap; }
