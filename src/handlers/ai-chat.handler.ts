@@ -22,6 +22,12 @@ import { BrowserDaemonService } from '../services/browser-daemon.service';
 import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
 import { AiChatPatchService } from '../services/ai-chat-patch.service';
 import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
+import {
+    AttachableFileCandidate,
+    computeSessionAttachmentDelta,
+    serializeSessionAttachmentLedger,
+    SessionAttachmentLedgerEntry
+} from '../services/ai-chat-references.util';
 import { assembleAiChatPrompt, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
 import { postTerminalLog } from '../services/output-log.service';
@@ -40,7 +46,7 @@ export class AiChatHandler {
     private readonly patchService: AiChatPatchService;
     private readonly yamlDiffService: AiChatYamlDiffService;
     private activeSession?: ActiveSessionInfo;
-    private sessionAttachmentLedger = new Map<string, { notebooks: Set<string>; files: Set<string> }>();
+    private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
     private busy = false;
 
     constructor(
@@ -180,11 +186,20 @@ export class AiChatHandler {
             case 'aiChatSaveReferenceKit':
                 await this.handleSaveReferenceKit(message);
                 return true;
+            case 'aiChatPromptSaveReferenceKit':
+                await this.handlePromptSaveReferenceKit(message);
+                return true;
             case 'aiChatDeleteReferenceKit':
                 await this.handleDeleteReferenceKit(message);
                 return true;
             case 'aiChatCreateExtraSkill':
                 await this.handleCreateExtraSkill(message);
+                return true;
+            case 'aiChatPromptCreateExtraSkill':
+                await this.handlePromptCreateExtraSkill();
+                return true;
+            case 'aiChatResetSessionLedger':
+                await this.handleResetSessionLedger();
                 return true;
             case 'aiChatOpenSkillsDir':
                 await this.handleOpenSkillsDir();
@@ -307,7 +322,15 @@ export class AiChatHandler {
                 if (clean) requestedIds.add(clean);
             });
         }
-        const injected = Array.from(requestedIds).map((id) => this.aiConfigService.loadSkill(id));
+        const validIds: string[] = [];
+        for (const id of requestedIds) {
+            if (this.aiConfigService.hasSkillFile(id)) {
+                validIds.push(id);
+            } else {
+                this.postTerminal(`Skipping missing skill YAML "${id}" during prompt assembly.`, 'warn');
+            }
+        }
+        const injected = validIds.map((id) => this.aiConfigService.loadSkill(id));
         return assembleAiChatPrompt({
             contextText: request.contextText || '',
             expectedText: request.expectedText || '',
@@ -341,6 +364,12 @@ export class AiChatHandler {
         }
     }
 
+    private getSerializedActiveSessionLedger() {
+        const key = this.activeSession?.sessionUrl || '';
+        const entry = key ? this.sessionAttachmentLedger.get(key) : undefined;
+        return serializeSessionAttachmentLedger(key, entry);
+    }
+
     private async handleLoadConfig(notifyReload: boolean): Promise<void> {
         try {
             const bundle = this.aiConfigService.loadBundle();
@@ -357,6 +386,7 @@ export class AiChatHandler {
                 repoGitInfo,
                 latestExport,
                 activeSession: this.activeSession || null,
+                sessionLedger: this.getSerializedActiveSessionLedger(),
                 history: recentHistory
             });
             if (notifyReload) {
@@ -1072,34 +1102,37 @@ export class AiChatHandler {
             const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
             const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
             const selectedNotebookIds = Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
-            const notebooksToAttach: AiChatNotebookItem[] = [];
-            for (const nbId of selectedNotebookIds) {
-                if (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger?.notebooks.has(nbId)) {
-                    continue;
-                }
-                const found = notebookById.get(nbId);
-                if (found) {
-                    notebooksToAttach.push(found);
-                }
-            }
-
-            const candidateFilePaths: string[] = [];
+            const candidateFiles: AttachableFileCandidate[] = [];
             if (refs?.includeLatestExport) {
                 const exportInfo = this.resolveLatestExportInfo();
                 exportInfo.files.forEach((f) => {
-                    if (f.exists && f.isFile) candidateFilePaths.push(f.path);
+                    if (f.exists && f.isFile) {
+                        candidateFiles.push({ path: f.path, sizeBytes: f.sizeBytes, mtimeMs: f.mtimeMs });
+                    }
                 });
             }
             (refs?.externalFiles || []).forEach((f) => {
                 const inspected = this.inspectExternalFile(f.path, f.source, f.label);
                 if (inspected.exists && inspected.isFile) {
-                    candidateFilePaths.push(inspected.path);
+                    candidateFiles.push({
+                        path: inspected.path,
+                        sizeBytes: inspected.sizeBytes,
+                        mtimeMs: inspected.mtimeMs
+                    });
                 }
             });
-            const uniqueFiles = Array.from(new Set(candidateFilePaths));
-            const filesToAttach = (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger)
-                ? uniqueFiles.filter((p) => !prevLedger.files.has(p))
-                : uniqueFiles;
+
+            const delta = computeSessionAttachmentDelta({
+                isNewSession,
+                attachPolicy,
+                previousLedger: prevLedger,
+                selectedNotebookIds,
+                candidateFiles
+            });
+            const notebooksToAttach: AiChatNotebookItem[] = delta.notebooksToAttach
+                .map((nbId) => notebookById.get(nbId))
+                .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
+            const filesToAttach = delta.filesToAttach;
 
             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
             this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
@@ -1132,14 +1165,17 @@ export class AiChatHandler {
                 turnCount: result.turnCount
             };
 
-            const nextNotebooks = new Set(prevLedger?.notebooks || []);
-            notebooksToAttach.forEach((nb) => nextNotebooks.add(nb.id));
-            const nextFiles = new Set(prevLedger?.files || []);
-            filesToAttach.forEach((p) => nextFiles.add(p));
-            this.sessionAttachmentLedger.set(result.sessionUrl, {
+            const nextNotebooks = new Map<string, number>(prevLedger?.notebooks || []);
+            notebooksToAttach.forEach((nb) => nextNotebooks.set(nb.id, result.turnCount));
+            const nextFiles = new Map<string, { fingerprint: string; turn: number }>(prevLedger?.files || []);
+            filesToAttach.forEach((p) => {
+                nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: result.turnCount });
+            });
+            const nextLedgerEntry: SessionAttachmentLedgerEntry = {
                 notebooks: nextNotebooks,
                 files: nextFiles
-            });
+            };
+            this.sessionAttachmentLedger.set(result.sessionUrl, nextLedgerEntry);
 
             const updated = await this.aiHistoryService.update(historyEntry.id, {
                 sessionName: result.sessionName,
@@ -1164,6 +1200,7 @@ export class AiChatHandler {
                 result,
                 historyEntry: updated || historyEntry,
                 activeSession: this.activeSession,
+                sessionLedger: serializeSessionAttachmentLedger(result.sessionUrl, nextLedgerEntry),
                 daemonStatus: this.browserDaemon.getStatus()
             });
         } catch (err: unknown) {
@@ -1967,6 +2004,62 @@ export class AiChatHandler {
     private async handleOpenSkillsDir(): Promise<void> {
         const bundle = this.aiConfigService.loadBundle();
         await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
+    }
+
+    private async handlePromptSaveReferenceKit(message: any): Promise<void> {
+        const { doc } = this.aiConfigService.loadReferenceKits();
+        const selectedId = String(message?.selectedKitId || '').trim();
+        const existing = doc.items.find((k) => k.id === selectedId);
+        const label = await vscode.window.showInputBox({
+            title: 'Save Reference Kit',
+            prompt: 'Enter a label for this Reference Kit (saved in reference-kits.yaml)',
+            value: existing?.label || '',
+            placeHolder: 'e.g. BMAD Architecture Review',
+            ignoreFocusOut: true
+        });
+        if (!label || !label.trim()) {
+            return;
+        }
+        await this.handleSaveReferenceKit({
+            id: existing && existing.label === label.trim() ? existing.id : undefined,
+            label: label.trim(),
+            selection: message?.selection || {},
+            setDefault: false
+        });
+    }
+
+    private async handlePromptCreateExtraSkill(): Promise<void> {
+        const name = await vscode.window.showInputBox({
+            title: 'New Extra Skill',
+            prompt: 'Enter the Extra Skill name (creates <id>.yaml in skills directory)',
+            placeHolder: 'e.g. bmad-ux-reviewer',
+            ignoreFocusOut: true
+        });
+        if (!name || !name.trim()) {
+            return;
+        }
+        const description = await vscode.window.showInputBox({
+            title: 'New Extra Skill — Description',
+            prompt: 'Enter a short description (optional)',
+            placeHolder: 'e.g. UX and information architecture review checklist',
+            ignoreFocusOut: true
+        });
+        await this.handleCreateExtraSkill({
+            name: name.trim(),
+            description: (description || '').trim(),
+            instructions: ''
+        });
+    }
+
+    private async handleResetSessionLedger(): Promise<void> {
+        if (this.activeSession?.sessionUrl) {
+            this.sessionAttachmentLedger.delete(this.activeSession.sessionUrl);
+        }
+        this.panel.webview.postMessage({
+            command: 'aiChatSessionLedgerUpdated',
+            sessionLedger: this.getSerializedActiveSessionLedger()
+        });
+        this.postStatus('Session attachment ledger cleared — all selected references will attach on next send.');
     }
 
     private async handleAddMissingFilesToExport(message: any): Promise<void> {

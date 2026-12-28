@@ -269,6 +269,16 @@ export class AiChatConfigService {
             .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     }
 
+    public hasSkillFile(skillId: string): boolean {
+        const clean = String(skillId || '').trim();
+        if (!clean || clean.includes('..') || /[\\/]/.test(clean)) {
+            return false;
+        }
+        const loc = this.resolveSkillsDirLocations();
+        const fileName = `${clean}.yaml`;
+        return fs.existsSync(path.join(loc.writableDir, fileName)) || fs.existsSync(path.join(loc.bundledDir, fileName));
+    }
+
     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
         const { data, activePath } = this.readYamlWithFallback<Partial<AiChatValidatorsDocument>>(loc.writablePath, loc.bundledPath);

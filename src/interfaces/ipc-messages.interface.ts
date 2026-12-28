@@ -89,8 +89,11 @@ export type WebviewInboundMessage =
   | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
   | { command: 'aiChatOpenExternalFile'; path: string }
   | { command: 'aiChatSaveReferenceKit'; id?: string; label: string; selection: Record<string, unknown>; setDefault?: boolean }
+  | { command: 'aiChatPromptSaveReferenceKit'; selectedKitId?: string; selection: Record<string, unknown> }
   | { command: 'aiChatDeleteReferenceKit'; id: string }
   | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
+  | { command: 'aiChatPromptCreateExtraSkill' }
+  | { command: 'aiChatResetSessionLedger' }
   | { command: 'aiChatOpenSkillsDir' }
   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
   | { command: 'aiChatCopySkill'; skillId: string }

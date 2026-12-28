@@ -208,6 +208,7 @@ export class AiChatPlaywrightService {
         const knownModelTexts = Array.from(new Set(
             modelsConfig.options
                 .flatMap((o) => [o.model, ...o.modelMatchTexts])
+                .concat(['Auto', 'Helium', 'Neon', 'Carbon', 'Fast', 'Thinking', 'Pro', 'Flash'])
                 .map((t) => t.trim())
                 .filter(Boolean)
         ));
@@ -262,19 +263,39 @@ export class AiChatPlaywrightService {
 
         if (option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0) {
             let levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 700);
-            if (!levelTrigger) {
+            let levelItem = !levelTrigger
+                ? await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 350)
+                : null;
+            if (!levelTrigger && !levelItem) {
                 if (await openPicker()) {
-                    levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 1500);
+                    levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 350);
+                    if (!levelItem) {
+                        levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 1500);
+                    }
                 }
+            }
+            if (levelItem) {
+                await levelItem.locator.click();
+                await page.waitForTimeout(250);
+                options.onLog?.(`[debug] Selected inline reflection level "${levelItem.text}".`, 'debug');
+                return;
             }
             if (!levelTrigger) {
                 options.onLog?.(`Reflection level menu not available for "${option.label}".`, 'warn');
                 await page.keyboard.press('Escape');
                 return;
             }
-            await levelTrigger.locator.click();
-            await page.waitForTimeout(250);
-            const levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
+            const hoverFn = (levelTrigger.locator as any).hover;
+            if (typeof hoverFn === 'function') {
+                await hoverFn.call(levelTrigger.locator).catch(() => {});
+                await page.waitForTimeout(250);
+                levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 450);
+            }
+            if (!levelItem) {
+                await levelTrigger.locator.click();
+                await page.waitForTimeout(250);
+                levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
+            }
             if (levelItem) {
                 await levelItem.locator.click();
                 await page.waitForTimeout(250);
@@ -585,49 +606,96 @@ export class AiChatPlaywrightService {
         await page.waitForTimeout(550);
 
         const matchedIds: string[] = [];
-        const unmatchedTitles: string[] = [];
+        const remaining = [...notebooks];
+        const containerSelectors = target.selectors.notebookModalContainer?.length
+            ? target.selectors.notebookModalContainer
+            : ['.cdk-overlay-pane [role="dialog"]', '.cdk-overlay-pane mat-dialog-container', '.cdk-overlay-pane'];
+        const itemSelectors = target.selectors.notebookModalItem?.length
+            ? target.selectors.notebookModalItem
+            : ['[role="option"]', '[role="checkbox"]', '[role="listitem"]', 'button[aria-pressed]', 'mat-list-option'];
 
-        for (const nb of notebooks) {
-            const matchTexts = Array.from(new Set([
-                nb.title,
-                ...(nb.matchTexts || [])
-            ].map((s) => String(s || '').trim()).filter(Boolean)));
+        for (let pass = 0; pass < 20 && remaining.length > 0; pass++) {
+            for (let idx = remaining.length - 1; idx >= 0; idx--) {
+                const nb = remaining[idx];
+                const matchTexts = Array.from(new Set([
+                    nb.title,
+                    ...(nb.matchTexts || [])
+                ].map((s) => String(s || '').trim()).filter(Boolean)));
 
-            let clicked = false;
-            for (const text of matchTexts) {
-                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-                const selectors = [
-                    `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
-                    `.cdk-overlay-pane [role="checkbox"]:has-text("${safe}")`,
-                    `.cdk-overlay-pane [role="listitem"]:has-text("${safe}")`,
-                    `.cdk-overlay-pane mat-list-option:has-text("${safe}")`,
-                    `.cdk-overlay-pane button:has-text("${safe}")`
-                ];
-                for (const sel of selectors) {
-                    try {
-                        const loc = page.locator(sel).first();
-                        if (await loc.isVisible()) {
-                            await loc.click();
-                            await page.waitForTimeout(180);
-                            clicked = true;
-                            break;
+                let clicked = false;
+                for (const text of matchTexts) {
+                    const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                    const selectors = [
+                        ...itemSelectors.map((base) => `.cdk-overlay-pane ${base}:has-text("${safe}")`),
+                        `.cdk-overlay-pane button:has-text("${safe}")`
+                    ];
+                    for (const sel of selectors) {
+                        try {
+                            const loc = page.locator(sel).first();
+                            if (await loc.isVisible()) {
+                                await loc.click();
+                                await page.waitForTimeout(180);
+                                clicked = true;
+                                break;
+                            }
+                        } catch {
+                            // try next selector
                         }
-                    } catch {
-                        // try next selector
+                    }
+                    if (clicked) {
+                        break;
                     }
                 }
                 if (clicked) {
-                    break;
+                    matchedIds.push(nb.id);
+                    remaining.splice(idx, 1);
+                    options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
                 }
             }
-            if (clicked) {
-                matchedIds.push(nb.id);
-                options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
-            } else {
-                unmatchedTitles.push(nb.title);
+            if (remaining.length === 0) {
+                break;
             }
+            const dialogMatch = await this.findFirstVisibleMatch(page, containerSelectors, 500);
+            const scrollTarget = dialogMatch ? dialogMatch.locator : page.locator('body');
+            const scrolled = await scrollTarget.evaluate((root: any): boolean => {
+                const doc = root?.ownerDocument;
+                const win = doc?.defaultView;
+                if (!doc || !win) return false;
+                const isElVisible = (el: any): boolean => {
+                    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                    const style = win.getComputedStyle(el);
+                    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                    const rect = el.getBoundingClientRect();
+                    return rect.width > 0 && rect.height > 0;
+                };
+                const isBody = String(root?.tagName || '').toLowerCase() === 'body';
+                let dialog: any = isBody ? null : root;
+                if (!dialog) {
+                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container')).filter(isElVisible);
+                    dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))) || overlays[overlays.length - 1];
+                }
+                if (!dialog) return false;
+                const scrollCandidates = [dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
+                    if (!isElVisible(el)) return false;
+                    const style = win.getComputedStyle(el);
+                    const ov = style?.overflowY || '';
+                    return (ov === 'auto' || ov === 'scroll' || ov === 'overlay') && el.scrollHeight > el.clientHeight + 8;
+                });
+                const scroller: any = scrollCandidates.sort((a: any, b: any) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
+                if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) {
+                    const beforeTop = scroller.scrollTop;
+                    scroller.scrollTop = Math.min(scroller.scrollHeight, beforeTop + Math.max(180, Math.floor(scroller.clientHeight * 0.72)));
+                    return scroller.scrollTop > beforeTop + 1;
+                }
+                return false;
+            }).catch(() => false);
+            if (!scrolled) {
+                break;
+            }
+            await page.waitForTimeout(240);
         }
 
+        const unmatchedTitles = remaining.map((nb) => nb.title);
         if (unmatchedTitles.length > 0) {
             const cancelSelectors = target.selectors.notebookModalCancelButton?.length
                 ? target.selectors.notebookModalCancelButton
@@ -643,6 +711,18 @@ export class AiChatPlaywrightService {
             );
         }
 
+        const selectedCountText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
+        const countMatch = selectedCountText.match(/(\d+)\s+(?:selected|s[eé]lectionn[eé]s?)/i);
+        if (countMatch) {
+            const reported = Number(countMatch[1]);
+            if (Number.isFinite(reported) && reported < notebooks.length) {
+                await page.keyboard.press('Escape').catch(() => {});
+                throw new Error(
+                    `Notebook attachment guard: Gemini modal reports ${reported} selected instead of ${notebooks.length}. Aborted send.`
+                );
+            }
+        }
+
         const addSelectors = target.selectors.notebookModalAddButton?.length
             ? target.selectors.notebookModalAddButton
             : ['button:has-text("Add")', 'button:has-text("Ajouter")'];
@@ -652,7 +732,13 @@ export class AiChatPlaywrightService {
             throw new Error(`"Add" button not found in Notebooks modal on ${target.name}.`);
         }
         await addBtn.locator.click();
-        await page.waitForTimeout(450);
+        const settleDeadline = Date.now() + 2500;
+        while (Date.now() < settleDeadline) {
+            const stillOpen = await addBtn.locator.isVisible().catch(() => false);
+            if (!stillOpen) break;
+            await page.waitForTimeout(150);
+        }
+        await page.waitForTimeout(250);
         options.onLog?.(`[3/5] Attached ${matchedIds.length} notebook(s) to composer.`, 'success');
     }
 
@@ -1285,7 +1371,16 @@ export class AiChatPlaywrightService {
                 }
                 const first = lines[0];
                 const second = lines[1];
-                const modelName = (second && second.length <= 24 && second.length < first.length) ? second : first;
+                const knownNonAuto = new Set(
+                    knownModelTexts.filter((t) => !/^auto$/i.test(t)).map((t) => t.toLowerCase())
+                );
+                const firstKnown = Boolean(first && knownNonAuto.has(first.toLowerCase()));
+                const secondKnown = Boolean(second && knownNonAuto.has(second.toLowerCase()));
+                const modelName = firstKnown && !secondKnown
+                    ? first
+                    : (secondKnown && !firstKnown
+                        ? second
+                        : ((second && second.length <= 24 && second.length < first.length) ? second : first));
                 const key = modelName.toLowerCase();
                 if (!modelName || seenModels.has(key)) {
                     continue;
@@ -1415,7 +1510,7 @@ export class AiChatPlaywrightService {
                         level: o.level.trim(),
                         matchTexts: Array.from(new Set([...o.levelMatchTexts, o.level.trim()].map((s) => s.trim()).filter(Boolean)))
                     }));
-                } else if (existingOpts.length === 0 && globalExistingLevels.length > 0) {
+                } else if (globalExistingLevels.length > 0) {
                     effectiveLevels = globalExistingLevels;
                 }
 
