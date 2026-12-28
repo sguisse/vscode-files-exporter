@@ -348,7 +348,8 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .nb-sync-link { color: var(--vscode-textLink-foreground, #3794ff); }
 #openNotebook.is-disabled { opacity: 0.5; cursor: not-allowed; }
 .nb-sync-run { width: 200px; flex-shrink: 0; }
-.nb-sync-stop { width: 110px; flex-shrink: 0; background: #b71c1c; color: #ffffff; }
+.nb-sync-stop { width: 110px; flex-shrink: 0; background: linear-gradient(135deg, #c62828 0%, #8e0000 100%); border-color: #d32f2f; color: #ffffff; }
+.nb-sync-stop:hover:not(:disabled) { background: linear-gradient(135deg, #e53935 0%, #b71c1c 100%); border-color: #ef5350; box-shadow: 0 3px 8px rgba(211, 47, 47, 0.45); }
 .nb-sync-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* AI Chat Tab */
 .ai-chat-root { display: flex; flex-direction: column; gap: 8px; width: 100%; height: calc(100vh - 64px); min-height: 560px; }
@@ -440,7 +441,8 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }
 .ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
-.ai-chat-stop-btn { background: #b71c1c; border-color: #d32f2f; }
+.ai-chat-stop-btn { background: linear-gradient(135deg, #c62828 0%, #8e0000 100%); border-color: #d32f2f; }
+.ai-chat-stop-btn:hover:not(:disabled) { background: linear-gradient(135deg, #e53935 0%, #b71c1c 100%); border-color: #ef5350; box-shadow: 0 3px 8px rgba(211, 47, 47, 0.45); }
 .ai-chat-stop-btn[hidden] { display: none; }
 .ai-chat-commit-btn { background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%); border-color: #43a047; }
 .ai-chat-commit-btn:hover:not(:disabled) { background: linear-gradient(135deg, #388e3c 0%, #2e7d32 100%); box-shadow: 0 3px 8px rgba(46, 125, 50, 0.45); }
