@@ -11,6 +11,15 @@
     <vscode-button id="btn-expand-tab-blocks" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Expand all sections in the current tab" aria-label="Expand all sections in the current tab">
         <span class="codicon codicon-expand-all"></span>
     </vscode-button>
+    <div class="vertical-divider"></div>
+    <div class="toolbar-theme-picker tooltip-left" data-tooltip="Switch AI Chat UI theme preset (saved locally)">
+        <span class="codicon codicon-symbol-color toolbar-theme-icon" aria-hidden="true"></span>
+        <select id="ui-theme-select" class="toolbar-theme-select" aria-label="UI theme preset">
+            <option value="calm">Calm Workbench</option>
+            <option value="pastel">Pastel (UX-1/2/3)</option>
+            <option value="classic">Classic VS Code</option>
+        </select>
+    </div>
 </div>
 <vscode-panel-tab id="tab-main-export">
     <span class="codicon codicon-cloud-upload" style="margin-right: 5px; vertical-align: middle;"></span>Export

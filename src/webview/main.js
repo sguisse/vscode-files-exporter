@@ -25,7 +25,45 @@ window.addEventListener('message', (event) => {
     InitializationManager.handleMessage(event.data, tabs);
 });
 
+const UI_THEME_STORAGE_KEY = 'vfe.uiTheme';
+const ALLOWED_UI_THEMES = ['calm', 'pastel', 'classic'];
+
+const applyUiTheme = (theme) => {
+    const normalized = ALLOWED_UI_THEMES.includes(theme) ? theme : 'calm';
+    document.documentElement.setAttribute('data-ui-theme', normalized);
+    const selectEl = document.getElementById('ui-theme-select');
+    if (selectEl && selectEl.value !== normalized) {
+        selectEl.value = normalized;
+    }
+};
+
+const initUiThemeSelector = () => {
+    let savedTheme = 'calm';
+    try {
+        const stored = window.localStorage.getItem(UI_THEME_STORAGE_KEY);
+        if (stored && ALLOWED_UI_THEMES.includes(stored)) {
+            savedTheme = stored;
+        }
+    } catch {
+        // ignore storage errors in restricted webviews
+    }
+    applyUiTheme(savedTheme);
+
+    const selectEl = document.getElementById('ui-theme-select');
+    selectEl?.addEventListener('change', (e) => {
+        const next = String(e.target?.value || 'calm');
+        const normalized = ALLOWED_UI_THEMES.includes(next) ? next : 'calm';
+        applyUiTheme(normalized);
+        try {
+            window.localStorage.setItem(UI_THEME_STORAGE_KEY, normalized);
+        } catch {
+            // ignore storage errors in restricted webviews
+        }
+    });
+};
+
 const initApp = () => {
+    initUiThemeSelector();
     EmojiPicker.init();
     InitializationManager.init(tabs);
     SplitPane.init('split-resizer', 'split-left-table', 'split-right-tree');
