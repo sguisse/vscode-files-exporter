@@ -1,97 +1,567 @@
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -34,5 +34,6 @@
+     onStatus?: (message: string) => void;
+     onProgress?: (event: AiChatProgressEvent) => void;
+     onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
++    onStreamChunk?: (rawText: string) => void;
+     signal?: AbortSignal;
+ }
+@@ -365,14 +366,116 @@
+                         if (tag === 'br') {
+                             parts.push('\n');
+                             return;
+                         }
+-                        const isBlock = /^(p|div|li|h[1-6]|blockquote|tr)$/.test(tag);
++                        if (tag === 'script' || tag === 'style' || tag === 'svg') {
++                            return;
++                        }
++                        if (tag === 'hr') {
++                            parts.push('\n---\n');
++                            return;
++                        }
++                        const captureChildren = (): string => {
++                            const start = parts.length;
++                            const children = node.childNodes ? Array.from(node.childNodes) : [];
++                            for (const child of children) {
++                                walk(child);
++                            }
++                            return parts.splice(start).join('');
++                        };
++                        const wrapInline = (marker: string): void => {
++                            const raw = captureChildren();
++                            const trimmed = raw.trim();
++                            if (!trimmed) {
++                                parts.push(raw);
++                                return;
++                            }
++                            const idx = raw.indexOf(trimmed);
++                            parts.push(`${raw.slice(0, idx)}${marker}${trimmed}${marker}${raw.slice(idx + trimmed.length)}`);
++                        };
++                        if (/^h[1-6]$/.test(tag)) {
++                            const level = Number(tag[1]);
++                            const heading = captureChildren().replace(/\s+/g, ' ').trim();
++                            if (heading) {
++                                parts.push(`\n${'#'.repeat(level)} ${heading}\n\n`);
++                            }
++                            return;
++                        }
++                        if (tag === 'strong' || tag === 'b') {
++                            wrapInline('**');
++                            return;
++                        }
++                        if (tag === 'em' || tag === 'i') {
++                            wrapInline('*');
++                            return;
++                        }
++                        if (tag === 'code') {
++                            const raw = captureChildren();
++                            const tick = String.fromCharCode(96);
++                            if (raw && !raw.includes('\n')) {
++                                parts.push(`${tick}${raw}${tick}`);
++                            } else {
++                                parts.push(raw);
++                            }
++                            return;
++                        }
++                        if (tag === 'a') {
++                            const label = captureChildren().trim();
++                            const href = String(node.getAttribute?.('href') || '').trim();
++                            if (label && /^https?:\/\//i.test(href)) {
++                                parts.push(`[${label}](${href})`);
++                            } else {
++                                parts.push(label);
++                            }
++                            return;
++                        }
++                        if (tag === 'tr') {
++                            const cellNodes = Array.from(node.children || []).filter((c: any) => /^(th|td)$/i.test(String(c?.tagName || '')));
++                            if (cellNodes.length > 0) {
++                                const cells = cellNodes.map((cell: any) => {
++                                    const start = parts.length;
++                                    const cellChildren = cell.childNodes ? Array.from(cell.childNodes) : [];
++                                    for (const child of cellChildren) {
++                                        walk(child);
++                                    }
++                                    return parts.splice(start).join('').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
++                                });
++                                parts.push(`| ${cells.join(' | ')} |\n`);
++                                const isHeader = cellNodes.some((cell: any) => String(cell?.tagName || '').toLowerCase() === 'th');
++                                if (isHeader) {
++                                    parts.push(`| ${cells.map(() => '---').join(' | ')} |\n`);
++                                }
++                            }
++                            return;
++                        }
++                        if (tag === 'li') {
++                            const parent = node.parentElement;
++                            const isOrdered = String(parent?.tagName || '').toLowerCase() === 'ol';
++                            let prefix = '- ';
++                            if (isOrdered && parent?.children) {
++                                const siblings = Array.from(parent.children).filter((c: any) => String(c?.tagName || '').toLowerCase() === 'li');
++                                const idx = siblings.indexOf(node);
++                                prefix = `${idx >= 0 ? idx + 1 : 1}. `;
++                            }
++                            const itemText = captureChildren().replace(/\n+$/g, '').trim();
++                            if (itemText) {
++                                parts.push(`${prefix}${itemText}\n`);
++                            }
++                            return;
++                        }
++                        if (tag === 'blockquote') {
++                            const quote = captureChildren().trim();
++                            if (quote) {
++                                parts.push(`\n${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n`);
++                            }
++                            return;
++                        }
++                        const isBlock = /^(p|div|ul|ol|section|article)$/.test(tag);
+                         const children = node.childNodes ? Array.from(node.childNodes) : [];
+                         for (const child of children) {
+                             walk(child);
+                         }
+                         if (isBlock) {
+                             parts.push('\n');
+                         }
+                     };
+                     walk(root);
+@@ -571,6 +674,7 @@
+                     const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+                     options.onStatus?.(`Streaming response (${latestText.length} chars, ${elapsedSec}s)...`);
+                     options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${latestText.length} chars (${elapsedSec}s)`, state: 'running' });
++                    options.onStreamChunk?.(latestText);
+                     if (latestText.length - lastLoggedLen >= 400 || lastLoggedLen === 0) {
+                         lastLoggedLen = latestText.length;
+                         options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`, 'std');
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -554,7 +554,13 @@
+                 responseTimeoutMs: effectiveTimeoutSec * 1000,
+                 targetModelsConfig,
+                 selectedModelOption,
+                 onStatus: (text) => this.postStatus(text),
+                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line, level) => this.postTerminal(line, level || 'info')
++                onLog: (line, level) => this.postTerminal(line, level || 'info'),
++                onStreamChunk: (rawText) => {
++                    this.panel.webview.postMessage({
++                        command: 'aiChatStreamChunk',
++                        rawText
++                    });
++                }
+             });
 diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
 --- a/src/webview/components/webview/tabs/ai-chat-tab.html
 +++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -169,31 +169,13 @@
-                     </div>
-
--                    <div class="ai-chat-left-footer">
--                        <div class="ai-chat-inject-skills">
--                            <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
--                                <input id="ai-chat-inject-skill-patch" type="checkbox" />
--                                <span>Embed patch skill</span>
--                            </label>
--                            <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
--                                <input id="ai-chat-inject-skill-missing" type="checkbox" />
--                                <span>Embed missing-files skill</span>
--                            </label>
--                        </div>
--                        <div class="ai-chat-run-actions">
--                            <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
--                                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
--                            </vscode-button>
--                            <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
--                                <span class="codicon codicon-watch"></span>
--                                <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
--                                <span class="ai-chat-timeout-unit">s</span>
--                            </label>
--                            <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
--                                <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
--                            </button>
--                            <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
--                                <span class="codicon codicon-debug-stop"></span><span>Stop</span>
--                            </button>
--                        </div>
--                    </div>
-+                    <div class="ai-chat-inject-skills">
-+                        <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
-+                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
-+                            <span>Embed patch skill</span>
-+                        </label>
-+                        <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
-+                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
-+                            <span>Embed missing-files skill</span>
-+                        </label>
-+                    </div>
-                 </div>
-@@ -211,6 +193,25 @@
-                     </div>
-                     <div id="ai-chat-terminal-output" class="terminal ai-chat-terminal-output" role="log" aria-live="polite"></div>
-                 </div>
-+
-+                <div class="ai-chat-left-footer">
-+                    <div class="ai-chat-run-actions">
-+                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-+                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+@@ -230,6 +230,9 @@
+                 <div class="ai-chat-block-header ai-chat-result-header">
+                     <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
+                     <div class="ai-chat-block-controls">
++                        <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
++                            <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
 +                        </vscode-button>
-+                        <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
-+                            <span class="codicon codicon-watch"></span>
-+                            <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
-+                            <span class="ai-chat-timeout-unit">s</span>
-+                        </label>
-+                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
-+                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
-+                        </button>
-+                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
-+                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
+                         <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
+                             <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
+                         </vscode-button>
+@@ -268,4 +271,10 @@
+                 <!-- Main Result Block: Git Patch -->
+                 <div class="ai-chat-patch-wrapper">
+                     <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
++                    <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
++                        <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>
++                        <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
++                            <span class="codicon codicon-copy"></span>
 +                        </button>
 +                    </div>
-+                </div>
-             </div>
-
-             <div id="ai-chat-split-resizer" class="ai-chat-split-resizer" role="separator" aria-orientation="vertical"></div>
+                 </div>
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -416,7 +416,8 @@
- .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
--.ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
-+.ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
- .ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }
- .ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
- .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
- .ai-chat-stop-btn { background: #b71c1c; border-color: #d32f2f; }
-+.ai-chat-stop-btn[hidden] { display: none; }
- .ai-chat-commit-btn { background: linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%); border-color: #43a047; }
+@@ -457,5 +457,34 @@
+ .ai-chat-result-resizer:hover { background: var(--vscode-focusBorder); }
+ .ai-chat-result-resizer[hidden], .ai-chat-commit-footer[hidden] { display: none; }
+ .ai-chat-pane-right.is-std-response .ai-chat-patch-wrapper { min-height: 0; }
++.ai-chat-pane-right.is-std-response:not(.is-raw-view) .ai-chat-patch-wrapper { display: block; overflow-y: auto; }
++.ai-chat-pane-right.is-std-response:not(.is-raw-view) .ai-chat-patch-wrapper > .ai-chat-textarea-wrap { display: none; }
++.ai-chat-response-html-wrap { position: relative; width: 100%; height: 100%; min-height: 120px; }
++.ai-chat-response-html-wrap[hidden] { display: none; }
++.ai-chat-response-html { width: 100%; min-height: 120px; height: 100%; overflow: auto; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 10px 38px 10px 12px; font-family: var(--vscode-font-family); font-size: 13px; line-height: 1.55; user-select: text; word-break: break-word; }
++.ai-chat-response-html:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
++.ai-chat-response-html:empty::before { content: attr(data-placeholder); color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); font-style: italic; }
++.ai-chat-response-html > :first-child { margin-top: 0; }
++.ai-chat-response-html > :last-child { margin-bottom: 0; }
++.ai-chat-response-html h1, .ai-chat-response-html h2, .ai-chat-response-html h3, .ai-chat-response-html h4, .ai-chat-response-html h5, .ai-chat-response-html h6 { margin: 0.9em 0 0.35em 0; font-weight: 600; line-height: 1.3; }
++.ai-chat-response-html h1, .ai-chat-response-html h2 { padding-bottom: 0.2em; border-bottom: 1px solid var(--vscode-panel-border); }
++.ai-chat-response-html h1 { font-size: 1.35em; }
++.ai-chat-response-html h2 { font-size: 1.18em; }
++.ai-chat-response-html h3 { font-size: 1.05em; }
++.ai-chat-response-html p { margin: 0.45em 0; }
++.ai-chat-response-html ul, .ai-chat-response-html ol { margin: 0.4em 0; padding-left: 1.5em; }
++.ai-chat-response-html li { margin: 0.2em 0; }
++.ai-chat-response-html blockquote { margin: 0.5em 0; padding: 4px 10px; border-left: 3px solid var(--vscode-textLink-foreground, #3794ff); color: var(--vscode-descriptionForeground); background: rgba(128, 128, 128, 0.08); }
++.ai-chat-response-html pre { margin: 0.6em 0; padding: 8px 10px; overflow-x: auto; border-radius: 3px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-textCodeBlock-background, var(--vscode-editor-background)); font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; }
++.ai-chat-response-html code { padding: 1px 4px; border-radius: 3px; background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.16)); font-family: var(--vscode-editor-font-family, monospace); font-size: 0.92em; }
++.ai-chat-response-html pre code { padding: 0; background: transparent; border-radius: 0; font-size: inherit; }
++.ai-chat-response-html hr { border: 0; border-top: 1px solid var(--vscode-panel-border); margin: 0.8em 0; }
++.ai-chat-response-html a { color: var(--vscode-textLink-foreground, #3794ff); text-decoration: underline; }
++.ai-chat-response-html table { width: 100%; border-collapse: collapse; margin: 0.6em 0; font-size: 12px; }
++.ai-chat-response-html th, .ai-chat-response-html td { border: 1px solid var(--vscode-panel-border); padding: 4px 8px; text-align: left; vertical-align: top; }
++.ai-chat-response-html th { background: var(--vscode-sideBar-background); font-weight: 600; }
++.ai-chat-response-html-wrap > .ai-chat-textarea-copy-btn { right: 16px; }
++.ai-chat-response-html.is-streaming::after { content: '▍'; display: inline-block; margin-left: 2px; color: var(--vscode-textLink-foreground, #3794ff); animation: ai-chat-blink 1s steps(1, end) infinite; }
++@keyframes ai-chat-blink { 50% { opacity: 0; } }
+ .ai-chat-textarea:disabled { opacity: 0.55; cursor: not-allowed; }
+ .ai-chat-commit-footer { flex: 0 0 128px; min-height: 92px; max-height: 65%; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; overflow: hidden; }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -757,6 +757,7 @@
-         if (stopBtn) {
-             stopBtn.hidden = !busy;
-+            stopBtn.disabled = !busy;
+@@ -19,6 +19,8 @@
+         this.lastMissingFiles = [];
+         this.resultMode = 'patch';
+         this.hasRevertSnapshot = false;
++        this.rawViewOverride = false;
++        this.isStreamingResponse = false;
+         this.pendingContinueAfterApply = false;
+         this.isBusy = false;
+         this.initialized = false;
+@@ -160,12 +162,61 @@
+         patchEl?.addEventListener('input', () => {
+             const raw = (patchEl.value || '').trim();
+             if (!raw) {
++                this.rawViewOverride = false;
++                this.renderHtmlResponse('', false);
+                 this.setResultMode('patch');
+             } else {
+-                this.setResultMode(this.isDiffContent(raw) ? 'patch' : 'text');
++                this.lastParsed = null;
++                const nextMode = this.isDiffContent(raw) ? 'patch' : 'text';
++                this.setResultMode(nextMode);
++                if (nextMode === 'text' && !this.rawViewOverride) {
++                    this.renderHtmlResponse(raw, false);
++                }
+             }
+             this.refreshActionButtons();
+         });
+         commitEl?.addEventListener('input', () => this.refreshActionButtons());
++        this.el('btn-ai-chat-toggle-raw')?.addEventListener('click', () => {
++            if (this.resultMode !== 'text') return;
++            this.rawViewOverride = !this.rawViewOverride;
++            this.setResultMode('text');
++            if (!this.rawViewOverride) {
++                this.renderHtmlResponse(patchEl?.value || '', this.isStreamingResponse);
++            } else if (patchEl) {
++                patchEl.focus();
++            }
++        });
++        const htmlEl = this.el('ai-chat-response-html');
++        htmlEl?.addEventListener('paste', (e) => {
++            const pasted = e.clipboardData?.getData('text/plain') || '';
++            if (!pasted) return;
++            e.preventDefault();
++            if (patchEl) {
++                patchEl.value = pasted;
++            }
++            this.rawViewOverride = false;
++            this.isStreamingResponse = false;
++            this.parseCurrentResponse(true);
++        });
++        const htmlCopyBtn = this.el('btn-ai-chat-copy-response-html');
++        let htmlCopyResetTimer = null;
++        htmlCopyBtn?.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            const text = String(htmlEl?.innerText || htmlEl?.textContent || '')
++                .replace(/\r\n/g, '\n')
++                .trim();
++            bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
++            if (text) {
++                const icon = htmlCopyBtn.querySelector('.codicon');
++                htmlCopyBtn.classList.add('is-copied');
++                if (icon) icon.className = 'codicon codicon-check';
++                if (htmlCopyResetTimer) clearTimeout(htmlCopyResetTimer);
++                htmlCopyResetTimer = setTimeout(() => {
++                    htmlCopyBtn.classList.remove('is-copied');
++                    if (icon) icon.className = 'codicon codicon-copy';
++                }, 1500);
++            }
++        });
+
+         patchEl?.addEventListener('paste', () => {
+@@ -676,4 +727,13 @@
          }
-         if (statusText) {
-             this.setStatus(statusText);
+         this.hideErrorBanner();
++        this.rawViewOverride = false;
++        this.isStreamingResponse = true;
++        this.lastParsed = null;
++        const patchEl = this.el('ai-chat-patch-output');
++        if (patchEl) patchEl.value = '';
++        this.renderHtmlResponse('', true);
++        this.setResultMode('text');
++        this.renderAffectedFiles([]);
++        this.renderValidators([]);
+         this.switchLeftTab('terminal');
+         this.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
+@@ -780,21 +840,184 @@
+     isDiffContent(text) {
+         const value = String(text || '');
+         return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));
+     }
++
++    formatInlineMarkdown(raw) {
++        const placeholders = [];
++        const stash = (html) => {
++            const token = `\u0000MD${placeholders.length}\u0000`;
++            placeholders.push(html);
++            return token;
++        };
++        let text = String(raw || '').replace(/\u0000/g, '');
++        text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
++        text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) =>
++            stash(`<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
++        );
++        text = escapeHtml(text);
++        text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
++        text = text.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
++        text = text.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
++        text = text.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
++        return text.replace(/\u0000MD(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] || '');
++    }
++
++    renderMarkdownToSafeHtml(markdown) {
++        const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
++        const out = [];
++        const fenceOpenRe = /^(`{3,})([a-zA-Z0-9_-]*)\s*$/;
++        const fenceCloseRe = /^(`{3,})\s*$/;
++        const tableSepRe = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
++        const splitTableRow = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
++        let i = 0;
++        while (i < lines.length) {
++            const line = lines[i];
++            if (!line.trim()) {
++                i++;
++                continue;
++            }
++            const fenceOpen = line.match(fenceOpenRe);
++            if (fenceOpen) {
++                const minLen = fenceOpen[1].length;
++                const lang = fenceOpen[2] || '';
++                const codeLines = [];
++                i++;
++                while (i < lines.length) {
++                    const closeMatch = lines[i].match(fenceCloseRe);
++                    if (closeMatch && closeMatch[1].length >= minLen) {
++                        i++;
++                        break;
++                    }
++                    codeLines.push(lines[i]);
++                    i++;
++                }
++                const langAttr = lang ? ` class="language-${escapeAttr(lang)}"` : '';
++                out.push(`<pre><code${langAttr}>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
++                continue;
++            }
++            const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
++            if (headingMatch) {
++                const lvl = headingMatch[1].length;
++                out.push(`<h${lvl}>${this.formatInlineMarkdown(headingMatch[2].trim())}</h${lvl}>`);
++                i++;
++                continue;
++            }
++            if (/^(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
++                out.push('<hr />');
++                i++;
++                continue;
++            }
++            if (i + 1 < lines.length && line.includes('|') && tableSepRe.test(lines[i + 1])) {
++                const headers = splitTableRow(line);
++                i += 2;
++                const rows = [];
++                while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
++                    rows.push(splitTableRow(lines[i]));
++                    i++;
++                }
++                const thead = `<thead><tr>${headers.map((h) => `<th>${this.formatInlineMarkdown(h)}</th>`).join('')}</tr></thead>`;
++                const tbody = rows.length
++                    ? `<tbody>${rows.map((r) => `<tr>${headers.map((_, ci) => `<td>${this.formatInlineMarkdown(r[ci] || '')}</td>`).join('')}</tr>`).join('')}</tbody>`
++                    : '';
++                out.push(`<table>${thead}${tbody}</table>`);
++                continue;
++            }
++            if (/^>\s?/.test(line)) {
++                const quoteLines = [];
++                while (i < lines.length && /^>\s?/.test(lines[i])) {
++                    quoteLines.push(lines[i].replace(/^>\s?/, ''));
++                    i++;
++                }
++                out.push(`<blockquote>${quoteLines.map((l) => this.formatInlineMarkdown(l)).join('<br />')}</blockquote>`);
++                continue;
++            }
++            if (/^\s*[-*+]\s+/.test(line)) {
++                const items = [];
++                while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
++                    items.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
++                    i++;
++                }
++                out.push(`<ul>${items.map((it) => `<li>${this.formatInlineMarkdown(it)}</li>`).join('')}</ul>`);
++                continue;
++            }
++            if (/^\s*\d+\.\s+/.test(line)) {
++                const items = [];
++                while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
++                    items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
++                    i++;
++                }
++                out.push(`<ol>${items.map((it) => `<li>${this.formatInlineMarkdown(it)}</li>`).join('')}</ol>`);
++                continue;
++            }
++            const paraLines = [];
++            while (
++                i < lines.length &&
++                lines[i].trim() &&
++                !fenceOpenRe.test(lines[i]) &&
++                !/^(#{1,6})\s+/.test(lines[i]) &&
++                !/^(?:---+|\*\*\*+|___+)\s*$/.test(lines[i]) &&
++                !/^>\s?/.test(lines[i]) &&
++                !/^\s*[-*+]\s+/.test(lines[i]) &&
++                !/^\s*\d+\.\s+/.test(lines[i]) &&
++                !(i + 1 < lines.length && lines[i].includes('|') && tableSepRe.test(lines[i + 1]))
++            ) {
++                paraLines.push(this.formatInlineMarkdown(lines[i]));
++                i++;
++            }
++            if (paraLines.length > 0) {
++                out.push(`<p>${paraLines.join('<br />')}</p>`);
++            }
++        }
++        return out.join('');
++    }
++
++    renderHtmlResponse(rawText, streaming = false) {
++        const htmlEl = this.el('ai-chat-response-html');
++        if (!htmlEl) return;
++        const wasNearBottom = (htmlEl.scrollHeight - htmlEl.scrollTop - htmlEl.clientHeight) < 48;
++        const text = String(rawText || '');
++        htmlEl.innerHTML = text.trim() ? this.renderMarkdownToSafeHtml(text) : '';
++        htmlEl.classList.toggle('is-streaming', Boolean(streaming));
++        if (streaming && wasNearBottom) {
++            htmlEl.scrollTop = htmlEl.scrollHeight;
++        }
++    }
+
+     setResultMode(mode) {
+         const isStdResponse = mode === 'text';
+         this.resultMode = isStdResponse ? 'text' : 'patch';
++        if (!isStdResponse) {
++            this.rawViewOverride = false;
++        }
+
+         const rightPane = this.el('ai-chat-split-right');
+         const titleText = this.el('ai-chat-result-title-text');
+         const titleIcon = this.el('ai-chat-result-title-icon');
+         const resizer = this.el('ai-chat-result-resizer');
+         const commitFooter = this.el('ai-chat-commit-footer');
+         const commitEl = this.el('ai-chat-commit-message');
+         const patchEl = this.el('ai-chat-patch-output');
++        const htmlWrap = this.el('ai-chat-response-html-wrap');
++        const toggleRawBtn = this.el('btn-ai-chat-toggle-raw');
++        const toggleRawLabel = this.el('ai-chat-toggle-raw-label');
++        const toggleRawIcon = this.el('ai-chat-toggle-raw-icon');
++        const showRaw = isStdResponse && this.rawViewOverride;
++        const showHtml = isStdResponse && !showRaw;
+
+         if (rightPane) {
+             rightPane.classList.toggle('is-std-response', isStdResponse);
++            rightPane.classList.toggle('is-raw-view', showRaw);
++        }
++        if (htmlWrap) {
++            htmlWrap.hidden = !showHtml;
++        }
++        if (toggleRawBtn) {
++            toggleRawBtn.hidden = !isStdResponse;
++        }
++        if (toggleRawLabel) {
++            toggleRawLabel.textContent = showRaw ? 'HTML' : 'Raw';
++        }
++        if (toggleRawIcon) {
++            toggleRawIcon.className = showRaw ? 'codicon codicon-preview' : 'codicon codicon-code';
+         }
+         if (titleText) {
+@@ -906,17 +1129,20 @@
+     renderParsedOutput(parsed) {
+         if (!parsed) return;
+         this.lastParsed = parsed;
++        this.isStreamingResponse = false;
+
+         const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
+         const patchEl = this.el('ai-chat-patch-output');
+         const commitEl = this.el('ai-chat-commit-message');
+
+         if (patchEl) {
+             patchEl.value = isPatch ? parsed.patchText : (parsed.rawResponse || '');
+         }
+         if (commitEl) {
+             commitEl.value = isPatch ? (parsed.commitMessage || '') : '';
+         }
++        this.rawViewOverride = false;
+         this.setResultMode(isPatch ? 'patch' : 'text');
++        this.renderHtmlResponse(isPatch ? '' : (parsed.rawResponse || ''), false);
+
+         this.lastMissingFiles = Array.isArray(parsed.missingFiles) ? parsed.missingFiles : [];
+@@ -1064,11 +1290,16 @@
+         if (this.el('ai-chat-session-name')) this.el('ai-chat-session-name').value = entry.sessionName || '';
+         if (this.el('ai-chat-new-session')) this.el('ai-chat-new-session').checked = false;
+
++        this.isStreamingResponse = false;
++        this.rawViewOverride = false;
+         this.lastParsed = hasDiff ? null : { rawResponse: entry.rawResponse || '', responseKind: 'text' };
+         this.setResultMode(hasDiff ? 'patch' : 'text');
+         if (!hasDiff) {
++            this.renderHtmlResponse(entry.rawResponse || '', false);
+             this.renderAffectedFiles([]);
+             this.renderValidators([]);
++        } else {
++            this.renderHtmlResponse('', false);
+         }
+
+         if (entry.sessionUrl) {
+@@ -1148,9 +1379,26 @@
+             case 'aiChatPromptCopied':
+                 this.activeHistoryId = message.historyEntry?.id || '';
+                 this.setStatus('Prompt copied to clipboard.');
+                 if (!this.el('ai-chat-history-panel')?.hidden) {
+                     this.searchHistory();
+                 }
+                 break;
++            case 'aiChatStreamChunk': {
++                const rawText = String(message.rawText || '');
++                const patchEl = this.el('ai-chat-patch-output');
++                if (patchEl) {
++                    patchEl.value = rawText;
++                }
++                const looksLikeDiff = this.isDiffContent(rawText)
++                    || rawText.includes(`${BACKTICKS_3}diff`)
++                    || rawText.includes(`${BACKTICKS_3}patch`);
++                this.isStreamingResponse = true;
++                this.setResultMode(looksLikeDiff ? 'patch' : 'text');
++                if (!looksLikeDiff && !this.rawViewOverride) {
++                    this.renderHtmlResponse(rawText, true);
++                }
++                this.refreshActionButtons();
++                break;
++            }
+             case 'aiChatRunResult': {
+                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
+@@ -1167,4 +1415,6 @@
+             case 'aiChatRunError':
+                 this.pendingContinueAfterApply = false;
++                this.isStreamingResponse = false;
++                this.el('ai-chat-response-html')?.classList.remove('is-streaming');
+                 this.setBusy(false, 'Playwright run failed.');
+                 this.updateDaemonStatus(message.daemonStatus);

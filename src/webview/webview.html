@@ -891,6 +891,9 @@
                             <div class="ai-chat-block-header ai-chat-result-header">
                                 <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
                                 <div class="ai-chat-block-controls">
+                                    <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
+                                        <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
+                                    </vscode-button>
                                     <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
                                         <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
                                     </vscode-button>
@@ -929,6 +932,12 @@
                             <!-- Main Result Block: Git Patch -->
                             <div class="ai-chat-patch-wrapper">
                                 <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
+                                <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
+                                    <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>
+                                    <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
+                                        <span class="codicon codicon-copy"></span>
+                                    </button>
+                                </div>
                             </div>
 
                             <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize Git Patch and Git Commit Message blocks"></div>

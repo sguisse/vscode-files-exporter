@@ -556,7 +556,13 @@ export class AiChatHandler {
                 selectedModelOption,
                 onStatus: (text) => this.postStatus(text),
                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-                onLog: (line, level) => this.postTerminal(line, level || 'info')
+                onLog: (line, level) => this.postTerminal(line, level || 'info'),
+                onStreamChunk: (rawText) => {
+                    this.panel.webview.postMessage({
+                        command: 'aiChatStreamChunk',
+                        rawText
+                    });
+                }
             });
 
             this.activeSession = {

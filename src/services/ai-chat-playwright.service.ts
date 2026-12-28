@@ -34,6 +34,7 @@ export interface AiChatPlaywrightOptions {
     onStatus?: (message: string) => void;
     onProgress?: (event: AiChatProgressEvent) => void;
     onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
+    onStreamChunk?: (rawText: string) => void;
     signal?: AbortSignal;
 }
 
@@ -365,7 +366,109 @@ export class AiChatPlaywrightService {
                             parts.push('\n');
                             return;
                         }
-                        const isBlock = /^(p|div|li|h[1-6]|blockquote|tr)$/.test(tag);
+                        if (tag === 'script' || tag === 'style' || tag === 'svg') {
+                            return;
+                        }
+                        if (tag === 'hr') {
+                            parts.push('\n---\n');
+                            return;
+                        }
+                        const captureChildren = (): string => {
+                            const start = parts.length;
+                            const children = node.childNodes ? Array.from(node.childNodes) : [];
+                            for (const child of children) {
+                                walk(child);
+                            }
+                            return parts.splice(start).join('');
+                        };
+                        const wrapInline = (marker: string): void => {
+                            const raw = captureChildren();
+                            const trimmed = raw.trim();
+                            if (!trimmed) {
+                                parts.push(raw);
+                                return;
+                            }
+                            const idx = raw.indexOf(trimmed);
+                            parts.push(`${raw.slice(0, idx)}${marker}${trimmed}${marker}${raw.slice(idx + trimmed.length)}`);
+                        };
+                        if (/^h[1-6]$/.test(tag)) {
+                            const level = Number(tag[1]);
+                            const heading = captureChildren().replace(/\s+/g, ' ').trim();
+                            if (heading) {
+                                parts.push(`\n${'#'.repeat(level)} ${heading}\n\n`);
+                            }
+                            return;
+                        }
+                        if (tag === 'strong' || tag === 'b') {
+                            wrapInline('**');
+                            return;
+                        }
+                        if (tag === 'em' || tag === 'i') {
+                            wrapInline('*');
+                            return;
+                        }
+                        if (tag === 'code') {
+                            const raw = captureChildren();
+                            const tick = String.fromCharCode(96);
+                            if (raw && !raw.includes('\n')) {
+                                parts.push(`${tick}${raw}${tick}`);
+                            } else {
+                                parts.push(raw);
+                            }
+                            return;
+                        }
+                        if (tag === 'a') {
+                            const label = captureChildren().trim();
+                            const href = String(node.getAttribute?.('href') || '').trim();
+                            if (label && /^https?:\/\//i.test(href)) {
+                                parts.push(`[${label}](${href})`);
+                            } else {
+                                parts.push(label);
+                            }
+                            return;
+                        }
+                        if (tag === 'tr') {
+                            const cellNodes = Array.from(node.children || []).filter((c: any) => /^(th|td)$/i.test(String(c?.tagName || '')));
+                            if (cellNodes.length > 0) {
+                                const cells = cellNodes.map((cell: any) => {
+                                    const start = parts.length;
+                                    const cellChildren = cell.childNodes ? Array.from(cell.childNodes) : [];
+                                    for (const child of cellChildren) {
+                                        walk(child);
+                                    }
+                                    return parts.splice(start).join('').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+                                });
+                                parts.push(`| ${cells.join(' | ')} |\n`);
+                                const isHeader = cellNodes.some((cell: any) => String(cell?.tagName || '').toLowerCase() === 'th');
+                                if (isHeader) {
+                                    parts.push(`| ${cells.map(() => '---').join(' | ')} |\n`);
+                                }
+                            }
+                            return;
+                        }
+                        if (tag === 'li') {
+                            const parent = node.parentElement;
+                            const isOrdered = String(parent?.tagName || '').toLowerCase() === 'ol';
+                            let prefix = '- ';
+                            if (isOrdered && parent?.children) {
+                                const siblings = Array.from(parent.children).filter((c: any) => String(c?.tagName || '').toLowerCase() === 'li');
+                                const idx = siblings.indexOf(node);
+                                prefix = `${idx >= 0 ? idx + 1 : 1}. `;
+                            }
+                            const itemText = captureChildren().replace(/\n+$/g, '').trim();
+                            if (itemText) {
+                                parts.push(`${prefix}${itemText}\n`);
+                            }
+                            return;
+                        }
+                        if (tag === 'blockquote') {
+                            const quote = captureChildren().trim();
+                            if (quote) {
+                                parts.push(`\n${quote.split('\n').map((l) => `> ${l}`).join('\n')}\n\n`);
+                            }
+                            return;
+                        }
+                        const isBlock = /^(p|div|ul|ol|section|article)$/.test(tag);
                         const children = node.childNodes ? Array.from(node.childNodes) : [];
                         for (const child of children) {
                             walk(child);
@@ -570,6 +673,7 @@ export class AiChatPlaywrightService {
                     const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
                     options.onStatus?.(`Streaming response (${latestText.length} chars, ${elapsedSec}s)...`);
                     options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${latestText.length} chars (${elapsedSec}s)`, state: 'running' });
+                    options.onStreamChunk?.(latestText);
                     if (latestText.length - lastLoggedLen >= 400 || lastLoggedLen === 0) {
                         lastLoggedLen = latestText.length;
                         options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`, 'std');
