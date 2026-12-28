@@ -919,6 +919,18 @@
                                         <span class="codicon codicon-go-to-file"></span>
                                     </vscode-button>
                                 </div>
+                                <div id="ai-chat-ref-policy-bar" class="ai-chat-ref-policy-bar">
+                                    <label class="ai-chat-inline-label" for="ai-chat-ref-attach-policy">
+                                        <span class="codicon codicon-cloud-upload"></span> Attach
+                                    </label>
+                                    <select id="ai-chat-ref-attach-policy" class="ai-chat-select ai-chat-ref-policy-select" aria-label="Attachment policy for multi-turn sessions">
+                                        <option value="new-session-or-changed">New session or changed only (delta)</option>
+                                        <option value="always">Always attach on every turn</option>
+                                    </select>
+                                    <vscode-button id="btn-ai-chat-ref-force-reattach" appearance="secondary" data-tooltip="Clear current session attachment ledger so all selected references upload on next send">
+                                        <span class="codicon codicon-sync" style="margin-right: 4px;"></span>Force re-attach
+                                    </vscode-button>
+                                </div>
                                 <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
                                     <div class="ai-chat-ref-card-header">
                                         <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
@@ -1072,6 +1084,7 @@
                                         <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
                                         <span class="ai-chat-timeout-unit">s</span>
                                     </label>
+                                    <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
                                     <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
                                         <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
                                     </button>

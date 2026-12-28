@@ -584,6 +584,18 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-ref-budget-fill { height: 100%; width: 0; background: var(--vscode-testing-iconPassed, #73c991); transition: width 0.2s ease, background-color 0.2s ease; }
 .ai-chat-ref-budget-fill.is-warn { background: var(--vscode-editorWarning-foreground, #cca700); }
 .ai-chat-ref-budget-fill.is-error { background: var(--vscode-errorForeground, #f48771); }
+.ai-chat-ref-policy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); flex-shrink: 0; }
+.ai-chat-ref-policy-select { flex: 1 1 180px; min-width: 150px; }
+.ai-chat-ref-mini-pill.is-attached { background: rgba(76, 175, 80, 0.16); color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
+.ai-chat-ref-mini-pill.is-pending { background: rgba(33, 150, 243, 0.16); color: var(--vscode-textLink-foreground, #3794ff); border-color: var(--vscode-textLink-foreground, #3794ff); }
+.ai-chat-ref-mini-pill.is-will-attach { background: rgba(255, 152, 0, 0.16); color: var(--vscode-editorWarning-foreground, #e69f00); border-color: var(--vscode-editorWarning-foreground, #e69f00); }
+.ai-chat-ref-chip-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+.ai-chat-ref-chip-dot.is-attached { background: var(--vscode-testing-iconPassed, #73c991); }
+.ai-chat-ref-chip-dot.is-pending { background: var(--vscode-textLink-foreground, #3794ff); }
+.ai-chat-ref-chip-dot.is-will-attach { background: var(--vscode-editorWarning-foreground, #e69f00); }
+.ai-chat-send-health-pill { cursor: pointer; font-family: var(--vscode-font-family); }
+.ai-chat-send-health-pill[hidden] { display: none; }
+.ai-chat-send-health-pill:hover { filter: brightness(1.1); }
 .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
 .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
 .ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }

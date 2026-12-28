@@ -1,712 +1,782 @@
-diff --git a/src/services/ai-chat-references.util.ts b/src/services/ai-chat-references.util.ts
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+index 0000000..0000000
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -255,6 +255,18 @@
+                             <span class="codicon codicon-go-to-file"></span>
+                         </vscode-button>
+                     </div>
++                    <div id="ai-chat-ref-policy-bar" class="ai-chat-ref-policy-bar">
++                        <label class="ai-chat-inline-label" for="ai-chat-ref-attach-policy">
++                            <span class="codicon codicon-cloud-upload"></span> Attach
++                        </label>
++                        <select id="ai-chat-ref-attach-policy" class="ai-chat-select ai-chat-ref-policy-select" aria-label="Attachment policy for multi-turn sessions">
++                            <option value="new-session-or-changed">New session or changed only (delta)</option>
++                            <option value="always">Always attach on every turn</option>
++                        </select>
++                        <vscode-button id="btn-ai-chat-ref-force-reattach" appearance="secondary" data-tooltip="Clear current session attachment ledger so all selected references upload on next send">
++                            <span class="codicon codicon-sync" style="margin-right: 4px;"></span>Force re-attach
++                        </vscode-button>
++                    </div>
+                     <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
+                         <div class="ai-chat-ref-card-header">
+@@ -403,6 +415,7 @@
+                             <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
+                             <span class="ai-chat-timeout-unit">s</span>
+                         </label>
++                        <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
+                         <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
+                             <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
+                         </button>
+diff --git a/src/webview/webview.css b/src/webview/webview.css
+index 0000000..0000000
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -583,6 +583,18 @@
+ .ai-chat-ref-budget-fill { height: 100%; width: 0; background: var(--vscode-testing-iconPassed, #73c991); transition: width 0.2s ease, background-color 0.2s ease; }
+ .ai-chat-ref-budget-fill.is-warn { background: var(--vscode-editorWarning-foreground, #cca700); }
+ .ai-chat-ref-budget-fill.is-error { background: var(--vscode-errorForeground, #f48771); }
++.ai-chat-ref-policy-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); flex-shrink: 0; }
++.ai-chat-ref-policy-select { flex: 1 1 180px; min-width: 150px; }
++.ai-chat-ref-mini-pill.is-attached { background: rgba(76, 175, 80, 0.16); color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
++.ai-chat-ref-mini-pill.is-pending { background: rgba(33, 150, 243, 0.16); color: var(--vscode-textLink-foreground, #3794ff); border-color: var(--vscode-textLink-foreground, #3794ff); }
++.ai-chat-ref-mini-pill.is-will-attach { background: rgba(255, 152, 0, 0.16); color: var(--vscode-editorWarning-foreground, #e69f00); border-color: var(--vscode-editorWarning-foreground, #e69f00); }
++.ai-chat-ref-chip-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
++.ai-chat-ref-chip-dot.is-attached { background: var(--vscode-testing-iconPassed, #73c991); }
++.ai-chat-ref-chip-dot.is-pending { background: var(--vscode-textLink-foreground, #3794ff); }
++.ai-chat-ref-chip-dot.is-will-attach { background: var(--vscode-editorWarning-foreground, #e69f00); }
++.ai-chat-send-health-pill { cursor: pointer; font-family: var(--vscode-font-family); }
++.ai-chat-send-health-pill[hidden] { display: none; }
++.ai-chat-send-health-pill:hover { filter: brightness(1.1); }
+ .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
+ .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
+ .ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }
+diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab.js
+@@ -35,6 +35,8 @@
+         this.extraSkillSearchQuery = '';
+         this.extraSkillsCardCollapsed = true;
+         this.selectedReferenceKitId = '';
++        this.attachPolicy = 'new-session-or-changed';
++        this.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
+         this.pendingContinueAfterApply = false;
+         this.isBusy = false;
+         this.initialized = false;
+@@ -475,6 +477,12 @@
+         if (saveBtn) {
+             saveBtn.setAttribute('data-tooltip', `Validate edited Proposed ${fileName} from VS Code Diff and update ${fileName}`);
+             saveBtn.disabled = false;
+         }
++        this.el('btn-ai-chat-models-copy-diff')?.setAttribute('data-tooltip', `Copy unified diff vs current ${fileName} to clipboard`);
++        this.el('btn-ai-chat-models-download-diff')?.setAttribute('data-tooltip', `Download unified diff vs current ${fileName} to Downloads folder`);
++        this.el('btn-ai-chat-models-copy-yaml')?.setAttribute('data-tooltip', `Copy live Proposed ${fileName} to clipboard`);
++        this.el('btn-ai-chat-models-download-yaml')?.setAttribute('data-tooltip', `Download live Proposed ${fileName} to Downloads folder`);
++        this.el('btn-ai-chat-models-reset')?.setAttribute('data-tooltip', `Reset Proposed ${fileName} in VS Code Diff back to fetched values`);
++        this.el('btn-ai-chat-models-cancel')?.setAttribute('data-tooltip', `Discard pending ${fileName} update and close diff`);
+         if (ignoreWrap) {
+             ignoreWrap.hidden = kind !== 'notebooks';
+         }
+@@ -684,16 +692,10 @@
+             this.applyReferenceKit(this.selectedReferenceKitId);
+         });
+         this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
+-            const currentKits = this.bundle?.referenceKitsDoc?.items || [];
+-            const existing = currentKits.find((k) => k.id === this.selectedReferenceKitId);
+-            const defaultLabel = existing?.label || '';
+-            const label = window.prompt('Reference Kit label (saved to reference-kits.yaml):', defaultLabel);
+-            if (!label || !label.trim()) return;
+-            bridge.postMessage('aiChatSaveReferenceKit', {
+-                id: existing && existing.label === label.trim() ? existing.id : undefined,
+-                label: label.trim(),
+-                selection: this.collectReferencesSelection(),
+-                setDefault: false
++            bridge.postMessage('aiChatPromptSaveReferenceKit', {
++                selectedKitId: this.selectedReferenceKitId || undefined,
++                selection: this.collectReferencesSelection()
+             });
+         });
+         this.el('btn-ai-chat-ref-kit-delete')?.addEventListener('click', () => {
+@@ -704,25 +706,10 @@
+             bridge.postMessage('aiChatOpenReferenceKitsConfig');
+         });
+         this.el('btn-ai-chat-ref-skills-toggle')?.addEventListener('click', () => {
+-            this.extraSkillsCardCollapsed = !this.extraSkillsCardCollapsed;
+-            const card = this.el('ai-chat-ref-skills-card');
+-            const body = this.el('ai-chat-ref-skills-body');
+-            const btn = this.el('btn-ai-chat-ref-skills-toggle');
+-            const chev = this.el('ai-chat-ref-skills-chevron');
+-            if (card) card.classList.toggle('is-collapsed', this.extraSkillsCardCollapsed);
+-            if (body) body.hidden = this.extraSkillsCardCollapsed;
+-            if (btn) btn.setAttribute('aria-expanded', this.extraSkillsCardCollapsed ? 'false' : 'true');
+-            if (chev) chev.className = this.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
++            this.setExtraSkillsCardCollapsed(!this.extraSkillsCardCollapsed);
+         });
+         this.el('btn-ai-chat-ref-skills-new')?.addEventListener('click', () => {
+-            const name = window.prompt('New Extra Skill name (creates <id>.yaml in skills directory):', '');
+-            if (!name || !name.trim()) return;
+-            const description = window.prompt('Short description (optional):', '') || '';
+-            bridge.postMessage('aiChatCreateExtraSkill', {
+-                name: name.trim(),
+-                description: description.trim(),
+-                instructions: ''
+-            });
++            bridge.postMessage('aiChatPromptCreateExtraSkill');
+         });
+         this.el('btn-ai-chat-ref-skills-open-dir')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenSkillsDir');
+@@ -739,6 +726,24 @@
+             this.extraSkillSearchQuery = String(e.target?.value || '');
+             this.renderExtraSkillsList();
+         });
++        this.el('ai-chat-ref-attach-policy')?.addEventListener('change', (e) => {
++            this.attachPolicy = e.target?.value === 'always' ? 'always' : 'new-session-or-changed';
++            this.savePersistedReferencesForRepo();
++            this.renderNotebooksReferenceList();
++            this.renderExternalFilesList();
++            this.renderActiveRefsBar();
++        });
++        this.el('btn-ai-chat-ref-force-reattach')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatResetSessionLedger');
++        });
++        this.el('ai-chat-new-session')?.addEventListener('change', () => {
++            this.renderNotebooksReferenceList();
++            this.renderExternalFilesList();
++            this.renderActiveRefsBar();
++        });
++        this.el('ai-chat-send-health-pill')?.addEventListener('click', () => {
++            this.switchLeftTab('references');
++        });
+     }
+
+     normalizeNotebookKey(text) {
+@@ -835,6 +840,7 @@
+                 this.includeLatestExport = false;
+                 this.externalFiles = [];
+                 this.selectedExtraSkillIds = [];
++                this.attachPolicy = 'new-session-or-changed';
+                 return;
+             }
+             const parsed = JSON.parse(raw);
+@@ -863,11 +869,13 @@
+             this.selectedExtraSkillIds = Array.isArray(parsed?.extraSkillIds)
+                 ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
+                 : [];
++            this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
+         } catch {
+             this.selectedNotebookIds = [];
+             this.includeLatestExport = false;
+             this.externalFiles = [];
+             this.selectedExtraSkillIds = [];
++            this.attachPolicy = 'new-session-or-changed';
+         }
+     }
+
+@@ -881,7 +889,8 @@
+                     label: f.label,
+                     source: f.source || 'disk'
+                 })),
+-                extraSkillIds: [...this.selectedExtraSkillIds]
++                extraSkillIds: [...this.selectedExtraSkillIds],
++                attachPolicy: this.attachPolicy
+             }));
+         } catch {
+             // ignore storage errors in restricted webviews
+@@ -906,10 +915,91 @@
+                 source: f.source || 'disk'
+             })),
+             extraSkillIds: [...this.selectedExtraSkillIds],
+-            attachPolicy: 'new-session-or-changed'
++            attachPolicy: this.attachPolicy
+         };
+     }
+
++    setExtraSkillsCardCollapsed(collapsed) {
++        this.extraSkillsCardCollapsed = Boolean(collapsed);
++        const card = this.el('ai-chat-ref-skills-card');
++        const body = this.el('ai-chat-ref-skills-body');
++        const btn = this.el('btn-ai-chat-ref-skills-toggle');
++        const chev = this.el('ai-chat-ref-skills-chevron');
++        if (card) card.classList.toggle('is-collapsed', this.extraSkillsCardCollapsed);
++        if (body) body.hidden = this.extraSkillsCardCollapsed;
++        if (btn) btn.setAttribute('aria-expanded', this.extraSkillsCardCollapsed ? 'false' : 'true');
++        if (chev) chev.className = this.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
++    }
++
++    syncAttachPolicyControl() {
++        const selectEl = this.el('ai-chat-ref-attach-policy');
++        if (selectEl) {
++            selectEl.value = this.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
++        }
++    }
++
++    buildClientFileFingerprint(file) {
++        const size = Number.isFinite(Number(file?.sizeBytes)) ? Math.max(0, Math.floor(Number(file.sizeBytes))) : 0;
++        const mtime = typeof file?.mtimeMs === 'number' && Number.isFinite(file.mtimeMs) ? Math.floor(file.mtimeMs) : 0;
++        return `${file?.path || ''}|${size}|${mtime}`;
++    }
++
++    getNotebookAttachStatus(nbId) {
++        if (!this.selectedNotebookIds.includes(nbId)) return null;
++        const isNew = Boolean(this.el('ai-chat-new-session')?.checked);
++        const hasActiveSession = Boolean(this.activeSession?.sessionUrl);
++        if (isNew) {
++            return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will attach on next send' };
++        }
++        if (this.attachPolicy === 'always') {
++            return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
++        }
++        const ledgerMatches = hasActiveSession && this.sessionLedger?.sessionUrl === this.activeSession?.sessionUrl;
++        const attachedTurn = ledgerMatches ? this.sessionLedger?.notebooks?.[nbId] : undefined;
++        if (attachedTurn) {
++            return { cls: 'is-attached', label: `Attached (T${attachedTurn})`, shortDot: 'attached', title: `Already attached in this session on Turn ${attachedTurn} (skipped on next send)` };
++        }
++        return { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Will attach as delta on next send' };
++    }
++
++    getFileAttachStatus(file) {
++        if (!file?.path) return null;
++        const isNew = Boolean(this.el('ai-chat-new-session')?.checked);
++        const hasActiveSession = Boolean(this.activeSession?.sessionUrl);
++        if (isNew) {
++            return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will upload on next send' };
++        }
++        if (this.attachPolicy === 'always') {
++            return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
++        }
++        const ledgerMatches = hasActiveSession && this.sessionLedger?.sessionUrl === this.activeSession?.sessionUrl;
++        const prev = ledgerMatches ? this.sessionLedger?.files?.[file.path] : undefined;
++        const fp = this.buildClientFileFingerprint(file);
++        if (prev && prev.fingerprint === fp) {
++            return { cls: 'is-attached', label: `Attached (T${prev.turn})`, shortDot: 'attached', title: `Uploaded unchanged on Turn ${prev.turn} (skipped on next send)` };
++        }
++        if (prev && prev.fingerprint !== fp) {
++            return { cls: 'is-pending', label: 'Pending (Changed)', shortDot: 'pending', title: 'File content changed since previous upload — will re-upload on next send' };
++        }
++        return { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Will upload as delta on next send' };
++    }
++
++    getLatestExportAttachStatus() {
++        const files = Array.isArray(this.latestExportInfo?.files) ? this.latestExportInfo.files : [];
++        if (!this.includeLatestExport || files.length === 0) return null;
++        const statuses = files.map((f) => this.getFileAttachStatus(f)).filter(Boolean);
++        if (statuses.length === 0) return null;
++        if (statuses.some((s) => s.cls === 'is-will-attach')) {
++            return statuses.find((s) => s.cls === 'is-will-attach');
++        }
++        if (statuses.every((s) => s.cls === 'is-attached')) {
++            return statuses[0];
++        }
++        return statuses.find((s) => s.label.includes('Changed'))
++            || { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Latest Export will upload on next send' };
++    }
++
+     renderNotebooksReferenceList() {
+@@ -983,6 +1073,10 @@
+             if (isMissing) {
+                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Not found in current notebooks.yaml">Missing on Gemini</span>');
+             }
++            const nbStatus = (isSelected && !isMissing) ? this.getNotebookAttachStatus(nb.id) : null;
++            if (nbStatus) {
++                badges.push(`<span class="ai-chat-ref-mini-pill ${nbStatus.cls}" data-tooltip="${escapeAttr(nbStatus.title)}">${escapeHtml(nbStatus.label)}</span>`);
++            }
+
+             const syncBtn = isCurrentRepo
+@@ -1192,6 +1286,10 @@
+             if (exportMissing) {
+                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Run an export in the Export tab or click Refresh Export">Missing</span>');
+             } else if (isStale) {
+                 badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="${escapeAttr(exportInfo?.staleReason || 'Workspace changed since last export')}">Stale</span>`);
+             }
++            const exportStatus = !exportMissing ? this.getLatestExportAttachStatus() : null;
++            if (exportStatus) {
++                badges.push(`<span class="ai-chat-ref-mini-pill ${exportStatus.cls}" data-tooltip="${escapeAttr(exportStatus.title)}">${escapeHtml(exportStatus.label)}</span>`);
++            }
+             const fullListTip = exportFiles.length > 0
+@@ -1232,6 +1330,10 @@
+             if (isMissing) {
+                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="File not found on disk">Missing</span>');
+             } else if (isEmpty) {
+                 badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="File exists but is empty (0 bytes)">Empty</span>');
+             }
++            const fileStatus = (!isMissing && !f.pendingInspection) ? this.getFileAttachStatus(f) : null;
++            if (fileStatus) {
++                badges.push(`<span class="ai-chat-ref-mini-pill ${fileStatus.cls}" data-tooltip="${escapeAttr(fileStatus.title)}">${escapeHtml(fileStatus.label)}</span>`);
++            }
+             htmlParts.push(`
+@@ -1454,11 +1556,16 @@
+             }))
+             : [];
+         this.selectedExtraSkillIds = Array.isArray(kit.extraSkillIds) ? [...kit.extraSkillIds] : [];
++        this.attachPolicy = kit.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
++        this.syncAttachPolicyControl();
++        if (this.selectedExtraSkillIds.length > 0) {
++            this.setExtraSkillsCardCollapsed(false);
++        }
+         this.savePersistedReferencesForRepo();
+         this.renderNotebooksReferenceList();
+         this.renderExternalFilesList();
+@@ -1501,6 +1608,26 @@
+             statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
+         }
+         textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${this.formatFileSize(fileBytes)}`;
++
++        const sendHealthPill = this.el('ai-chat-send-health-pill');
++        if (sendHealthPill) {
++            if (missingCount > 0) {
++                sendHealthPill.hidden = false;
++                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
++                sendHealthPill.textContent = `${missingCount} missing ref`;
++                sendHealthPill.setAttribute('data-tooltip', 'Missing external file(s) detected — click to review in References');
++            } else if (totalTokens >= 24000) {
++                sendHealthPill.hidden = false;
++                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
++                sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
++                sendHealthPill.setAttribute('data-tooltip', 'High prompt token budget — click to review References');
++            } else if (totalTokens >= 12000) {
++                sendHealthPill.hidden = false;
++                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill';
++                sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
++                sendHealthPill.setAttribute('data-tooltip', 'Moderate prompt token budget — click to review References');
++            } else {
++                sendHealthPill.hidden = true;
++            }
++        }
+     }
+
+     renderActiveRefsBar() {
+@@ -1522,12 +1649,14 @@
+             const nb = byId.get(id);
+             const title = nb?.title || id;
+             const isMissing = !nb;
++            const st = !isMissing ? this.getNotebookAttachStatus(id) : null;
+             const details = nb
+-                ? [nb.title, typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
++                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
+                 : `${id} (missing in notebooks.yaml)`;
+             return `
+                 <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
+                     <span class="codicon codicon-book"></span>
++                    ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
+                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
+                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-notebook-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(title)}">
+                         <span class="codicon codicon-close"></span>
+@@ -1539,12 +1668,14 @@
+             const exportFiles = Array.isArray(this.latestExportInfo?.files) ? this.latestExportInfo.files : [];
+             const exportMissing = exportFiles.length === 0;
+             const isStale = Boolean(this.latestExportInfo?.isStale);
++            const exportSt = !exportMissing ? this.getLatestExportAttachStatus() : null;
+             const tip = exportMissing
+                 ? 'Latest Export (auto) — no export artifact found yet'
+-                : `Latest Export (auto): ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(this.latestExportInfo.totalSizeBytes)})${isStale ? ` — STALE: ${this.latestExportInfo.staleReason || ''}` : ''}`;
++                : `Latest Export (auto)${exportSt ? ` [${exportSt.label}]` : ''}: ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(this.latestExportInfo.totalSizeBytes)})${isStale ? ` — STALE: ${this.latestExportInfo.staleReason || ''}` : ''}`;
+             chips.push(`
+                 <span class="ai-chat-ref-chip is-export${exportMissing ? ' is-missing' : (isStale ? ' is-stale' : '')}" data-tooltip="${escapeAttr(tip)}">
+                     <span class="codicon codicon-zap"></span>
++                    ${exportSt ? `<span class="ai-chat-ref-chip-dot is-${exportSt.shortDot}"></span>` : ''}
+                     <span class="ai-chat-ref-chip-text">Latest Export</span>
+                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-latest-export="1" aria-label="Remove Latest Export">
+                         <span class="codicon codicon-close"></span>
+@@ -1554,10 +1685,12 @@
+         }
+         this.externalFiles.forEach((f) => {
+             const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
+-            const tip = `${f.displayPath || f.path} • ${this.formatFileSourceLabel(f.source)}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${this.formatFileSize(f.sizeBytes)}` : '')}`;
++            const fileSt = (!isMissing && !f.pendingInspection) ? this.getFileAttachStatus(f) : null;
++            const tip = `${f.displayPath || f.path} • ${this.formatFileSourceLabel(f.source)}${fileSt ? ` • ${fileSt.label}` : ''}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${this.formatFileSize(f.sizeBytes)}` : '')}`;
+             chips.push(`
+                 <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
+                     <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}"></span>
++                    ${fileSt ? `<span class="ai-chat-ref-chip-dot is-${fileSt.shortDot}"></span>` : ''}
+                     <span class="ai-chat-ref-chip-text">${escapeHtml(f.label)}</span>
+                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-file-path="${escapeAttr(f.path)}" aria-label="Remove ${escapeAttr(f.label)}">
+                         <span class="codicon codicon-close"></span>
+@@ -1910,6 +2043,21 @@
+         if (!request.contextText.trim() && !request.expectedText.trim() && !request.outputText.trim()) {
+             bridge.postMessage('showNotification', { type: 'warn', text: 'Fill at least one prompt block before sending.' });
+             return;
+         }
++        const missingExt = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
++        const exportMissing = this.includeLatestExport && !(this.latestExportInfo?.files?.length);
++        if (missingExt.length > 0 || exportMissing) {
++            this.switchLeftTab('references');
++            const totalBroken = missingExt.length + (exportMissing ? 1 : 0);
++            bridge.postMessage('showNotification', {
++                type: 'warn',
++                text: `Pre-flight check blocked send: ${totalBroken} missing file reference(s). Remove, replace, or refresh export in References first.`
++            });
++            return;
++        }
+         this.clearResultOutput(true);
+@@ -2444,6 +2592,13 @@
+             if (Array.isArray(entry.references.extraSkillIds)) {
+                 this.selectedExtraSkillIds = [...entry.references.extraSkillIds];
+             }
++            if (entry.references.attachPolicy === 'always' || entry.references.attachPolicy === 'new-session-or-changed') {
++                this.attachPolicy = entry.references.attachPolicy;
++                this.syncAttachPolicyControl();
++            }
++            if (this.selectedExtraSkillIds.length > 0) {
++                this.setExtraSkillsCardCollapsed(false);
++            }
+             this.savePersistedReferencesForRepo();
+             this.renderNotebooksReferenceList();
+@@ -2465,6 +2620,9 @@
+                 if (message.latestExport) {
+                     this.latestExportInfo = message.latestExport;
+                 }
++                if (message.sessionLedger) {
++                    this.sessionLedger = message.sessionLedger;
++                }
+                 const repoKey = this.getRefsStorageKey();
+                 const repoChanged = firstLoad || this.persistedRepoKey !== repoKey;
+                 if (repoChanged) {
+@@ -2506,6 +2664,10 @@
+                 if (Array.isArray(message.history)) {
+                     this.renderHistoryList(message.history);
+                 }
++                this.syncAttachPolicyControl();
++                if (this.selectedExtraSkillIds.length > 0) {
++                    this.setExtraSkillsCardCollapsed(false);
++                }
+                 this.renderNotebooksReferenceList();
+                 this.renderExternalFilesList();
+                 this.renderExtraSkillsList();
+@@ -2555,6 +2717,12 @@
+                 this.activeHistoryId = message.historyEntry?.id || '';
+                 this.updateDaemonStatus(message.daemonStatus);
+                 this.updateActiveSession(message.activeSession);
++                if (message.sessionLedger) {
++                    this.sessionLedger = message.sessionLedger;
++                }
++                this.renderNotebooksReferenceList();
++                this.renderExternalFilesList();
++                this.renderActiveRefsBar();
+                 if (this.el('ai-chat-new-session')) {
+                     this.el('ai-chat-new-session').checked = false;
+                 }
+@@ -2765,12 +2933,20 @@
+                 }
+                 this.renderReferenceKitsSelect();
+                 break;
++            case 'aiChatSessionLedgerUpdated':
++                this.sessionLedger = message.sessionLedger || { sessionUrl: '', notebooks: {}, files: {} };
++                this.renderNotebooksReferenceList();
++                this.renderExternalFilesList();
++                this.renderActiveRefsBar();
++                break;
+             case 'aiChatExtraSkillCreated':
+                 if (message.skill?.id) {
+                     if (!this.selectedExtraSkillIds.includes(message.skill.id)) {
+                         this.selectedExtraSkillIds = [...this.selectedExtraSkillIds, message.skill.id];
+                         this.savePersistedReferencesForRepo();
+                     }
++                    this.setExtraSkillsCardCollapsed(false);
+                     this.renderExtraSkillsList();
+                     this.renderActiveRefsBar();
+                     this.renderContextBudgetBar();
+diff --git a/src/test/ai-chat-references.test.ts b/src/test/ai-chat-references.test.ts
+index 0000000..0000000
+--- a/src/test/ai-chat-references.test.ts
++++ b/src/test/ai-chat-references.test.ts
+@@ -1,6 +1,14 @@
+ import * as assert from 'assert';
+ import { AiChatConfigService } from '../services/ai-chat-config.service';
+ import { AiChatNotebookItem, AiChatTargetNotebooksConfig } from '../interfaces/ai-chat.interface';
++import {
++    buildExternalFileFingerprint,
++    computePreFlightBudget,
++    computeSessionAttachmentDelta,
++    hasExtraSkillPatchConflict,
++    SessionAttachmentLedgerEntry,
++    sortNotebooksAlphabetically
++} from '../services/ai-chat-references.util';
+
+ suite('AI Chat References (Story S6)', () => {
+@@ -24,7 +32,7 @@
+             { id: 'm', title: 'Modular Audit Orchestration', matchTexts: [] }
+         ];
+
+-        const sorted = svc.sortNotebooksAlphabetically(unsorted);
++        const sorted = sortNotebooksAlphabetically(unsorted);
+         assert.deepStrictEqual(
+             sorted.map((item) => item.id),
+             ['n2', 'n10', 'b', 'a', 'm', 'z']
+@@ -134,64 +142,88 @@
+     });
+
+     test('Extra Skill patch conflict detection flags prose-only skills when patch mode is active', () => {
+-        const hasConflict = (outputIsPatch: boolean, description: string, instructions: string): boolean => {
+-            if (!outputIsPatch) {
+-                return false;
+-            }
+-            return /no\s+diff|plain\s+prose|free-?form|markdown\s+report\s+only|do\s+not\s+output\s+a?\s*patch/i.test(
+-                `${description}\n${instructions}`
+-            );
+-        };
+-
+-        assert.strictEqual(hasConflict(true, 'UX review', 'Do not output a patch. Write markdown report only.'), true);
+-        assert.strictEqual(hasConflict(false, 'UX review', 'Do not output a patch. Write markdown report only.'), false);
+-        assert.strictEqual(hasConflict(true, 'Spring auditor', 'Return unified diff fixes for Spring Boot 4.'), false);
++        assert.strictEqual(
++            hasExtraSkillPatchConflict(true, { description: 'UX review', instructions: 'Do not output a patch. Write markdown report only.' }),
++            true
++        );
++        assert.strictEqual(
++            hasExtraSkillPatchConflict(false, { description: 'UX review', instructions: 'Do not output a patch. Write markdown report only.' }),
++            false
++        );
++        assert.strictEqual(
++            hasExtraSkillPatchConflict(true, { description: 'Spring auditor', instructions: 'Return unified diff fixes for Spring Boot 4.' }),
++            false
++        );
+     });
+
+-    test('Session Attachment Ledger delta upload sends only newly added refs on Turn 2 and resets on New Session', () => {
+-        type Ledger = { notebooks: Set<string>; files: Set<string> };
+-        const computeDelta = (
+-            isNewSession: boolean,
+-            policy: 'new-session-or-changed' | 'always',
+-            prev: Ledger | undefined,
+-            selectedNotebooks: string[],
+-            selectedFiles: string[]
+-        ) => {
+-            const effectivePrev = isNewSession || policy === 'always' ? undefined : prev;
+-            return {
+-                notebooksToAttach: effectivePrev
+-                    ? selectedNotebooks.filter((id) => !effectivePrev.notebooks.has(id))
+-                    : [...selectedNotebooks],
+-                filesToAttach: effectivePrev
+-                    ? selectedFiles.filter((p) => !effectivePrev.files.has(p))
+-                    : [...selectedFiles]
+-            };
+-        };
++    test('Session Attachment Ledger delta upload detects changed file mtime/size and resets on New Session', () => {
++        const fileA1 = { path: '/export/codebase.yaml', sizeBytes: 1024, mtimeMs: 1000 };
++        const fileA2 = { path: '/export/codebase.yaml', sizeBytes: 1080, mtimeMs: 2000 };
++        const fileB = { path: '/src/app.ts', sizeBytes: 512, mtimeMs: 1500 };
+
+-        // Turn 1
+-        const t1 = computeDelta(true, 'new-session-or-changed', undefined, ['nb-1'], ['/a.md']);
++        const t1 = computeSessionAttachmentDelta({
++            isNewSession: true,
++            attachPolicy: 'new-session-or-changed',
++            selectedNotebookIds: ['nb-1'],
++            candidateFiles: [fileA1]
++        });
+         assert.deepStrictEqual(t1.notebooksToAttach, ['nb-1']);
+-        assert.deepStrictEqual(t1.filesToAttach, ['/a.md']);
++        assert.deepStrictEqual(t1.filesToAttach, ['/export/codebase.yaml']);
+
+-        const ledgerAfterT1: Ledger = {
+-            notebooks: new Set(t1.notebooksToAttach),
+-            files: new Set(t1.filesToAttach)
++        const ledgerAfterT1: SessionAttachmentLedgerEntry = {
++            notebooks: new Map([['nb-1', 1]]),
++            files: new Map([['/export/codebase.yaml', { fingerprint: buildExternalFileFingerprint(fileA1), turn: 1 }]])
+         };
+
+-        // Turn 2 (reuse session, 1 new file added)
+-        const t2 = computeDelta(false, 'new-session-or-changed', ledgerAfterT1, ['nb-1'], ['/a.md', '/b.md']);
++        // Turn 2: unchanged file skipped, newly added file sent
++        const t2 = computeSessionAttachmentDelta({
++            isNewSession: false,
++            attachPolicy: 'new-session-or-changed',
++            previousLedger: ledgerAfterT1,
++            selectedNotebookIds: ['nb-1'],
++            candidateFiles: [fileA1, fileB]
++        });
+         assert.deepStrictEqual(t2.notebooksToAttach, []);
+-        assert.deepStrictEqual(t2.filesToAttach, ['/b.md']);
++        assert.deepStrictEqual(t2.filesToAttach, ['/src/app.ts']);
+
+-        // New session resets ledger
+-        const t3 = computeDelta(true, 'new-session-or-changed', ledgerAfterT1, ['nb-1'], ['/a.md', '/b.md']);
+-        assert.deepStrictEqual(t3.notebooksToAttach, ['nb-1']);
+-        assert.deepStrictEqual(t3.filesToAttach, ['/a.md', '/b.md']);
++        // Turn 3: refreshed Latest Export (same path, new size/mtime) MUST re-upload
++        const t3 = computeSessionAttachmentDelta({
++            isNewSession: false,
++            attachPolicy: 'new-session-or-changed',
++            previousLedger: ledgerAfterT1,
++            selectedNotebookIds: ['nb-1'],
++            candidateFiles: [fileA2]
++        });
++        assert.deepStrictEqual(t3.notebooksToAttach, []);
++        assert.deepStrictEqual(t3.filesToAttach, ['/export/codebase.yaml']);
+
+-        // Policy 'always' bypasses ledger
+-        const t4 = computeDelta(false, 'always', ledgerAfterT1, ['nb-1'], ['/a.md']);
++        // New session resets ledger
++        const t4 = computeSessionAttachmentDelta({
++            isNewSession: true,
++            attachPolicy: 'new-session-or-changed',
++            previousLedger: ledgerAfterT1,
++            selectedNotebookIds: ['nb-1'],
++            candidateFiles: [fileA1]
++        });
+         assert.deepStrictEqual(t4.notebooksToAttach, ['nb-1']);
+-        assert.deepStrictEqual(t4.filesToAttach, ['/a.md']);
++        assert.deepStrictEqual(t4.filesToAttach, ['/export/codebase.yaml']);
++
++        // Policy 'always' bypasses ledger
++        const t5 = computeSessionAttachmentDelta({
++            isNewSession: false,
++            attachPolicy: 'always',
++            previousLedger: ledgerAfterT1,
++            selectedNotebookIds: ['nb-1'],
++            candidateFiles: [fileA1]
++        });
++        assert.deepStrictEqual(t5.notebooksToAttach, ['nb-1']);
++        assert.deepStrictEqual(t5.filesToAttach, ['/export/codebase.yaml']);
++    });
++
++    test('computePreFlightBudget classifies healthy, warning, and error levels', () => {
++        const healthy = computePreFlightBudget({ promptText: 'hello world', extraSkillTexts: [], fileBytes: 1024, missingCount: 0 });
++        assert.strictEqual(healthy.level, 'healthy');
++        const broken = computePreFlightBudget({ promptText: 'hello world', extraSkillTexts: [], fileBytes: 0, missingCount: 1 });
++        assert.strictEqual(broken.level, 'error');
++        const warn = computePreFlightBudget({ promptText: 'a'.repeat(52000), extraSkillTexts: [], fileBytes: 0, missingCount: 0 });
++        assert.strictEqual(warn.level, 'warn');
+     });
+ });
+diff --git a/scripts/tests/ai_chat_references_ts_test.py b/scripts/tests/ai_chat_references_ts_test.py
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/services/ai-chat-references.util.ts
-@@ -0,0 +1,169 @@
-+import {
-+    AiChatAttachPolicy,
-+    AiChatNotebookItem
-+} from '../interfaces/ai-chat.interface';
++++ b/scripts/tests/ai_chat_references_ts_test.py
+@@ -0,0 +1,111 @@
++import os
++import shutil
++import subprocess
++import tempfile
++import unittest
 +
-+export interface SessionAttachmentLedgerEntry {
-+    notebooks: Map<string, number>;
-+    files: Map<string, { fingerprint: string; turn: number }>;
-+}
++ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 +
-+export interface SerializedSessionAttachmentLedger {
-+    sessionUrl: string;
-+    notebooks: Record<string, number>;
-+    files: Record<string, { fingerprint: string; turn: number }>;
-+}
 +
-+export interface AttachableFileCandidate {
-+    path: string;
-+    sizeBytes: number;
-+    mtimeMs?: number;
-+}
++class TestAiChatReferencesTs(unittest.TestCase):
++    @classmethod
++    def setUpClass(cls):
++        cls.tmp_dir = tempfile.mkdtemp(prefix="vfe-ai-chat-refs-")
++        tsc_bin = os.path.join(ROOT_DIR, "node_modules", ".bin", "tsc")
++        util_ts = os.path.join(ROOT_DIR, "src", "services", "ai-chat-references.util.ts")
++        cmd = [
++            tsc_bin,
++            "--module", "commonjs",
++            "--target", "ES2022",
++            "--rootDir", os.path.join(ROOT_DIR, "src"),
++            "--skipLibCheck",
++            "--outDir", cls.tmp_dir,
++            util_ts,
++        ]
++        proc = subprocess.run(cmd, cwd=ROOT_DIR, capture_output=True, text=True)
++        if proc.returncode != 0:
++            raise RuntimeError(f"Failed to compile ai-chat-references.util.ts:\n{proc.stdout}\n{proc.stderr}")
++        cls.util_js = os.path.join(cls.tmp_dir, "services", "ai-chat-references.util.js")
 +
-+export interface SessionAttachmentDeltaResult {
-+    notebooksToAttach: string[];
-+    filesToAttach: string[];
-+    fileFingerprints: Map<string, string>;
-+}
++    @classmethod
++    def tearDownClass(cls):
++        shutil.rmtree(cls.tmp_dir, ignore_errors=True)
 +
-+export interface PreFlightBudgetResult {
-+    promptTokens: number;
-+    extraSkillTokens: number;
-+    totalTokens: number;
-+    fileBytes: number;
-+    missingCount: number;
-+    pct: number;
-+    level: 'healthy' | 'warn' | 'error';
-+}
++    def _run_node(self, script_body: str):
++        proc = subprocess.run(["node", "-e", script_body], cwd=ROOT_DIR, capture_output=True, text=True)
++        self.assertEqual(proc.returncode, 0, msg=f"Node assertion failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
 +
-+export function normalizeNotebookSortKey(title: string): string {
-+    const raw = String(title || '').trim();
-+    const stripped = raw
-+        .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
-+        .trim();
-+    const base = stripped || raw;
-+    return base
-+        .normalize('NFD')
-+        .replace(/[\u0300-\u036f]/g, '')
-+        .replace(/\s+/g, ' ')
-+        .trim()
-+        .toLowerCase();
-+}
++    def test_sort_notebooks_normalized_alphabetical(self):
++        self._run_node(f"""
++const assert = require('assert');
++const mod = require({self.util_js!r});
++const unsorted = [
++  {{ id: 'z', title: '🔥 vscode-file-exporter - codebase sync' }},
++  {{ id: 'n10', title: '10 - Advanced Patterns' }},
++  {{ id: 'n2', title: '02 - Architecture' }},
++  {{ id: 'a', title: 'Économie & Budget' }},
++  {{ id: 'b', title: '🔥 Bom-Manager - codebase sync' }}
++];
++const sorted = mod.sortNotebooksAlphabetically(unsorted);
++assert.deepStrictEqual(sorted.map((x) => x.id), ['n2', 'n10', 'b', 'a', 'z']);
++""")
 +
-+export function sortNotebooksAlphabetically<T extends Pick<AiChatNotebookItem, 'title'>>(notebooks: T[]): T[] {
-+    return [...notebooks].sort((a, b) => {
-+        const keyA = normalizeNotebookSortKey(a.title);
-+        const keyB = normalizeNotebookSortKey(b.title);
-+        const primary = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
-+        if (primary !== 0) {
-+            return primary;
-+        }
-+        return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-+    });
-+}
++    def test_session_attachment_ledger_delta_and_fingerprint(self):
++        self._run_node(f"""
++const assert = require('assert');
++const mod = require({self.util_js!r});
++const f1 = {{ path: '/tmp/export.yaml', sizeBytes: 1000, mtimeMs: 100 }};
++const f2 = {{ path: '/tmp/export.yaml', sizeBytes: 1050, mtimeMs: 200 }};
++const f3 = {{ path: '/tmp/extra.ts', sizeBytes: 300, mtimeMs: 150 }};
++const prev = {{
++  notebooks: new Map([['nb-1', 1]]),
++  files: new Map([['/tmp/export.yaml', {{ fingerprint: mod.buildExternalFileFingerprint(f1), turn: 1 }}]])
++}};
++const dUnchanged = mod.computeSessionAttachmentDelta({{
++  isNewSession: false, attachPolicy: 'new-session-or-changed', previousLedger: prev,
++  selectedNotebookIds: ['nb-1', 'nb-2'], candidateFiles: [f1, f3]
++}});
++assert.deepStrictEqual(dUnchanged.notebooksToAttach, ['nb-2']);
++assert.deepStrictEqual(dUnchanged.filesToAttach, ['/tmp/extra.ts']);
++const dRefreshed = mod.computeSessionAttachmentDelta({{
++  isNewSession: false, attachPolicy: 'new-session-or-changed', previousLedger: prev,
++  selectedNotebookIds: ['nb-1'], candidateFiles: [f2]
++}});
++assert.deepStrictEqual(dRefreshed.filesToAttach, ['/tmp/export.yaml']);
++const dNew = mod.computeSessionAttachmentDelta({{
++  isNewSession: true, attachPolicy: 'new-session-or-changed', previousLedger: prev,
++  selectedNotebookIds: ['nb-1'], candidateFiles: [f1]
++}});
++assert.deepStrictEqual(dNew.notebooksToAttach, ['nb-1']);
++assert.deepStrictEqual(dNew.filesToAttach, ['/tmp/export.yaml']);
++""")
 +
-+export function buildExternalFileFingerprint(file: AttachableFileCandidate): string {
-+    const mtime = typeof file.mtimeMs === 'number' && Number.isFinite(file.mtimeMs)
-+        ? Math.floor(file.mtimeMs)
-+        : 0;
-+    const size = Number.isFinite(file.sizeBytes) ? Math.max(0, Math.floor(file.sizeBytes)) : 0;
-+    return `${file.path}|${size}|${mtime}`;
-+}
++    def test_extra_skill_conflict_and_preflight_budget(self):
++        self._run_node(f"""
++const assert = require('assert');
++const mod = require({self.util_js!r});
++assert.strictEqual(mod.hasExtraSkillPatchConflict(true, {{ description: 'Review', instructions: 'Do not output a patch.' }}), true);
++assert.strictEqual(mod.hasExtraSkillPatchConflict(false, {{ description: 'Review', instructions: 'Do not output a patch.' }}), false);
++assert.strictEqual(mod.computePreFlightBudget({{ promptText: 'abc', extraSkillTexts: [], fileBytes: 10, missingCount: 0 }}).level, 'healthy');
++assert.strictEqual(mod.computePreFlightBudget({{ promptText: 'abc', extraSkillTexts: [], fileBytes: 10, missingCount: 1 }}).level, 'error');
++""")
 +
-+export function computeSessionAttachmentDelta(params: {
-+    isNewSession: boolean;
-+    attachPolicy: AiChatAttachPolicy;
-+    previousLedger?: SessionAttachmentLedgerEntry;
-+    selectedNotebookIds: string[];
-+    candidateFiles: AttachableFileCandidate[];
-+}): SessionAttachmentDeltaResult {
-+    const effectivePrev = (params.isNewSession || params.attachPolicy === 'always')
-+        ? undefined
-+        : params.previousLedger;
++    def test_models_yaml_helium_and_webview_no_window_prompt(self):
++        models_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "models.yaml")
++        with open(models_path, "r", encoding="utf-8") as fh:
++            models_raw = fh.read()
++        for token in ('model: "Helium"', '"Aide au quotidien"', '"Bas"', '"Moyen"', '"Élevé"'):
++            self.assertIn(token, models_raw)
 +
-+    const uniqueNotebooks = Array.from(new Set(
-+        (params.selectedNotebookIds || []).map((id) => String(id || '').trim()).filter(Boolean)
-+    ));
-+    const notebooksToAttach = effectivePrev
-+        ? uniqueNotebooks.filter((id) => !effectivePrev.notebooks.has(id))
-+        : uniqueNotebooks;
++        targets_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "targets.yaml")
++        with open(targets_path, "r", encoding="utf-8") as fh:
++            targets_raw = fh.read()
++        for key in ("attachmentMenuButton:", "attachmentFilesItem:", "attachmentNotebooksItem:", "notebookModalContainer:", "notebookModalItem:", "notebookModalAddButton:", "notebookModalCancelButton:"):
++            self.assertIn(key, targets_raw)
 +
-+    const seenPaths = new Set<string>();
-+    const fileFingerprints = new Map<string, string>();
-+    const filesToAttach: string[] = [];
++        webview_js = os.path.join(ROOT_DIR, "src", "webview", "components", "ai-chat-tab.js")
++        with open(webview_js, "r", encoding="utf-8") as fh:
++            js_raw = fh.read()
++        self.assertNotIn("window.prompt(", js_raw)
 +
-+    for (const file of (params.candidateFiles || [])) {
-+        const p = String(file?.path || '').trim();
-+        if (!p || seenPaths.has(p)) {
-+            continue;
-+        }
-+        seenPaths.add(p);
-+        const fp = buildExternalFileFingerprint(file);
-+        fileFingerprints.set(p, fp);
-+        const prevEntry = effectivePrev?.files.get(p);
-+        if (!prevEntry || prevEntry.fingerprint !== fp) {
-+            filesToAttach.push(p);
-+        }
-+    }
 +
-+    return {
-+        notebooksToAttach,
-+        filesToAttach,
-+        fileFingerprints
-+    };
-+}
-+
-+export function serializeSessionAttachmentLedger(
-+    sessionUrl: string,
-+    entry?: SessionAttachmentLedgerEntry
-+): SerializedSessionAttachmentLedger {
-+    const notebooks: Record<string, number> = {};
-+    const files: Record<string, { fingerprint: string; turn: number }> = {};
-+    if (entry) {
-+        entry.notebooks.forEach((turn, id) => {
-+            notebooks[id] = turn;
-+        });
-+        entry.files.forEach((info, filePath) => {
-+            files[filePath] = { fingerprint: info.fingerprint, turn: info.turn };
-+        });
-+    }
-+    return { sessionUrl, notebooks, files };
-+}
-+
-+export function estimatePromptTokens(text: string): number {
-+    const len = String(text || '').length;
-+    return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
-+}
-+
-+export function hasExtraSkillPatchConflict(
-+    outputIsPatch: boolean,
-+    skill: { description?: string; instructions?: string } | null | undefined
-+): boolean {
-+    if (!outputIsPatch || !skill) {
-+        return false;
-+    }
-+    const body = `${skill.description || ''}\n${skill.instructions || ''}`;
-+    return /no\s+diff|plain\s+prose|free-?form|markdown\s+report\s+only|do\s+not\s+output\s+a?\s*patch/i.test(body);
-+}
-+
-+export function computePreFlightBudget(params: {
-+    promptText: string;
-+    extraSkillTexts: string[];
-+    fileBytes: number;
-+    missingCount: number;
-+    maxSoftTokens?: number;
-+}): PreFlightBudgetResult {
-+    const promptTokens = estimatePromptTokens(params.promptText);
-+    const extraSkillTokens = (params.extraSkillTexts || []).reduce(
-+        (sum, txt) => sum + estimatePromptTokens(txt),
-+        0
-+    );
-+    const totalTokens = promptTokens + extraSkillTokens;
-+    const maxSoft = params.maxSoftTokens && params.maxSoftTokens > 0 ? params.maxSoftTokens : 32000;
-+    const pct = Math.min(100, Math.round((totalTokens / maxSoft) * 100));
-+    const missingCount = Math.max(0, Number(params.missingCount) || 0);
-+    const level: PreFlightBudgetResult['level'] = (missingCount > 0 || totalTokens >= 24000)
-+        ? 'error'
-+        : (totalTokens >= 12000 ? 'warn' : 'healthy');
-+    return { promptTokens, extraSkillTokens, totalTokens, fileBytes: Math.max(0, Number(params.fileBytes) || 0), missingCount, pct, level };
-+}
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+diff --git a/scripts/tests/run-tests.sh b/scripts/tests/run-tests.sh
 index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -85,7 +85,10 @@
-   | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
-   | { command: 'aiChatOpenExternalFile'; path: string }
-   | { command: 'aiChatSaveReferenceKit'; id?: string; label: string; selection: Record<string, unknown>; setDefault?: boolean }
-+  | { command: 'aiChatPromptSaveReferenceKit'; selectedKitId?: string; selection: Record<string, unknown> }
-   | { command: 'aiChatDeleteReferenceKit'; id: string }
-   | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
-+  | { command: 'aiChatPromptCreateExtraSkill' }
-+  | { command: 'aiChatResetSessionLedger' }
-   | { command: 'aiChatOpenSkillsDir' }
-   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -260,6 +260,15 @@
-             .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-     }
+--- a/scripts/tests/run-tests.sh
++++ b/scripts/tests/run-tests.sh
+@@ -91,8 +91,9 @@
+ TEST_FILE_5="${SCRIPT_DIR}/removal_guardrail_ts_test.py"
+ TEST_FILE_6="${SCRIPT_DIR}/files_importer_roundtrip_test.py"
++TEST_FILE_7="${SCRIPT_DIR}/ai_chat_references_ts_test.py"
 
-+    public hasSkillFile(skillId: string): boolean {
-+        const clean = String(skillId || '').trim();
-+        if (!clean || clean.includes('..') || /[\\/]/.test(clean)) {
-+            return false;
-+        }
-+        const loc = this.resolveSkillsDirLocations();
-+        const fileName = `${clean}.yaml`;
-+        return fs.existsSync(path.join(loc.writableDir, fileName)) || fs.existsSync(path.join(loc.bundledDir, fileName));
-+    }
-+
-     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
-         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
-diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-playwright.service.ts
-+++ b/src/services/ai-chat-playwright.service.ts
-@@ -183,8 +183,9 @@
-         const knownModelTexts = Array.from(new Set(
-             modelsConfig.options
-                 .flatMap((o) => [o.model, ...o.modelMatchTexts])
-+                .concat(['Auto', 'Helium', 'Neon', 'Carbon', 'Fast', 'Thinking', 'Pro', 'Flash'])
-                 .map((t) => t.trim())
-                 .filter(Boolean)
-         ));
+-for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5" "$TEST_FILE_6"; do
++for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5" "$TEST_FILE_6" "$TEST_FILE_7"; do
+     if [[ ! -f "$tf" ]]; then
+         echo -e "${RED}❌ ERROR: Cannot find test file at ${tf}${NC}"
+         exit 1
+@@ -188,6 +189,7 @@
+ run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE_5}"
+ run_suite "Suite 6 (Importer Roundtrip & Compression)" "${TEST_FILE_6}"
++run_suite "Suite 7 (AI Chat References, Ledger & Helium Config)" "${TEST_FILE_7}"
 
-@@ -234,26 +235,44 @@
-         if (option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0) {
-             let levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 700);
--            if (!levelTrigger) {
--                if (await openPicker()) {
--                    levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 1500);
-+            let levelItem = !levelTrigger
-+                ? await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 350)
-+                : null;
-+            if (!levelTrigger && !levelItem) {
-+                if (await openPicker()) {
-+                    levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 350);
-+                    if (!levelItem) {
-+                        levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 1500);
-+                    }
-                 }
-             }
--            if (!levelTrigger) {
-+            if (levelItem) {
-+                await levelItem.locator.click();
-+                await page.waitForTimeout(250);
-+                options.onLog?.(`[debug] Selected inline reflection level "${levelItem.text}".`, 'debug');
-+                return;
-+            }
-+            if (!levelTrigger) {
-                 options.onLog?.(`Reflection level menu not available for "${option.label}".`, 'warn');
-                 await page.keyboard.press('Escape');
-                 return;
-             }
--            await levelTrigger.locator.click();
--            await page.waitForTimeout(250);
--            const levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
--            if (levelItem) {
--                await levelItem.locator.click();
--                await page.waitForTimeout(250);
--                options.onLog?.(`[debug] Selected reflection level "${levelItem.text}".`, 'debug');
-+            const hoverFn = (levelTrigger.locator as any).hover;
-+            if (typeof hoverFn === 'function') {
-+                await hoverFn.call(levelTrigger.locator).catch(() => {});
-+                await page.waitForTimeout(250);
-+                levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 450);
-+            }
-+            if (!levelItem) {
-+                await levelTrigger.locator.click();
-+                await page.waitForTimeout(250);
-+                levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
-+            }
-+            if (levelItem) {
-+                await levelItem.locator.click();
-+                await page.waitForTimeout(250);
-+                options.onLog?.(`[debug] Selected reflection level "${levelItem.text}".`, 'debug');
-             } else {
-                 options.onLog?.(`Reflection level option not found for "${option.label}"; closing menu.`, 'warn');
-                 await page.keyboard.press('Escape');
-             }
-         }
-     }
-@@ -510,67 +529,130 @@
-         const matchedIds: string[] = [];
--        const unmatchedTitles: string[] = [];
--
--        for (const nb of notebooks) {
--            const matchTexts = Array.from(new Set([
--                nb.title,
--                ...(nb.matchTexts || [])
--            ].map((s) => String(s || '').trim()).filter(Boolean)));
--
--            let clicked = false;
--            for (const text of matchTexts) {
--                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
--                const selectors = [
--                    `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
--                    `.cdk-overlay-pane [role="checkbox"]:has-text("${safe}")`,
--                    `.cdk-overlay-pane [role="listitem"]:has-text("${safe}")`,
--                    `.cdk-overlay-pane mat-list-option:has-text("${safe}")`,
--                    `.cdk-overlay-pane button:has-text("${safe}")`
--                ];
--                for (const sel of selectors) {
--                    try {
--                        const loc = page.locator(sel).first();
--                        if (await loc.isVisible()) {
--                            await loc.click();
--                            await page.waitForTimeout(180);
--                            clicked = true;
--                            break;
-+        const remaining = [...notebooks];
-+        const containerSelectors = target.selectors.notebookModalContainer?.length
-+            ? target.selectors.notebookModalContainer
-+            : ['.cdk-overlay-pane [role="dialog"]', '.cdk-overlay-pane mat-dialog-container', '.cdk-overlay-pane'];
-+        const itemSelectors = target.selectors.notebookModalItem?.length
-+            ? target.selectors.notebookModalItem
-+            : ['[role="option"]', '[role="checkbox"]', '[role="listitem"]', 'button[aria-pressed]', 'mat-list-option'];
-+
-+        for (let pass = 0; pass < 20 && remaining.length > 0; pass++) {
-+            for (let idx = remaining.length - 1; idx >= 0; idx--) {
-+                const nb = remaining[idx];
-+                const matchTexts = Array.from(new Set([
-+                    nb.title,
-+                    ...(nb.matchTexts || [])
-+                ].map((s) => String(s || '').trim()).filter(Boolean)));
-+
-+                let clicked = false;
-+                for (const text of matchTexts) {
-+                    const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-+                    const selectors = [
-+                        ...itemSelectors.map((base) => `.cdk-overlay-pane ${base}:has-text("${safe}")`),
-+                        `.cdk-overlay-pane button:has-text("${safe}")`
-+                    ];
-+                    for (const sel of selectors) {
-+                        try {
-+                            const loc = page.locator(sel).first();
-+                            if (await loc.isVisible()) {
-+                                await loc.click();
-+                                await page.waitForTimeout(180);
-+                                clicked = true;
-+                                break;
-+                            }
-+                        } catch {
-+                            // try next selector
-                         }
--                    } catch {
--                        // try next selector
-                     }
-+                    if (clicked) {
-+                        break;
-+                    }
-                 }
-                 if (clicked) {
--                    break;
-+                    matchedIds.push(nb.id);
-+                    remaining.splice(idx, 1);
-+                    options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
-                 }
-             }
--            if (clicked) {
--                matchedIds.push(nb.id);
--                options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
--            } else {
--                unmatchedTitles.push(nb.title);
-+            if (remaining.length === 0) {
-+                break;
-             }
-+            const dialogMatch = await this.findFirstVisibleMatch(page, containerSelectors, 500);
-+            const scrollTarget = dialogMatch ? dialogMatch.locator : page.locator('body');
-+            const scrolled = await scrollTarget.evaluate((root: any): boolean => {
-+                const doc = root?.ownerDocument;
-+                const win = doc?.defaultView;
-+                if (!doc || !win) return false;
-+                const isElVisible = (el: any): boolean => {
-+                    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
-+                    const style = win.getComputedStyle(el);
-+                    if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
-+                    const rect = el.getBoundingClientRect();
-+                    return rect.width > 0 && rect.height > 0;
-+                };
-+                const isBody = String(root?.tagName || '').toLowerCase() === 'body';
-+                let dialog: any = isBody ? null : root;
-+                if (!dialog) {
-+                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container')).filter(isElVisible);
-+                    dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))) || overlays[overlays.length - 1];
-+                }
-+                if (!dialog) return false;
-+                const scrollCandidates = [dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
-+                    if (!isElVisible(el)) return false;
-+                    const style = win.getComputedStyle(el);
-+                    const ov = style?.overflowY || '';
-+                    return (ov === 'auto' || ov === 'scroll' || ov === 'overlay') && el.scrollHeight > el.clientHeight + 8;
-+                });
-+                const scroller: any = scrollCandidates.sort((a: any, b: any) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
-+                if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) {
-+                    const beforeTop = scroller.scrollTop;
-+                    scroller.scrollTop = Math.min(scroller.scrollHeight, beforeTop + Math.max(180, Math.floor(scroller.clientHeight * 0.72)));
-+                    return scroller.scrollTop > beforeTop + 1;
-+                }
-+                return false;
-+            }).catch(() => false);
-+            if (!scrolled) {
-+                break;
-+            }
-+            await page.waitForTimeout(240);
-         }
-
-+        const unmatchedTitles = remaining.map((nb) => nb.title);
-         if (unmatchedTitles.length > 0) {
-             const cancelSelectors = target.selectors.notebookModalCancelButton?.length
-                 ? target.selectors.notebookModalCancelButton
-                 : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
-             const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
-             if (cancelBtn) {
-                 await cancelBtn.locator.click().catch(() => {});
-             } else {
-                 await page.keyboard.press('Escape').catch(() => {});
-             }
-             throw new Error(
-                 `Notebook attachment guard: matched ${matchedIds.length}/${notebooks.length} notebook(s). Missing: ${unmatchedTitles.join(', ')}. Aborted send to prevent incomplete context.`
-             );
-         }
-
-+        const selectedCountText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
-+        const countMatch = selectedCountText.match(/(\d+)\s+(?:selected|s[eé]lectionn[eé]s?)/i);
-+        if (countMatch) {
-+            const reported = Number(countMatch[1]);
-+            if (Number.isFinite(reported) && reported < notebooks.length) {
-+                await page.keyboard.press('Escape').catch(() => {});
-+                throw new Error(
-+                    `Notebook attachment guard: Gemini modal reports ${reported} selected instead of ${notebooks.length}. Aborted send.`
-+                );
-+            }
-+        }
-+
-         const addSelectors = target.selectors.notebookModalAddButton?.length
-             ? target.selectors.notebookModalAddButton
-             : ['button:has-text("Add")', 'button:has-text("Ajouter")'];
-         const addBtn = await this.findFirstVisibleMatch(page, addSelectors, 2000);
-         if (!addBtn) {
-             await page.keyboard.press('Escape').catch(() => {});
-             throw new Error(`"Add" button not found in Notebooks modal on ${target.name}.`);
-         }
-         await addBtn.locator.click();
--        await page.waitForTimeout(450);
-+        const settleDeadline = Date.now() + 2500;
-+        while (Date.now() < settleDeadline) {
-+            const stillOpen = await addBtn.locator.isVisible().catch(() => false);
-+            if (!stillOpen) break;
-+            await page.waitForTimeout(150);
-+        }
-+        await page.waitForTimeout(250);
-         options.onLog?.(`[3/5] Attached ${matchedIds.length} notebook(s) to composer.`, 'success');
-     }
-@@ -1198,8 +1280,15 @@
-                 const first = lines[0];
-                 const second = lines[1];
--                const modelName = (second && second.length <= 24 && second.length < first.length) ? second : first;
-+                const knownNonAuto = new Set(
-+                    knownModelTexts.filter((t) => !/^auto$/i.test(t)).map((t) => t.toLowerCase())
-+                );
-+                const firstKnown = Boolean(first && knownNonAuto.has(first.toLowerCase()));
-+                const secondKnown = Boolean(second && knownNonAuto.has(second.toLowerCase()));
-+                const modelName = firstKnown && !secondKnown
-+                    ? first
-+                    : (secondKnown && !firstKnown
-+                        ? second
-+                        : ((second && second.length <= 24 && second.length < first.length) ? second : first));
-                 const key = modelName.toLowerCase();
-                 if (!modelName || seenModels.has(key)) {
-                     continue;
-@@ -1322,7 +1411,7 @@
-                 } else if (existingLeveled.length > 0) {
-                     effectiveLevels = existingLeveled.map((o) => ({
-                         level: o.level.trim(),
-                         matchTexts: Array.from(new Set([...o.levelMatchTexts, o.level.trim()].map((s) => s.trim()).filter(Boolean)))
-                     }));
--                } else if (existingOpts.length === 0 && globalExistingLevels.length > 0) {
-+                } else if (globalExistingLevels.length > 0) {
-                     effectiveLevels = globalExistingLevels;
-                 }
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -20,6 +20,12 @@
- import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
- import { AiChatPatchService } from '../services/ai-chat-patch.service';
- import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
-+import {
-+    AttachableFileCandidate,
-+    computeSessionAttachmentDelta,
-+    serializeSessionAttachmentLedger,
-+    SessionAttachmentLedgerEntry
-+} from '../services/ai-chat-references.util';
- import { assembleAiChatPrompt, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
- import { PathResolverService } from '../services/path-resolver.service';
- import { postTerminalLog } from '../services/output-log.service';
-@@ -39,7 +45,7 @@
-     private readonly patchService: AiChatPatchService;
-     private readonly yamlDiffService: AiChatYamlDiffService;
-     private activeSession?: ActiveSessionInfo;
--    private sessionAttachmentLedger = new Map<string, { notebooks: Set<string>; files: Set<string> }>();
-+    private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
-     private busy = false;
-
-     constructor(
-@@ -174,12 +180,21 @@
-             case 'aiChatSaveReferenceKit':
-                 await this.handleSaveReferenceKit(message);
-                 return true;
-+            case 'aiChatPromptSaveReferenceKit':
-+                await this.handlePromptSaveReferenceKit(message);
-+                return true;
-             case 'aiChatDeleteReferenceKit':
-                 await this.handleDeleteReferenceKit(message);
-                 return true;
-             case 'aiChatCreateExtraSkill':
-                 await this.handleCreateExtraSkill(message);
-                 return true;
-+            case 'aiChatPromptCreateExtraSkill':
-+                await this.handlePromptCreateExtraSkill();
-+                return true;
-+            case 'aiChatResetSessionLedger':
-+                await this.handleResetSessionLedger();
-+                return true;
-             case 'aiChatOpenSkillsDir':
-                 await this.handleOpenSkillsDir();
-                 return true;
-@@ -286,7 +301,15 @@
-                 if (clean) requestedIds.add(clean);
-             });
-         }
--        const injected = Array.from(requestedIds).map((id) => this.aiConfigService.loadSkill(id));
-+        const validIds: string[] = [];
-+        for (const id of requestedIds) {
-+            if (this.aiConfigService.hasSkillFile(id)) {
-+                validIds.push(id);
-+            } else {
-+                this.postTerminal(`Skipping missing skill YAML "${id}" during prompt assembly.`, 'warn');
-+            }
-+        }
-+        const injected = validIds.map((id) => this.aiConfigService.loadSkill(id));
-         return assembleAiChatPrompt({
-             contextText: request.contextText || '',
-             expectedText: request.expectedText || '',
-@@ -315,6 +338,12 @@
-         } catch {
-             return { headTimestampMs: null, recentCommitTimestampsMs: [] };
-         }
-     }
-
-+    private getSerializedActiveSessionLedger() {
-+        const key = this.activeSession?.sessionUrl || '';
-+        const entry = key ? this.sessionAttachmentLedger.get(key) : undefined;
-+        return serializeSessionAttachmentLedger(key, entry);
-+    }
-+
-     private async handleLoadConfig(notifyReload: boolean): Promise<void> {
-@@ -331,6 +360,7 @@
-                 repoGitInfo,
-                 latestExport,
-                 activeSession: this.activeSession || null,
-+                sessionLedger: this.getSerializedActiveSessionLedger(),
-                 history: recentHistory
-             });
-@@ -945,35 +975,38 @@
-             const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
-             const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
-             const selectedNotebookIds = Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
--            const notebooksToAttach: AiChatNotebookItem[] = [];
--            for (const nbId of selectedNotebookIds) {
--                if (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger?.notebooks.has(nbId)) {
--                    continue;
--                }
--                const found = notebookById.get(nbId);
--                if (found) {
--                    notebooksToAttach.push(found);
--                }
--            }
--
--            const candidateFilePaths: string[] = [];
-+            const candidateFiles: AttachableFileCandidate[] = [];
-             if (refs?.includeLatestExport) {
-                 const exportInfo = this.resolveLatestExportInfo();
-                 exportInfo.files.forEach((f) => {
--                    if (f.exists && f.isFile) candidateFilePaths.push(f.path);
-+                    if (f.exists && f.isFile) {
-+                        candidateFiles.push({ path: f.path, sizeBytes: f.sizeBytes, mtimeMs: f.mtimeMs });
-+                    }
-                 });
-             }
-             (refs?.externalFiles || []).forEach((f) => {
-                 const inspected = this.inspectExternalFile(f.path, f.source, f.label);
-                 if (inspected.exists && inspected.isFile) {
--                    candidateFilePaths.push(inspected.path);
-+                    candidateFiles.push({
-+                        path: inspected.path,
-+                        sizeBytes: inspected.sizeBytes,
-+                        mtimeMs: inspected.mtimeMs
-+                    });
-                 }
-             });
--            const uniqueFiles = Array.from(new Set(candidateFilePaths));
--            const filesToAttach = (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger)
--                ? uniqueFiles.filter((p) => !prevLedger.files.has(p))
--                : uniqueFiles;
-+
-+            const delta = computeSessionAttachmentDelta({
-+                isNewSession,
-+                attachPolicy,
-+                previousLedger: prevLedger,
-+                selectedNotebookIds,
-+                candidateFiles
-+            });
-+            const notebooksToAttach: AiChatNotebookItem[] = delta.notebooksToAttach
-+                .map((nbId) => notebookById.get(nbId))
-+                .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
-+            const filesToAttach = delta.filesToAttach;
-
-             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
-             this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
-             this.postProgress(1, 5, 'Chrome session', target.name, 'running');
-@@ -1010,13 +1043,16 @@
-                 turnCount: result.turnCount
-             };
-
--            const nextNotebooks = new Set(prevLedger?.notebooks || []);
--            notebooksToAttach.forEach((nb) => nextNotebooks.add(nb.id));
--            const nextFiles = new Set(prevLedger?.files || []);
--            filesToAttach.forEach((p) => nextFiles.add(p));
--            this.sessionAttachmentLedger.set(result.sessionUrl, {
-+            const nextNotebooks = new Map<string, number>(prevLedger?.notebooks || []);
-+            notebooksToAttach.forEach((nb) => nextNotebooks.set(nb.id, result.turnCount));
-+            const nextFiles = new Map<string, { fingerprint: string; turn: number }>(prevLedger?.files || []);
-+            filesToAttach.forEach((p) => {
-+                nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: result.turnCount });
-+            });
-+            const nextLedgerEntry: SessionAttachmentLedgerEntry = {
-                 notebooks: nextNotebooks,
-                 files: nextFiles
--            });
-+            };
-+            this.sessionAttachmentLedger.set(result.sessionUrl, nextLedgerEntry);
-
-             const updated = await this.aiHistoryService.update(historyEntry.id, {
-@@ -1042,5 +1078,6 @@
-                 result,
-                 historyEntry: updated || historyEntry,
-                 activeSession: this.activeSession,
-+                sessionLedger: serializeSessionAttachmentLedger(result.sessionUrl, nextLedgerEntry),
-                 daemonStatus: this.browserDaemon.getStatus()
-             });
-@@ -1665,4 +1702,59 @@
-         await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
-     }
-
-+    private async handlePromptSaveReferenceKit(message: any): Promise<void> {
-+        const { doc } = this.aiConfigService.loadReferenceKits();
-+        const selectedId = String(message?.selectedKitId || '').trim();
-+        const existing = doc.items.find((k) => k.id === selectedId);
-+        const label = await vscode.window.showInputBox({
-+            title: 'Save Reference Kit',
-+            prompt: 'Enter a label for this Reference Kit (saved in reference-kits.yaml)',
-+            value: existing?.label || '',
-+            placeHolder: 'e.g. BMAD Architecture Review',
-+            ignoreFocusOut: true
-+        });
-+        if (!label || !label.trim()) {
-+            return;
-+        }
-+        await this.handleSaveReferenceKit({
-+            id: existing && existing.label === label.trim() ? existing.id : undefined,
-+            label: label.trim(),
-+            selection: message?.selection || {},
-+            setDefault: false
-+        });
-+    }
-+
-+    private async handlePromptCreateExtraSkill(): Promise<void> {
-+        const name = await vscode.window.showInputBox({
-+            title: 'New Extra Skill',
-+            prompt: 'Enter the Extra Skill name (creates <id>.yaml in skills directory)',
-+            placeHolder: 'e.g. bmad-ux-reviewer',
-+            ignoreFocusOut: true
-+        });
-+        if (!name || !name.trim()) {
-+            return;
-+        }
-+        const description = await vscode.window.showInputBox({
-+            title: 'New Extra Skill — Description',
-+            prompt: 'Enter a short description (optional)',
-+            placeHolder: 'e.g. UX and information architecture review checklist',
-+            ignoreFocusOut: true
-+        });
-+        await this.handleCreateExtraSkill({
-+            name: name.trim(),
-+            description: (description || '').trim(),
-+            instructions: ''
-+        });
-+    }
-+
-+    private async handleResetSessionLedger(): Promise<void> {
-+        if (this.activeSession?.sessionUrl) {
-+            this.sessionAttachmentLedger.delete(this.activeSession.sessionUrl);
-+        }
-+        this.panel.webview.postMessage({
-+            command: 'aiChatSessionLedgerUpdated',
-+            sessionLedger: this.getSerializedActiveSessionLedger()
-+        });
-+        this.postStatus('Session attachment ledger cleared — all selected references will attach on next send.');
-+    }
-+
-     private async handleAddMissingFilesToExport(message: any): Promise<void> {
+ GRAND_KO=0

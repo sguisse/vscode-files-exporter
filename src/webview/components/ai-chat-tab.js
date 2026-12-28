@@ -36,6 +36,8 @@ export class AiChatTab {
         this.extraSkillSearchQuery = '';
         this.extraSkillsCardCollapsed = true;
         this.selectedReferenceKitId = '';
+        this.attachPolicy = 'new-session-or-changed';
+        this.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -510,6 +512,12 @@ export class AiChatTab {
             saveBtn.setAttribute('data-tooltip', `Validate edited Proposed ${fileName} from VS Code Diff and update ${fileName}`);
             saveBtn.disabled = false;
         }
+        this.el('btn-ai-chat-models-copy-diff')?.setAttribute('data-tooltip', `Copy unified diff vs current ${fileName} to clipboard`);
+        this.el('btn-ai-chat-models-download-diff')?.setAttribute('data-tooltip', `Download unified diff vs current ${fileName} to Downloads folder`);
+        this.el('btn-ai-chat-models-copy-yaml')?.setAttribute('data-tooltip', `Copy live Proposed ${fileName} to clipboard`);
+        this.el('btn-ai-chat-models-download-yaml')?.setAttribute('data-tooltip', `Download live Proposed ${fileName} to Downloads folder`);
+        this.el('btn-ai-chat-models-reset')?.setAttribute('data-tooltip', `Reset Proposed ${fileName} in VS Code Diff back to fetched values`);
+        this.el('btn-ai-chat-models-cancel')?.setAttribute('data-tooltip', `Discard pending ${fileName} update and close diff`);
         if (ignoreWrap) {
             ignoreWrap.hidden = kind !== 'notebooks';
         }
@@ -704,16 +712,9 @@ export class AiChatTab {
             this.applyReferenceKit(this.selectedReferenceKitId);
         });
         this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
-            const currentKits = this.bundle?.referenceKitsDoc?.items || [];
-            const existing = currentKits.find((k) => k.id === this.selectedReferenceKitId);
-            const defaultLabel = existing?.label || '';
-            const label = window.prompt('Reference Kit label (saved to reference-kits.yaml):', defaultLabel);
-            if (!label || !label.trim()) return;
-            bridge.postMessage('aiChatSaveReferenceKit', {
-                id: existing && existing.label === label.trim() ? existing.id : undefined,
-                label: label.trim(),
-                selection: this.collectReferencesSelection(),
-                setDefault: false
+            bridge.postMessage('aiChatPromptSaveReferenceKit', {
+                selectedKitId: this.selectedReferenceKitId || undefined,
+                selection: this.collectReferencesSelection()
             });
         });
         this.el('btn-ai-chat-ref-kit-delete')?.addEventListener('click', () => {
@@ -724,25 +725,10 @@ export class AiChatTab {
             bridge.postMessage('aiChatOpenReferenceKitsConfig');
         });
         this.el('btn-ai-chat-ref-skills-toggle')?.addEventListener('click', () => {
-            this.extraSkillsCardCollapsed = !this.extraSkillsCardCollapsed;
-            const card = this.el('ai-chat-ref-skills-card');
-            const body = this.el('ai-chat-ref-skills-body');
-            const btn = this.el('btn-ai-chat-ref-skills-toggle');
-            const chev = this.el('ai-chat-ref-skills-chevron');
-            if (card) card.classList.toggle('is-collapsed', this.extraSkillsCardCollapsed);
-            if (body) body.hidden = this.extraSkillsCardCollapsed;
-            if (btn) btn.setAttribute('aria-expanded', this.extraSkillsCardCollapsed ? 'false' : 'true');
-            if (chev) chev.className = this.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+            this.setExtraSkillsCardCollapsed(!this.extraSkillsCardCollapsed);
         });
         this.el('btn-ai-chat-ref-skills-new')?.addEventListener('click', () => {
-            const name = window.prompt('New Extra Skill name (creates <id>.yaml in skills directory):', '');
-            if (!name || !name.trim()) return;
-            const description = window.prompt('Short description (optional):', '') || '';
-            bridge.postMessage('aiChatCreateExtraSkill', {
-                name: name.trim(),
-                description: description.trim(),
-                instructions: ''
-            });
+            bridge.postMessage('aiChatPromptCreateExtraSkill');
         });
         this.el('btn-ai-chat-ref-skills-open-dir')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenSkillsDir');
@@ -758,6 +744,24 @@ export class AiChatTab {
         this.el('ai-chat-ref-skills-search')?.addEventListener('input', (e) => {
             this.extraSkillSearchQuery = String(e.target?.value || '');
             this.renderExtraSkillsList();
+        });
+        this.el('ai-chat-ref-attach-policy')?.addEventListener('change', (e) => {
+            this.attachPolicy = e.target?.value === 'always' ? 'always' : 'new-session-or-changed';
+            this.savePersistedReferencesForRepo();
+            this.renderNotebooksReferenceList();
+            this.renderExternalFilesList();
+            this.renderActiveRefsBar();
+        });
+        this.el('btn-ai-chat-ref-force-reattach')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatResetSessionLedger');
+        });
+        this.el('ai-chat-new-session')?.addEventListener('change', () => {
+            this.renderNotebooksReferenceList();
+            this.renderExternalFilesList();
+            this.renderActiveRefsBar();
+        });
+        this.el('ai-chat-send-health-pill')?.addEventListener('click', () => {
+            this.switchLeftTab('references');
         });
     }
 
@@ -862,6 +866,7 @@ export class AiChatTab {
                 this.includeLatestExport = false;
                 this.externalFiles = [];
                 this.selectedExtraSkillIds = [];
+                this.attachPolicy = 'new-session-or-changed';
                 return;
             }
             const parsed = JSON.parse(raw);
@@ -891,11 +896,13 @@ export class AiChatTab {
             this.selectedExtraSkillIds = Array.isArray(parsed?.extraSkillIds)
                 ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
                 : [];
+            this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
         } catch {
             this.selectedNotebookIds = [];
             this.includeLatestExport = false;
             this.externalFiles = [];
             this.selectedExtraSkillIds = [];
+            this.attachPolicy = 'new-session-or-changed';
         }
     }
 
@@ -909,7 +916,8 @@ export class AiChatTab {
                     label: f.label,
                     source: f.source || 'disk'
                 })),
-                extraSkillIds: [...this.selectedExtraSkillIds]
+                extraSkillIds: [...this.selectedExtraSkillIds],
+                attachPolicy: this.attachPolicy
             }));
         } catch {
             // ignore storage errors in restricted webviews
@@ -939,8 +947,88 @@ export class AiChatTab {
                 source: f.source || 'disk'
             })),
             extraSkillIds: [...this.selectedExtraSkillIds],
-            attachPolicy: 'new-session-or-changed'
+            attachPolicy: this.attachPolicy
         };
+    }
+
+    setExtraSkillsCardCollapsed(collapsed) {
+        this.extraSkillsCardCollapsed = Boolean(collapsed);
+        const card = this.el('ai-chat-ref-skills-card');
+        const body = this.el('ai-chat-ref-skills-body');
+        const btn = this.el('btn-ai-chat-ref-skills-toggle');
+        const chev = this.el('ai-chat-ref-skills-chevron');
+        if (card) card.classList.toggle('is-collapsed', this.extraSkillsCardCollapsed);
+        if (body) body.hidden = this.extraSkillsCardCollapsed;
+        if (btn) btn.setAttribute('aria-expanded', this.extraSkillsCardCollapsed ? 'false' : 'true');
+        if (chev) chev.className = this.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+    }
+
+    syncAttachPolicyControl() {
+        const selectEl = this.el('ai-chat-ref-attach-policy');
+        if (selectEl) {
+            selectEl.value = this.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
+        }
+    }
+
+    buildClientFileFingerprint(file) {
+        const size = Number.isFinite(Number(file?.sizeBytes)) ? Math.max(0, Math.floor(Number(file.sizeBytes))) : 0;
+        const mtime = typeof file?.mtimeMs === 'number' && Number.isFinite(file.mtimeMs) ? Math.floor(file.mtimeMs) : 0;
+        return `${file?.path || ''}|${size}|${mtime}`;
+    }
+
+    getNotebookAttachStatus(nbId) {
+        if (!this.selectedNotebookIds.includes(nbId)) return null;
+        const isNew = Boolean(this.el('ai-chat-new-session')?.checked);
+        const hasActiveSession = Boolean(this.activeSession?.sessionUrl);
+        if (isNew) {
+            return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will attach on next send' };
+        }
+        if (this.attachPolicy === 'always') {
+            return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
+        }
+        const ledgerMatches = hasActiveSession && this.sessionLedger?.sessionUrl === this.activeSession?.sessionUrl;
+        const attachedTurn = ledgerMatches ? this.sessionLedger?.notebooks?.[nbId] : undefined;
+        if (attachedTurn) {
+            return { cls: 'is-attached', label: `Attached (T${attachedTurn})`, shortDot: 'attached', title: `Already attached in this session on Turn ${attachedTurn} (skipped on next send)` };
+        }
+        return { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Will attach as delta on next send' };
+    }
+
+    getFileAttachStatus(file) {
+        if (!file?.path) return null;
+        const isNew = Boolean(this.el('ai-chat-new-session')?.checked);
+        const hasActiveSession = Boolean(this.activeSession?.sessionUrl);
+        if (isNew) {
+            return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will upload on next send' };
+        }
+        if (this.attachPolicy === 'always') {
+            return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
+        }
+        const ledgerMatches = hasActiveSession && this.sessionLedger?.sessionUrl === this.activeSession?.sessionUrl;
+        const prev = ledgerMatches ? this.sessionLedger?.files?.[file.path] : undefined;
+        const fp = this.buildClientFileFingerprint(file);
+        if (prev && prev.fingerprint === fp) {
+            return { cls: 'is-attached', label: `Attached (T${prev.turn})`, shortDot: 'attached', title: `Uploaded unchanged on Turn ${prev.turn} (skipped on next send)` };
+        }
+        if (prev && prev.fingerprint !== fp) {
+            return { cls: 'is-pending', label: 'Pending (Changed)', shortDot: 'pending', title: 'File content changed since previous upload — will re-upload on next send' };
+        }
+        return { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Will upload as delta on next send' };
+    }
+
+    getLatestExportAttachStatus() {
+        const files = Array.isArray(this.latestExportInfo?.files) ? this.latestExportInfo.files : [];
+        if (!this.includeLatestExport || files.length === 0) return null;
+        const statuses = files.map((f) => this.getFileAttachStatus(f)).filter(Boolean);
+        if (statuses.length === 0) return null;
+        if (statuses.some((s) => s.cls === 'is-will-attach')) {
+            return statuses.find((s) => s.cls === 'is-will-attach');
+        }
+        if (statuses.every((s) => s.cls === 'is-attached')) {
+            return statuses[0];
+        }
+        return statuses.find((s) => s.label.includes('Changed'))
+            || { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Latest Export will upload on next send' };
     }
 
     renderNotebooksReferenceList() {
@@ -1019,6 +1107,10 @@ export class AiChatTab {
             }
             if (isMissing) {
                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Not found in current notebooks.yaml">Missing on Gemini</span>');
+            }
+            const nbStatus = (isSelected && !isMissing) ? this.getNotebookAttachStatus(nb.id) : null;
+            if (nbStatus) {
+                badges.push(`<span class="ai-chat-ref-mini-pill ${nbStatus.cls}" data-tooltip="${escapeAttr(nbStatus.title)}">${escapeHtml(nbStatus.label)}</span>`);
             }
 
             const syncBtn = isCurrentRepo
@@ -1255,6 +1347,10 @@ export class AiChatTab {
             } else if (isStale) {
                 badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="${escapeAttr(exportInfo?.staleReason || 'Workspace changed since last export')}">Stale</span>`);
             }
+            const exportStatus = !exportMissing ? this.getLatestExportAttachStatus() : null;
+            if (exportStatus) {
+                badges.push(`<span class="ai-chat-ref-mini-pill ${exportStatus.cls}" data-tooltip="${escapeAttr(exportStatus.title)}">${escapeHtml(exportStatus.label)}</span>`);
+            }
             const fullListTip = exportFiles.length > 0
                 ? exportFiles.map((f) => `${f.displayPath} (${this.formatFileSize(f.sizeBytes)})`).join('\n')
                 : (exportInfo?.destDir || 'Export directory');
@@ -1295,6 +1391,10 @@ export class AiChatTab {
                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="File not found on disk">Missing</span>');
             } else if (isEmpty) {
                 badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="File exists but is empty (0 bytes)">Empty</span>');
+            }
+            const fileStatus = (!isMissing && !f.pendingInspection) ? this.getFileAttachStatus(f) : null;
+            if (fileStatus) {
+                badges.push(`<span class="ai-chat-ref-mini-pill ${fileStatus.cls}" data-tooltip="${escapeAttr(fileStatus.title)}">${escapeHtml(fileStatus.label)}</span>`);
             }
             htmlParts.push(`
                 <div class="ai-chat-ref-row${isMissing ? ' is-error' : ''}" data-file-path="${escapeAttr(f.path)}">
@@ -1546,6 +1646,11 @@ export class AiChatTab {
             }))
             : [];
         this.selectedExtraSkillIds = Array.isArray(kit.extraSkillIds) ? [...kit.extraSkillIds] : [];
+        this.attachPolicy = kit.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
+        this.syncAttachPolicyControl();
+        if (this.selectedExtraSkillIds.length > 0) {
+            this.setExtraSkillsCardCollapsed(false);
+        }
         this.savePersistedReferencesForRepo();
         this.renderNotebooksReferenceList();
         this.renderExternalFilesList();
@@ -1596,6 +1701,28 @@ export class AiChatTab {
             statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
         }
         textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${this.formatFileSize(fileBytes)}`;
+
+        const sendHealthPill = this.el('ai-chat-send-health-pill');
+        if (sendHealthPill) {
+            if (missingCount > 0) {
+                sendHealthPill.hidden = false;
+                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
+                sendHealthPill.textContent = `${missingCount} missing ref`;
+                sendHealthPill.setAttribute('data-tooltip', 'Missing external file(s) detected — click to review in References');
+            } else if (totalTokens >= 24000) {
+                sendHealthPill.hidden = false;
+                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
+                sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
+                sendHealthPill.setAttribute('data-tooltip', 'High prompt token budget — click to review References');
+            } else if (totalTokens >= 12000) {
+                sendHealthPill.hidden = false;
+                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill';
+                sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
+                sendHealthPill.setAttribute('data-tooltip', 'Moderate prompt token budget — click to review References');
+            } else {
+                sendHealthPill.hidden = true;
+            }
+        }
     }
 
     renderActiveRefsBar() {
@@ -1617,12 +1744,14 @@ export class AiChatTab {
             const nb = byId.get(id);
             const title = nb?.title || id;
             const isMissing = !nb;
+            const st = !isMissing ? this.getNotebookAttachStatus(id) : null;
             const details = nb
-                ? [nb.title, typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
+                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
                 : `${id} (missing in notebooks.yaml)`;
             return `
                 <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
                     <span class="codicon codicon-book"></span>
+                    ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-notebook-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(title)}">
                         <span class="codicon codicon-close"></span>
@@ -1634,12 +1763,14 @@ export class AiChatTab {
             const exportFiles = Array.isArray(this.latestExportInfo?.files) ? this.latestExportInfo.files : [];
             const exportMissing = exportFiles.length === 0;
             const isStale = Boolean(this.latestExportInfo?.isStale);
+            const exportSt = !exportMissing ? this.getLatestExportAttachStatus() : null;
             const tip = exportMissing
                 ? 'Latest Export (auto) — no export artifact found yet'
-                : `Latest Export (auto): ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(this.latestExportInfo.totalSizeBytes)})${isStale ? ` — STALE: ${this.latestExportInfo.staleReason || ''}` : ''}`;
+                : `Latest Export (auto)${exportSt ? ` [${exportSt.label}]` : ''}: ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(this.latestExportInfo.totalSizeBytes)})${isStale ? ` — STALE: ${this.latestExportInfo.staleReason || ''}` : ''}`;
             chips.push(`
                 <span class="ai-chat-ref-chip is-export${exportMissing ? ' is-missing' : (isStale ? ' is-stale' : '')}" data-tooltip="${escapeAttr(tip)}">
                     <span class="codicon codicon-zap"></span>
+                    ${exportSt ? `<span class="ai-chat-ref-chip-dot is-${exportSt.shortDot}"></span>` : ''}
                     <span class="ai-chat-ref-chip-text">Latest Export</span>
                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-latest-export="1" aria-label="Remove Latest Export">
                         <span class="codicon codicon-close"></span>
@@ -1649,10 +1780,12 @@ export class AiChatTab {
         }
         this.externalFiles.forEach((f) => {
             const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
-            const tip = `${f.displayPath || f.path} • ${this.formatFileSourceLabel(f.source)}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${this.formatFileSize(f.sizeBytes)}` : '')}`;
+            const fileSt = (!isMissing && !f.pendingInspection) ? this.getFileAttachStatus(f) : null;
+            const tip = `${f.displayPath || f.path} • ${this.formatFileSourceLabel(f.source)}${fileSt ? ` • ${fileSt.label}` : ''}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${this.formatFileSize(f.sizeBytes)}` : '')}`;
             chips.push(`
                 <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
                     <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}"></span>
+                    ${fileSt ? `<span class="ai-chat-ref-chip-dot is-${fileSt.shortDot}"></span>` : ''}
                     <span class="ai-chat-ref-chip-text">${escapeHtml(f.label)}</span>
                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-file-path="${escapeAttr(f.path)}" aria-label="Remove ${escapeAttr(f.label)}">
                         <span class="codicon codicon-close"></span>
@@ -2119,6 +2252,17 @@ export class AiChatTab {
         const request = this.collectPromptRequest(overrideExpected);
         if (!request.contextText.trim() && !request.expectedText.trim() && !request.outputText.trim()) {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Fill at least one prompt block before sending.' });
+            return;
+        }
+        const missingExt = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
+        const exportMissing = this.includeLatestExport && !(this.latestExportInfo?.files?.length);
+        if (missingExt.length > 0 || exportMissing) {
+            this.switchLeftTab('references');
+            const totalBroken = missingExt.length + (exportMissing ? 1 : 0);
+            bridge.postMessage('showNotification', {
+                type: 'warn',
+                text: `Pre-flight check blocked send: ${totalBroken} missing file reference(s). Remove, replace, or refresh export in References first.`
+            });
             return;
         }
         this.clearResultOutput(true);
@@ -2781,6 +2925,13 @@ export class AiChatTab {
             if (Array.isArray(entry.references.extraSkillIds)) {
                 this.selectedExtraSkillIds = [...entry.references.extraSkillIds];
             }
+            if (entry.references.attachPolicy === 'always' || entry.references.attachPolicy === 'new-session-or-changed') {
+                this.attachPolicy = entry.references.attachPolicy;
+                this.syncAttachPolicyControl();
+            }
+            if (this.selectedExtraSkillIds.length > 0) {
+                this.setExtraSkillsCardCollapsed(false);
+            }
             this.savePersistedReferencesForRepo();
             this.renderNotebooksReferenceList();
             this.renderExternalFilesList();
@@ -2805,6 +2956,9 @@ export class AiChatTab {
                 this.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
                 if (message.latestExport) {
                     this.latestExportInfo = message.latestExport;
+                }
+                if (message.sessionLedger) {
+                    this.sessionLedger = message.sessionLedger;
                 }
                 const repoKey = this.getRefsStorageKey();
                 const repoChanged = firstLoad || this.persistedRepoKey !== repoKey;
@@ -2845,6 +2999,10 @@ export class AiChatTab {
                 }
                 if (Array.isArray(message.history)) {
                     this.renderHistoryList(message.history);
+                }
+                this.syncAttachPolicyControl();
+                if (this.selectedExtraSkillIds.length > 0) {
+                    this.setExtraSkillsCardCollapsed(false);
                 }
                 this.renderNotebooksReferenceList();
                 this.renderExternalFilesList();
@@ -2913,6 +3071,12 @@ export class AiChatTab {
                 this.activeHistoryId = message.historyEntry?.id || '';
                 this.updateDaemonStatus(message.daemonStatus);
                 this.updateActiveSession(message.activeSession);
+                if (message.sessionLedger) {
+                    this.sessionLedger = message.sessionLedger;
+                }
+                this.renderNotebooksReferenceList();
+                this.renderExternalFilesList();
+                this.renderActiveRefsBar();
                 if (this.el('ai-chat-new-session')) {
                     this.el('ai-chat-new-session').checked = false;
                 }
@@ -3097,12 +3261,19 @@ export class AiChatTab {
                 }
                 this.renderReferenceKitsSelect();
                 break;
+            case 'aiChatSessionLedgerUpdated':
+                this.sessionLedger = message.sessionLedger || { sessionUrl: '', notebooks: {}, files: {} };
+                this.renderNotebooksReferenceList();
+                this.renderExternalFilesList();
+                this.renderActiveRefsBar();
+                break;
             case 'aiChatExtraSkillCreated':
                 if (message.skill?.id) {
                     if (!this.selectedExtraSkillIds.includes(message.skill.id)) {
                         this.selectedExtraSkillIds = [...this.selectedExtraSkillIds, message.skill.id];
                         this.savePersistedReferencesForRepo();
                     }
+                    this.setExtraSkillsCardCollapsed(false);
                     this.renderExtraSkillsList();
                     this.renderActiveRefsBar();
                     this.renderContextBudgetBar();

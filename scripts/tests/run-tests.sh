@@ -94,8 +94,9 @@ TEST_FILE_3="${SCRIPT_DIR}/files_importer_test.py"
 TEST_FILE_4="${SCRIPT_DIR}/removal_guardrail_python_test.py"
 TEST_FILE_5="${SCRIPT_DIR}/removal_guardrail_ts_test.py"
 TEST_FILE_6="${SCRIPT_DIR}/files_importer_roundtrip_test.py"
+TEST_FILE_7="${SCRIPT_DIR}/ai_chat_references_ts_test.py"
 
-for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5" "$TEST_FILE_6"; do
+for tf in "$TEST_FILE_1" "$TEST_FILE_2" "$TEST_FILE_3" "$TEST_FILE_4" "$TEST_FILE_5" "$TEST_FILE_6" "$TEST_FILE_7"; do
     if [[ ! -f "$tf" ]]; then
         echo -e "${RED}❌ ERROR: Cannot find test file at ${tf}${NC}"
         exit 1
@@ -192,6 +193,7 @@ run_suite "Suite 3 (Files Importer)" "${TEST_FILE_3}"
 run_suite "Suite 4 (Removal Guardrail - Python & Shell)" "${TEST_FILE_4}"
 run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE_5}"
 run_suite "Suite 6 (Importer Roundtrip & Compression)" "${TEST_FILE_6}"
+run_suite "Suite 7 (AI Chat References, Ledger & Helium Config)" "${TEST_FILE_7}"
 
 GRAND_KO=0
 for ko in "${STAT_KO[@]}"; do

@@ -1,0 +1,113 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+class TestAiChatReferencesTs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp_dir = tempfile.mkdtemp(prefix="vfe-ai-chat-refs-")
+        tsc_bin = os.path.join(ROOT_DIR, "node_modules", ".bin", "tsc")
+        util_ts = os.path.join(ROOT_DIR, "src", "services", "ai-chat-references.util.ts")
+        cmd = [
+            tsc_bin,
+            "--module", "commonjs",
+            "--target", "ES2022",
+            "--rootDir", os.path.join(ROOT_DIR, "src"),
+            "--skipLibCheck",
+            "--outDir", cls.tmp_dir,
+            util_ts,
+        ]
+        proc = subprocess.run(cmd, cwd=ROOT_DIR, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"Failed to compile ai-chat-references.util.ts:\n{proc.stdout}\n{proc.stderr}")
+        cls.util_js = os.path.join(cls.tmp_dir, "services", "ai-chat-references.util.js")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp_dir, ignore_errors=True)
+
+    def _run_node(self, script_body: str):
+        proc = subprocess.run(["node", "-e", script_body], cwd=ROOT_DIR, capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, msg=f"Node assertion failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+
+    def test_sort_notebooks_normalized_alphabetical(self):
+        self._run_node(f"""
+const assert = require('assert');
+const mod = require({self.util_js!r});
+const unsorted = [
+  {{ id: 'z', title: '🔥 vscode-file-exporter - codebase sync' }},
+  {{ id: 'n10', title: '10 - Advanced Patterns' }},
+  {{ id: 'n2', title: '02 - Architecture' }},
+  {{ id: 'a', title: 'Économie & Budget' }},
+  {{ id: 'b', title: '🔥 Bom-Manager - codebase sync' }}
+];
+const sorted = mod.sortNotebooksAlphabetically(unsorted);
+assert.deepStrictEqual(sorted.map((x) => x.id), ['n2', 'n10', 'b', 'a', 'z']);
+""")
+
+    def test_session_attachment_ledger_delta_and_fingerprint(self):
+        self._run_node(f"""
+const assert = require('assert');
+const mod = require({self.util_js!r});
+const f1 = {{ path: '/tmp/export.yaml', sizeBytes: 1000, mtimeMs: 100 }};
+const f2 = {{ path: '/tmp/export.yaml', sizeBytes: 1050, mtimeMs: 200 }};
+const f3 = {{ path: '/tmp/extra.ts', sizeBytes: 300, mtimeMs: 150 }};
+const prev = {{
+  notebooks: new Map([['nb-1', 1]]),
+  files: new Map([['/tmp/export.yaml', {{ fingerprint: mod.buildExternalFileFingerprint(f1), turn: 1 }}]])
+}};
+const dUnchanged = mod.computeSessionAttachmentDelta({{
+  isNewSession: false, attachPolicy: 'new-session-or-changed', previousLedger: prev,
+  selectedNotebookIds: ['nb-1', 'nb-2'], candidateFiles: [f1, f3]
+}});
+assert.deepStrictEqual(dUnchanged.notebooksToAttach, ['nb-2']);
+assert.deepStrictEqual(dUnchanged.filesToAttach, ['/tmp/extra.ts']);
+const dRefreshed = mod.computeSessionAttachmentDelta({{
+  isNewSession: false, attachPolicy: 'new-session-or-changed', previousLedger: prev,
+  selectedNotebookIds: ['nb-1'], candidateFiles: [f2]
+}});
+assert.deepStrictEqual(dRefreshed.filesToAttach, ['/tmp/export.yaml']);
+const dNew = mod.computeSessionAttachmentDelta({{
+  isNewSession: true, attachPolicy: 'new-session-or-changed', previousLedger: prev,
+  selectedNotebookIds: ['nb-1'], candidateFiles: [f1]
+}});
+assert.deepStrictEqual(dNew.notebooksToAttach, ['nb-1']);
+assert.deepStrictEqual(dNew.filesToAttach, ['/tmp/export.yaml']);
+""")
+
+    def test_extra_skill_conflict_and_preflight_budget(self):
+        self._run_node(f"""
+const assert = require('assert');
+const mod = require({self.util_js!r});
+assert.strictEqual(mod.hasExtraSkillPatchConflict(true, {{ description: 'Review', instructions: 'Do not output a patch.' }}), true);
+assert.strictEqual(mod.hasExtraSkillPatchConflict(false, {{ description: 'Review', instructions: 'Do not output a patch.' }}), false);
+assert.strictEqual(mod.computePreFlightBudget({{ promptText: 'abc', extraSkillTexts: [], fileBytes: 10, missingCount: 0 }}).level, 'healthy');
+assert.strictEqual(mod.computePreFlightBudget({{ promptText: 'abc', extraSkillTexts: [], fileBytes: 10, missingCount: 1 }}).level, 'error');
+""")
+
+    def test_models_yaml_helium_and_webview_no_window_prompt(self):
+        models_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "models.yaml")
+        with open(models_path, "r", encoding="utf-8") as fh:
+            models_raw = fh.read()
+        for token in ('model: "Helium"', '"Aide au quotidien"', '"Bas"', '"Moyen"', '"Élevé"'):
+            self.assertIn(token, models_raw)
+
+        targets_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "targets.yaml")
+        with open(targets_path, "r", encoding="utf-8") as fh:
+            targets_raw = fh.read()
+        for key in ("attachmentMenuButton:", "attachmentFilesItem:", "attachmentNotebooksItem:", "notebookModalContainer:", "notebookModalItem:", "notebookModalAddButton:", "notebookModalCancelButton:"):
+            self.assertIn(key, targets_raw)
+
+        webview_js = os.path.join(ROOT_DIR, "src", "webview", "components", "ai-chat-tab.js")
+        with open(webview_js, "r", encoding="utf-8") as fh:
+            js_raw = fh.read()
+        self.assertNotIn("window.prompt(", js_raw)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
