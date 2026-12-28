@@ -1,561 +1,378 @@
-diff --git a/src/webview/components/webview/header-bar.html b/src/webview/components/webview/header-bar.html
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
---- a/src/webview/components/webview/header-bar.html
-+++ b/src/webview/components/webview/header-bar.html
-@@ -12,7 +12,7 @@
-         <span class="codicon codicon-expand-all"></span>
-     </vscode-button>
-     <div class="vertical-divider"></div>
--    <div class="toolbar-theme-picker tooltip-left" data-tooltip="Switch AI Chat UI theme preset (saved locally)">
-+    <div class="toolbar-theme-picker tooltip-left" data-tooltip="Switch UI theme preset across all tabs (saved locally)">
-         <span class="codicon codicon-symbol-color toolbar-theme-icon" aria-hidden="true"></span>
-         <select id="ui-theme-select" class="toolbar-theme-select" aria-label="UI theme preset">
-             <option value="calm">Calm Workbench</option>
-diff --git a/src/webview/webview.css b/src/webview/webview.css
-index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -1178,6 +1178,433 @@
- html[data-ui-theme="classic"] .ai-chat-root .ai-chat-split-resizer::after,
- html[data-ui-theme="classic"] .ai-chat-root .ai-chat-result-resizer::after {
-     display: none;
- }
-+/* Cross-Tab Theme Tokens & Homogeneous Rendering (Export, Import, Config, Help, Modals) */
-+html[data-ui-theme="calm"],
-+html[data-ui-theme="pastel"] {
-+    --vfe-border-hairline: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
-+    --vfe-border-subtle: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
-+    --vfe-border-strong: color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
-+    --vfe-surface: var(--vscode-editor-background);
-+    --vfe-canvas-bg: color-mix(in srgb, #64748b 4%, var(--vscode-editor-background));
-+    --vfe-surface-soft: color-mix(in srgb, #64748b 3.5%, var(--vscode-editor-background));
-+    --vfe-surface-muted: color-mix(in srgb, #64748b 6%, var(--vscode-editor-background));
-+    --vfe-surface-recessed: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
-+    --vfe-brand: #2563eb;
-+    --vfe-brand-cta: #2563eb;
-+    --vfe-brand-cta-hover: #1d4ed8;
-+    --vfe-tint-brand-soft: color-mix(in srgb, #2563eb 7%, var(--vscode-editor-background));
-+    --vfe-border-brand: color-mix(in srgb, #2563eb 34%, transparent);
-+    --vfe-text-info: color-mix(in srgb, #1d4ed8 78%, var(--vscode-foreground));
-+    --vfe-text-warn: color-mix(in srgb, #b45309 84%, var(--vscode-foreground));
-+    --vfe-text-err: color-mix(in srgb, #dc2626 84%, var(--vscode-foreground));
-+    --vfe-text-ok: color-mix(in srgb, #15803d 80%, var(--vscode-foreground));
-+    --vfe-tint-amber: color-mix(in srgb, #f59e0b 11%, var(--vscode-editor-background));
-+    --vfe-border-amber: color-mix(in srgb, #d97706 42%, transparent);
-+    --vfe-tint-rose: color-mix(in srgb, #ef4444 9%, var(--vscode-editor-background));
-+    --vfe-border-rose: color-mix(in srgb, #dc2626 36%, transparent);
-+    --vfe-tint-sage: color-mix(in srgb, #16a34a 9%, var(--vscode-editor-background));
-+    --vfe-border-sage: color-mix(in srgb, #16a34a 28%, transparent);
-+    --vfe-tint-sky: color-mix(in srgb, #3b82f6 5.5%, var(--vscode-editor-background));
-+    --vfe-accent-sky: color-mix(in srgb, #3b82f6 58%, var(--vscode-editor-background));
-+    --vfe-tint-lavender: color-mix(in srgb, #8b5cf6 6%, var(--vscode-editor-background));
-+    --vfe-accent-lavender: color-mix(in srgb, #8b5cf6 56%, var(--vscode-editor-background));
-+    --vfe-tint-cyan: color-mix(in srgb, #0ea5e9 6.5%, var(--vscode-editor-background));
-+    --vfe-accent-cyan: color-mix(in srgb, #0ea5e9 56%, var(--vscode-editor-background));
-+    --vfe-tint-mint: color-mix(in srgb, #10b981 6.5%, var(--vscode-editor-background));
-+    --vfe-accent-mint: color-mix(in srgb, #10b981 56%, var(--vscode-editor-background));
-+    --vfe-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
-+    --vfe-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-+    --vfe-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
-+    --vfe-shadow-float: 0 14px 32px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
-+    --vfe-radius-lg: 10px;
-+    --vfe-radius-md: 8px;
-+    --vfe-radius-sm: 6px;
-+    --vfe-radius-pill: 999px;
-+    --dropdown-border: var(--vfe-border-subtle);
-+    --divider-background: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] {
-+    --vfe-canvas-bg: color-mix(in srgb, var(--vscode-foreground) 3.5%, var(--vscode-editor-background));
-+    --vfe-surface-soft: color-mix(in srgb, var(--vscode-foreground) 2.5%, var(--vscode-editor-background));
-+    --vfe-surface-muted: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
-+}
-+html[data-ui-theme="calm"] body.vscode-dark,
-+html[data-ui-theme="pastel"] body.vscode-dark {
-+    --vfe-border-hairline: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
-+    --vfe-border-subtle: color-mix(in srgb, var(--vscode-foreground) 17%, transparent);
-+    --vfe-border-strong: color-mix(in srgb, var(--vscode-foreground) 26%, transparent);
-+    --vfe-canvas-bg: color-mix(in srgb, #000000 18%, var(--vscode-editor-background));
-+    --vfe-surface-soft: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
-+    --vfe-surface-muted: color-mix(in srgb, var(--vscode-foreground) 5%, var(--vscode-editor-background));
-+    --vfe-surface-recessed: color-mix(in srgb, var(--vscode-foreground) 3.5%, var(--vscode-editor-background));
-+    --vfe-brand: #60a5fa;
-+    --vfe-tint-brand-soft: color-mix(in srgb, #3b82f6 14%, var(--vscode-editor-background));
-+    --vfe-border-brand: color-mix(in srgb, #60a5fa 40%, transparent);
-+    --vfe-text-info: color-mix(in srgb, #60a5fa 78%, var(--vscode-foreground));
-+    --vfe-text-warn: color-mix(in srgb, #fbbf24 82%, var(--vscode-foreground));
-+    --vfe-text-err: color-mix(in srgb, #f87171 82%, var(--vscode-foreground));
-+    --vfe-text-ok: color-mix(in srgb, #4ade80 78%, var(--vscode-foreground));
-+    --vfe-shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.25);
-+    --vfe-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
-+    --vfe-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.38), 0 1px 4px rgba(0, 0, 0, 0.25);
-+    --vfe-shadow-float: 0 16px 36px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
-+}
-+html[data-ui-theme="calm"] body.vscode-high-contrast,
-+html[data-ui-theme="pastel"] body.vscode-high-contrast {
-+    --vfe-border-hairline: var(--vscode-contrastBorder, var(--vscode-panel-border));
-+    --vfe-border-subtle: var(--vscode-contrastBorder, var(--vscode-panel-border));
-+    --vfe-border-strong: var(--vscode-contrastBorder, var(--vscode-panel-border));
-+}
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -686,25 +686,125 @@
+         await nbMenuMatch.locator.click();
+-        await this.findFirstVisible(page, ['notebooks-dialog', '[data-test-id="notebook-list"]', '.cdk-overlay-pane [role="dialog"]'], 3000);
+-        await page.waitForTimeout(350);
++        const dialogSelectors = [
++            'notebooks-dialog',
++            '[data-test-id="notebook-list"]',
++            '.cdk-overlay-pane [role="dialog"]',
++            '.cdk-overlay-pane mat-dialog-container'
++        ];
++        let dialogLoc = await this.findFirstVisible(page, dialogSelectors, 1800);
++        if (!dialogLoc && await nbMenuMatch.locator.isVisible().catch(() => false)) {
++            options.onLog?.(`[debug] Retrying click on "${nbMenuMatch.text}" to open Notebooks dialog...`, 'debug');
++            await nbMenuMatch.locator.click().catch(() => {});
++            dialogLoc = await this.findFirstVisible(page, dialogSelectors, 3500);
++        }
++        if (!dialogLoc) {
++            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-dialog-not-open');
++            throw new Error(`"Notebooks" dialog did not open on ${target.name} (${contextLabel}).${shot ? ` Screenshot: ${shot}` : ''}`);
++        }
++        await this.waitForNotebooksModalItems(page, options, 8000);
+     }
+
++    private async readVisibleNotebookModalOptions(page: PlaywrightPageLike): Promise<{
++        foundDialog: boolean;
++        hasSpinner: boolean;
++        options: Array<{
++            idx: number;
++            titleText: string;
++            fullText: string;
++            selected: boolean;
++        }>;
++    }> {
++        return page.locator('body').evaluate((body: any): {
++            foundDialog: boolean;
++            hasSpinner: boolean;
++            options: Array<{
++                idx: number;
++                titleText: string;
++                fullText: string;
++                selected: boolean;
++            }>;
++        } => {
++            const doc = body?.ownerDocument;
++            const win = doc?.defaultView;
++            if (!doc || !win) {
++                return { foundDialog: false, hasSpinner: false, options: [] };
++            }
++            const oldMarked: any[] = Array.from(doc.querySelectorAll('[data-vfe-nb-opt-idx]'));
++            for (const el of oldMarked) {
++                el.removeAttribute?.('data-vfe-nb-opt-idx');
++            }
++            const isElVisible = (el: any): boolean => {
++                if (!el || typeof el.getBoundingClientRect !== 'function') return false;
++                const style = win.getComputedStyle(el);
++                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
++                const rect = el.getBoundingClientRect();
++                return rect.width > 0 && rect.height > 0;
++            };
 +
-+/* Shared Main Header, Toolkit Controls, Dividers & Tooltips (Calm + Pastel) */
-+html[data-ui-theme="calm"] .vertical-divider,
-+html[data-ui-theme="pastel"] .vertical-divider {
-+    background-color: var(--vfe-border-subtle);
-+}
-+html[data-ui-theme="calm"] #main-mode-panels::part(tablist),
-+html[data-ui-theme="calm"] #main-mode-panels::part(end),
-+html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
-+html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
-+    border-bottom: 1px solid var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
-+html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="calm"] .workspace-toggle-btn,
-+html[data-ui-theme="pastel"] .workspace-toggle-btn {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .workspace-toggle-btn:hover,
-+html[data-ui-theme="pastel"] .workspace-toggle-btn:hover {
-+    border-color: var(--vfe-border-strong);
-+    outline: none;
-+}
-+html[data-ui-theme="calm"] .workspace-toggle-btn.active,
-+html[data-ui-theme="pastel"] .workspace-toggle-btn.active {
-+    background: var(--vfe-tint-brand-soft);
-+    border-color: var(--vfe-border-brand);
-+    box-shadow: var(--vfe-shadow-xs), 0 0 0 1px var(--vfe-border-brand);
-+}
-+html[data-ui-theme="calm"] .toolbar-theme-select,
-+html[data-ui-theme="pastel"] .toolbar-theme-select {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .toolbar-theme-select:hover,
-+html[data-ui-theme="pastel"] .toolbar-theme-select:hover {
-+    border-color: var(--vfe-border-strong);
-+}
-+html[data-ui-theme="calm"] vscode-text-field::part(root),
-+html[data-ui-theme="calm"] vscode-text-area::part(control),
-+html[data-ui-theme="calm"] vscode-dropdown::part(control),
-+html[data-ui-theme="pastel"] vscode-text-field::part(root),
-+html[data-ui-theme="pastel"] vscode-text-area::part(control),
-+html[data-ui-theme="pastel"] vscode-dropdown::part(control) {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] vscode-text-field:focus-within::part(root),
-+html[data-ui-theme="calm"] vscode-text-area:focus-within::part(control),
-+html[data-ui-theme="calm"] vscode-dropdown:focus-within::part(control),
-+html[data-ui-theme="pastel"] vscode-text-field:focus-within::part(root),
-+html[data-ui-theme="pastel"] vscode-text-area:focus-within::part(control),
-+html[data-ui-theme="pastel"] vscode-dropdown:focus-within::part(control) {
-+    border-color: var(--vscode-focusBorder);
-+}
-+html[data-ui-theme="calm"] .tree-spinner-input,
-+html[data-ui-theme="pastel"] .tree-spinner-input {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] #global-cursor-tooltip,
-+html[data-ui-theme="pastel"] #global-cursor-tooltip {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    box-shadow: var(--vfe-shadow-md);
-+}
++            let dialog: any = doc.querySelector('notebooks-dialog');
++            if (!dialog || !isElVisible(dialog)) {
++                const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container'))
++                    .filter(isElVisible);
++                dialog = overlays.find((el: any) =>
++                    Boolean(el.querySelector?.('[data-test-id="notebook-list"], mat-list-option.notebook-item-container'))
++                    || /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))
++                ) || overlays[overlays.length - 1] || null;
++            }
++            if (!dialog) {
++                return { foundDialog: false, hasSpinner: false, options: [] };
++            }
 +
-+/* Export Tab Homogeneous Surface & Card Hierarchy */
-+html[data-ui-theme="calm"] #view-main-export,
-+html[data-ui-theme="pastel"] #view-main-export {
-+    padding-top: 8px;
-+}
-+html[data-ui-theme="calm"] #view-main-export .export-tab-layout,
-+html[data-ui-theme="pastel"] #view-main-export .export-tab-layout {
-+    background: var(--vfe-canvas-bg);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 8px;
-+    gap: 8px !important;
-+}
-+html[data-ui-theme="calm"] #view-main-export .export-tab-layout > .collapsible-block,
-+html[data-ui-theme="pastel"] #view-main-export .export-tab-layout > .collapsible-block {
-+    background: var(--vfe-surface);
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    box-shadow: var(--vfe-shadow-sm);
-+    padding: 8px 12px;
-+    margin-bottom: 0;
-+}
-+html[data-ui-theme="calm"] #view-main-export #block-history,
-+html[data-ui-theme="pastel"] #view-main-export #block-history {
-+    background: var(--vfe-surface);
-+    padding: 8px 12px;
-+    margin-bottom: 0;
-+    box-shadow: var(--vfe-shadow-md);
-+}
-+html[data-ui-theme="calm"] #view-main-export .collapsible-block-header,
-+html[data-ui-theme="pastel"] #view-main-export .collapsible-block-header {
-+    font-size: 13px;
-+    border-bottom: 1px solid var(--vfe-border-hairline);
-+    padding-bottom: 6px;
-+    margin-bottom: 8px;
-+}
-+html[data-ui-theme="calm"] #view-main-export .collapsible-block:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header,
-+html[data-ui-theme="pastel"] #view-main-export .collapsible-block:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header {
-+    border-bottom-color: transparent;
-+    padding-bottom: 0;
-+    margin-bottom: 0;
-+}
-+html[data-ui-theme="calm"] #view-main-export .collapsible-block-content,
-+html[data-ui-theme="pastel"] #view-main-export .collapsible-block-content {
-+    margin-bottom: 2px;
-+}
-+html[data-ui-theme="calm"] #view-main-export #block-sourcepaths {
-+    border-left: 3px solid var(--vfe-brand);
-+}
-+html[data-ui-theme="calm"] #view-main-export #block-history {
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="pastel"] #view-main-export #block-history {
-+    background: var(--vfe-surface-muted);
-+}
-+html[data-ui-theme="pastel"] #view-main-export #block-sourcepaths {
-+    background: var(--vfe-tint-sky);
-+    border-left: 3px solid var(--vfe-accent-sky);
-+}
-+html[data-ui-theme="pastel"] #view-main-export #block-filters {
-+    background: var(--vfe-tint-lavender);
-+    border-left: 3px solid var(--vfe-accent-lavender);
-+}
-+html[data-ui-theme="pastel"] #view-main-export #block-destination {
-+    background: var(--vfe-tint-cyan);
-+    border-left: 3px solid var(--vfe-accent-cyan);
-+}
-+html[data-ui-theme="pastel"] #view-main-export #block-options {
-+    background: var(--vfe-tint-mint);
-+    border-left: 3px solid var(--vfe-accent-mint);
-+}
-+html[data-ui-theme="calm"] .options-group-card,
-+html[data-ui-theme="pastel"] .options-group-card {
-+    border: 1px solid var(--vfe-border-hairline);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface-soft);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="pastel"] #view-main-export .options-group-card {
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] .options-group-title,
-+html[data-ui-theme="pastel"] .options-group-title {
-+    border-bottom-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] .options-group-content,
-+html[data-ui-theme="pastel"] .options-group-content {
-+    border-top-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] #view-main-export .options-group-header,
-+html[data-ui-theme="pastel"] #view-main-export .options-group-header {
-+    border-bottom: none;
-+    padding-bottom: 0;
-+    margin-bottom: 0;
-+}
-+html[data-ui-theme="calm"] .path-excluded-warning,
-+html[data-ui-theme="pastel"] .path-excluded-warning {
-+    border-radius: var(--vfe-radius-sm);
-+    border-color: var(--vfe-border-amber);
-+    background: var(--vfe-tint-amber);
-+    color: var(--vfe-text-warn);
-+}
-+html[data-ui-theme="calm"] #view-main-export #btn-run,
-+html[data-ui-theme="calm"] #view-main-export #btn-run.loading {
-+    background: var(--vfe-brand-cta);
-+    border: 1px solid var(--vfe-brand-cta);
-+    border-radius: var(--vfe-radius-md);
-+    box-shadow: var(--vfe-shadow-xs);
-+    letter-spacing: 0.3px;
-+}
-+html[data-ui-theme="calm"] #view-main-export #btn-run:hover:not(:disabled) {
-+    background: var(--vfe-brand-cta-hover);
-+    border-color: var(--vfe-brand-cta-hover);
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="pastel"] #view-main-export #btn-run {
-+    border-radius: var(--vfe-radius-md);
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="calm"] #view-main-export vscode-panels:not(#tree-sub-panels),
-+html[data-ui-theme="pastel"] #view-main-export vscode-panels:not(#tree-sub-panels) {
-+    margin-top: 2px;
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-sm);
-+    padding: 6px 10px;
-+}
-+html[data-ui-theme="calm"] #view-main-export .paths-list,
-+html[data-ui-theme="pastel"] #view-main-export .paths-list {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface-recessed);
-+}
-+html[data-ui-theme="calm"] #content-reportTableSection > div,
-+html[data-ui-theme="pastel"] #content-reportTableSection > div {
-+    border-color: var(--vfe-border-subtle) !important;
-+    border-radius: var(--vfe-radius-md);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] #split-right-tree,
-+html[data-ui-theme="pastel"] #split-right-tree {
-+    border-left-color: var(--vfe-border-hairline) !important;
-+}
-+html[data-ui-theme="calm"] #split-resizer,
-+html[data-ui-theme="pastel"] #split-resizer {
-+    width: 8px;
-+    background: transparent;
-+    position: relative;
-+}
-+html[data-ui-theme="calm"] #split-resizer::after,
-+html[data-ui-theme="pastel"] #split-resizer::after {
-+    content: '';
-+    position: absolute;
-+    top: 50%;
-+    left: 50%;
-+    transform: translate(-50%, -50%);
-+    width: 3px;
-+    height: 36px;
-+    border-radius: var(--vfe-radius-pill);
-+    background: var(--vfe-border-subtle);
-+    transition: background-color 0.15s ease, height 0.15s ease;
-+}
-+html[data-ui-theme="calm"] #split-resizer:hover,
-+html[data-ui-theme="pastel"] #split-resizer:hover {
-+    background: transparent;
-+}
-+html[data-ui-theme="calm"] #split-resizer:hover::after,
-+html[data-ui-theme="pastel"] #split-resizer:hover::after {
-+    height: 56px;
-+    background: var(--vfe-brand);
-+}
-+html[data-ui-theme="calm"] #pricingTable,
-+html[data-ui-theme="pastel"] #pricingTable,
-+html[data-ui-theme="calm"] #pricingTable th,
-+html[data-ui-theme="pastel"] #pricingTable th,
-+html[data-ui-theme="calm"] #pricingTable td,
-+html[data-ui-theme="pastel"] #pricingTable td,
-+html[data-ui-theme="calm"] #reportTable th,
-+html[data-ui-theme="pastel"] #reportTable th,
-+html[data-ui-theme="calm"] #block-options-anonymization th,
-+html[data-ui-theme="pastel"] #block-options-anonymization th {
-+    border-color: var(--vfe-border-hairline) !important;
-+}
-+html[data-ui-theme="calm"] #pricingTable thead tr,
-+html[data-ui-theme="calm"] #reportTable thead tr {
-+    background: var(--vfe-surface-soft) !important;
-+    color: var(--vfe-text-info) !important;
-+}
-+html[data-ui-theme="pastel"] #pricingTable thead tr,
-+html[data-ui-theme="pastel"] #reportTable thead tr {
-+    background: var(--vfe-tint-sky) !important;
-+    color: var(--vfe-text-info) !important;
-+}
-+html[data-ui-theme="calm"] #view-terminal .terminal {
-+    background: var(--vfe-surface-recessed) !important;
-+    color: var(--vscode-foreground) !important;
-+    border-color: var(--vfe-border-subtle) !important;
-+    border-radius: var(--vfe-radius-md) !important;
-+}
-+html[data-ui-theme="pastel"] #view-terminal .terminal {
-+    border-color: var(--vfe-border-subtle) !important;
-+    border-radius: var(--vfe-radius-md) !important;
-+}
-+html[data-ui-theme="calm"] .tree-folder > .tree-children,
-+html[data-ui-theme="pastel"] .tree-folder > .tree-children {
-+    border-left-color: var(--vfe-border-hairline);
-+}
++            const hasSpinner = Array.from(dialog.querySelectorAll('[role="progressbar"], mat-progress-spinner, mat-spinner, .loading-spinner, .spinner'))
++                .some(isElVisible);
 +
-+/* Import Tab Homogeneous Styling */
-+html[data-ui-theme="calm"] #view-main-import,
-+html[data-ui-theme="pastel"] #view-main-import {
-+    padding-top: 8px;
-+}
-+html[data-ui-theme="calm"] #view-main-import > div,
-+html[data-ui-theme="pastel"] #view-main-import > div {
-+    background: var(--vfe-canvas-bg);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 8px !important;
-+    gap: 8px !important;
-+}
-+html[data-ui-theme="calm"] #view-main-import > div > div:first-child,
-+html[data-ui-theme="pastel"] #view-main-import > div > div:first-child {
-+    background: var(--vfe-surface);
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 8px 10px;
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="pastel"] #view-main-import > div > div:first-child {
-+    background: var(--vfe-surface-muted);
-+}
-+html[data-ui-theme="calm"] .import-layout,
-+html[data-ui-theme="pastel"] .import-layout {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    box-shadow: var(--vfe-shadow-sm);
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] .import-sidebar,
-+html[data-ui-theme="pastel"] .import-sidebar {
-+    border-right-color: var(--vfe-border-hairline);
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="pastel"] .import-sidebar {
-+    background: var(--vfe-tint-lavender);
-+}
-+html[data-ui-theme="calm"] .import-sidebar > div:first-child,
-+html[data-ui-theme="pastel"] .import-sidebar > div:first-child {
-+    border-bottom-color: var(--vfe-border-hairline) !important;
-+    color: var(--vscode-foreground) !important;
-+}
-+html[data-ui-theme="calm"] .import-sidebar-toolbar,
-+html[data-ui-theme="pastel"] .import-sidebar-toolbar {
-+    border-bottom-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] .import-kpi-card,
-+html[data-ui-theme="pastel"] .import-kpi-card {
-+    border-color: var(--vfe-border-hairline);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface-soft);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="pastel"] .import-kpi-card {
-+    background: var(--vfe-tint-sky);
-+}
-+html[data-ui-theme="calm"] .import-badge,
-+html[data-ui-theme="pastel"] .import-badge {
-+    border-radius: var(--vfe-radius-pill);
-+    padding: 2px 8px;
-+    background: var(--vfe-tint-brand-soft);
-+    color: var(--vfe-text-info);
-+    border: 1px solid var(--vfe-border-brand);
-+}
-+html[data-ui-theme="calm"] .import-detail-pane .paths-list,
-+html[data-ui-theme="pastel"] .import-detail-pane .paths-list,
-+html[data-ui-theme="calm"] .import-detail-pane .terminal,
-+html[data-ui-theme="pastel"] .import-detail-pane .terminal {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-md);
-+}
++            let rawOptions: any[] = Array.from(
++                dialog.querySelectorAll('mat-list-option.notebook-item-container, [data-test-id="notebook-list"] mat-list-option[role="option"], mat-list-option')
++            ).filter(isElVisible);
++            if (rawOptions.length === 0) {
++                rawOptions = Array.from(
++                    dialog.querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], button[aria-pressed]')
++                ).filter((el: any) => {
++                    if (!isElVisible(el)) return false;
++                    const txt = String(el.innerText || '').trim();
++                    return Boolean(txt) && !/^(cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i.test(txt);
++                });
++            }
 +
-+/* Config Tab Homogeneous Styling */
-+html[data-ui-theme="calm"] #view-main-config,
-+html[data-ui-theme="pastel"] #view-main-config {
-+    padding-top: 8px;
-+}
-+html[data-ui-theme="calm"] #view-main-config > div,
-+html[data-ui-theme="pastel"] #view-main-config > div {
-+    background: var(--vfe-canvas-bg);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 8px !important;
-+    gap: 10px !important;
-+}
-+html[data-ui-theme="calm"] #view-main-config > div > div:first-child,
-+html[data-ui-theme="pastel"] #view-main-config > div > div:first-child {
-+    background: var(--vfe-surface);
-+    border: 1px solid var(--vfe-border-subtle) !important;
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 8px 12px !important;
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="pastel"] #view-main-config > div > div:first-child {
-+    background: var(--vfe-surface-muted);
-+}
-+html[data-ui-theme="calm"] #view-main-config .options-group-card,
-+html[data-ui-theme="pastel"] #view-main-config .options-group-card {
-+    background: var(--vfe-surface);
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 12px 14px;
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="pastel"] #view-main-config .options-group-card:nth-child(odd) {
-+    border-left: 3px solid var(--vfe-accent-sky);
-+}
-+html[data-ui-theme="pastel"] #view-main-config .options-group-card:nth-child(even) {
-+    border-left: 3px solid var(--vfe-accent-lavender);
-+}
++            const options = rawOptions.map((opt: any, idx: number) => {
++                opt.setAttribute?.('data-vfe-nb-opt-idx', String(idx));
++                const titleEl = opt.querySelector?.('[data-test-id="notebook-item-title"], .notebook-item-title');
++                const rawText = String(opt.innerText || opt.textContent || '');
++                const firstLine = rawText.split(/\r?\n/).map((s: string) => s.trim()).find(Boolean) || '';
++                const titleText = String(titleEl?.textContent || firstLine).replace(/\s+/g, ' ').trim();
++                const fullText = rawText.replace(/\s+/g, ' ').trim();
++                const checkbox = opt.querySelector?.('input[type="checkbox"]');
++                const selected = opt.getAttribute?.('aria-selected') === 'true'
++                    || opt.getAttribute?.('aria-checked') === 'true'
++                    || opt.getAttribute?.('aria-pressed') === 'true'
++                    || Boolean(checkbox?.checked);
++                return { idx, titleText, fullText, selected };
++            });
 +
-+/* Help Tab & Shared Dialogs Homogeneous Styling */
-+html[data-ui-theme="calm"] #view-main-help,
-+html[data-ui-theme="pastel"] #view-main-help {
-+    padding-top: 8px;
-+}
-+html[data-ui-theme="calm"] #view-main-help > *,
-+html[data-ui-theme="pastel"] #view-main-help > * {
-+    background: var(--vfe-canvas-bg);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 10px 12px;
-+}
-+html[data-ui-theme="calm"] .section-title,
-+html[data-ui-theme="pastel"] .section-title {
-+    color: var(--vscode-foreground);
-+    border-bottom-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] #view-main-help .collapsible-block,
-+html[data-ui-theme="pastel"] #view-main-help .collapsible-block {
-+    background: var(--vfe-surface);
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    padding: 10px 12px;
-+    margin-bottom: 8px;
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="calm"] #view-main-help .collapsible-block-header,
-+html[data-ui-theme="pastel"] #view-main-help .collapsible-block-header {
-+    border-bottom-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] dialog.vfe-modal,
-+html[data-ui-theme="pastel"] dialog.vfe-modal {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    box-shadow: var(--vfe-shadow-float);
-+}
-+html[data-ui-theme="calm"] .nb-sync-header,
-+html[data-ui-theme="pastel"] .nb-sync-header,
-+html[data-ui-theme="calm"] .nb-sync-actions,
-+html[data-ui-theme="pastel"] .nb-sync-actions,
-+html[data-ui-theme="calm"] .ai-chat-modal-header,
-+html[data-ui-theme="pastel"] .ai-chat-modal-header,
-+html[data-ui-theme="calm"] .ai-chat-modal-actions,
-+html[data-ui-theme="pastel"] .ai-chat-modal-actions {
-+    border-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] .nb-sync-panel,
-+html[data-ui-theme="pastel"] .nb-sync-panel {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-md);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .nb-sync-title,
-+html[data-ui-theme="calm"] .ai-chat-modal-title {
-+    color: var(--vscode-foreground);
-+}
-+html[data-ui-theme="calm"] .nb-sync-run {
-+    background: var(--vfe-brand-cta);
-+    border-color: var(--vfe-brand-cta);
-+    border-radius: var(--vfe-radius-sm);
-+}
-+html[data-ui-theme="calm"] .nb-sync-stop {
-+    background: #b91c1c;
-+    border-color: #b91c1c;
-+    border-radius: var(--vfe-radius-sm);
-+}
- .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
- .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }
++            return { foundDialog: true, hasSpinner, options };
++        }).catch(() => ({ foundDialog: false, hasSpinner: false, options: [] }));
++    }
++
++    private async waitForNotebooksModalItems(
++        page: PlaywrightPageLike,
++        options: AiChatPlaywrightOptions,
++        timeoutMs = 8000
++    ): Promise<void> {
++        const startedAt = Date.now();
++        const deadline = startedAt + timeoutMs;
++        let idleEmptySince = 0;
++        while (Date.now() < deadline) {
++            this.throwIfAborted(options.signal);
++            const state = await this.readVisibleNotebookModalOptions(page);
++            if (state.options.length > 0) {
++                await page.waitForTimeout(200);
++                options.onLog?.(`[debug] Notebooks modal ready (${state.options.length} visible option(s), ${Date.now() - startedAt}ms).`, 'debug');
++                return;
++            }
++            if (state.foundDialog && !state.hasSpinner) {
++                if (!idleEmptySince) {
++                    idleEmptySince = Date.now();
++                } else if (Date.now() - idleEmptySince >= 2500) {
++                    break;
++                }
++            } else {
++                idleEmptySince = 0;
++            }
++            await page.waitForTimeout(200);
++        }
++    }
++
+     private async attachNotebooksInModal(
+         page: PlaywrightPageLike,
+         target: AiChatTargetConfig,
+         notebooks: AiChatNotebookItem[],
+         options: AiChatPlaywrightOptions
+     ): Promise<void> {
+         if (!notebooks || notebooks.length === 0) {
+             return;
+         }
+         options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
+         await this.openNotebooksModalFromMenu(page, target, options, 'attaching notebooks');
+
+         const matchedIds: string[] = [];
+         const remaining = [...notebooks];
++        const seenSampleTitles = new Set<string>();
++        let lastDialogFound = false;
++        let lastVisibleCount = 0;
++        let emptyWaits = 0;
++        let stagnantScrolls = 0;
+         const containerSelectors = Array.from(new Set([
+             'notebooks-dialog',
+             ...(target.selectors.notebookModalContainer || []),
+             '.cdk-overlay-pane [role="dialog"]',
+             '.cdk-overlay-pane mat-dialog-container',
+             '.cdk-overlay-pane'
+         ]));
+         const itemSelectors = Array.from(new Set([
+             'mat-list-option.notebook-item-container',
+             '[data-test-id="notebook-list"] mat-list-option[role="option"]',
+             ...(target.selectors.notebookModalItem || []),
+             '[role="option"]',
+             '[role="checkbox"]',
+             '[role="listitem"]',
+             'button[aria-pressed]',
+             'mat-list-option'
+         ]));
+
+-        for (let pass = 0; pass < 20 && remaining.length > 0; pass++) {
++        for (let pass = 0; pass < 30 && remaining.length > 0; pass++) {
++            this.throwIfAborted(options.signal);
++            const snapshot = await this.readVisibleNotebookModalOptions(page);
++            lastDialogFound = snapshot.foundDialog;
++            lastVisibleCount = snapshot.options.length;
++            for (const opt of snapshot.options) {
++                if (opt.titleText && seenSampleTitles.size < 10) {
++                    seenSampleTitles.add(opt.titleText);
++                }
++            }
++
+             for (let idx = remaining.length - 1; idx >= 0; idx--) {
+                 const nb = remaining[idx];
+                 const matchTexts = Array.from(new Set([
+                     nb.title,
+                     ...(nb.matchTexts || [])
+                 ].map((s) => String(s || '').trim()).filter(Boolean)));
++                const wantedKeys = Array.from(new Set(
++                    matchTexts.map((s) => this.normalizeNotebookTitleKey(s)).filter(Boolean)
++                ));
+
+                 let clicked = false;
+-                for (const text of matchTexts) {
+-                    const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+-                    const selectors = [
+-                        ...itemSelectors.map((base) => `.cdk-overlay-pane ${base}:has-text("${safe}")`),
+-                        `.cdk-overlay-pane button:has-text("${safe}")`
+-                    ];
+-                    for (const sel of selectors) {
+-                        try {
+-                            const loc = page.locator(sel).first();
+-                            if (await loc.isVisible()) {
+-                                await loc.click();
+-                                await page.waitForTimeout(180);
+-                                clicked = true;
+-                                break;
+-                            }
+-                        } catch {
+-                            // try next selector
++                const domMatch = snapshot.options.find((opt) => {
++                    const titleKey = this.normalizeNotebookTitleKey(opt.titleText);
++                    const fullKey = this.normalizeNotebookTitleKey(opt.fullText);
++                    if (titleKey && wantedKeys.includes(titleKey)) {
++                        return true;
++                    }
++                    if (titleKey && /(\.{3}|…)$/.test(titleKey)) {
++                        const prefix = titleKey.replace(/(?:\.{3}|…)$/, '').trim();
++                        if (prefix.length >= 6 && wantedKeys.some((wk) => wk.startsWith(prefix))) {
++                            return true;
++                        }
++                    }
++                    return wantedKeys.some((wk) => {
++                        if (/(\.{3}|…)$/.test(wk)) {
++                            const wPrefix = wk.replace(/(?:\.{3}|…)$/, '').trim();
++                            return wPrefix.length >= 6 && titleKey.startsWith(wPrefix);
++                        }
++                        return wk.length >= 4 && fullKey.includes(wk);
++                    });
++                });
++
++                if (domMatch) {
++                    if (domMatch.selected) {
++                        clicked = true;
++                        options.onLog?.(`[debug] Notebook already selected in modal: "${nb.title}"`, 'debug');
++                    } else {
++                        const optLoc = page.locator(`[data-vfe-nb-opt-idx="${domMatch.idx}"]`).first();
++                        if (await optLoc.isVisible().catch(() => false)) {
++                            await optLoc.evaluate((el: any) => {
++                                el?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
++                            }).catch(() => {});
++                            await optLoc.click();
++                            await page.waitForTimeout(180);
++                            clicked = true;
+                         }
+                     }
+-                    if (clicked) {
+-                        break;
++                }
++
++                if (!clicked) {
++                    for (const text of matchTexts) {
++                        const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
++                        const selectors = [
++                            ...itemSelectors.map((base) => `notebooks-dialog ${base}:has-text("${safe}")`),
++                            ...itemSelectors.map((base) => `.cdk-overlay-pane ${base}:has-text("${safe}")`),
++                            `notebooks-dialog button:has-text("${safe}")`,
++                            `.cdk-overlay-pane button:has-text("${safe}")`
++                        ];
++                        for (const sel of selectors) {
++                            try {
++                                const loc = page.locator(sel).first();
++                                if (await loc.isVisible()) {
++                                    await loc.click();
++                                    await page.waitForTimeout(180);
++                                    clicked = true;
++                                    break;
++                                }
++                            } catch {
++                                // try next selector
++                            }
++                        }
++                        if (clicked) {
++                            break;
++                        }
+                     }
+                 }
+                 if (clicked) {
+                     matchedIds.push(nb.id);
+                     remaining.splice(idx, 1);
+                     options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
+                 }
+             }
+             if (remaining.length === 0) {
+                 break;
+             }
++            if (snapshot.hasSpinner || snapshot.options.length === 0) {
++                emptyWaits++;
++                if (emptyWaits <= 8) {
++                    await page.waitForTimeout(450);
++                    continue;
++                }
++                break;
++            }
++            emptyWaits = 0;
+             const dialogMatch = await this.findFirstVisibleMatch(page, containerSelectors, 500);
+             const scrollTarget = dialogMatch ? dialogMatch.locator : page.locator('body');
+             const scrolled = await scrollTarget.evaluate((root: any): boolean => {
+                 const doc = root?.ownerDocument;
+                 const win = doc?.defaultView;
+                 if (!doc || !win) return false;
+                 const isElVisible = (el: any): boolean => {
+                     if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                     const style = win.getComputedStyle(el);
+                     if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                     const rect = el.getBoundingClientRect();
+                     return rect.width > 0 && rect.height > 0;
+                 };
+                 const isBody = String(root?.tagName || '').toLowerCase() === 'body';
+                 let dialog: any = isBody ? null : root;
+                 if (!dialog) {
+                     dialog = doc.querySelector('notebooks-dialog');
+                 }
+                 if (!dialog) {
+                     const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container')).filter(isElVisible);
+                     dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))) || overlays[overlays.length - 1];
+                 }
+                 if (!dialog) return false;
+                 const scrollCandidates = [dialog.querySelector('infinite-scroller, .mat-mdc-dialog-content'), dialog, ...Array.from(dialog.querySelectorAll('*'))].filter((el: any) => {
+                     if (!isElVisible(el)) return false;
+                     const style = win.getComputedStyle(el);
+                     const ov = style?.overflowY || '';
+                     return (ov === 'auto' || ov === 'scroll' || ov === 'overlay') && el.scrollHeight > el.clientHeight + 8;
+                 });
+                 const scroller: any = scrollCandidates.sort((a: any, b: any) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
+                 if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) {
+                     const beforeTop = scroller.scrollTop;
+                     scroller.scrollTop = Math.min(scroller.scrollHeight, beforeTop + Math.max(180, Math.floor(scroller.clientHeight * 0.72)));
++                    if (typeof win.Event === 'function') {
++                        scroller.dispatchEvent(new win.Event('scroll', { bubbles: true }));
++                    }
+                     return scroller.scrollTop > beforeTop + 1;
+                 }
+                 return false;
+             }).catch(() => false);
+             if (!scrolled) {
++                stagnantScrolls++;
++                if (stagnantScrolls < 2) {
++                    await page.waitForTimeout(450);
++                    continue;
++                }
+                 break;
+             }
++            stagnantScrolls = 0;
+             await page.waitForTimeout(240);
+         }
+
+         const unmatchedTitles = remaining.map((nb) => nb.title);
+         if (unmatchedTitles.length > 0) {
++            options.onLog?.(
++                `[debug] Notebooks modal diagnostic: dialogFound=${lastDialogFound}, visibleOptions=${lastVisibleCount}, sample=[${Array.from(seenSampleTitles).slice(0, 8).join(' | ')}]`,
++                'debug'
++            );
+             const cancelSelectors = target.selectors.notebookModalCancelButton?.length
+                 ? target.selectors.notebookModalCancelButton
+                 : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
+             const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
+             if (cancelBtn) {
+                 await cancelBtn.locator.click().catch(() => {});
+             } else {
+                 await page.keyboard.press('Escape').catch(() => {});
+             }
+             throw new Error(
+                 `Notebook attachment guard: matched ${matchedIds.length}/${notebooks.length} notebook(s). Missing: ${unmatchedTitles.join(', ')}. Aborted send to prevent incomplete context.`
+             );
+         }
+
+-        const selectedCountText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
++        const selectedCountText = await page.locator('notebooks-dialog, .cdk-overlay-pane [role="dialog"], .cdk-overlay-pane').first().innerText().catch(() => '');
+         const countMatch = selectedCountText.match(/(\d+)\s+(?:selected|s[eé]lectionn[eé]s?)/i);

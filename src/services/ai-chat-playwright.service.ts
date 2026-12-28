@@ -786,8 +786,137 @@ export class AiChatPlaywrightService {
         }
 
         await nbMenuMatch.locator.click();
-        await this.findFirstVisible(page, ['notebooks-dialog', '[data-test-id="notebook-list"]', '.cdk-overlay-pane [role="dialog"]'], 3000);
-        await page.waitForTimeout(350);
+        const dialogSelectors = [
+            'notebooks-dialog',
+            '[data-test-id="notebook-list"]',
+            '.cdk-overlay-pane [role="dialog"]',
+            '.cdk-overlay-pane mat-dialog-container'
+        ];
+        let dialogLoc = await this.findFirstVisible(page, dialogSelectors, 1800);
+        if (!dialogLoc && await nbMenuMatch.locator.isVisible().catch(() => false)) {
+            options.onLog?.(`[debug] Retrying click on "${nbMenuMatch.text}" to open Notebooks dialog...`, 'debug');
+            await nbMenuMatch.locator.click().catch(() => {});
+            dialogLoc = await this.findFirstVisible(page, dialogSelectors, 3500);
+        }
+        if (!dialogLoc) {
+            const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-dialog-not-open');
+            throw new Error(`"Notebooks" dialog did not open on ${target.name} (${contextLabel}).${shot ? ` Screenshot: ${shot}` : ''}`);
+        }
+        await this.waitForNotebooksModalItems(page, options, 8000);
+    }
+
+    private async readVisibleNotebookModalOptions(page: PlaywrightPageLike): Promise<{
+        foundDialog: boolean;
+        hasSpinner: boolean;
+        options: Array<{
+            idx: number;
+            titleText: string;
+            fullText: string;
+            selected: boolean;
+        }>;
+    }> {
+        return page.locator('body').evaluate((body: any): {
+            foundDialog: boolean;
+            hasSpinner: boolean;
+            options: Array<{
+                idx: number;
+                titleText: string;
+                fullText: string;
+                selected: boolean;
+            }>;
+        } => {
+            const doc = body?.ownerDocument;
+            const win = doc?.defaultView;
+            if (!doc || !win) {
+                return { foundDialog: false, hasSpinner: false, options: [] };
+            }
+            const oldMarked: any[] = Array.from(doc.querySelectorAll('[data-vfe-nb-opt-idx]'));
+            for (const el of oldMarked) {
+                el.removeAttribute?.('data-vfe-nb-opt-idx');
+            }
+            const isElVisible = (el: any): boolean => {
+                if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                const style = win.getComputedStyle(el);
+                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            };
+
+            let dialog: any = doc.querySelector('notebooks-dialog');
+            if (!dialog || !isElVisible(dialog)) {
+                const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane [role="dialog"], .cdk-overlay-pane mat-dialog-container, [role="dialog"], mat-dialog-container'))
+                    .filter(isElVisible);
+                dialog = overlays.find((el: any) =>
+                    Boolean(el.querySelector?.('[data-test-id="notebook-list"], mat-list-option.notebook-item-container'))
+                    || /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || ''))
+                ) || overlays[overlays.length - 1] || null;
+            }
+            if (!dialog) {
+                return { foundDialog: false, hasSpinner: false, options: [] };
+            }
+
+            const hasSpinner = Array.from(dialog.querySelectorAll('[role="progressbar"], mat-progress-spinner, mat-spinner, .loading-spinner, .spinner'))
+                .some(isElVisible);
+
+            let rawOptions: any[] = Array.from(
+                dialog.querySelectorAll('mat-list-option.notebook-item-container, [data-test-id="notebook-list"] mat-list-option[role="option"], mat-list-option')
+            ).filter(isElVisible);
+            if (rawOptions.length === 0) {
+                rawOptions = Array.from(
+                    dialog.querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], button[aria-pressed]')
+                ).filter((el: any) => {
+                    if (!isElVisible(el)) return false;
+                    const txt = String(el.innerText || '').trim();
+                    return Boolean(txt) && !/^(cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i.test(txt);
+                });
+            }
+
+            const options = rawOptions.map((opt: any, idx: number) => {
+                opt.setAttribute?.('data-vfe-nb-opt-idx', String(idx));
+                const titleEl = opt.querySelector?.('[data-test-id="notebook-item-title"], .notebook-item-title');
+                const rawText = String(opt.innerText || opt.textContent || '');
+                const firstLine = rawText.split(/\r?\n/).map((s: string) => s.trim()).find(Boolean) || '';
+                const titleText = String(titleEl?.textContent || firstLine).replace(/\s+/g, ' ').trim();
+                const fullText = rawText.replace(/\s+/g, ' ').trim();
+                const checkbox = opt.querySelector?.('input[type="checkbox"]');
+                const selected = opt.getAttribute?.('aria-selected') === 'true'
+                    || opt.getAttribute?.('aria-checked') === 'true'
+                    || opt.getAttribute?.('aria-pressed') === 'true'
+                    || Boolean(checkbox?.checked);
+                return { idx, titleText, fullText, selected };
+            });
+
+            return { foundDialog: true, hasSpinner, options };
+        }).catch(() => ({ foundDialog: false, hasSpinner: false, options: [] }));
+    }
+
+    private async waitForNotebooksModalItems(
+        page: PlaywrightPageLike,
+        options: AiChatPlaywrightOptions,
+        timeoutMs = 8000
+    ): Promise<void> {
+        const startedAt = Date.now();
+        const deadline = startedAt + timeoutMs;
+        let idleEmptySince = 0;
+        while (Date.now() < deadline) {
+            this.throwIfAborted(options.signal);
+            const state = await this.readVisibleNotebookModalOptions(page);
+            if (state.options.length > 0) {
+                await page.waitForTimeout(200);
+                options.onLog?.(`[debug] Notebooks modal ready (${state.options.length} visible option(s), ${Date.now() - startedAt}ms).`, 'debug');
+                return;
+            }
+            if (state.foundDialog && !state.hasSpinner) {
+                if (!idleEmptySince) {
+                    idleEmptySince = Date.now();
+                } else if (Date.now() - idleEmptySince >= 2500) {
+                    break;
+                }
+            } else {
+                idleEmptySince = 0;
+            }
+            await page.waitForTimeout(200);
+        }
     }
 
     private async attachNotebooksInModal(
@@ -804,6 +933,11 @@ export class AiChatPlaywrightService {
 
         const matchedIds: string[] = [];
         const remaining = [...notebooks];
+        const seenSampleTitles = new Set<string>();
+        let lastDialogFound = false;
+        let lastVisibleCount = 0;
+        let emptyWaits = 0;
+        let stagnantScrolls = 0;
         const containerSelectors = Array.from(new Set([
             'notebooks-dialog',
             ...(target.selectors.notebookModalContainer || []),
@@ -822,36 +956,91 @@ export class AiChatPlaywrightService {
             'mat-list-option'
         ]));
 
-        for (let pass = 0; pass < 20 && remaining.length > 0; pass++) {
+        for (let pass = 0; pass < 30 && remaining.length > 0; pass++) {
+            this.throwIfAborted(options.signal);
+            const snapshot = await this.readVisibleNotebookModalOptions(page);
+            lastDialogFound = snapshot.foundDialog;
+            lastVisibleCount = snapshot.options.length;
+            for (const opt of snapshot.options) {
+                if (opt.titleText && seenSampleTitles.size < 10) {
+                    seenSampleTitles.add(opt.titleText);
+                }
+            }
+
             for (let idx = remaining.length - 1; idx >= 0; idx--) {
                 const nb = remaining[idx];
                 const matchTexts = Array.from(new Set([
                     nb.title,
                     ...(nb.matchTexts || [])
                 ].map((s) => String(s || '').trim()).filter(Boolean)));
+                const wantedKeys = Array.from(new Set(
+                    matchTexts.map((s) => this.normalizeNotebookTitleKey(s)).filter(Boolean)
+                ));
 
                 let clicked = false;
-                for (const text of matchTexts) {
-                    const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-                    const selectors = [
-                        ...itemSelectors.map((base) => `.cdk-overlay-pane ${base}:has-text("${safe}")`),
-                        `.cdk-overlay-pane button:has-text("${safe}")`
-                    ];
-                    for (const sel of selectors) {
-                        try {
-                            const loc = page.locator(sel).first();
-                            if (await loc.isVisible()) {
-                                await loc.click();
-                                await page.waitForTimeout(180);
-                                clicked = true;
-                                break;
-                            }
-                        } catch {
-                            // try next selector
+                const domMatch = snapshot.options.find((opt) => {
+                    const titleKey = this.normalizeNotebookTitleKey(opt.titleText);
+                    const fullKey = this.normalizeNotebookTitleKey(opt.fullText);
+                    if (titleKey && wantedKeys.includes(titleKey)) {
+                        return true;
+                    }
+                    if (titleKey && /(\.{3}|…)$/.test(titleKey)) {
+                        const prefix = titleKey.replace(/(?:\.{3}|…)$/, '').trim();
+                        if (prefix.length >= 6 && wantedKeys.some((wk) => wk.startsWith(prefix))) {
+                            return true;
                         }
                     }
-                    if (clicked) {
-                        break;
+                    return wantedKeys.some((wk) => {
+                        if (/(\.{3}|…)$/.test(wk)) {
+                            const wPrefix = wk.replace(/(?:\.{3}|…)$/, '').trim();
+                            return wPrefix.length >= 6 && titleKey.startsWith(wPrefix);
+                        }
+                        return wk.length >= 4 && fullKey.includes(wk);
+                    });
+                });
+
+                if (domMatch) {
+                    if (domMatch.selected) {
+                        clicked = true;
+                        options.onLog?.(`[debug] Notebook already selected in modal: "${nb.title}"`, 'debug');
+                    } else {
+                        const optLoc = page.locator(`[data-vfe-nb-opt-idx="${domMatch.idx}"]`).first();
+                        if (await optLoc.isVisible().catch(() => false)) {
+                            await optLoc.evaluate((el: any) => {
+                                el?.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+                            }).catch(() => {});
+                            await optLoc.click();
+                            await page.waitForTimeout(180);
+                            clicked = true;
+                        }
+                    }
+                }
+
+                if (!clicked) {
+                    for (const text of matchTexts) {
+                        const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                        const selectors = [
+                            ...itemSelectors.map((base) => `notebooks-dialog ${base}:has-text("${safe}")`),
+                            ...itemSelectors.map((base) => `.cdk-overlay-pane ${base}:has-text("${safe}")`),
+                            `notebooks-dialog button:has-text("${safe}")`,
+                            `.cdk-overlay-pane button:has-text("${safe}")`
+                        ];
+                        for (const sel of selectors) {
+                            try {
+                                const loc = page.locator(sel).first();
+                                if (await loc.isVisible()) {
+                                    await loc.click();
+                                    await page.waitForTimeout(180);
+                                    clicked = true;
+                                    break;
+                                }
+                            } catch {
+                                // try next selector
+                            }
+                        }
+                        if (clicked) {
+                            break;
+                        }
                     }
                 }
                 if (clicked) {
@@ -863,6 +1052,15 @@ export class AiChatPlaywrightService {
             if (remaining.length === 0) {
                 break;
             }
+            if (snapshot.hasSpinner || snapshot.options.length === 0) {
+                emptyWaits++;
+                if (emptyWaits <= 8) {
+                    await page.waitForTimeout(450);
+                    continue;
+                }
+                break;
+            }
+            emptyWaits = 0;
             const dialogMatch = await this.findFirstVisibleMatch(page, containerSelectors, 500);
             const scrollTarget = dialogMatch ? dialogMatch.locator : page.locator('body');
             const scrolled = await scrollTarget.evaluate((root: any): boolean => {
@@ -896,18 +1094,31 @@ export class AiChatPlaywrightService {
                 if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) {
                     const beforeTop = scroller.scrollTop;
                     scroller.scrollTop = Math.min(scroller.scrollHeight, beforeTop + Math.max(180, Math.floor(scroller.clientHeight * 0.72)));
+                    if (typeof win.Event === 'function') {
+                        scroller.dispatchEvent(new win.Event('scroll', { bubbles: true }));
+                    }
                     return scroller.scrollTop > beforeTop + 1;
                 }
                 return false;
             }).catch(() => false);
             if (!scrolled) {
+                stagnantScrolls++;
+                if (stagnantScrolls < 2) {
+                    await page.waitForTimeout(450);
+                    continue;
+                }
                 break;
             }
+            stagnantScrolls = 0;
             await page.waitForTimeout(240);
         }
 
         const unmatchedTitles = remaining.map((nb) => nb.title);
         if (unmatchedTitles.length > 0) {
+            options.onLog?.(
+                `[debug] Notebooks modal diagnostic: dialogFound=${lastDialogFound}, visibleOptions=${lastVisibleCount}, sample=[${Array.from(seenSampleTitles).slice(0, 8).join(' | ')}]`,
+                'debug'
+            );
             const cancelSelectors = target.selectors.notebookModalCancelButton?.length
                 ? target.selectors.notebookModalCancelButton
                 : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
@@ -922,7 +1133,7 @@ export class AiChatPlaywrightService {
             );
         }
 
-        const selectedCountText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
+        const selectedCountText = await page.locator('notebooks-dialog, .cdk-overlay-pane [role="dialog"], .cdk-overlay-pane').first().innerText().catch(() => '');
         const countMatch = selectedCountText.match(/(\d+)\s+(?:selected|s[eé]lectionn[eé]s?)/i);
         if (countMatch) {
             const reported = Number(countMatch[1]);
