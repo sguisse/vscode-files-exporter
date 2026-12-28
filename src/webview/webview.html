@@ -676,19 +676,6 @@
                             </vscode-button>
                         </div>
 
-                        <div class="vertical-divider"></div>
-
-                        <div class="ai-chat-toolbar-group">
-                            <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
-                            <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
-                            <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
-                                <span class="codicon codicon-cloud-download"></span>
-                            </vscode-button>
-                            <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
-                                <span class="codicon codicon-go-to-file"></span>
-                            </vscode-button>
-                        </div>
-
                         <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
                             <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
                             <div class="ai-chat-progress-track">
@@ -1095,21 +1082,33 @@
                                     </div>
                                 </div>
                                 <div class="ai-chat-run-actions">
-                                    <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-                                        <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-                                    </vscode-button>
-                                    <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
-                                        <span class="codicon codicon-watch"></span>
-                                        <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
-                                        <span class="ai-chat-timeout-unit">s</span>
-                                    </label>
-                                    <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
-                                    <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
-                                        <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
-                                    </button>
-                                    <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
-                                        <span class="codicon codicon-debug-stop"></span><span>Stop</span>
-                                    </button>
+                                    <div class="ai-chat-run-model-group">
+                                        <label class="ai-chat-inline-label" for="ai-chat-model-select">Model</label>
+                                        <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
+                                        <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
+                                            <span class="codicon codicon-cloud-download"></span>
+                                        </vscode-button>
+                                        <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
+                                            <span class="codicon codicon-go-to-file"></span>
+                                        </vscode-button>
+                                    </div>
+                                    <div class="ai-chat-run-send-group">
+                                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
+                                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+                                        </vscode-button>
+                                        <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
+                                            <span class="codicon codicon-watch"></span>
+                                            <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
+                                            <span class="ai-chat-timeout-unit">s</span>
+                                        </label>
+                                        <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
+                                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
+                                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
+                                        </button>
+                                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
+                                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         </div>
