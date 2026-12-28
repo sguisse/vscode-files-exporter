@@ -794,7 +794,8 @@ export class AiChatPlaywrightService {
         ];
         let dialogLoc = await this.findFirstVisible(page, dialogSelectors, 1800);
         if (!dialogLoc && await nbMenuMatch.locator.isVisible().catch(() => false)) {
-            options.onLog?.(`[debug] Retrying click on "${nbMenuMatch.text}" to open Notebooks dialog...`, 'debug');
+            const matchLabel = 'text' in nbMenuMatch ? nbMenuMatch.text : nbMenuMatch.selector;
+            options.onLog?.(`[debug] Retrying click on "${matchLabel}" to open Notebooks dialog...`, 'debug');
             await nbMenuMatch.locator.click().catch(() => {});
             dialogLoc = await this.findFirstVisible(page, dialogSelectors, 3500);
         }
