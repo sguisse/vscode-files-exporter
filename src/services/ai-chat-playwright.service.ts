@@ -300,8 +300,15 @@ export class AiChatPlaywrightService {
             options.onProgress?.({ step: 2, total: 5, label: 'Open & authenticate', detail: target.name, state: 'running' });
             if (request.newSession) {
                 options.onStatus?.(`Starting new ${target.name} chat session...`);
-                options.onLog?.(`[2/5] Opening new chat session: ${target.newChatUrl || target.baseUrl}`);
-                await page.goto(target.newChatUrl || target.baseUrl, { waitUntil: 'domcontentloaded' });
+                const newChatBtn = isOnTarget ? await this.findVisibleNow(page, target.selectors.newChatButton) : null;
+                if (newChatBtn) {
+                    options.onLog?.(`[2/5] Clicking new chat button (${newChatBtn.selector})`, 'info');
+                    await newChatBtn.locator.click();
+                    await page.waitForTimeout(600);
+                } else {
+                    options.onLog?.(`[2/5] Opening new chat session: ${target.newChatUrl || target.baseUrl}`, 'info');
+                    await page.goto(target.newChatUrl || target.baseUrl, { waitUntil: 'domcontentloaded' });
+                }
             } else if (shouldOpenExplicitUrl && request.sessionUrl) {
                 options.onStatus?.(`Opening saved ${target.name} session...`);
                 options.onLog?.(`[2/5] Opening saved session: ${request.sessionUrl}`);
@@ -344,7 +351,7 @@ export class AiChatPlaywrightService {
                 }
             }
 
-            await page.waitForTimeout(150);
+            await page.waitForTimeout(500);
             const sendMatch = await this.findFirstVisibleMatch(
                 page,
                 target.selectors.sendButton,
