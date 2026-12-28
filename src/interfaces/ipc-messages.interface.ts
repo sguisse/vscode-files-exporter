@@ -93,6 +93,7 @@ export type WebviewInboundMessage =
   | { command: 'aiChatDeleteReferenceKit'; id: string }
   | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
   | { command: 'aiChatPromptCreateExtraSkill' }
+  | { command: 'aiChatDeleteExtraSkill'; skillId: string }
   | { command: 'aiChatResetSessionLedger' }
   | { command: 'aiChatOpenSkillsDir' }
   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }

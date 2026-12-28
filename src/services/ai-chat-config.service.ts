@@ -300,6 +300,40 @@ export class AiChatConfigService {
         return fs.existsSync(path.join(loc.writableDir, fileName)) || fs.existsSync(path.join(loc.bundledDir, fileName));
     }
 
+    public async deleteExtraSkill(skillId: string): Promise<{ id: string; deletedPath: string; stillBundled: boolean }> {
+        const clean = String(skillId || '').trim();
+        if (!clean || clean.includes('..') || /[\\/]/.test(clean)) {
+            throw new Error(`Invalid AI Chat skill id: ${String(skillId)}`);
+        }
+        if (AI_CHAT_SKILL_IDS.includes(clean as AiChatSkillId)) {
+            throw new Error(`Built-in skill "${clean}" cannot be deleted.`);
+        }
+        const loc = this.resolveSkillsDirLocations();
+        const writableCandidates = [
+            path.join(loc.writableDir, `${clean}.yaml`),
+            path.join(loc.writableDir, `${clean}.yml`)
+        ];
+        const bundledCandidates = [
+            path.join(loc.bundledDir, `${clean}.yaml`),
+            path.join(loc.bundledDir, `${clean}.yml`)
+        ];
+        let deletedPath = '';
+        for (const candidate of writableCandidates) {
+            if (fs.existsSync(candidate)) {
+                await fs.promises.unlink(candidate);
+                deletedPath = candidate;
+            }
+        }
+        const stillBundled = bundledCandidates.some((candidate) => fs.existsSync(candidate));
+        if (!deletedPath && stillBundled) {
+            throw new Error(`Skill "${clean}" is a bundled read-only skill and cannot be deleted.`);
+        }
+        if (!deletedPath) {
+            throw new Error(`Extra skill "${clean}" was not found in ${loc.writableDir}.`);
+        }
+        return { id: clean, deletedPath, stillBundled };
+    }
+
     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
         const { data, activePath } = this.readYamlWithFallback<Partial<AiChatValidatorsDocument>>(loc.writablePath, loc.bundledPath);

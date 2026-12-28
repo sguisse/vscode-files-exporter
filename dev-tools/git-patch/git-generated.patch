@@ -1,190 +1,196 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -379,5 +379,13 @@
-                         <div id="ai-chat-ref-skills-body" class="ai-chat-ref-card-body" hidden>
-                             <div class="ai-chat-ref-search-row">
-                                 <input id="ai-chat-ref-skills-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Filter extra skills (excludes patch &amp; missing-files)..." aria-label="Filter Extra Skills" />
-+                                <select id="ai-chat-ref-skills-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort extra skills" data-tooltip="Sort extra skills by name, creation date, or latest modification">
-+                                    <option value="alpha-asc">Name (A→Z)</option>
-+                                    <option value="alpha-desc">Name (Z→A)</option>
-+                                    <option value="created-desc">Created (Newest)</option>
-+                                    <option value="created-asc">Created (Oldest)</option>
-+                                    <option value="modified-desc">Modified (Latest)</option>
-+                                    <option value="modified-asc">Modified (Oldest)</option>
-+                                </select>
-                                 <span id="ai-chat-ref-skills-meta" class="ai-chat-hint-inline">0 available • A→Z</span>
-                             </div>
-                             <div id="ai-chat-ref-skills-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Extra Skills"></div>
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -89,6 +89,7 @@
+   | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
+   | { command: 'aiChatPromptCreateExtraSkill' }
++  | { command: 'aiChatDeleteExtraSkill'; skillId: string }
+   | { command: 'aiChatResetSessionLedger' }
+   | { command: 'aiChatOpenSkillsDir' }
+   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
+diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-config.service.ts
++++ b/src/services/ai-chat-config.service.ts
+@@ -286,7 +286,39 @@
+         const loc = this.resolveSkillsDirLocations();
+         const fileName = `${clean}.yaml`;
+         return fs.existsSync(path.join(loc.writableDir, fileName)) || fs.existsSync(path.join(loc.bundledDir, fileName));
+     }
+
++    public async deleteExtraSkill(skillId: string): Promise<{ id: string; deletedPath: string; stillBundled: boolean }> {
++        const clean = String(skillId || '').trim();
++        if (!clean || clean.includes('..') || /[\\/]/.test(clean)) {
++            throw new Error(`Invalid AI Chat skill id: ${String(skillId)}`);
++        }
++        if (AI_CHAT_SKILL_IDS.includes(clean as AiChatSkillId)) {
++            throw new Error(`Built-in skill "${clean}" cannot be deleted.`);
++        }
++        const loc = this.resolveSkillsDirLocations();
++        const writableCandidates = [
++            path.join(loc.writableDir, `${clean}.yaml`),
++            path.join(loc.writableDir, `${clean}.yml`)
++        ];
++        const bundledCandidates = [
++            path.join(loc.bundledDir, `${clean}.yaml`),
++            path.join(loc.bundledDir, `${clean}.yml`)
++        ];
++        let deletedPath = '';
++        for (const candidate of writableCandidates) {
++            if (fs.existsSync(candidate)) {
++                await fs.promises.unlink(candidate);
++                deletedPath = candidate;
++            }
++        }
++        const stillBundled = bundledCandidates.some((candidate) => fs.existsSync(candidate));
++        if (!deletedPath && stillBundled) {
++            throw new Error(`Skill "${clean}" is a bundled read-only skill and cannot be deleted.`);
++        }
++        if (!deletedPath) {
++            throw new Error(`Extra skill "${clean}" was not found in ${loc.writableDir}.`);
++        }
++        return { id: clean, deletedPath, stillBundled };
++    }
++
+     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
+         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -191,9 +191,12 @@
+             case 'aiChatCreateExtraSkill':
+                 await this.handleCreateExtraSkill(message);
+                 return true;
+             case 'aiChatPromptCreateExtraSkill':
+                 await this.handlePromptCreateExtraSkill();
+                 return true;
++            case 'aiChatDeleteExtraSkill':
++                await this.handleDeleteExtraSkill(message);
++                return true;
+             case 'aiChatResetSessionLedger':
+                 await this.handleResetSessionLedger();
+                 return true;
+@@ -1694,10 +1697,41 @@
+             this.panel.webview.postMessage({ command: 'aiChatExtraSkillCreated', skill: saved });
+             vscode.window.showInformationMessage(`Created Extra Skill "${saved.name}" (${path.basename(saved.filePath)}).`);
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             vscode.window.showErrorMessage(`Failed to create Extra Skill: ${msg}`);
+         }
+     }
+
++    private async handleDeleteExtraSkill(message: any): Promise<void> {
++        try {
++            const skillId = this.resolveSkillId(message?.skillId);
++            if (AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId)) {
++                vscode.window.showWarningMessage(`Built-in skill "${skillId}" cannot be deleted.`);
++                return;
++            }
++            const existing = this.aiConfigService.hasSkillFile(skillId)
++                ? this.aiConfigService.loadSkill(skillId)
++                : null;
++            const displayName = existing?.name || skillId;
++            const fileLabel = existing?.filePath ? path.basename(existing.filePath) : `${skillId}.yaml`;
++            const confirm = await vscode.window.showWarningMessage(
++                `Delete Extra Skill "${displayName}" (${fileLabel})? This removes the local YAML file from disk.`,
++                { modal: true },
++                'Delete'
++            );
++            if (confirm !== 'Delete') {
++                return;
++            }
++            const deleted = await this.aiConfigService.deleteExtraSkill(skillId);
++            await this.handleLoadConfig(false);
++            this.panel.webview.postMessage({ command: 'aiChatExtraSkillDeleted', skillId });
++            this.postTerminal(`Deleted Extra Skill "${displayName}" (${deleted.deletedPath}).`, 'warn');
++            vscode.window.showInformationMessage(`Deleted Extra Skill "${displayName}".`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Failed to delete Extra Skill: ${msg}`, 'error');
++            vscode.window.showErrorMessage(`Failed to delete Extra Skill: ${msg}`);
++        }
++    }
++
+     private async handleOpenSkillsDir(): Promise<void> {
+         const bundle = this.aiConfigService.loadBundle();
+         await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -32,4 +32,5 @@
-         this.selectedExtraSkillIds = [];
-         this.extraSkillSearchQuery = '';
-+        this.extraSkillSortMode = 'alpha-asc';
-         this.extraSkillsCardCollapsed = true;
-         this.selectedReferenceKitId = '';
-@@ -727,5 +728,10 @@
-         this.el('ai-chat-ref-skills-search')?.addEventListener('input', (e) => {
-             this.extraSkillSearchQuery = String(e.target?.value || '');
-             this.renderExtraSkillsList();
-         });
-+        this.el('ai-chat-ref-skills-sort')?.addEventListener('change', (e) => {
-+            this.extraSkillSortMode = this.normalizeNotebookSortMode(e.target?.value);
-+            this.savePersistedReferencesForRepo();
-+            this.renderExtraSkillsList();
-+        });
-         this.el('ai-chat-ref-attach-policy')?.addEventListener('change', (e) => {
-@@ -960,4 +966,5 @@
-                 this.attachPolicy = 'new-session-or-changed';
-                 this.notebookSortMode = 'alpha-asc';
-+                this.extraSkillSortMode = 'alpha-asc';
-                 return;
-             }
-@@ -993,11 +1000,13 @@
-             this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-             this.notebookSortMode = this.normalizeNotebookSortMode(parsed?.notebookSortMode);
-+            this.extraSkillSortMode = this.normalizeNotebookSortMode(parsed?.extraSkillSortMode);
-         } catch {
-             this.selectedNotebookIds = [];
-             this.includeLatestExport = false;
-             this.externalFiles = [];
-             this.selectedExtraSkillIds = [];
-             this.attachPolicy = 'new-session-or-changed';
-             this.notebookSortMode = 'alpha-asc';
-+            this.extraSkillSortMode = 'alpha-asc';
-         }
-     }
-@@ -1013,5 +1022,6 @@
-                 extraSkillIds: [...this.selectedExtraSkillIds],
-                 attachPolicy: this.attachPolicy,
--                notebookSortMode: this.notebookSortMode
-+                notebookSortMode: this.notebookSortMode,
-+                extraSkillSortMode: this.extraSkillSortMode
-             }));
-         } catch {
-@@ -1061,5 +1071,9 @@
-         const sortEl = this.el('ai-chat-ref-notebooks-sort');
-         if (sortEl) {
-             sortEl.value = this.normalizeNotebookSortMode(this.notebookSortMode);
-         }
-+        const skillsSortEl = this.el('ai-chat-ref-skills-sort');
-+        if (skillsSortEl) {
-+            skillsSortEl.value = this.normalizeNotebookSortMode(this.extraSkillSortMode);
-+        }
-     }
-@@ -1520,6 +1534,32 @@
-+    sortExtraSkillsByMode(list, mode = this.extraSkillSortMode) {
-+        const normalized = this.normalizeNotebookSortMode(mode);
-+        const labelOf = (s) => String(s?.name || s?.id || '');
-+        const compareAlpha = (a, b) => {
-+            const cmp = this.normalizeNotebookKey(labelOf(a)).localeCompare(this.normalizeNotebookKey(labelOf(b)), undefined, { numeric: true, sensitivity: 'base' });
-+            return cmp !== 0 ? cmp : labelOf(a).localeCompare(labelOf(b), undefined, { numeric: true, sensitivity: 'variant' });
-+        };
-+        if (normalized === 'alpha-asc') {
-+            return [...(list || [])].sort(compareAlpha);
-+        }
-+        if (normalized === 'alpha-desc') {
-+            return [...(list || [])].sort((a, b) => compareAlpha(b, a));
-+        }
-+        if (normalized === 'created-desc' || normalized === 'created-asc') {
-+            const desc = normalized === 'created-desc';
-+            return [...(list || [])].sort((a, b) => {
-+                const cmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdAt), this.parseNotebookDateMs(b.createdAt), desc);
-+                return cmp !== 0 ? cmp : compareAlpha(a, b);
-+            });
-+        }
-+        const desc = normalized === 'modified-desc';
-+        return [...(list || [])].sort((a, b) => {
-+            const modCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.modifiedAt), this.parseNotebookDateMs(b.modifiedAt), desc);
-+            if (modCmp !== 0) return modCmp;
-+            const createdCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdAt), this.parseNotebookDateMs(b.createdAt), desc);
-+            return createdCmp !== 0 ? createdCmp : compareAlpha(a, b);
-+        });
-+    }
-+
-     getExtraSkills() {
-         const list = Array.isArray(this.bundle?.extraSkills) ? this.bundle.extraSkills : [];
--        return [...list].sort((a, b) =>
--            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
--        );
-+        return this.sortExtraSkillsByMode(list, this.extraSkillSortMode);
-     }
-@@ -1580,7 +1620,11 @@
-             countEl.textContent = `${selectedItems.length} selected`;
-             countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
-         }
-+        const sortEl = this.el('ai-chat-ref-skills-sort');
-+        if (sortEl && sortEl.value !== this.extraSkillSortMode) {
-+            sortEl.value = this.extraSkillSortMode;
-+        }
-         if (metaEl) {
--            metaEl.textContent = `${allSkills.length} available • A→Z`;
-+            metaEl.textContent = `${allSkills.length} available • ${this.getNotebookSortMetaLabel(this.extraSkillSortMode)}`;
-         }
-         if (clearBtn) {
-             clearBtn.disabled = selectedItems.length === 0;
-@@ -1613,17 +1657,31 @@
-             if (isMissing) {
-                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
-             }
-+            const metaParts = [skill.description || skill.id];
-+            if (!isMissing) {
-+                const createdMs = this.parseNotebookDateMs(skill.createdAt);
-+                const modifiedMs = this.parseNotebookDateMs(skill.modifiedAt);
-+                const createdDateStr = createdMs !== null ? new Date(createdMs).toISOString().slice(0, 10) : '';
-+                const modifiedDateStr = modifiedMs !== null ? new Date(modifiedMs).toISOString().slice(0, 10) : '';
-+                if (createdDateStr) {
-+                    metaParts.push(`Created ${createdDateStr}`);
-+                }
-+                if (modifiedDateStr && (modifiedDateStr !== createdDateStr || this.extraSkillSortMode === 'modified-desc' || this.extraSkillSortMode === 'modified-asc')) {
-+                    metaParts.push(`Modified ${modifiedDateStr}`);
-+                }
-+            }
-             return `
-                 <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-extra-skill-id="${escapeAttr(skill.id)}">
-                     <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(skill.name || skill.id)}" />
-                     <div class="ai-chat-ref-row-main">
-                         <div class="ai-chat-ref-row-top">
-                             <span class="ai-chat-ref-row-title" title="${escapeAttr(skill.name || skill.id)}">${escapeHtml(skill.name || skill.id)}</span>
-                             <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
-                         </div>
+@@ -1678,7 +1678,12 @@
                          <div class="ai-chat-ref-row-meta">
--                            <span>${escapeHtml(skill.description || skill.id)}</span>
-+                            <span>${escapeHtml(metaParts.join(' • '))}</span>
+                             <span>${escapeHtml(metaParts.join(' • '))}</span>
                          </div>
                      </div>
-                     ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
+-                    ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
++                    <div class="ai-chat-ref-row-actions">
++                        ${!isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button>` : ''}
++                        ${!isMissing
++                            ? `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-skill-id="${escapeAttr(skill.id)}" title="Delete Extra Skill YAML"><span class="codicon codicon-trash"></span></button>`
++                            : `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-remove-missing-skill-id="${escapeAttr(skill.id)}" title="Remove missing skill reference"><span class="codicon codicon-trash"></span></button>`}
++                    </div>
                  </div>
              `;
-diff --git a/scripts/tests/ai_chat_references_ts_test.py b/scripts/tests/ai_chat_references_ts_test.py
-index 0000000..0000000
---- a/scripts/tests/ai_chat_references_ts_test.py
-+++ b/scripts/tests/ai_chat_references_ts_test.py
-@@ -64,6 +64,24 @@
- assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-desc').map((x) => x.id), ['smart', 'vfe', 'bmad', 'pre']);
- assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-asc').map((x) => x.id), ['smart', 'pre', 'bmad', 'vfe']);
- """)
-+
-+    def test_sort_extra_skills_by_creation_and_modification(self):
-+        self._run_node(f"""
-+const assert = require('assert');
-+const mod = require({self.util_js!r});
-+const skills = [
-+  {{ id: 'ux', name: '🎨 UX Reviewer', createdAt: '2026-12-10T10:00:00.000Z', modifiedAt: '2026-12-20T09:00:00.000Z' }},
-+  {{ id: 'arch', name: '01 - Architect', createdAt: '2026-11-05T08:00:00.000Z', modifiedAt: '2026-12-26T15:00:00.000Z' }},
-+  {{ id: 'sec', name: 'Security Auditor', createdAt: '2026-12-24T12:00:00.000Z', modifiedAt: '2026-12-24T12:00:00.000Z' }}
-+];
-+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'alpha-asc').map((x) => x.id), ['arch', 'sec', 'ux']);
-+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'alpha-desc').map((x) => x.id), ['ux', 'sec', 'arch']);
-+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'created-desc').map((x) => x.id), ['sec', 'ux', 'arch']);
-+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'created-asc').map((x) => x.id), ['arch', 'ux', 'sec']);
-+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'modified-desc').map((x) => x.id), ['arch', 'sec', 'ux']);
-+assert.deepStrictEqual(mod.sortExtraSkills(skills, 'modified-asc').map((x) => x.id), ['ux', 'sec', 'arch']);
-+""")
-
-     def test_session_attachment_ledger_delta_and_fingerprint(self):
-         self._run_node(f"""
+         };
+@@ -1696,17 +1701,31 @@
+         listEl.innerHTML = htmlParts.join('');
+         listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
+             row.addEventListener('click', (e) => {
+-                if (e.target.closest('[data-peek-skill-id]')) return;
++                if (e.target.closest('.ai-chat-ref-row-actions')) return;
+                 this.toggleExtraSkillSelection(row.dataset.extraSkillId);
+             });
+         });
+         listEl.querySelectorAll('[data-peek-skill-id]').forEach((btn) => {
+             btn.addEventListener('click', (e) => {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 this.openSkillModal(btn.dataset.peekSkillId);
+             });
+         });
++        listEl.querySelectorAll('[data-delete-skill-id]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                bridge.postMessage('aiChatDeleteExtraSkill', { skillId: btn.dataset.deleteSkillId });
++            });
++        });
++        listEl.querySelectorAll('[data-remove-missing-skill-id]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                this.toggleExtraSkillSelection(btn.dataset.removeMissingSkillId);
++            });
++        });
+     }
+@@ -3071,6 +3090,24 @@
+                     this.renderActiveRefsBar();
+                     this.renderContextBudgetBar();
+                     this.openSkillModal(message.skill.id);
+                 }
+                 break;
++            case 'aiChatExtraSkillDeleted':
++                if (message.skillId) {
++                    const id = String(message.skillId);
++                    if (this.selectedExtraSkillIds.includes(id)) {
++                        this.selectedExtraSkillIds = this.selectedExtraSkillIds.filter((item) => item !== id);
++                        this.savePersistedReferencesForRepo();
++                    }
++                    if (this.activeSkillModalId === id) {
++                        const dialog = this.el('ai-chat-skill-modal');
++                        if (dialog?.open) {
++                            dialog.close();
++                        }
++                        this.activeSkillModalId = '';
++                    }
++                    this.renderExtraSkillsList();
++                    this.renderActiveRefsBar();
++                    this.renderContextBudgetBar();
++                    this.setStatus(`Deleted Extra Skill "${id}".`);
++                }
++                break;
+             case 'aiChatMissingFilesAdded':
+                 if (message.autoRunExport) {

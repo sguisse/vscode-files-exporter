@@ -198,6 +198,9 @@ export class AiChatHandler {
             case 'aiChatPromptCreateExtraSkill':
                 await this.handlePromptCreateExtraSkill();
                 return true;
+            case 'aiChatDeleteExtraSkill':
+                await this.handleDeleteExtraSkill(message);
+                return true;
             case 'aiChatResetSessionLedger':
                 await this.handleResetSessionLedger();
                 return true;
@@ -1998,6 +2001,38 @@ export class AiChatHandler {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             vscode.window.showErrorMessage(`Failed to create Extra Skill: ${msg}`);
+        }
+    }
+
+    private async handleDeleteExtraSkill(message: any): Promise<void> {
+        try {
+            const skillId = this.resolveSkillId(message?.skillId);
+            if (AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId)) {
+                vscode.window.showWarningMessage(`Built-in skill "${skillId}" cannot be deleted.`);
+                return;
+            }
+            const existing = this.aiConfigService.hasSkillFile(skillId)
+                ? this.aiConfigService.loadSkill(skillId)
+                : null;
+            const displayName = existing?.name || skillId;
+            const fileLabel = existing?.filePath ? path.basename(existing.filePath) : `${skillId}.yaml`;
+            const confirm = await vscode.window.showWarningMessage(
+                `Delete Extra Skill "${displayName}" (${fileLabel})? This removes the local YAML file from disk.`,
+                { modal: true },
+                'Delete'
+            );
+            if (confirm !== 'Delete') {
+                return;
+            }
+            const deleted = await this.aiConfigService.deleteExtraSkill(skillId);
+            await this.handleLoadConfig(false);
+            this.panel.webview.postMessage({ command: 'aiChatExtraSkillDeleted', skillId });
+            this.postTerminal(`Deleted Extra Skill "${displayName}" (${deleted.deletedPath}).`, 'warn');
+            vscode.window.showInformationMessage(`Deleted Extra Skill "${displayName}".`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to delete Extra Skill: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to delete Extra Skill: ${msg}`);
         }
     }
 

@@ -1783,7 +1783,12 @@ export class AiChatTab {
                             <span>${escapeHtml(metaParts.join(' • '))}</span>
                         </div>
                     </div>
-                    ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
+                    <div class="ai-chat-ref-row-actions">
+                        ${!isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button>` : ''}
+                        ${!isMissing
+                            ? `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-skill-id="${escapeAttr(skill.id)}" title="Delete Extra Skill YAML"><span class="codicon codicon-trash"></span></button>`
+                            : `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-remove-missing-skill-id="${escapeAttr(skill.id)}" title="Remove missing skill reference"><span class="codicon codicon-trash"></span></button>`}
+                    </div>
                 </div>
             `;
         };
@@ -1801,7 +1806,7 @@ export class AiChatTab {
         listEl.innerHTML = htmlParts.join('');
         listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
             row.addEventListener('click', (e) => {
-                if (e.target.closest('[data-peek-skill-id]')) return;
+                if (e.target.closest('.ai-chat-ref-row-actions')) return;
                 this.toggleExtraSkillSelection(row.dataset.extraSkillId);
             });
         });
@@ -1810,6 +1815,20 @@ export class AiChatTab {
                 e.preventDefault();
                 e.stopPropagation();
                 this.openSkillModal(btn.dataset.peekSkillId);
+            });
+        });
+        listEl.querySelectorAll('[data-delete-skill-id]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                bridge.postMessage('aiChatDeleteExtraSkill', { skillId: btn.dataset.deleteSkillId });
+            });
+        });
+        listEl.querySelectorAll('[data-remove-missing-skill-id]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.toggleExtraSkillSelection(btn.dataset.removeMissingSkillId);
             });
         });
     }
@@ -3508,6 +3527,26 @@ export class AiChatTab {
                     this.renderActiveRefsBar();
                     this.renderContextBudgetBar();
                     this.openSkillModal(message.skill.id);
+                }
+                break;
+            case 'aiChatExtraSkillDeleted':
+                if (message.skillId) {
+                    const id = String(message.skillId);
+                    if (this.selectedExtraSkillIds.includes(id)) {
+                        this.selectedExtraSkillIds = this.selectedExtraSkillIds.filter((item) => item !== id);
+                        this.savePersistedReferencesForRepo();
+                    }
+                    if (this.activeSkillModalId === id) {
+                        const dialog = this.el('ai-chat-skill-modal');
+                        if (dialog?.open) {
+                            dialog.close();
+                        }
+                        this.activeSkillModalId = '';
+                    }
+                    this.renderExtraSkillsList();
+                    this.renderActiveRefsBar();
+                    this.renderContextBudgetBar();
+                    this.setStatus(`Deleted Extra Skill "${id}".`);
                 }
                 break;
             case 'aiChatMissingFilesAdded':
