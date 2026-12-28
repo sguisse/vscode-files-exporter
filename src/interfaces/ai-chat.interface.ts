@@ -72,14 +72,37 @@ export interface AiChatValidatorsDocument {
     validators: AiChatValidatorRule[];
 }
 
+export interface AiChatModelOption {
+    id: string;
+    label: string;
+    model: string;
+    level: string;
+    modelMatchTexts: string[];
+    levelMatchTexts: string[];
+}
+
+export interface AiChatTargetModelsConfig {
+    targetId: string;
+    defaultOptionId: string;
+    pickerSelectors: string[];
+    levelMenuTexts: string[];
+    options: AiChatModelOption[];
+}
+
+export interface AiChatModelsDocument {
+    targets: AiChatTargetModelsConfig[];
+}
+
 export interface AiChatConfigBundle {
     targetsDoc: AiChatTargetsDocument;
+    modelsDoc: AiChatModelsDocument;
     contextsDoc: AiChatPresetsDocument;
     outputsDoc: AiChatPresetsDocument;
     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
     validatorsDoc: AiChatValidatorsDocument;
     paths: {
         targetsConfigPath: string;
+        modelsConfigPath: string;
         contextsConfigPath: string;
         outputsConfigPath: string;
         skillsConfigDir: string;
@@ -88,6 +111,7 @@ export interface AiChatConfigBundle {
     };
     headless: boolean;
     chromeIdleTimeoutMinutes: number;
+    responseTimeoutSeconds: number;
 }
 
 export interface AiChatPhaseMarker {
@@ -108,6 +132,8 @@ export interface AiChatParsedResponse {
 
 export interface AiChatPromptRequest {
     targetId: string;
+    modelId?: string;
+    responseTimeoutSeconds?: number;
     contextPresetId: string;
     contextText: string;
     expectedText: string;
@@ -167,6 +193,8 @@ export interface AiChatHistoryEntry {
     repo: string;
     targetId: string;
     targetName: string;
+    modelId?: string;
+    modelLabel?: string;
     sessionName: string;
     sessionUrl: string;
     isNewSession: boolean;

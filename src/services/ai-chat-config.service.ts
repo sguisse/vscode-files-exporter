@@ -2,11 +2,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     AiChatConfigBundle,
+    AiChatModelOption,
+    AiChatModelsDocument,
     AiChatPresetsDocument,
     AiChatPromptPreset,
     AiChatSkillDefinition,
     AiChatSkillId,
     AiChatTargetConfig,
+    AiChatTargetModelsConfig,
     AiChatTargetsDocument,
     AiChatValidatorRule,
     AiChatValidatorsDocument
@@ -86,9 +89,10 @@ export class AiChatConfigService {
         return { data: {} as T, activePath: writablePath, isOverridden: false };
     }
 
-    public async ensureWritableConfigFile(kind: 'targets' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
+    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
         const mapping: Record<typeof kind, { key: string; rel: string }> = {
             targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
+            models: { key: 'modelsConfigPath', rel: 'models.yaml' },
             contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
             outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
             validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
@@ -241,8 +245,39 @@ export class AiChatConfigService {
         return { doc: { validators }, activePath };
     }
 
+    public loadModels(): { doc: AiChatModelsDocument; activePath: string } {
+        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
+        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => {
+            const rawOptions = Array.isArray(t?.options) ? t.options : [];
+            const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => ({
+                id: String(opt?.id || `model-${idx + 1}`),
+                label: String(opt?.label || opt?.model || `Model ${idx + 1}`),
+                model: String(opt?.model || ''),
+                level: String(opt?.level || ''),
+                modelMatchTexts: Array.isArray(opt?.modelMatchTexts) ? opt.modelMatchTexts.map(String) : [],
+                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : []
+            }));
+            return {
+                targetId: String(t?.targetId || 'google-gemini'),
+                defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
+                pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
+                levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
+                options
+            };
+        });
+        return { doc: { targets }, activePath };
+    }
+
+    public getTargetModelsConfig(targetId: string): AiChatTargetModelsConfig | undefined {
+        const { doc } = this.loadModels();
+        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
+    }
+
     public loadBundle(): AiChatConfigBundle {
         const targets = this.loadTargets();
+        const models = this.loadModels();
         const contexts = this.loadPresets('contexts');
         const outputs = this.loadPresets('outputs');
         const validators = this.loadValidators();
@@ -255,12 +290,14 @@ export class AiChatConfigService {
 
         return {
             targetsDoc: targets.doc,
+            modelsDoc: models.doc,
             contextsDoc: contexts.doc,
             outputsDoc: outputs.doc,
             skills,
             validatorsDoc: validators.doc,
             paths: {
                 targetsConfigPath: targets.activePath,
+                modelsConfigPath: models.activePath,
                 contextsConfigPath: contexts.activePath,
                 outputsConfigPath: outputs.activePath,
                 skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
@@ -268,7 +305,8 @@ export class AiChatConfigService {
                 historyPath: this.configService.getAiChatHistoryPath()
             },
             headless: this.configService.getAiChatHeadless(),
-            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000)
+            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000),
+            responseTimeoutSeconds: this.configService.getAiChatResponseTimeoutSeconds()
         };
     }
 

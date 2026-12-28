@@ -1,12 +1,325 @@
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+diff --git a/assets/ai-chat/models.yaml b/assets/ai-chat/models.yaml
+new file mode 100644
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -99,7 +99,6 @@
-     background: var(--vscode-editor-background);
-     padding: 6px 0 4px 0;
-     margin-bottom: 10px;
--    border-bottom: 1px solid var(--vscode-panel-border);
-     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+--- /dev/null
++++ b/assets/ai-chat/models.yaml
+@@ -0,0 +1,123 @@
++targets:
++  - targetId: "google-gemini"
++    defaultOptionId: "auto"
++    pickerSelectors:
++      - 'button[data-test-id="bard-mode-menu-button"]'
++      - 'bard-mode-switcher button'
++      - 'button.input-area-switch'
++      - 'input-area-v2 button[aria-haspopup="menu"]'
++      - '.input-area-container button[aria-haspopup="menu"]'
++    levelMenuTexts:
++      - "Niveau de réflexion"
++      - "Thinking level"
++      - "Reasoning level"
++    options:
++      - id: "auto"
++        label: "Auto"
++        model: "Auto"
++        level: ""
++        modelMatchTexts:
++          - "Auto"
++        levelMatchTexts: []
++      - id: "helium-low"
++        label: "Helium - Low"
++        model: "Helium"
++        level: "Low"
++        modelMatchTexts:
++          - "Helium"
++          - "Aide au quotidien"
++        levelMatchTexts:
++          - "Bas"
++          - "Low"
++      - id: "helium-medium"
++        label: "Helium - Medium"
++        model: "Helium"
++        level: "Medium"
++        modelMatchTexts:
++          - "Helium"
++          - "Aide au quotidien"
++        levelMatchTexts:
++          - "Moyen"
++          - "Medium"
++      - id: "helium-high"
++        label: "Helium - High"
++        model: "Helium"
++        level: "High"
++        modelMatchTexts:
++          - "Helium"
++          - "Aide au quotidien"
++        levelMatchTexts:
++          - "Élevé"
++          - "High"
++      - id: "neon-low"
++        label: "Neon - Low"
++        model: "Neon"
++        level: "Low"
++        modelMatchTexts:
++          - "Neon"
++          - "Analyse plus approfondie"
++        levelMatchTexts:
++          - "Bas"
++          - "Low"
++      - id: "neon-medium"
++        label: "Neon - Medium"
++        model: "Neon"
++        level: "Medium"
++        modelMatchTexts:
++          - "Neon"
++          - "Analyse plus approfondie"
++        levelMatchTexts:
++          - "Moyen"
++          - "Medium"
++      - id: "neon-high"
++        label: "Neon - High"
++        model: "Neon"
++        level: "High"
++        modelMatchTexts:
++          - "Neon"
++          - "Analyse plus approfondie"
++        levelMatchTexts:
++          - "Élevé"
++          - "High"
++      - id: "carbon-low"
++        label: "Carbon - Low"
++        model: "Carbon"
++        level: "Low"
++        modelMatchTexts:
++          - "Carbon"
++          - "Code et tâches complexes"
++        levelMatchTexts:
++          - "Bas"
++          - "Low"
++      - id: "carbon-medium"
++        label: "Carbon - Medium"
++        model: "Carbon"
++        level: "Medium"
++        modelMatchTexts:
++          - "Carbon"
++          - "Code et tâches complexes"
++        levelMatchTexts:
++          - "Moyen"
++          - "Medium"
++      - id: "carbon-high"
++        label: "Carbon - High"
++        model: "Carbon"
++        level: "High"
++        modelMatchTexts:
++          - "Carbon"
++          - "Code et tâches complexes"
++        levelMatchTexts:
++          - "Élevé"
++          - "High"
+diff --git a/package.json b/package.json
+index 0000000..0000000
+--- a/package.json
++++ b/package.json
+@@ -307,11 +307,23 @@
+                     "default": "",
+                     "description": "Optional directory path containing reusable AI Chat skill YAML files (git-patch-manifest-builder.yaml, missing-files-list-builder.yaml). Supports ~ and ${workspaceFolder}."
+                 },
++                "filesExporter.aiChat.modelsConfigPath": {
++                    "type": "string",
++                    "default": "",
++                    "description": "Optional path to a YAML file defining available LLM models and reflection levels per AI Chat target (default: Google Gemini models.yaml). Supports ~ and ${workspaceFolder}."
++                },
+                 "filesExporter.aiChat.validatorsConfigPath": {
+                     "type": "string",
+                     "default": "",
+                     "description": "Optional path to a YAML file defining polyglot pre-commit validation rules by file extension (ts/tsx, py, java, json, etc.). Supports ~ and ${workspaceFolder}."
+                 },
++                "filesExporter.aiChat.responseTimeoutSeconds": {
++                    "type": "number",
++                    "default": 60,
++                    "minimum": 5,
++                    "maximum": 600,
++                    "description": "Default LLM response timeout in seconds used to initialize the AI Chat timeout spinner."
++                },
+                 "filesExporter.aiChat.historyPath": {
+                     "type": "string",
+                     "default": "~/files-exporter/.files-exporter-ai-chat-history.jsonl",
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
+index 0000000..0000000
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -71,19 +71,42 @@
+ export interface AiChatValidatorsDocument {
+     validators: AiChatValidatorRule[];
  }
- #view-main-export #block-history > .collapsible-block-header { margin-bottom: 6px; }
+
++export interface AiChatModelOption {
++    id: string;
++    label: string;
++    model: string;
++    level: string;
++    modelMatchTexts: string[];
++    levelMatchTexts: string[];
++}
++
++export interface AiChatTargetModelsConfig {
++    targetId: string;
++    defaultOptionId: string;
++    pickerSelectors: string[];
++    levelMenuTexts: string[];
++    options: AiChatModelOption[];
++}
++
++export interface AiChatModelsDocument {
++    targets: AiChatTargetModelsConfig[];
++}
++
+ export interface AiChatConfigBundle {
+     targetsDoc: AiChatTargetsDocument;
++    modelsDoc: AiChatModelsDocument;
+     contextsDoc: AiChatPresetsDocument;
+     outputsDoc: AiChatPresetsDocument;
+     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
+     validatorsDoc: AiChatValidatorsDocument;
+     paths: {
+         targetsConfigPath: string;
++        modelsConfigPath: string;
+         contextsConfigPath: string;
+         outputsConfigPath: string;
+         skillsConfigDir: string;
+         validatorsConfigPath: string;
+         historyPath: string;
+     };
+     headless: boolean;
+     chromeIdleTimeoutMinutes: number;
++    responseTimeoutSeconds: number;
+ }
+@@ -108,6 +131,8 @@
+ export interface AiChatPromptRequest {
+     targetId: string;
++    modelId?: string;
++    responseTimeoutSeconds?: number;
+     contextPresetId: string;
+     contextText: string;
+     expectedText: string;
+@@ -167,6 +192,8 @@
+     repo: string;
+     targetId: string;
+     targetName: string;
++    modelId?: string;
++    modelLabel?: string;
+     sessionName: string;
+     sessionUrl: string;
+     isNewSession: boolean;
+diff --git a/src/services/config.service.ts b/src/services/config.service.ts
+index 0000000..0000000
+--- a/src/services/config.service.ts
++++ b/src/services/config.service.ts
+@@ -276,6 +276,12 @@
+         return this.getConfiguration(resourceUri).get<boolean>('aiChat.headless') ?? false;
+     }
+
++    public getAiChatResponseTimeoutSeconds(resourceUri?: vscode.Uri): number {
++        const raw = this.getConfiguration(resourceUri).get<number>('aiChat.responseTimeoutSeconds') ?? 60;
++        const num = Number.isFinite(raw) ? Math.round(raw) : 60;
++        return Math.max(5, Math.min(600, num));
++    }
++
+     public getAiChatPatchTempFilePath(resourceUri?: vscode.Uri): string {
+         const raw = this.getConfiguration(resourceUri).get<string>('aiChat.patchTempFilePath')
+             || 'dev-tools/git-patch/git-generated.patch';
+diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-config.service.ts
++++ b/src/services/ai-chat-config.service.ts
+@@ -2,11 +2,14 @@
+ import * as path from 'path';
+ import {
+     AiChatConfigBundle,
++    AiChatModelOption,
++    AiChatModelsDocument,
+     AiChatPresetsDocument,
+     AiChatPromptPreset,
+     AiChatSkillDefinition,
+     AiChatSkillId,
+     AiChatTargetConfig,
++    AiChatTargetModelsConfig,
+     AiChatTargetsDocument,
+     AiChatValidatorRule,
+     AiChatValidatorsDocument
+@@ -86,12 +89,13 @@
+         return { data: {} as T, activePath: writablePath, isOverridden: false };
+     }
+
+-    public async ensureWritableConfigFile(kind: 'targets' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
++    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
+         const mapping: Record<typeof kind, { key: string; rel: string }> = {
+             targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
++            models: { key: 'modelsConfigPath', rel: 'models.yaml' },
+             contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
+             outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
+             validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
+         };
+@@ -241,10 +245,42 @@
+         return { doc: { validators }, activePath };
+     }
+
++    public loadModels(): { doc: AiChatModelsDocument; activePath: string } {
++        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
++        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
++        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
++        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => {
++            const rawOptions = Array.isArray(t?.options) ? t.options : [];
++            const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => ({
++                id: String(opt?.id || `model-${idx + 1}`),
++                label: String(opt?.label || opt?.model || `Model ${idx + 1}`),
++                model: String(opt?.model || ''),
++                level: String(opt?.level || ''),
++                modelMatchTexts: Array.isArray(opt?.modelMatchTexts) ? opt.modelMatchTexts.map(String) : [],
++                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : []
++            }));
++            return {
++                targetId: String(t?.targetId || 'google-gemini'),
++                defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
++                pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
++                levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
++                options
++            };
++        });
++        return { doc: { targets }, activePath };
++    }
++
++    public getTargetModelsConfig(targetId: string): AiChatTargetModelsConfig | undefined {
++        const { doc } = this.loadModels();
++        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
++    }
++
+     public loadBundle(): AiChatConfigBundle {
+         const targets = this.loadTargets();
++        const models = this.loadModels();
+         const contexts = this.loadPresets('contexts');
+         const outputs = this.loadPresets('outputs');
+         const validators = this.loadValidators();
+@@ -256,19 +292,22 @@
+
+         return {
+             targetsDoc: targets.doc,
++            modelsDoc: models.doc,
+             contextsDoc: contexts.doc,
+             outputsDoc: outputs.doc,
+             skills,
+             validatorsDoc: validators.doc,
+             paths: {
+                 targetsConfigPath: targets.activePath,
++                modelsConfigPath: models.activePath,
+                 contextsConfigPath: contexts.activePath,
+                 outputsConfigPath: outputs.activePath,
+                 skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
+                 validatorsConfigPath: validators.activePath,
+                 historyPath: this.configService.getAiChatHistoryPath()
+             },
+             headless: this.configService.getAiChatHeadless(),
+-            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000)
++            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000),
++            responseTimeoutSeconds: this.configService.getAiChatResponseTimeoutSeconds()
+         };
+     }

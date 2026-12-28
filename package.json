@@ -306,10 +306,22 @@
                     "default": "",
                     "description": "Optional directory path containing reusable AI Chat skill YAML files (git-patch-manifest-builder.yaml, missing-files-list-builder.yaml). Supports ~ and ${workspaceFolder}."
                 },
+                "filesExporter.aiChat.modelsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining available LLM models and reflection levels per AI Chat target (default: Google Gemini models.yaml). Supports ~ and ${workspaceFolder}."
+                },
                 "filesExporter.aiChat.validatorsConfigPath": {
                     "type": "string",
                     "default": "",
                     "description": "Optional path to a YAML file defining polyglot pre-commit validation rules by file extension (ts/tsx, py, java, json, etc.). Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.responseTimeoutSeconds": {
+                    "type": "number",
+                    "default": 60,
+                    "minimum": 5,
+                    "maximum": 600,
+                    "description": "Default LLM response timeout in seconds used to initialize the AI Chat timeout spinner."
                 },
                 "filesExporter.aiChat.historyPath": {
                     "type": "string",

@@ -278,6 +278,12 @@ export class ConfigService {
         return this.getConfiguration(resourceUri).get<boolean>('aiChat.headless') ?? false;
     }
 
+    public getAiChatResponseTimeoutSeconds(resourceUri?: vscode.Uri): number {
+        const raw = this.getConfiguration(resourceUri).get<number>('aiChat.responseTimeoutSeconds') ?? 60;
+        const num = Number.isFinite(raw) ? Math.round(raw) : 60;
+        return Math.max(5, Math.min(600, num));
+    }
+
     public getAiChatPatchTempFilePath(resourceUri?: vscode.Uri): string {
         const raw = this.getConfiguration(resourceUri).get<string>('aiChat.patchTempFilePath')
             || 'dev-tools/git-patch/git-generated.patch';
