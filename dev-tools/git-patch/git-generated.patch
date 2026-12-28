@@ -1,14 +1,55 @@
-diff --git a/src/services/browser-daemon.service.ts b/src/services/browser-daemon.service.ts
+diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
 index 0000000..0000000
---- a/src/services/browser-daemon.service.ts
-+++ b/src/services/browser-daemon.service.ts
-@@ -78,8 +78,7 @@
+--- a/assets/ai-chat/targets.yaml
++++ b/assets/ai-chat/targets.yaml
+@@ -17,6 +17,10 @@
+         - 'textarea'
+       sendButton:
+         - 'button.send-button'
++        - '.send-button-container button'
++        - 'input-area-v2 button.send-button'
++        - 'button[aria-label*="Send" i]'
++        - 'button[aria-label*="Envoyer" i]'
+         - 'button[data-test-id="send-button"]'
+         - 'button[aria-label*="Send message" i]'
+         - 'button[aria-label*="Envoyer le message" i]'
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -347,16 +347,29 @@
+             if (sendMatch && await sendMatch.locator.isEnabled()) {
+                 options.onLog?.(`[debug] Clicking send button (${sendMatch.selector})`, 'debug');
+                 await sendMatch.locator.click();
+             } else {
+-                options.onLog?.('[debug] No enabled send button matched; pressing Enter', 'debug');
++                options.onLog?.('[debug] No enabled send button matched; pressing Enter (and Ctrl/Meta+Enter fallback)', 'debug');
+                 await page.keyboard.press('Enter');
++                await page.waitForTimeout(250);
++                const afterEnterLen = await this.getElementTextLength(inputLocator);
++                if (afterEnterLen >= Math.min(10, assembledPrompt.trim().length)) {
++                    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
++                }
+             }
 
-     private loadChromium(): PlaywrightChromiumLike {
-         try {
--            const req = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
--            return (req('playwright-core') as { chromium: PlaywrightChromiumLike }).chromium;
-+            return (__non_webpack_require__!('playwright-core') as { chromium: PlaywrightChromiumLike }).chromium;
-         } catch (err: unknown) {
-             const msg = err instanceof Error ? err.message : String(err);
-             throw new Error(`Playwright is unavailable (requires VS Code with Node 20+): ${msg}`);
+             await page.waitForTimeout(350);
+             const remainingLen = await this.getElementTextLength(inputLocator);
+             if (remainingLen >= Math.min(10, assembledPrompt.trim().length)) {
+-                options.onLog?.(`Prompt still in input box (${remainingLen} chars); sending Enter fallback...`, 'warn');
+-                await inputLocator.click();
+-                await page.keyboard.press('Enter');
++                options.onLog?.(`Prompt still in input box (${remainingLen} chars); trying final submit click/Enter fallback...`, 'warn');
++                const visibleLabels = await page.locator('button[aria-label]').evaluate((els: any): string => {
++                    const list = Array.isArray(els) ? els : [els];
++                    return list
++                        .map((el: any) => el?.getAttribute?.('aria-label') || '')
++                        .filter(Boolean)
++                        .slice(0, 20)
++                        .join(' | ');
++                }).catch(() => '');
++                if (visibleLabels) {
++                    options.onLog?.(`[debug] Visible button aria-labels: ${visibleLabels}`, 'debug');
++                }
++                await inputLocator.click();
++                await page.keyboard.press('Enter');
+             }

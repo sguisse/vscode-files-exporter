@@ -355,14 +355,30 @@ export class AiChatPlaywrightService {
                 options.onLog?.(`[debug] Clicking send button (${sendMatch.selector})`, 'debug');
                 await sendMatch.locator.click();
             } else {
-                options.onLog?.('[debug] No enabled send button matched; pressing Enter', 'debug');
+                options.onLog?.('[debug] No enabled send button matched; pressing Enter (and Ctrl/Meta+Enter fallback)', 'debug');
                 await page.keyboard.press('Enter');
+                await page.waitForTimeout(250);
+                const afterEnterLen = await this.getElementTextLength(inputLocator);
+                if (afterEnterLen >= Math.min(10, assembledPrompt.trim().length)) {
+                    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter');
+                }
             }
 
             await page.waitForTimeout(350);
             const remainingLen = await this.getElementTextLength(inputLocator);
             if (remainingLen >= Math.min(10, assembledPrompt.trim().length)) {
-                options.onLog?.(`Prompt still in input box (${remainingLen} chars); sending Enter fallback...`, 'warn');
+                options.onLog?.(`Prompt still in input box (${remainingLen} chars); trying final submit click/Enter fallback...`, 'warn');
+                const visibleLabels = await page.locator('button[aria-label]').evaluate((els: any): string => {
+                    const list = Array.isArray(els) ? els : [els];
+                    return list
+                        .map((el: any) => el?.getAttribute?.('aria-label') || '')
+                        .filter(Boolean)
+                        .slice(0, 20)
+                        .join(' | ');
+                }).catch(() => '');
+                if (visibleLabels) {
+                    options.onLog?.(`[debug] Visible button aria-labels: ${visibleLabels}`, 'debug');
+                }
                 await inputLocator.click();
                 await page.keyboard.press('Enter');
             }
