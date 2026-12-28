@@ -40,6 +40,7 @@ export class AiChatHandler {
     private readonly patchService: AiChatPatchService;
     private readonly yamlDiffService: AiChatYamlDiffService;
     private activeSession?: ActiveSessionInfo;
+    private sessionAttachmentLedger = new Map<string, { notebooks: Set<string>; files: Set<string> }>();
     private busy = false;
 
     constructor(
@@ -1061,6 +1062,45 @@ export class AiChatHandler {
             const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
                 ? Math.min(600, Math.round(reqTimeoutSec))
                 : this.configService.getAiChatResponseTimeoutSeconds();
+
+            const refs = request.references;
+            const isNewSession = Boolean(request.newSession);
+            const attachPolicy = refs?.attachPolicy || 'new-session-or-changed';
+            const currentSessionKey = effectiveRequest.sessionUrl || `${target.id}:active`;
+            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(currentSessionKey);
+
+            const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
+            const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
+            const selectedNotebookIds = Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
+            const notebooksToAttach: AiChatNotebookItem[] = [];
+            for (const nbId of selectedNotebookIds) {
+                if (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger?.notebooks.has(nbId)) {
+                    continue;
+                }
+                const found = notebookById.get(nbId);
+                if (found) {
+                    notebooksToAttach.push(found);
+                }
+            }
+
+            const candidateFilePaths: string[] = [];
+            if (refs?.includeLatestExport) {
+                const exportInfo = this.resolveLatestExportInfo();
+                exportInfo.files.forEach((f) => {
+                    if (f.exists && f.isFile) candidateFilePaths.push(f.path);
+                });
+            }
+            (refs?.externalFiles || []).forEach((f) => {
+                const inspected = this.inspectExternalFile(f.path, f.source, f.label);
+                if (inspected.exists && inspected.isFile) {
+                    candidateFilePaths.push(inspected.path);
+                }
+            });
+            const uniqueFiles = Array.from(new Set(candidateFilePaths));
+            const filesToAttach = (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger)
+                ? uniqueFiles.filter((p) => !prevLedger.files.has(p))
+                : uniqueFiles;
+
             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
             this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
             this.postProgress(1, 5, 'Chrome session', target.name, 'running');
@@ -1072,6 +1112,8 @@ export class AiChatHandler {
                 responseTimeoutMs: effectiveTimeoutSec * 1000,
                 targetModelsConfig,
                 selectedModelOption,
+                notebooksToAttach,
+                filesToAttach,
                 onStatus: (text) => this.postStatus(text),
                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
                 onLog: (line, level) => this.postTerminal(line, level || 'info'),
@@ -1089,6 +1131,15 @@ export class AiChatHandler {
                 sessionName: result.sessionName,
                 turnCount: result.turnCount
             };
+
+            const nextNotebooks = new Set(prevLedger?.notebooks || []);
+            notebooksToAttach.forEach((nb) => nextNotebooks.add(nb.id));
+            const nextFiles = new Set(prevLedger?.files || []);
+            filesToAttach.forEach((p) => nextFiles.add(p));
+            this.sessionAttachmentLedger.set(result.sessionUrl, {
+                notebooks: nextNotebooks,
+                files: nextFiles
+            });
 
             const updated = await this.aiHistoryService.update(historyEntry.id, {
                 sessionName: result.sessionName,

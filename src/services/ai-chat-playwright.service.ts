@@ -32,6 +32,8 @@ export interface AiChatPlaywrightOptions {
     responseTimeoutMs?: number;
     targetModelsConfig?: AiChatTargetModelsConfig;
     selectedModelOption?: AiChatModelOption;
+    notebooksToAttach?: AiChatNotebookItem[];
+    filesToAttach?: string[];
     onStatus?: (message: string) => void;
     onProgress?: (event: AiChatProgressEvent) => void;
     onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
@@ -532,6 +534,197 @@ export class AiChatPlaywrightService {
         return `${target.name} Session`;
     }
 
+    private async attachNotebooksInModal(
+        page: PlaywrightPageLike,
+        target: AiChatTargetConfig,
+        notebooks: AiChatNotebookItem[],
+        options: AiChatPlaywrightOptions
+    ): Promise<void> {
+        if (!notebooks || notebooks.length === 0) {
+            return;
+        }
+        options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
+        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
+            ? target.selectors.attachmentMenuButton
+            : [
+                'button[aria-label*="Open upload file menu" i]',
+                'button[aria-label*="Ouvrir le menu d" i]',
+                'button[aria-label*="Add files" i]',
+                'button[aria-label*="Ajouter des fichiers" i]',
+                'uploader button[aria-haspopup="menu"]',
+                'input-area-v2 button.upload-card-button',
+                'input-area-v2 button:has(mat-icon[fonticon="add"])'
+            ];
+
+        const attachBtn = await this.findFirstVisibleMatch(
+            page,
+            menuButtonSelectors,
+            3000,
+            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
+        );
+        if (!attachBtn) {
+            throw new Error(`Attachment (+) button not found on ${target.name} while attaching notebooks.`);
+        }
+        await attachBtn.locator.click();
+        await page.waitForTimeout(350);
+
+        const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
+            ? target.selectors.attachmentNotebooksItem
+            : [
+                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
+                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
+                '.cdk-overlay-pane button:has-text("Notebooks")'
+            ];
+        const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
+            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
+        if (!nbMenuMatch) {
+            await page.keyboard.press('Escape').catch(() => {});
+            throw new Error(`"Notebooks" menu item not found on ${target.name} while attaching notebooks.`);
+        }
+        await nbMenuMatch.locator.click();
+        await page.waitForTimeout(550);
+
+        const matchedIds: string[] = [];
+        const unmatchedTitles: string[] = [];
+
+        for (const nb of notebooks) {
+            const matchTexts = Array.from(new Set([
+                nb.title,
+                ...(nb.matchTexts || [])
+            ].map((s) => String(s || '').trim()).filter(Boolean)));
+
+            let clicked = false;
+            for (const text of matchTexts) {
+                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                const selectors = [
+                    `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane [role="checkbox"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane [role="listitem"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane mat-list-option:has-text("${safe}")`,
+                    `.cdk-overlay-pane button:has-text("${safe}")`
+                ];
+                for (const sel of selectors) {
+                    try {
+                        const loc = page.locator(sel).first();
+                        if (await loc.isVisible()) {
+                            await loc.click();
+                            await page.waitForTimeout(180);
+                            clicked = true;
+                            break;
+                        }
+                    } catch {
+                        // try next selector
+                    }
+                }
+                if (clicked) {
+                    break;
+                }
+            }
+            if (clicked) {
+                matchedIds.push(nb.id);
+                options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
+            } else {
+                unmatchedTitles.push(nb.title);
+            }
+        }
+
+        if (unmatchedTitles.length > 0) {
+            const cancelSelectors = target.selectors.notebookModalCancelButton?.length
+                ? target.selectors.notebookModalCancelButton
+                : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
+            const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
+            if (cancelBtn) {
+                await cancelBtn.locator.click().catch(() => {});
+            } else {
+                await page.keyboard.press('Escape').catch(() => {});
+            }
+            throw new Error(
+                `Notebook attachment guard: matched ${matchedIds.length}/${notebooks.length} notebook(s). Missing: ${unmatchedTitles.join(', ')}. Aborted send to prevent incomplete context.`
+            );
+        }
+
+        const addSelectors = target.selectors.notebookModalAddButton?.length
+            ? target.selectors.notebookModalAddButton
+            : ['button:has-text("Add")', 'button:has-text("Ajouter")'];
+        const addBtn = await this.findFirstVisibleMatch(page, addSelectors, 2000);
+        if (!addBtn) {
+            await page.keyboard.press('Escape').catch(() => {});
+            throw new Error(`"Add" button not found in Notebooks modal on ${target.name}.`);
+        }
+        await addBtn.locator.click();
+        await page.waitForTimeout(450);
+        options.onLog?.(`[3/5] Attached ${matchedIds.length} notebook(s) to composer.`, 'success');
+    }
+
+    private async attachFilesViaMenu(
+        page: PlaywrightPageLike,
+        target: AiChatTargetConfig,
+        filePaths: string[],
+        options: AiChatPlaywrightOptions
+    ): Promise<void> {
+        if (!filePaths || filePaths.length === 0) {
+            return;
+        }
+        options.onLog?.(`[3/5] Attaching ${filePaths.length} external file(s) via + -> Files...`, 'info');
+        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
+            ? target.selectors.attachmentMenuButton
+            : [
+                'button[aria-label*="Open upload file menu" i]',
+                'button[aria-label*="Ouvrir le menu d" i]',
+                'button[aria-label*="Add files" i]',
+                'button[aria-label*="Ajouter des fichiers" i]',
+                'uploader button[aria-haspopup="menu"]',
+                'input-area-v2 button.upload-card-button',
+                'input-area-v2 button:has(mat-icon[fonticon="add"])'
+            ];
+
+        const attachBtn = await this.findFirstVisibleMatch(
+            page,
+            menuButtonSelectors,
+            3000,
+            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
+        );
+        if (!attachBtn) {
+            throw new Error(`Attachment (+) button not found on ${target.name} while attaching files.`);
+        }
+        await attachBtn.locator.click();
+        await page.waitForTimeout(350);
+
+        const fileItemSelectors = target.selectors.attachmentFilesItem?.length
+            ? target.selectors.attachmentFilesItem
+            : [
+                '.cdk-overlay-pane [role="menuitem"]:has-text("Files")',
+                '.cdk-overlay-pane [role="menuitem"]:has-text("Fichiers")',
+                '.cdk-overlay-pane button:has-text("Files")',
+                '.cdk-overlay-pane button:has-text("Fichiers")'
+            ];
+        const filesMatch = await this.findFirstVisibleMatch(page, fileItemSelectors, 2000)
+            || await this.findVisibleMenuItemByTexts(page, ['Files', 'Upload files', 'Fichiers', 'Importer des fichiers'], 1500);
+        if (!filesMatch) {
+            await page.keyboard.press('Escape').catch(() => {});
+            throw new Error(`"Files" menu item not found on ${target.name} while attaching files.`);
+        }
+
+        const anyPage = page as any;
+        if (typeof anyPage.waitForEvent === 'function') {
+            const [chooser] = await Promise.all([
+                anyPage.waitForEvent('filechooser', { timeout: 6000 }),
+                filesMatch.locator.click()
+            ]);
+            await chooser.setFiles(filePaths);
+        } else {
+            await filesMatch.locator.click();
+            const fileInput = page.locator('input[type="file"]').first();
+            if (typeof (fileInput as any).setInputFiles === 'function') {
+                await (fileInput as any).setInputFiles(filePaths);
+            } else {
+                throw new Error('Playwright filechooser / setInputFiles API is not available on this page adapter.');
+            }
+        }
+        await page.waitForTimeout(800);
+        options.onLog?.(`[3/5] Uploaded ${filePaths.length} external file(s) to composer.`, 'success');
+    }
+
     public async sendPrompt(
         target: AiChatTargetConfig,
         request: AiChatPromptRequest,
@@ -592,6 +785,13 @@ export class AiChatPlaywrightService {
                 options.selectedModelOption,
                 options
             );
+
+            if (options.notebooksToAttach && options.notebooksToAttach.length > 0) {
+                await this.attachNotebooksInModal(page, target, options.notebooksToAttach, options);
+            }
+            if (options.filesToAttach && options.filesToAttach.length > 0) {
+                await this.attachFilesViaMenu(page, target, options.filesToAttach, options);
+            }
 
             const beforeCount = await this.countResponses(page, target.selectors.responseContainer);
             const beforeText = beforeCount > 0
