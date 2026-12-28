@@ -2,83 +2,724 @@ diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/
 index 0000000..0000000
 --- a/src/webview/components/webview/tabs/ai-chat-tab.html
 +++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -253,11 +253,11 @@
-                         <vscode-button id="btn-ai-chat-ref-force-reattach" appearance="secondary" data-tooltip="Clear current session attachment ledger so all selected references upload on next send">
+@@ -1,6 +1,7 @@
+ <vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
+     <div class="ai-chat-root">
++        <div class="ai-chat-header-shell">
+         <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
+         <div class="ai-chat-toolbar">
+             <div class="ai-chat-toolbar-group">
+@@ -55,6 +56,7 @@
+                 <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
+             </div>
+         </div>
++        </div>
+
+         <!-- Pending Models Sync Review Bar (Native VS Code Diff Editor) -->
+         <div id="ai-chat-models-sync-bar" class="ai-chat-models-sync-bar" hidden>
+@@ -91,6 +93,7 @@
+             </div>
+         </div>
+
++        <div class="ai-chat-body-stage">
+         <!-- Searchable History Drawer -->
+         <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
+             <div class="ai-chat-history-filters">
+@@ -108,6 +111,10 @@
+                 <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
+                     <span class="codicon codicon-trash"></span>
+                 </vscode-button>
++                <div class="ai-chat-toolbar-spacer"></div>
++                <vscode-button id="btn-ai-chat-history-close" appearance="icon" class="icon-btn" aria-label="Close history drawer" data-tooltip="Close history drawer (Esc)">
++                    <span class="codicon codicon-close"></span>
++                </vscode-button>
+             </div>
+             <div id="ai-chat-history-list" class="ai-chat-history-list">
+                 <div class="ai-chat-empty-hint">No AI Chat execution history recorded yet.</div>
+@@ -217,6 +224,7 @@
+                 </div>
+
+                 <div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
++                    <div class="ai-chat-ref-controls-strip">
+                     <div id="ai-chat-ref-kits-bar" class="ai-chat-ref-kits-bar">
+                         <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
+                             <span class="codicon codicon-package"></span> Kit
+@@ -242,7 +250,8 @@
                              <span class="codicon codicon-sync" style="margin-right: 4px;"></span>Force re-attach
                          </vscode-button>
                      </div>
--                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
-+                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-collapsed">
+-                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-collapsed">
++                    </div>
++                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-notebooks is-collapsed">
                          <div class="ai-chat-ref-card-header">
--                            <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
--                                <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-down"></span>
-+                            <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-notebooks-body">
-+                                <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-right"></span>
-                                 <span class="codicon codicon-book"></span>
-                                 <span class="ai-chat-ref-card-title">Notebooks</span>
-                                 <span id="ai-chat-ref-notebooks-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
-@@ -272,9 +272,9 @@
-                                 <vscode-button id="btn-ai-chat-clear-notebooks" appearance="icon" class="icon-btn" data-tooltip="Clear selected notebooks" disabled>
-                                     <span class="codicon codicon-clear-all"></span>
-                                 </vscode-button>
-                             </div>
-                         </div>
--                        <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body">
-+                        <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body" hidden>
-                             <div class="ai-chat-ref-search-row">
-                                 <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
-                                 <select id="ai-chat-ref-notebooks-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort notebooks" data-tooltip="Sort cached notebooks by name, creation date, or latest modification">
-@@ -290,10 +290,10 @@
+                             <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-notebooks-body">
+                                 <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-right"></span>
+@@ -276,7 +285,7 @@
                              <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
                          </div>
                      </div>
--                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card">
-+                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-collapsed">
+-                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-collapsed">
++                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-files is-collapsed">
                          <div class="ai-chat-ref-card-header">
--                            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-files-body">
--                                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-down"></span>
-+                            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-files-body">
-+                                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-right"></span>
-                                 <span class="codicon codicon-files"></span>
-                                 <span class="ai-chat-ref-card-title">External Files</span>
-                                 <span id="ai-chat-ref-files-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
-@@ -311,9 +311,9 @@
-                                 <vscode-button id="btn-ai-chat-clear-files" appearance="icon" class="icon-btn" data-tooltip="Clear all external files and Latest Export" disabled>
-                                     <span class="codicon codicon-clear-all"></span>
-                                 </vscode-button>
+                             <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-files-body">
+                                 <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-right"></span>
+@@ -330,7 +339,7 @@
                              </div>
                          </div>
--                        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body">
-+                        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body" hidden>
-                             <div class="ai-chat-ref-smart-add-row">
-                                 <button id="btn-ai-chat-ref-toggle-latest-export" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Toggle dynamic Latest Export (auto) attachment">
-                                     <span class="codicon codicon-zap"></span><span>+ Latest Export</span>
+                     </div>
+-                    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-collapsed">
++                    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-skills is-collapsed">
+                         <div class="ai-chat-ref-card-header">
+                             <button id="btn-ai-chat-ref-skills-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-skills-body">
+                                 <span id="ai-chat-ref-skills-chevron" class="codicon codicon-chevron-right"></span>
+@@ -493,6 +502,7 @@
+                 </div>
+             </div>
+         </div>
++        </div>
+     </div>
+
+     <!-- Reusable Skill Preset Modal -->
+diff --git a/src/webview/webview.css b/src/webview/webview.css
+index 0000000..0000000
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -548,5 +548,298 @@
+ .ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }
+ .ai-chat-modal-body { display: flex; flex-direction: column; overflow-y: auto; flex: 1; }
+ .ai-chat-modal-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; }
++/* AI Chat UX-1 / UX-2 / UX-3: Pastel Semantic Hierarchy, Soft Elevation & Structural Polish */
++.ai-chat-root {
++    --ai-border-hairline: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
++    --ai-border-subtle: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
++    --ai-border-strong: color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
++    --ai-canvas-bg: color-mix(in srgb, #64748b 4%, var(--vscode-editor-background));
++    --ai-surface: var(--vscode-editor-background);
++    --ai-tint-stone: color-mix(in srgb, #64748b 6%, var(--vscode-editor-background));
++    --ai-tint-stone-soft: color-mix(in srgb, #64748b 3.5%, var(--vscode-editor-background));
++    --ai-tint-sky: color-mix(in srgb, #3b82f6 5.5%, var(--vscode-editor-background));
++    --ai-tint-sky-strong: color-mix(in srgb, #3b82f6 10%, var(--vscode-editor-background));
++    --ai-border-sky: color-mix(in srgb, #3b82f6 32%, transparent);
++    --ai-accent-sky: color-mix(in srgb, #3b82f6 58%, var(--vscode-editor-background));
++    --ai-tint-mint: color-mix(in srgb, #10b981 7%, var(--vscode-editor-background));
++    --ai-border-mint: color-mix(in srgb, #10b981 30%, transparent);
++    --ai-accent-mint: color-mix(in srgb, #10b981 58%, var(--vscode-editor-background));
++    --ai-tint-sage: color-mix(in srgb, #22c55e 8%, var(--vscode-editor-background));
++    --ai-border-sage: color-mix(in srgb, #22c55e 28%, transparent);
++    --ai-accent-sage: color-mix(in srgb, #22c55e 55%, var(--vscode-editor-background));
++    --ai-tint-lavender: color-mix(in srgb, #8b5cf6 6%, var(--vscode-editor-background));
++    --ai-tint-lavender-strong: color-mix(in srgb, #8b5cf6 11%, var(--vscode-editor-background));
++    --ai-border-lavender: color-mix(in srgb, #8b5cf6 30%, transparent);
++    --ai-accent-lavender: color-mix(in srgb, #8b5cf6 56%, var(--vscode-editor-background));
++    --ai-tint-cyan: color-mix(in srgb, #0ea5e9 7%, var(--vscode-editor-background));
++    --ai-accent-cyan: color-mix(in srgb, #0ea5e9 56%, var(--vscode-editor-background));
++    --ai-tint-orchid: color-mix(in srgb, #a855f7 7%, var(--vscode-editor-background));
++    --ai-accent-orchid: color-mix(in srgb, #a855f7 56%, var(--vscode-editor-background));
++    --ai-tint-amber: color-mix(in srgb, #f59e0b 12%, var(--vscode-editor-background));
++    --ai-border-amber: color-mix(in srgb, #f59e0b 45%, transparent);
++    --ai-tint-rose: color-mix(in srgb, #ef4444 10%, var(--vscode-editor-background));
++    --ai-border-rose: color-mix(in srgb, #ef4444 40%, transparent);
++    --ai-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
++    --ai-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
++    --ai-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
++    --ai-shadow-float: 0 14px 32px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
++    --ai-shadow-up: 0 -2px 8px rgba(15, 23, 42, 0.04);
++    --ai-radius-lg: 10px;
++    --ai-radius-md: 8px;
++    --ai-radius-sm: 6px;
++    --ai-radius-pill: 999px;
++    padding: 6px;
++    border-radius: var(--ai-radius-lg);
++    background: var(--ai-canvas-bg);
++    gap: 8px;
++}
++body.vscode-dark .ai-chat-root {
++    --ai-border-hairline: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
++    --ai-border-subtle: color-mix(in srgb, var(--vscode-foreground) 17%, transparent);
++    --ai-border-strong: color-mix(in srgb, var(--vscode-foreground) 26%, transparent);
++    --ai-shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.25);
++    --ai-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
++    --ai-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.38), 0 1px 4px rgba(0, 0, 0, 0.25);
++    --ai-shadow-float: 0 16px 36px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
++    --ai-shadow-up: 0 -2px 10px rgba(0, 0, 0, 0.22);
++}
++body.vscode-high-contrast .ai-chat-root {
++    --ai-border-hairline: var(--vscode-contrastBorder, var(--vscode-panel-border));
++    --ai-border-subtle: var(--vscode-contrastBorder, var(--vscode-panel-border));
++    --ai-border-strong: var(--vscode-contrastBorder, var(--vscode-panel-border));
++}
++
++/* Tier 3 — Unified Neutral Header Shell (Target + Session) */
++.ai-chat-root .ai-chat-header-shell {
++    display: flex;
++    flex-direction: column;
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-lg);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-sm);
++    overflow: hidden;
++    flex-shrink: 0;
++}
++.ai-chat-root .ai-chat-toolbar {
++    border: none;
++    border-radius: 0;
++    background: var(--ai-tint-stone);
++    padding: 6px 10px;
++}
++.ai-chat-root .ai-chat-session-bar {
++    border: none;
++    border-top: 1px solid var(--ai-border-hairline);
++    border-radius: 0;
++    background: var(--ai-tint-stone-soft);
++    padding: 5px 10px;
++}
++.ai-chat-root .vertical-divider {
++    background-color: var(--ai-border-subtle);
++}
++
++/* Unified Neutral Controls & Focus Rings */
++.ai-chat-root .ai-chat-select,
++.ai-chat-root .ai-chat-input,
++.ai-chat-root .ai-chat-timeout-wrap {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-sm);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
++}
++.ai-chat-root .ai-chat-select:hover,
++.ai-chat-root .ai-chat-input:hover,
++.ai-chat-root .ai-chat-timeout-wrap:hover {
++    border-color: var(--ai-border-strong);
++}
++.ai-chat-root .ai-chat-select:focus,
++.ai-chat-root .ai-chat-input:focus,
++.ai-chat-root .ai-chat-textarea:focus,
++.ai-chat-root .ai-chat-response-html:focus {
++    outline: none;
++    border-color: var(--vscode-focusBorder);
++    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent);
++}
++.ai-chat-root .ai-chat-timeout-input {
++    border: none;
++    box-shadow: none;
++    background: transparent;
++}
++.ai-chat-root .ai-chat-timeout-input:focus {
++    box-shadow: none;
++}
++.ai-chat-root .ai-chat-toggle-btn {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-sm);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++    opacity: 0.88;
++}
++.ai-chat-root .ai-chat-toggle-btn:hover,
++.ai-chat-root .ai-chat-toggle-btn:focus-visible {
++    opacity: 1;
++    border-color: var(--ai-border-strong);
++    outline: none;
++}
++.ai-chat-root .ai-chat-toggle-btn.active,
++.ai-chat-root .ai-chat-toggle-btn[aria-pressed="true"] {
++    opacity: 1;
++    background: var(--ai-tint-sky-strong);
++    border-color: var(--ai-border-sky);
++    color: var(--vscode-textLink-foreground, #2563eb);
++    box-shadow: var(--ai-shadow-xs), inset 0 0 0 1px var(--ai-border-sky);
++}
++.ai-chat-root .ai-chat-progress-wrap {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-pill);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-models-sync-bar {
++    border: 1px solid var(--ai-border-sky);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-sky-strong);
++    box-shadow: var(--ai-shadow-sm);
++}
++.ai-chat-root .ai-chat-ignore-counts-toggle {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-sm);
++}
++
++/* Soft Borderless Pastel Pills */
++.ai-chat-root .ai-chat-pill,
++.ai-chat-root .ai-chat-ref-mini-pill {
++    border-radius: var(--ai-radius-pill);
++    border: 1px solid transparent;
++}
++.ai-chat-root .ai-chat-pill-idle {
++    background: var(--ai-tint-stone);
++    color: var(--vscode-descriptionForeground);
++    border-color: var(--ai-border-hairline);
++}
++.ai-chat-root .ai-chat-pill-warm {
++    background: var(--ai-tint-sage);
++    border-color: var(--ai-border-sage);
++}
++.ai-chat-root .ai-chat-pill-warn {
++    background: var(--ai-tint-amber);
++    border-color: var(--ai-border-amber);
++}
++.ai-chat-root .ai-chat-pill-error {
++    background: var(--ai-tint-rose);
++    border-color: var(--ai-border-rose);
++}
++.ai-chat-root .ai-chat-pill-muted {
++    background: var(--ai-tint-sky-strong);
++    color: var(--vscode-textLink-foreground, #2563eb);
++    border-color: var(--ai-border-sky);
++}
++
++/* UX-3: Floating Elevated History Overlay Drawer */
++.ai-chat-root .ai-chat-body-stage {
++    position: relative;
++    flex: 1;
++    min-height: 0;
++    display: flex;
++    flex-direction: column;
++}
++.ai-chat-root .ai-chat-history-panel {
++    position: absolute;
++    top: 0;
++    left: 0;
++    right: 0;
++    z-index: 40;
++    max-height: 320px;
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-lg);
++    background: color-mix(in srgb, #64748b 4%, var(--vscode-editor-background));
++    box-shadow: var(--ai-shadow-float);
++    padding: 10px;
++    gap: 8px;
++}
++.ai-chat-root .ai-chat-history-panel[hidden] {
++    display: none;
++}
++.ai-chat-root .ai-chat-history-filters {
++    padding-bottom: 8px;
++    border-bottom: 1px solid var(--ai-border-hairline);
++}
++.ai-chat-root .ai-chat-history-list {
++    gap: 0;
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-surface);
++    overflow-y: auto;
++}
++.ai-chat-root .ai-chat-history-item {
++    border: none;
++    border-bottom: 1px solid var(--ai-border-hairline);
++    border-radius: 0;
++    padding: 7px 10px;
++    background: transparent;
++    transition: background-color 0.12s ease;
++}
++.ai-chat-root .ai-chat-history-item:nth-child(even) {
++    background: var(--ai-tint-stone-soft);
++}
++.ai-chat-root .ai-chat-history-item:last-child {
++    border-bottom: none;
++}
++.ai-chat-root .ai-chat-history-item:hover {
++    background: var(--ai-tint-sky);
++}
++
++/* Tier 1A & 1B — Split Workspace Panes (No Harsh Blue Frame or Splitters) */
++.ai-chat-root .ai-chat-workspace {
++    border: none;
++    border-radius: 0;
++    background: transparent;
++    overflow: visible;
++    gap: 0;
++}
++.ai-chat-root .ai-chat-pane {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-lg);
++    box-shadow: var(--ai-shadow-sm);
++    padding: 10px 12px;
++}
++.ai-chat-root .ai-chat-pane-left {
++    background: var(--ai-tint-sky);
++}
++.ai-chat-root .ai-chat-pane-right {
++    background: var(--ai-surface);
++}
++.ai-chat-root .ai-chat-split-resizer {
++    width: 10px;
++    background: transparent;
++    position: relative;
++}
++.ai-chat-root .ai-chat-split-resizer::after {
++    content: '';
++    position: absolute;
++    top: 50%;
++    left: 50%;
++    transform: translate(-50%, -50%);
++    width: 3px;
++    height: 40px;
++    border-radius: var(--ai-radius-pill);
++    background: var(--ai-border-subtle);
++    transition: background-color 0.15s ease, height 0.15s ease;
++}
++.ai-chat-root .ai-chat-split-resizer:hover {
++    background: transparent;
++}
++.ai-chat-root .ai-chat-split-resizer:hover::after {
++    height: 64px;
++    background: var(--ai-accent-sky);
++}
++
++/* Segmented Pill Tabs in Left Pane */
++.ai-chat-root .ai-chat-left-tabs {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-stone);
++    padding: 3px;
++    gap: 3px;
++}
++.ai-chat-root .ai-chat-left-tab {
++    border: 1px solid transparent;
++    border-radius: var(--ai-radius-sm);
++    padding: 5px 10px;
++    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
++}
++.ai-chat-root .ai-chat-left-tab:hover {
++    background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
++}
++.ai-chat-root .ai-chat-left-tab.active {
++    background: var(--ai-surface);
++    border-color: var(--ai-border-hairline);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root #btn-ai-chat-left-tab-prompt.active {
++    color: var(--vscode-textLink-foreground, #2563eb);
++}
++.ai-chat-root #btn-ai-chat-left-tab-references.active {
++    color: color-mix(in srgb, #7c3aed 82%, var(--vscode-foreground));
++}
++
++/* Tier 1A — Prompt Textareas & Output Skills */
++.ai-chat-root .ai-chat-textarea {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-textarea-expected {
++    background: var(--ai-tint-sky-strong);
++    color: var(--vscode-input-foreground, var(--vscode-foreground));
++    border: 1px solid var(--ai-border-sky);
++    box-shadow: var(--ai-shadow-sm);
++}
++.ai-chat-root .ai-chat-textarea-expected::placeholder {
++    color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground));
++}
++.ai-chat-root .ai-chat-textarea-action-btn,
++.ai-chat-root .ai-chat-textarea-copy-btn {
++    border-color: var(--ai-border-hairline);
++    border-radius: var(--ai-radius-sm);
++    background: color-mix(in srgb, var(--ai-surface) 92%, transparent);
++}
++.ai-chat-root .ai-chat-inject-skills {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-lavender);
++    padding: 5px 8px;
++}
++.ai-chat-root .ai-chat-output-skill-pill {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-sm);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-output-skill-pill.is-selected,
++.ai-chat-root .ai-chat-output-skill-pill:has(input:checked) {
++    background: var(--ai-tint-lavender-strong);
++    border-color: var(--ai-border-lavender);
++    box-shadow: var(--ai-shadow-xs), inset 0 0 0 1px var(--ai-border-lavender);
++}
++.ai-chat-root .ai-chat-output-skill-edit-btn {
++    border-left: 1px solid var(--ai-border-hairline);
++}
++
++/* Tier 2 — References Tab (Unified Control Strip + Pastel-Accented Cards) */
++.ai-chat-root .ai-chat-references-panel {
++    gap: 8px;
++}
++.ai-chat-root .ai-chat-ref-controls-strip {
++    display: flex;
++    flex-direction: column;
++    border: 1px solid var(--ai-border-lavender);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-sm);
++    overflow: hidden;
++    flex-shrink: 0;
++}
++.ai-chat-root .ai-chat-ref-kits-bar {
++    border: none;
++    border-radius: 0;
++    background: var(--ai-tint-lavender);
++    padding: 6px 8px;
++}
++.ai-chat-root .ai-chat-ref-policy-bar {
++    border: none;
++    border-top: 1px solid var(--ai-border-hairline);
++    border-radius: 0;
++    background: var(--ai-tint-stone-soft);
++    padding: 5px 8px;
++}
++.ai-chat-root .ai-chat-ref-kit-select.is-dirty {
++    background: var(--ai-tint-amber);
++    border-color: var(--ai-border-amber);
++    box-shadow: var(--ai-shadow-xs), 0 0 0 1px var(--ai-border-amber);
++}
++.ai-chat-root .ai-chat-ref-card {
++    border: 1px solid var(--ai-border-subtle);
++    border-left: 3px solid var(--ai-accent-lavender);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-sm);
++}
++.ai-chat-root .ai-chat-ref-card.is-notebooks {
++    border-left-color: var(--ai-accent-lavender);
++}
++.ai-chat-root .ai-chat-ref-card.is-files {
++    border-left-color: var(--ai-accent-cyan);
++}
++.ai-chat-root .ai-chat-ref-card.is-skills {
++    border-left-color: var(--ai-accent-orchid);
++}
++.ai-chat-root .ai-chat-ref-card-header {
++    border-bottom: 1px solid var(--ai-border-hairline);
++    background: var(--ai-tint-stone-soft);
++    padding: 6px 9px;
++}
++.ai-chat-root .ai-chat-ref-card.is-notebooks .ai-chat-ref-card-header {
++    background: var(--ai-tint-lavender);
++}
++.ai-chat-root .ai-chat-ref-card.is-files .ai-chat-ref-card-header {
++    background: var(--ai-tint-cyan);
++}
++.ai-chat-root .ai-chat-ref-card.is-skills .ai-chat-ref-card-header {
++    background: var(--ai-tint-orchid);
++}
++.ai-chat-root .ai-chat-ref-card.is-collapsed .ai-chat-ref-card-header {
++    border-bottom: none;
++    background: var(--ai-surface);
++}
++.ai-chat-root .ai-chat-ref-row {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-sm);
++    background: var(--ai-surface);
++    padding: 6px 9px;
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-ref-row:hover {
++    border-color: var(--ai-border-subtle);
++    background: var(--ai-tint-stone-soft);
++}
++.ai-chat-root .ai-chat-ref-row.is-selected {
++    border-color: var(--ai-border-lavender);
++    border-left: 3px solid var(--ai-accent-lavender);
++    background: var(--ai-tint-lavender);
++}
++.ai-chat-root .ai-chat-ref-row.is-latest-export {
++    border-color: var(--ai-border-sky);
++    border-left: 3px solid var(--ai-accent-cyan);
++    background: var(--ai-tint-cyan);
++}
++.ai-chat-root .ai-chat-ref-row.is-error {
++    border-color: var(--ai-border-rose);
++    border-left: 3px solid var(--vscode-errorForeground, #ef4444);
++    background: var(--ai-tint-rose);
++}
++.ai-chat-root .ai-chat-ref-divider::before,
++.ai-chat-root .ai-chat-ref-divider::after {
++    background: var(--ai-border-hairline);
++}
++.ai-chat-root .ai-chat-ref-quick-btn,
++.ai-chat-root .ai-chat-ref-sync-btn {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-sm);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-ref-quick-btn.is-active {
++    background: var(--ai-tint-cyan);
++    border-color: var(--ai-accent-cyan);
++}
++.ai-chat-root .ai-chat-ref-health-bar {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-sm);
++    background: var(--ai-tint-stone-soft);
++}
++.ai-chat-root .ai-chat-ref-dropzone {
++    border: 1px dashed var(--ai-border-strong);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-stone-soft);
++}
++.ai-chat-root .ai-chat-ref-budget-bar {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-xs);
++}
++
++/* Pinned Left Footer (Active Refs + Model + Send) */
++.ai-chat-root .ai-chat-left-footer {
++    margin: 4px -12px -10px -12px;
++    padding: 8px 12px 10px 12px;
++    border-top: 1px solid var(--ai-border-hairline);
++    background: var(--ai-surface);
++    box-shadow: var(--ai-shadow-up);
++    border-radius: 0 0 var(--ai-radius-lg) var(--ai-radius-lg);
++}
++.ai-chat-root .ai-chat-active-refs-bar {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-lavender);
++    padding: 5px 8px;
++}
++.ai-chat-root .ai-chat-ref-chip {
++    border-radius: var(--ai-radius-pill);
++    border: 1px solid var(--ai-border-lavender);
++    background: var(--ai-surface);
++    padding: 2px 5px 2px 8px;
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-ref-chip.is-export {
++    background: var(--ai-tint-cyan);
++    border-color: var(--ai-border-sky);
++}
++.ai-chat-root .ai-chat-ref-chip.is-skill {
++    background: var(--ai-tint-orchid);
++    border-color: var(--ai-border-lavender);
++}
++.ai-chat-root .ai-chat-ref-chip.is-stale {
++    background: var(--ai-tint-amber);
++    border-color: var(--ai-border-amber);
++}
++.ai-chat-root .ai-chat-ref-chip.is-missing {
++    background: var(--ai-tint-rose);
++    border-color: var(--ai-border-rose);
++}
++.ai-chat-root .ai-chat-ref-chip-add {
++    border-radius: var(--ai-radius-pill);
++    border: 1px dashed var(--ai-border-lavender);
++    background: var(--ai-surface);
++}
++
++/* Tier 1B & 1C — Delivery Header (Mint), Result Splitter & Commit Footer (Sage) */
++.ai-chat-root .ai-chat-result-header {
++    padding: 6px 10px;
++    border: 1px solid var(--ai-border-mint);
++    border-left: 3px solid var(--ai-accent-mint);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-mint);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-result-header .ai-chat-block-title {
++    color: color-mix(in srgb, #059669 78%, var(--vscode-foreground));
++}
++.ai-chat-root .ai-chat-meta-strip {
++    border: 1px solid var(--ai-border-hairline);
++    border-radius: var(--ai-radius-md);
++    background: var(--ai-tint-stone-soft);
++}
++.ai-chat-root .ai-chat-response-html {
++    border: 1px solid var(--ai-border-subtle);
++    border-radius: var(--ai-radius-md);
++    box-shadow: var(--ai-shadow-xs);
++}
++.ai-chat-root .ai-chat-result-resizer {
++    height: 10px;
++    background: transparent;
++    margin: 0;
++    position: relative;
++}
++.ai-chat-root .ai-chat-result-resizer::after {
++    content: '';
++    position: absolute;
++    top: 50%;
++    left: 50%;
++    transform: translate(-50%, -50%);
++    width: 44px;
++    height: 3px;
++    border-radius: var(--ai-radius-pill);
++    background: var(--ai-border-subtle);
++    transition: background-color 0.15s ease, width 0.15s ease;
++}
++.ai-chat-root .ai-chat-result-resizer:hover {
++    background: transparent;
++}
++.ai-chat-root .ai-chat-result-resizer:hover::after {
++    width: 68px;
++    background: var(--ai-accent-sage);
++}
++.ai-chat-root .ai-chat-result-resizer[hidden],
++.ai-chat-root .ai-chat-commit-footer[hidden] {
++    display: none;
++}
++.ai-chat-root .ai-chat-commit-footer {
++    margin: 0 -12px -10px -12px;
++    padding: 9px 12px 10px 12px;
++    background: var(--ai-tint-sage);
++    border-top: 1px solid var(--ai-border-sage);
++    box-shadow: var(--ai-shadow-up);
++    border-radius: 0 0 var(--ai-radius-lg) var(--ai-radius-lg);
++}
++.ai-chat-root .ai-chat-commit-footer .ai-chat-block-title {
++    color: color-mix(in srgb, #15803d 80%, var(--vscode-foreground));
++}
++.ai-chat-root .ai-chat-send-btn,
++.ai-chat-root .ai-chat-stop-btn,
++.ai-chat-root .ai-chat-commit-btn {
++    border-radius: var(--ai-radius-sm);
++}
+ .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -26,11 +26,11 @@
-         this.selectedNotebookIds = [];
-         this.notebookSearchQuery = '';
-         this.notebookSortMode = 'alpha-asc';
--        this.notebooksCardCollapsed = false;
-+        this.notebooksCardCollapsed = true;
-         this.persistedRepoKey = '';
-         this.includeLatestExport = false;
-         this.latestExportInfo = null;
-         this.externalFiles = [];
--        this.externalFilesCardCollapsed = false;
-+        this.externalFilesCardCollapsed = true;
-         this.isRefreshingExport = false;
-         this.selectedExtraSkillIds = [];
-@@ -1413,10 +1413,7 @@
-                 if (Array.isArray(message.history)) {
-                     this.renderHistoryList(message.history);
-                 }
-                 this.syncAttachPolicyControl();
--                if (this.selectedExtraSkillIds.length > 0) {
--                    this.setExtraSkillsCardCollapsed(false);
--                }
-                 this.renderNotebooksReferenceList();
-                 this.renderExternalFilesList();
-                 this.renderExtraSkillsList();
+@@ -338,6 +338,28 @@
+         this.el('btn-ai-chat-history-clear')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatClearHistory');
+         });
++        this.el('btn-ai-chat-history-close')?.addEventListener('click', () => {
++            this.setHistoryPanelOpen(false);
++        });
++        document.addEventListener('keydown', (e) => {
++            if (e.key !== 'Escape') return;
++            const panel = this.el('ai-chat-history-panel');
++            if (!panel || panel.hidden) return;
++            if (document.querySelector('dialog[open]')) return;
++            this.setHistoryPanelOpen(false);
++        });
++        document.addEventListener('click', (e) => {
++            const panel = this.el('ai-chat-history-panel');
++            if (!panel || panel.hidden) return;
++            const target = e.target;
++            if (!(target instanceof Node)) return;
++            if (panel.contains(target)) return;
++            const toggleBtn = this.el('btn-ai-chat-toggle-history');
++            if (toggleBtn && toggleBtn.contains(target)) return;
++            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url')) return;
++            this.setHistoryPanelOpen(false);
++        });
+     }
+
+     bindSkillModalEvents() {
+@@ -1366,6 +1388,7 @@
+             this.renderContextBudgetBar();
+             this.refreshReferencesHealthOnFocus();
+         }
++        this.setHistoryPanelOpen(false);
+         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
+         this.refreshActionButtons();
+     }

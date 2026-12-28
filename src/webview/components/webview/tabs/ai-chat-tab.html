@@ -1,5 +1,6 @@
 <vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
     <div class="ai-chat-root">
+        <div class="ai-chat-header-shell">
         <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
         <div class="ai-chat-toolbar">
             <div class="ai-chat-toolbar-group">
@@ -61,6 +62,7 @@
                 <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
             </div>
         </div>
+        </div>
 
         <!-- Pending Models Sync Review Bar (Native VS Code Diff Editor) -->
         <div id="ai-chat-models-sync-bar" class="ai-chat-models-sync-bar" hidden>
@@ -101,6 +103,7 @@
             </div>
         </div>
 
+        <div class="ai-chat-body-stage">
         <!-- Searchable History Drawer -->
         <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
             <div class="ai-chat-history-filters">
@@ -119,6 +122,10 @@
                 </vscode-button>
                 <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
                     <span class="codicon codicon-trash"></span>
+                </vscode-button>
+                <div class="ai-chat-toolbar-spacer"></div>
+                <vscode-button id="btn-ai-chat-history-close" appearance="icon" class="icon-btn" aria-label="Close history drawer" data-tooltip="Close history drawer (Esc)">
+                    <span class="codicon codicon-close"></span>
                 </vscode-button>
             </div>
             <div id="ai-chat-history-list" class="ai-chat-history-list">
@@ -228,6 +235,7 @@
                 </div>
 
                 <div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
+                    <div class="ai-chat-ref-controls-strip">
                     <div id="ai-chat-ref-kits-bar" class="ai-chat-ref-kits-bar">
                         <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
                             <span class="codicon codicon-package"></span> Kit
@@ -257,7 +265,8 @@
                             <span class="codicon codicon-sync" style="margin-right: 4px;"></span>Force re-attach
                         </vscode-button>
                     </div>
-                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-collapsed">
+                    </div>
+                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-notebooks is-collapsed">
                         <div class="ai-chat-ref-card-header">
                             <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-notebooks-body">
                                 <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-right"></span>
@@ -293,7 +302,7 @@
                             <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
                         </div>
                     </div>
-                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-collapsed">
+                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-files is-collapsed">
                         <div class="ai-chat-ref-card-header">
                             <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-files-body">
                                 <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-right"></span>
@@ -345,7 +354,7 @@
                             </div>
                         </div>
                     </div>
-                    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-collapsed">
+                    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-skills is-collapsed">
                         <div class="ai-chat-ref-card-header">
                             <button id="btn-ai-chat-ref-skills-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-skills-body">
                                 <span id="ai-chat-ref-skills-chevron" class="codicon codicon-chevron-right"></span>
@@ -533,6 +542,7 @@
                     </div>
                 </div>
             </div>
+        </div>
         </div>
     </div>
 

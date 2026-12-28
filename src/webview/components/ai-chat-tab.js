@@ -365,6 +365,27 @@ export class AiChatTab {
         this.el('btn-ai-chat-history-clear')?.addEventListener('click', () => {
             bridge.postMessage('aiChatClearHistory');
         });
+        this.el('btn-ai-chat-history-close')?.addEventListener('click', () => {
+            this.setHistoryPanelOpen(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const panel = this.el('ai-chat-history-panel');
+            if (!panel || panel.hidden) return;
+            if (document.querySelector('dialog[open]')) return;
+            this.setHistoryPanelOpen(false);
+        });
+        document.addEventListener('click', (e) => {
+            const panel = this.el('ai-chat-history-panel');
+            if (!panel || panel.hidden) return;
+            const target = e.target;
+            if (!(target instanceof Node)) return;
+            if (panel.contains(target)) return;
+            const toggleBtn = this.el('btn-ai-chat-toggle-history');
+            if (toggleBtn && toggleBtn.contains(target)) return;
+            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url')) return;
+            this.setHistoryPanelOpen(false);
+        });
     }
 
     bindSkillModalEvents() {
@@ -3278,6 +3299,7 @@ export class AiChatTab {
             this.renderContextBudgetBar();
             this.refreshReferencesHealthOnFocus();
         }
+        this.setHistoryPanelOpen(false);
         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
         this.refreshActionButtons();
     }
