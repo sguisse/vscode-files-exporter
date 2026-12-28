@@ -715,10 +715,9 @@ export class AiChatTab {
         this.el('ai-chat-ref-kit-select')?.addEventListener('change', (e) => {
             this.selectedReferenceKitId = String(e.target?.value || '');
             this.refreshReferenceKitButtons();
-        });
-        this.el('btn-ai-chat-ref-kit-apply')?.addEventListener('click', () => {
-            if (!this.selectedReferenceKitId) return;
-            this.applyReferenceKit(this.selectedReferenceKitId);
+            if (this.selectedReferenceKitId) {
+                this.applyReferenceKit(this.selectedReferenceKitId);
+            }
         });
         this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
             bridge.postMessage('aiChatPromptSaveReferenceKit', {
@@ -1856,9 +1855,7 @@ export class AiChatTab {
 
     refreshReferenceKitButtons() {
         const hasSelection = Boolean(this.selectedReferenceKitId);
-        const applyBtn = this.el('btn-ai-chat-ref-kit-apply');
         const delBtn = this.el('btn-ai-chat-ref-kit-delete');
-        if (applyBtn) applyBtn.disabled = !hasSelection;
         if (delBtn) delBtn.disabled = !hasSelection;
     }
 

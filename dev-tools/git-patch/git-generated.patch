@@ -2,87 +2,45 @@ diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/
 index 0000000..0000000
 --- a/src/webview/components/webview/tabs/ai-chat-tab.html
 +++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -15,18 +15,5 @@
-                 </vscode-button>
-             </div>
-
--            <div class="vertical-divider"></div>
--
--            <div class="ai-chat-toolbar-group">
--                <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
--                <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
--                <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
--                    <span class="codicon codicon-cloud-download"></span>
--                </vscode-button>
--                <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
--                    <span class="codicon codicon-go-to-file"></span>
--                </vscode-button>
--            </div>
--
-             <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
-                 <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
-@@ -413,19 +400,31 @@
-                     </div>
-                     <div class="ai-chat-run-actions">
--                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
--                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+@@ -219,12 +219,9 @@
+                         <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
+                             <span class="codicon codicon-package"></span> Kit
+                         </label>
+-                        <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset">
++                        <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset" data-tooltip="Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy">
+                             <option value="">— Select Reference Kit —</option>
+                         </select>
+-                        <vscode-button id="btn-ai-chat-ref-kit-apply" appearance="secondary" data-tooltip="Apply selected Reference Kit (Notebooks, External Files, Extra Skills)" disabled>
+-                            <span class="codicon codicon-play" style="margin-right: 4px;"></span>Apply
 -                        </vscode-button>
--                        <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
--                            <span class="codicon codicon-watch"></span>
--                            <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
--                            <span class="ai-chat-timeout-unit">s</span>
--                        </label>
--                        <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
--                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
--                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
--                        </button>
--                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
--                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
--                        </button>
-+                        <div class="ai-chat-run-model-group">
-+                            <label class="ai-chat-inline-label" for="ai-chat-model-select">Model</label>
-+                            <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
-+                            <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
-+                                <span class="codicon codicon-cloud-download"></span>
-+                            </vscode-button>
-+                            <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
-+                                <span class="codicon codicon-go-to-file"></span>
-+                            </vscode-button>
-+                        </div>
-+                        <div class="ai-chat-run-send-group">
-+                            <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-+                                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-+                            </vscode-button>
-+                            <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
-+                                <span class="codicon codicon-watch"></span>
-+                                <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
-+                                <span class="ai-chat-timeout-unit">s</span>
-+                            </label>
-+                            <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
-+                            <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
-+                                <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
-+                            </button>
-+                            <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
-+                                <span class="codicon codicon-debug-stop"></span><span>Stop</span>
-+                            </button>
-+                        </div>
-                     </div>
-                 </div>
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+                         <vscode-button id="btn-ai-chat-ref-kit-save" appearance="icon" class="icon-btn" data-tooltip="Save current References selection as a Reference Kit in reference-kits.yaml">
+                             <span class="codicon codicon-save"></span>
+                         </vscode-button>
+diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -305,4 +305,4 @@
- .ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
- .ai-chat-target-select { min-width: 150px; }
--.ai-chat-model-select { min-width: 145px; max-width: 210px; }
-+.ai-chat-model-select { min-width: 120px; max-width: 190px; }
- .ai-chat-timeout-wrap { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 26px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); font-size: 11px; }
-@@ -392,4 +392,6 @@
- .ai-chat-output-skill-edit-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; padding: 0; border: none; border-left: 1px solid var(--vscode-panel-border); background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; flex-shrink: 0; transition: background-color 0.12s ease, color 0.12s ease; }
- .ai-chat-output-skill-edit-btn:hover, .ai-chat-output-skill-edit-btn:focus-visible { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-textLink-foreground, #3794ff); outline: none; }
--.ai-chat-run-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-run-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-+.ai-chat-run-model-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; }
-+.ai-chat-run-send-group { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }
- .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
+--- a/src/webview/components/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab.js
+@@ -692,10 +692,9 @@
+         this.el('ai-chat-ref-kit-select')?.addEventListener('change', (e) => {
+             this.selectedReferenceKitId = String(e.target?.value || '');
+             this.refreshReferenceKitButtons();
++            if (this.selectedReferenceKitId) {
++                this.applyReferenceKit(this.selectedReferenceKitId);
++            }
+         });
+-        this.el('btn-ai-chat-ref-kit-apply')?.addEventListener('click', () => {
+-            if (!this.selectedReferenceKitId) return;
+-            this.applyReferenceKit(this.selectedReferenceKitId);
+-        });
+         this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatPromptSaveReferenceKit', {
+@@ -1748,9 +1747,7 @@
+     refreshReferenceKitButtons() {
+         const hasSelection = Boolean(this.selectedReferenceKitId);
+-        const applyBtn = this.el('btn-ai-chat-ref-kit-apply');
+         const delBtn = this.el('btn-ai-chat-ref-kit-delete');
+-        if (applyBtn) applyBtn.disabled = !hasSelection;
+         if (delBtn) delBtn.disabled = !hasSelection;
+     }
+
+     applyReferenceKit(kitId) {
