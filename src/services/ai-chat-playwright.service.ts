@@ -555,6 +555,165 @@ export class AiChatPlaywrightService {
         return `${target.name} Session`;
     }
 
+    private async findAttachmentMenuButton(
+        page: PlaywrightPageLike,
+        target: AiChatTargetConfig,
+        options: AiChatPlaywrightOptions
+    ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
+        const defaultSelectors = [
+            'button[aria-label*="Open upload file menu" i]',
+            'button[aria-label*="Ouvrir le menu d" i]',
+            'button[aria-label*="Add files" i]',
+            'button[aria-label*="Ajouter des fichiers" i]',
+            'button[aria-label*="Add to prompt" i]',
+            'button[aria-label*="Upload" i]',
+            'button[aria-label*="Importer" i]',
+            'button[aria-label*="Attach" i]',
+            'button[aria-label*="Joindre" i]',
+            'button[data-test-id*="upload" i]',
+            'button[data-test-id*="attach" i]',
+            'uploader button[aria-haspopup="menu"]',
+            'uploader button',
+            'file-uploader button',
+            'input-area-v2 button.upload-card-button',
+            'input-area-v2 button[aria-label*="Ajouter" i]',
+            'input-area-v2 button[aria-label*="Add" i]',
+            'input-area-v2 button:has(mat-icon[fonticon="add"])',
+            'input-area-v2 button:has(mat-icon[fonticon="add_2"])',
+            'input-area-v2 button:has(mat-icon[data-mat-icon-name="add"])',
+            'input-area-v2 button:has(mat-icon[data-mat-icon-name="add_2"])',
+            'input-area-v2 .leading-actions-wrapper button'
+        ];
+        const mergedSelectors = Array.from(new Set([
+            ...(target.selectors.attachmentMenuButton || []),
+            ...defaultSelectors
+        ]));
+        const excludePattern = /new chat|nouvelle discussion|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share screen|partager|canvas|research|recherche|mode|model/i;
+
+        const directMatch = await this.findFirstVisibleMatch(page, mergedSelectors, 3500, excludePattern);
+        if (directMatch) {
+            return directMatch;
+        }
+
+        const discovery = await page.locator('body').evaluate((body: any): {
+            matched: boolean;
+            reason: string;
+            summary: string;
+        } => {
+            const doc = body?.ownerDocument;
+            const win = doc?.defaultView;
+            if (!doc || !win) {
+                return { matched: false, reason: '', summary: 'no-document' };
+            }
+            const oldMarked: any[] = Array.from(doc.querySelectorAll('[data-vfe-attach-btn]'));
+            for (const el of oldMarked) {
+                el.removeAttribute?.('data-vfe-attach-btn');
+            }
+            const isElVisible = (el: any): boolean => {
+                if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                const style = win.getComputedStyle(el);
+                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+            };
+
+            const inputCandidates: any[] = Array.from(
+                doc.querySelectorAll('rich-textarea [contenteditable="true"], div.ql-editor[contenteditable="true"], [role="textbox"][contenteditable="true"], textarea')
+            ).filter(isElVisible);
+            const inputEl: any = inputCandidates[0] || null;
+            let composer: any = inputEl?.closest?.('input-area-v2, .input-area-container, .input-area, fieldset, form') || null;
+            if (!composer && inputEl) {
+                let cur: any = inputEl.parentElement;
+                for (let depth = 0; depth < 7 && cur && cur !== body; depth++) {
+                    const rect = cur.getBoundingClientRect?.();
+                    const btns: any[] = Array.from(cur.querySelectorAll('button, [role="button"]')).filter(isElVisible);
+                    if (btns.length >= 2 && rect && rect.height <= 420) {
+                        composer = cur;
+                        break;
+                    }
+                    cur = cur.parentElement;
+                }
+            }
+            if (!composer) {
+                composer = doc.querySelector('input-area-v2, .input-area-container') || body;
+            }
+            const composerRect = composer.getBoundingClientRect?.() || { left: 0, width: 1000 };
+            const buttons: any[] = Array.from(composer.querySelectorAll('button, [role="button"]')).filter((b: any) => {
+                if (!isElVisible(b)) return false;
+                if (b.disabled || b.getAttribute?.('aria-disabled') === 'true') return false;
+                return true;
+            });
+
+            const excludeRe = /new chat|nouvelle|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share|partager|canvas|research|recherche|auto|helium|neon|carbon|fast|thinking|pro|flash|submit|soumettre|stop|arr[eê]ter/i;
+            const scored: Array<{ el: any; score: number; left: number; reason: string }> = [];
+            const summaryParts: string[] = [];
+
+            for (const btn of buttons) {
+                const aria = String(btn.getAttribute?.('aria-label') || '').trim();
+                const title = String(btn.getAttribute?.('title') || btn.getAttribute?.('mattooltip') || '').trim();
+                const testId = String(btn.getAttribute?.('data-test-id') || btn.getAttribute?.('data-testid') || '').trim();
+                const cls = String(btn.className || '').trim();
+                const text = String(btn.innerText || btn.textContent || '').replace(/\s+/g, ' ').trim();
+                const icons: any[] = Array.from(btn.querySelectorAll('mat-icon, [fonticon], [data-mat-icon-name]'));
+                const iconNames = icons.map((ic: any) => String(
+                    ic.getAttribute?.('fonticon') || ic.getAttribute?.('data-mat-icon-name') || ic.textContent || ''
+                ).trim()).filter(Boolean);
+                const rect = btn.getBoundingClientRect();
+                if (summaryParts.length < 15) {
+                    summaryParts.push(
+                        `[aria="${aria}" testId="${testId}" icon="${iconNames.join(',')}" text="${text.slice(0, 24)}"]`
+                    );
+                }
+
+                const meta = `${aria} ${title} ${testId} ${text}`;
+                if (excludeRe.test(meta)) {
+                    continue;
+                }
+                const inUploader = Boolean(btn.closest?.('uploader, file-uploader, [class*="upload" i]'));
+                let score = 0;
+                let reason = '';
+                if (inUploader || /upload|import|attach|joindre|fichier|file/i.test(`${aria} ${title} ${testId} ${cls}`)) {
+                    score = 100;
+                    reason = inUploader ? 'uploader-container' : `attr(${aria || testId || cls.slice(0, 24)})`;
+                } else if (iconNames.some((n) => /^(add|add_2|add_circle|add_circle_outline|attach_file|upload|upload_file|\+)$/i.test(n)) || text === '+') {
+                    score = 90;
+                    reason = `icon(${iconNames.join(',') || '+'})`;
+                } else if (/\b(add|ajouter|plus)\b/i.test(`${aria} ${title}`)) {
+                    score = 70;
+                    reason = `label(${aria || title})`;
+                } else if (rect.width <= 56 && rect.height <= 56 && (!text || text === '+') && rect.left < composerRect.left + composerRect.width * 0.45) {
+                    score = 40;
+                    reason = 'leading-compact-icon-button';
+                }
+                if (score > 0) {
+                    scored.push({ el: btn, score, left: rect.left, reason });
+                }
+            }
+
+            scored.sort((a, b) => (b.score - a.score) || (a.left - b.left));
+            const best = scored[0];
+            if (best) {
+                best.el.setAttribute('data-vfe-attach-btn', '1');
+                return { matched: true, reason: best.reason, summary: summaryParts.join(' | ') };
+            }
+            return { matched: false, reason: '', summary: summaryParts.join(' | ') };
+        }).catch(() => ({ matched: false, reason: '', summary: 'evaluate-failed' }));
+
+        if (discovery.matched) {
+            const loc = page.locator('[data-vfe-attach-btn="1"]').first();
+            if (await loc.isVisible().catch(() => false)) {
+                options.onLog?.(`[debug] Found attachment (+) button via composer DOM discovery (${discovery.reason})`, 'debug');
+                return { locator: loc, selector: `dom-discovery:${discovery.reason}` };
+            }
+        }
+
+        options.onLog?.(
+            `[debug] Visible composer buttons (url=${page.url()}): ${discovery.summary || 'none'}`,
+            'debug'
+        );
+        return null;
+    }
+
     private async attachNotebooksInModal(
         page: PlaywrightPageLike,
         target: AiChatTargetConfig,
@@ -565,24 +724,7 @@ export class AiChatPlaywrightService {
             return;
         }
         options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
-        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
-            ? target.selectors.attachmentMenuButton
-            : [
-                'button[aria-label*="Open upload file menu" i]',
-                'button[aria-label*="Ouvrir le menu d" i]',
-                'button[aria-label*="Add files" i]',
-                'button[aria-label*="Ajouter des fichiers" i]',
-                'uploader button[aria-haspopup="menu"]',
-                'input-area-v2 button.upload-card-button',
-                'input-area-v2 button:has(mat-icon[fonticon="add"])'
-            ];
-
-        const attachBtn = await this.findFirstVisibleMatch(
-            page,
-            menuButtonSelectors,
-            3000,
-            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
-        );
+        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
         if (!attachBtn) {
             throw new Error(`Attachment (+) button not found on ${target.name} while attaching notebooks.`);
         }
@@ -593,11 +735,13 @@ export class AiChatPlaywrightService {
             ? target.selectors.attachmentNotebooksItem
             : [
                 '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
+                '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
                 '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
-                '.cdk-overlay-pane button:has-text("Notebooks")'
+                '.cdk-overlay-pane button:has-text("Notebooks")',
+                '.cdk-overlay-pane button:has-text("NotebookLM")'
             ];
         const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
-            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
+            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
         if (!nbMenuMatch) {
             await page.keyboard.press('Escape').catch(() => {});
             throw new Error(`"Notebooks" menu item not found on ${target.name} while attaching notebooks.`);
@@ -752,24 +896,7 @@ export class AiChatPlaywrightService {
             return;
         }
         options.onLog?.(`[3/5] Attaching ${filePaths.length} external file(s) via + -> Files...`, 'info');
-        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
-            ? target.selectors.attachmentMenuButton
-            : [
-                'button[aria-label*="Open upload file menu" i]',
-                'button[aria-label*="Ouvrir le menu d" i]',
-                'button[aria-label*="Add files" i]',
-                'button[aria-label*="Ajouter des fichiers" i]',
-                'uploader button[aria-haspopup="menu"]',
-                'input-area-v2 button.upload-card-button',
-                'input-area-v2 button:has(mat-icon[fonticon="add"])'
-            ];
-
-        const attachBtn = await this.findFirstVisibleMatch(
-            page,
-            menuButtonSelectors,
-            3000,
-            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
-        );
+        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
         if (!attachBtn) {
             throw new Error(`Attachment (+) button not found on ${target.name} while attaching files.`);
         }
@@ -1723,24 +1850,7 @@ export class AiChatPlaywrightService {
             options.onProgress?.({ step: 3, total: 3, label: 'Inspect Notebooks modal', detail: target.name, state: 'running' });
             options.onStatus?.(`Opening Notebooks picker on ${target.name}...`);
 
-            const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
-                ? target.selectors.attachmentMenuButton
-                : [
-                    'button[aria-label*="Open upload file menu" i]',
-                    'button[aria-label*="Ouvrir le menu d" i]',
-                    'button[aria-label*="Add files" i]',
-                    'button[aria-label*="Ajouter des fichiers" i]',
-                    'uploader button[aria-haspopup="menu"]',
-                    'input-area-v2 button.upload-card-button',
-                    'input-area-v2 button:has(mat-icon[fonticon="add"])'
-                ];
-
-            const attachBtn = await this.findFirstVisibleMatch(
-                page,
-                menuButtonSelectors,
-                3000,
-                /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
-            );
+            const attachBtn = await this.findAttachmentMenuButton(page, target, options);
             if (!attachBtn) {
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
                 throw new Error(`Attachment (+) button not found on ${target.name}. Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
@@ -1753,12 +1863,18 @@ export class AiChatPlaywrightService {
                 ? target.selectors.attachmentNotebooksItem
                 : [
                     '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
+                    '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
                     '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
-                    '.cdk-overlay-pane button:has-text("Notebooks")'
+                    '.cdk-overlay-pane button:has-text("Notebooks")',
+                    '.cdk-overlay-pane button:has-text("NotebookLM")'
                 ];
             const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
-                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
+                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
             if (!nbMenuMatch) {
+                const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
+                if (overlayText.trim()) {
+                    options.onLog?.(`[debug] Attachment menu overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 240)}`, 'debug');
+                }
                 await page.keyboard.press('Escape').catch(() => {});
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
                 throw new Error(`"Notebooks" item not found in attachment menu on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);

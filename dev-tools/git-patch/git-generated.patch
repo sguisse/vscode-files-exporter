@@ -1,148 +1,331 @@
-diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
+diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab.js
-@@ -1586,8 +1586,10 @@
-         const fileBytes = this.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
-             + (this.includeLatestExport ? (Number(this.latestExportInfo?.totalSizeBytes) || 0) : 0);
-+        const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
-+        const missingNotebookCount = this.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length;
-         const missingCount = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
--            + (this.includeLatestExport && !(this.latestExportInfo?.files?.length) ? 1 : 0);
-+            + (this.includeLatestExport && !(this.latestExportInfo?.files?.length) ? 1 : 0)
-+            + missingNotebookCount;
-         const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
-
-@@ -1615,7 +1617,7 @@
-                 sendHealthPill.hidden = false;
-                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
-                 sendHealthPill.textContent = `${missingCount} missing ref`;
--                sendHealthPill.setAttribute('data-tooltip', 'Missing external file(s) detected — click to review in References');
-+                sendHealthPill.setAttribute('data-tooltip', 'Missing reference(s) detected — click to review in References');
-             } else if (totalTokens >= 24000) {
-@@ -1748,6 +1750,7 @@
-         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
-             this.switchLeftTab('references');
-             this.el('ai-chat-ref-notebooks-search')?.focus();
-         });
-+        this.renderContextBudgetBar();
-     }
-
-     openPresetModal(kind) {
-@@ -1982,6 +1985,10 @@
-         const found = (doc.items || []).find((item) => item.id === presetId);
-         if (found) {
-             textarea.value = found.content || '';
-         }
-+        if (kind === 'outputs') {
-+            this.renderExtraSkillsList();
-+        }
-+        this.renderContextBudgetBar();
-     }
-
-     saveCurrentPreset(kind) {
-@@ -2045,13 +2052,15 @@
-         }
-         const missingExt = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
-         const exportMissing = this.includeLatestExport && !(this.latestExportInfo?.files?.length);
--        if (missingExt.length > 0 || exportMissing) {
-+        const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
-+        const missingNotebooks = this.selectedNotebookIds.filter((id) => !availableNbIds.has(id));
-+        if (missingExt.length > 0 || exportMissing || missingNotebooks.length > 0) {
-             this.switchLeftTab('references');
--            const totalBroken = missingExt.length + (exportMissing ? 1 : 0);
-+            const totalBroken = missingExt.length + (exportMissing ? 1 : 0) + missingNotebooks.length;
-             bridge.postMessage('showNotification', {
-                 type: 'warn',
--                text: `Pre-flight check blocked send: ${totalBroken} missing file reference(s). Remove, replace, or refresh export in References first.`
-+                text: `Pre-flight check blocked send: ${totalBroken} missing reference(s). Remove, replace, or refresh them in References first.`
-             });
-             return;
-         }
-@@ -2717,14 +2726,14 @@
-                 this.activeHistoryId = message.historyEntry?.id || '';
-                 this.updateDaemonStatus(message.daemonStatus);
-                 this.updateActiveSession(message.activeSession);
-+                if (this.el('ai-chat-new-session')) {
-+                    this.el('ai-chat-new-session').checked = false;
-+                }
-                 if (message.sessionLedger) {
-                     this.sessionLedger = message.sessionLedger;
-                 }
-                 this.renderNotebooksReferenceList();
-                 this.renderExternalFilesList();
-                 this.renderActiveRefsBar();
--                if (this.el('ai-chat-new-session')) {
--                    this.el('ai-chat-new-session').checked = false;
--                }
-                 this.renderParsedOutput(message.result?.parsed);
-@@ -2909,10 +2918,16 @@
-             case 'aiChatMissingFilesAttachedToRefs': {
-                 const incoming = Array.isArray(message.files) ? message.files : [];
--                this.mergeExternalFiles(incoming);
-                 const existing = incoming.filter((f) => f.exists && f.isFile);
-+                this.mergeExternalFiles(message.autoResend ? existing : incoming);
-                 if (message.autoResend && existing.length > 0 && !this.isBusy) {
-                     const newSessionEl = this.el('ai-chat-new-session');
-                     if (newSessionEl) newSessionEl.checked = false;
-+                    if (existing.length < incoming.length) {
-+                        bridge.postMessage('showNotification', {
-+                            type: 'warn',
-+                            text: `Skipped ${incoming.length - existing.length} non-existent requested path(s); attaching ${existing.length} existing file(s).`
-+                        });
-+                    }
-                     const pathsList = existing.map((f) => `- ${f.displayPath || f.label}`).join('\n');
+--- a/assets/ai-chat/targets.yaml
++++ b/assets/ai-chat/targets.yaml
+@@ -66,10 +66,22 @@
+         - 'button[aria-label*="Add files" i]'
+         - 'button[aria-label*="Ajouter des fichiers" i]'
+         - 'button[aria-label*="Upload" i]'
+         - 'button[aria-label*="Importer" i]'
++        - 'button[aria-label*="Attach" i]'
++        - 'button[aria-label*="Joindre" i]'
++        - 'button[data-test-id*="upload" i]'
++        - 'button[data-test-id*="attach" i]'
+         - 'uploader button[aria-haspopup="menu"]'
++        - 'uploader button'
++        - 'file-uploader button'
+         - 'input-area-v2 button.upload-card-button'
++        - 'input-area-v2 button[aria-label*="Ajouter" i]'
++        - 'input-area-v2 button[aria-label*="Add" i]'
+         - 'input-area-v2 button:has(mat-icon[fonticon="add"])'
++        - 'input-area-v2 button:has(mat-icon[fonticon="add_2"])'
++        - 'input-area-v2 button:has(mat-icon[data-mat-icon-name="add"])'
++        - 'input-area-v2 button:has(mat-icon[data-mat-icon-name="add_2"])'
++        - 'input-area-v2 .leading-actions-wrapper button'
+       attachmentFilesItem:
+         - '.cdk-overlay-pane [role="menuitem"]:has-text("Files")'
+         - '.cdk-overlay-pane [role="menuitem"]:has-text("Upload files")'
+@@ -80,6 +92,8 @@
+       attachmentNotebooksItem:
+         - '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")'
++        - '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")'
+         - '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")'
+         - '.cdk-overlay-pane button:has-text("Notebooks")'
++        - '.cdk-overlay-pane button:has-text("NotebookLM")'
+       notebookModalContainer:
 diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
 --- a/src/services/ai-chat-playwright.service.ts
 +++ b/src/services/ai-chat-playwright.service.ts
-@@ -721,7 +721,26 @@
-                 throw new Error('Playwright filechooser / setInputFiles API is not available on this page adapter.');
-             }
-         }
--        await page.waitForTimeout(800);
-+        const expectedNames = filePaths.map((fp) => path.basename(fp).toLowerCase()).filter(Boolean);
-+        const uploadDeadline = Date.now() + 4000;
-+        await page.waitForTimeout(300);
-+        while (Date.now() < uploadDeadline) {
-+            const settled = await page.locator('body').evaluate((body: any): { text: string; busy: boolean } => {
-+                const composer = body?.querySelector?.('input-area-v2, .input-area-container, form') || body;
-+                const text = String(composer?.innerText || '').toLowerCase();
-+                const busy = Boolean(composer?.querySelector?.('[role="progressbar"], mat-progress-spinner, mat-spinner'));
-+                return { text, busy };
-+            }).catch(() => ({ text: '', busy: false }));
-+            const anyNameVisible = expectedNames.some((name) => settled.text.includes(name));
-+            if (!settled.busy && anyNameVisible) {
-+                break;
-+            }
-+            if (!settled.busy && Date.now() > uploadDeadline - 2500) {
-+                break;
-+            }
-+            await page.waitForTimeout(200);
-+        }
-         options.onLog?.(`[3/5] Uploaded ${filePaths.length} external file(s) to composer.`, 'success');
+@@ -475,38 +475,180 @@
+         return `${target.name} Session`;
      }
-diff --git a/scripts/tests/ai_chat_references_ts_test.py b/scripts/tests/ai_chat_references_ts_test.py
-index 0000000..0000000
---- a/scripts/tests/ai_chat_references_ts_test.py
-+++ b/scripts/tests/ai_chat_references_ts_test.py
-@@ -91,11 +91,22 @@
-     def test_models_yaml_helium_and_webview_no_window_prompt(self):
-         models_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "models.yaml")
-         with open(models_path, "r", encoding="utf-8") as fh:
-             models_raw = fh.read()
--        for token in ('model: "Helium"', '"Aide au quotidien"', '"Bas"', '"Moyen"', '"Élevé"'):
-+        for token in (
-+            'model: "Helium"',
-+            '"Aide au quotidien"',
-+            'model: "Neon"',
-+            '"Analyse plus approfondie"',
-+            'model: "Carbon"',
-+            '"Code et tâches complexes"',
-+            '"Bas"',
-+            '"Moyen"',
-+            '"Élevé"',
-+        ):
-             self.assertIn(token, models_raw)
 
-         targets_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "targets.yaml")
++    private async findAttachmentMenuButton(
++        page: PlaywrightPageLike,
++        target: AiChatTargetConfig,
++        options: AiChatPlaywrightOptions
++    ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
++        const defaultSelectors = [
++            'button[aria-label*="Open upload file menu" i]',
++            'button[aria-label*="Ouvrir le menu d" i]',
++            'button[aria-label*="Add files" i]',
++            'button[aria-label*="Ajouter des fichiers" i]',
++            'button[aria-label*="Add to prompt" i]',
++            'button[aria-label*="Upload" i]',
++            'button[aria-label*="Importer" i]',
++            'button[aria-label*="Attach" i]',
++            'button[aria-label*="Joindre" i]',
++            'button[data-test-id*="upload" i]',
++            'button[data-test-id*="attach" i]',
++            'uploader button[aria-haspopup="menu"]',
++            'uploader button',
++            'file-uploader button',
++            'input-area-v2 button.upload-card-button',
++            'input-area-v2 button[aria-label*="Ajouter" i]',
++            'input-area-v2 button[aria-label*="Add" i]',
++            'input-area-v2 button:has(mat-icon[fonticon="add"])',
++            'input-area-v2 button:has(mat-icon[fonticon="add_2"])',
++            'input-area-v2 button:has(mat-icon[data-mat-icon-name="add"])',
++            'input-area-v2 button:has(mat-icon[data-mat-icon-name="add_2"])',
++            'input-area-v2 .leading-actions-wrapper button'
++        ];
++        const mergedSelectors = Array.from(new Set([
++            ...(target.selectors.attachmentMenuButton || []),
++            ...defaultSelectors
++        ]));
++        const excludePattern = /new chat|nouvelle discussion|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share screen|partager|canvas|research|recherche|mode|model/i;
++
++        const directMatch = await this.findFirstVisibleMatch(page, mergedSelectors, 3500, excludePattern);
++        if (directMatch) {
++            return directMatch;
++        }
++
++        const discovery = await page.locator('body').evaluate((body: any): {
++            matched: boolean;
++            reason: string;
++            summary: string;
++        } => {
++            const doc = body?.ownerDocument;
++            const win = doc?.defaultView;
++            if (!doc || !win) {
++                return { matched: false, reason: '', summary: 'no-document' };
++            }
++            const oldMarked: any[] = Array.from(doc.querySelectorAll('[data-vfe-attach-btn]'));
++            for (const el of oldMarked) {
++                el.removeAttribute?.('data-vfe-attach-btn');
++            }
++            const isElVisible = (el: any): boolean => {
++                if (!el || typeof el.getBoundingClientRect !== 'function') return false;
++                const style = win.getComputedStyle(el);
++                if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
++                const rect = el.getBoundingClientRect();
++                return rect.width > 0 && rect.height > 0;
++            };
++
++            const inputCandidates: any[] = Array.from(
++                doc.querySelectorAll('rich-textarea [contenteditable="true"], div.ql-editor[contenteditable="true"], [role="textbox"][contenteditable="true"], textarea')
++            ).filter(isElVisible);
++            const inputEl: any = inputCandidates[0] || null;
++            let composer: any = inputEl?.closest?.('input-area-v2, .input-area-container, .input-area, fieldset, form') || null;
++            if (!composer && inputEl) {
++                let cur: any = inputEl.parentElement;
++                for (let depth = 0; depth < 7 && cur && cur !== body; depth++) {
++                    const rect = cur.getBoundingClientRect?.();
++                    const btns: any[] = Array.from(cur.querySelectorAll('button, [role="button"]')).filter(isElVisible);
++                    if (btns.length >= 2 && rect && rect.height <= 420) {
++                        composer = cur;
++                        break;
++                    }
++                    cur = cur.parentElement;
++                }
++            }
++            if (!composer) {
++                composer = doc.querySelector('input-area-v2, .input-area-container') || body;
++            }
++            const composerRect = composer.getBoundingClientRect?.() || { left: 0, width: 1000 };
++            const buttons: any[] = Array.from(composer.querySelectorAll('button, [role="button"]')).filter((b: any) => {
++                if (!isElVisible(b)) return false;
++                if (b.disabled || b.getAttribute?.('aria-disabled') === 'true') return false;
++                return true;
++            });
++
++            const excludeRe = /new chat|nouvelle|send|envoyer|micro|voice|dictat|live|tool|outil|feedback|commentaire|share|partager|canvas|research|recherche|auto|helium|neon|carbon|fast|thinking|pro|flash|submit|soumettre|stop|arr[eê]ter/i;
++            const scored: Array<{ el: any; score: number; left: number; reason: string }> = [];
++            const summaryParts: string[] = [];
++
++            for (const btn of buttons) {
++                const aria = String(btn.getAttribute?.('aria-label') || '').trim();
++                const title = String(btn.getAttribute?.('title') || btn.getAttribute?.('mattooltip') || '').trim();
++                const testId = String(btn.getAttribute?.('data-test-id') || btn.getAttribute?.('data-testid') || '').trim();
++                const cls = String(btn.className || '').trim();
++                const text = String(btn.innerText || btn.textContent || '').replace(/\s+/g, ' ').trim();
++                const icons: any[] = Array.from(btn.querySelectorAll('mat-icon, [fonticon], [data-mat-icon-name]'));
++                const iconNames = icons.map((ic: any) => String(
++                    ic.getAttribute?.('fonticon') || ic.getAttribute?.('data-mat-icon-name') || ic.textContent || ''
++                ).trim()).filter(Boolean);
++                const rect = btn.getBoundingClientRect();
++                if (summaryParts.length < 15) {
++                    summaryParts.push(
++                        `[aria="${aria}" testId="${testId}" icon="${iconNames.join(',')}" text="${text.slice(0, 24)}"]`
++                    );
++                }
++
++                const meta = `${aria} ${title} ${testId} ${text}`;
++                if (excludeRe.test(meta)) {
++                    continue;
++                }
++                const inUploader = Boolean(btn.closest?.('uploader, file-uploader, [class*="upload" i]'));
++                let score = 0;
++                let reason = '';
++                if (inUploader || /upload|import|attach|joindre|fichier|file/i.test(`${aria} ${title} ${testId} ${cls}`)) {
++                    score = 100;
++                    reason = inUploader ? 'uploader-container' : `attr(${aria || testId || cls.slice(0, 24)})`;
++                } else if (iconNames.some((n) => /^(add|add_2|add_circle|add_circle_outline|attach_file|upload|upload_file|\+)$/i.test(n)) || text === '+') {
++                    score = 90;
++                    reason = `icon(${iconNames.join(',') || '+'})`;
++                } else if (/\b(add|ajouter|plus)\b/i.test(`${aria} ${title}`)) {
++                    score = 70;
++                    reason = `label(${aria || title})`;
++                } else if (rect.width <= 56 && rect.height <= 56 && (!text || text === '+') && rect.left < composerRect.left + composerRect.width * 0.45) {
++                    score = 40;
++                    reason = 'leading-compact-icon-button';
++                }
++                if (score > 0) {
++                    scored.push({ el: btn, score, left: rect.left, reason });
++                }
++            }
++
++            scored.sort((a, b) => (b.score - a.score) || (a.left - b.left));
++            const best = scored[0];
++            if (best) {
++                best.el.setAttribute('data-vfe-attach-btn', '1');
++                return { matched: true, reason: best.reason, summary: summaryParts.join(' | ') };
++            }
++            return { matched: false, reason: '', summary: summaryParts.join(' | ') };
++        }).catch(() => ({ matched: false, reason: '', summary: 'evaluate-failed' }));
++
++        if (discovery.matched) {
++            const loc = page.locator('[data-vfe-attach-btn="1"]').first();
++            if (await loc.isVisible().catch(() => false)) {
++                options.onLog?.(`[debug] Found attachment (+) button via composer DOM discovery (${discovery.reason})`, 'debug');
++                return { locator: loc, selector: `dom-discovery:${discovery.reason}` };
++            }
++        }
++
++        options.onLog?.(
++            `[debug] Visible composer buttons (url=${page.url()}): ${discovery.summary || 'none'}`,
++            'debug'
++        );
++        return null;
++    }
++
+     private async attachNotebooksInModal(
+         page: PlaywrightPageLike,
+         target: AiChatTargetConfig,
+         notebooks: AiChatNotebookItem[],
+         options: AiChatPlaywrightOptions
+     ): Promise<void> {
+         if (!notebooks || notebooks.length === 0) {
+             return;
+         }
+         options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
+-        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
+-            ? target.selectors.attachmentMenuButton
+-            : [
+-                'button[aria-label*="Open upload file menu" i]',
+-                'button[aria-label*="Ouvrir le menu d" i]',
+-                'button[aria-label*="Add files" i]',
+-                'button[aria-label*="Ajouter des fichiers" i]',
+-                'uploader button[aria-haspopup="menu"]',
+-                'input-area-v2 button.upload-card-button',
+-                'input-area-v2 button:has(mat-icon[fonticon="add"])'
+-            ];
+-
+-        const attachBtn = await this.findFirstVisibleMatch(
+-            page,
+-            menuButtonSelectors,
+-            3000,
+-            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
+-        );
++        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
+         if (!attachBtn) {
+             throw new Error(`Attachment (+) button not found on ${target.name} while attaching notebooks.`);
+         }
+         await attachBtn.locator.click();
+         await page.waitForTimeout(350);
+
+         const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
+             ? target.selectors.attachmentNotebooksItem
+             : [
+                 '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
++                '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
+                 '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
+-                '.cdk-overlay-pane button:has-text("Notebooks")'
++                '.cdk-overlay-pane button:has-text("Notebooks")',
++                '.cdk-overlay-pane button:has-text("NotebookLM")'
+             ];
+         const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
+-            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
++            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
+         if (!nbMenuMatch) {
+@@ -668,25 +810,8 @@
+         if (!filePaths || filePaths.length === 0) {
+             return;
+         }
+         options.onLog?.(`[3/5] Attaching ${filePaths.length} external file(s) via + -> Files...`, 'info');
+-        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
+-            ? target.selectors.attachmentMenuButton
+-            : [
+-                'button[aria-label*="Open upload file menu" i]',
+-                'button[aria-label*="Ouvrir le menu d" i]',
+-                'button[aria-label*="Add files" i]',
+-                'button[aria-label*="Ajouter des fichiers" i]',
+-                'uploader button[aria-haspopup="menu"]',
+-                'input-area-v2 button.upload-card-button',
+-                'input-area-v2 button:has(mat-icon[fonticon="add"])'
+-            ];
+-
+-        const attachBtn = await this.findFirstVisibleMatch(
+-            page,
+-            menuButtonSelectors,
+-            3000,
+-            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
+-        );
++        const attachBtn = await this.findAttachmentMenuButton(page, target, options);
+         if (!attachBtn) {
+             throw new Error(`Attachment (+) button not found on ${target.name} while attaching files.`);
+         }
+         await attachBtn.locator.click();
+@@ -1626,38 +1751,29 @@
+             options.onProgress?.({ step: 3, total: 3, label: 'Inspect Notebooks modal', detail: target.name, state: 'running' });
+             options.onStatus?.(`Opening Notebooks picker on ${target.name}...`);
+
+-            const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
+-                ? target.selectors.attachmentMenuButton
+-                : [
+-                    'button[aria-label*="Open upload file menu" i]',
+-                    'button[aria-label*="Ouvrir le menu d" i]',
+-                    'button[aria-label*="Add files" i]',
+-                    'button[aria-label*="Ajouter des fichiers" i]',
+-                    'uploader button[aria-haspopup="menu"]',
+-                    'input-area-v2 button.upload-card-button',
+-                    'input-area-v2 button:has(mat-icon[fonticon="add"])'
+-                ];
+-
+-            const attachBtn = await this.findFirstVisibleMatch(
+-                page,
+-                menuButtonSelectors,
+-                3000,
+-                /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
+-            );
++            const attachBtn = await this.findAttachmentMenuButton(page, target, options);
+             if (!attachBtn) {
+                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
+                 throw new Error(`Attachment (+) button not found on ${target.name}. Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
+             }
+             options.onLog?.(`[3/3] Clicking attachment menu button (${attachBtn.selector})`, 'debug');
+             await attachBtn.locator.click();
+             await page.waitForTimeout(350);
+
+             const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
+                 ? target.selectors.attachmentNotebooksItem
+                 : [
+                     '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
++                    '.cdk-overlay-pane [role="menuitem"]:has-text("NotebookLM")',
+                     '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
+-                    '.cdk-overlay-pane button:has-text("Notebooks")'
++                    '.cdk-overlay-pane button:has-text("Notebooks")',
++                    '.cdk-overlay-pane button:has-text("NotebookLM")'
+                 ];
+             const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
+-                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
++                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'NotebookLM', 'Notebook'], 1500);
+             if (!nbMenuMatch) {
++                const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
++                if (overlayText.trim()) {
++                    options.onLog?.(`[debug] Attachment menu overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 240)}`, 'debug');
++                }
+                 await page.keyboard.press('Escape').catch(() => {});
+                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
+                 throw new Error(`"Notebooks" item not found in attachment menu on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
