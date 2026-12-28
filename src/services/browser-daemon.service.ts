@@ -32,6 +32,7 @@ export interface PlaywrightPageLike {
 export interface PlaywrightContextLike {
     pages(): PlaywrightPageLike[];
     newPage(): Promise<PlaywrightPageLike>;
+    addInitScript(script: string): Promise<void>;
     close(): Promise<void>;
     on(event: 'close', listener: () => void): void;
 }
@@ -128,7 +129,8 @@ export class BrowserDaemonService {
             const baseLaunch = {
                 headless: options.headless,
                 viewport: null as null,
-                args: ['--disable-blink-features=AutomationControlled']
+                chromiumSandbox: true,
+                ignoreDefaultArgs: ['--enable-automation']
             };
 
             let ctx: PlaywrightContextLike;
@@ -141,6 +143,7 @@ export class BrowserDaemonService {
                 ctx = await chromium.launchPersistentContext(resolvedProfile, baseLaunch);
             }
 
+            await ctx.addInitScript("Object.defineProperty(navigator, 'webdriver', { get: () => undefined });");
             this.context = ctx;
             this.activeProfileDir = resolvedProfile;
             this.activeHeadless = options.headless;
