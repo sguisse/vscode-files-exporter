@@ -116,7 +116,6 @@ vscode-panels { margin-top: 10px; min-height: 500px; border-top: 1px solid var(-
     background: var(--vscode-editor-background);
     padding: 6px 0 4px 0;
     margin-bottom: 10px;
-    border-bottom: 1px solid var(--vscode-panel-border);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
 }
 #view-main-export #block-history > .collapsible-block-header { margin-bottom: 6px; }
