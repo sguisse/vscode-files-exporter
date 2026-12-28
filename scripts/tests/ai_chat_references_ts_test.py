@@ -50,6 +50,24 @@ const sorted = mod.sortNotebooksAlphabetically(unsorted);
 assert.deepStrictEqual(sorted.map((x) => x.id), ['n2', 'n10', 'b', 'a', 'z']);
 """)
 
+    def test_sort_notebooks_by_creation_and_modification(self):
+        self._run_node(f"""
+const assert = require('assert');
+const mod = require({self.util_js!r});
+assert.strictEqual(mod.parseNotebookDateMs('Date de création : décembre 8, 2026'), Date.UTC(2026, 11, 8));
+assert.strictEqual(mod.parseNotebookDateMs('Created Sep 12, 2026'), Date.UTC(2026, 8, 12));
+const sample = [
+  {{ id: 'vfe', title: '🔥 vscode-file-exporter - codebase sync', createdLabel: 'Date de création : décembre 8, 2026', recentOrder: 1 }},
+  {{ id: 'bmad', title: '01 - SDLC + BMAD V6.12 Method', createdLabel: 'Date de création : septembre 12, 2026', recentOrder: 2 }},
+  {{ id: 'pre', title: '🔥 Preseason Component Planning - codebase sync', createdLabel: 'Date de création : décembre 24, 2026', recentOrder: 4 }},
+  {{ id: 'smart', title: '🔥 Smart Supply - codebase sync', createdLabel: 'Date de création : décembre 13, 2026', lastModifiedAt: '2026-12-28T14:00:00.000Z', recentOrder: 7 }}
+];
+assert.deepStrictEqual(mod.sortNotebooks(sample, 'created-desc').map((x) => x.id), ['pre', 'smart', 'vfe', 'bmad']);
+assert.deepStrictEqual(mod.sortNotebooks(sample, 'created-asc').map((x) => x.id), ['bmad', 'vfe', 'smart', 'pre']);
+assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-desc').map((x) => x.id), ['smart', 'vfe', 'bmad', 'pre']);
+assert.deepStrictEqual(mod.sortNotebooks(sample, 'modified-asc').map((x) => x.id), ['smart', 'pre', 'bmad', 'vfe']);
+""")
+
     def test_session_attachment_ledger_delta_and_fingerprint(self):
         self._run_node(f"""
 const assert = require('assert');

@@ -954,6 +954,14 @@
                                     <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body">
                                         <div class="ai-chat-ref-search-row">
                                             <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
+                                            <select id="ai-chat-ref-notebooks-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort notebooks" data-tooltip="Sort cached notebooks by name, creation date, or latest modification">
+                                                <option value="alpha-asc">Name (A→Z)</option>
+                                                <option value="alpha-desc">Name (Z→A)</option>
+                                                <option value="created-desc">Created (Newest)</option>
+                                                <option value="created-asc">Created (Oldest)</option>
+                                                <option value="modified-desc">Modified (Latest)</option>
+                                                <option value="modified-asc">Modified (Oldest)</option>
+                                            </select>
                                             <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • A→Z</span>
                                         </div>
                                         <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>

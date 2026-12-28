@@ -522,6 +522,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-ref-card-body[hidden] { display: none; }
 .ai-chat-ref-search-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ai-chat-ref-search-input { flex: 1 1 160px; min-width: 120px; }
+.ai-chat-ref-sort-select { flex: 0 1 145px; min-width: 125px; max-width: 175px; }
 .ai-chat-ref-list { display: flex; flex-direction: column; gap: 4px; max-height: 310px; overflow-y: auto; padding-right: 2px; }
 .ai-chat-ref-row { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease; }
 .ai-chat-ref-row:hover { background: var(--vscode-list-hoverBackground); }

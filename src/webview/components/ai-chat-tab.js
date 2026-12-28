@@ -25,6 +25,7 @@ export class AiChatTab {
         this.pendingYamlSync = null;
         this.selectedNotebookIds = [];
         this.notebookSearchQuery = '';
+        this.notebookSortMode = 'alpha-asc';
         this.notebooksCardCollapsed = false;
         this.persistedRepoKey = '';
         this.includeLatestExport = false;
@@ -605,6 +606,11 @@ export class AiChatTab {
             this.notebookSearchQuery = String(e.target?.value || '');
             this.renderNotebooksReferenceList();
         });
+        this.el('ai-chat-ref-notebooks-sort')?.addEventListener('change', (e) => {
+            this.notebookSortMode = this.normalizeNotebookSortMode(e.target?.value);
+            this.savePersistedReferencesForRepo();
+            this.renderNotebooksReferenceList();
+        });
         this.el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
             this.externalFilesCardCollapsed = !this.externalFilesCardCollapsed;
             const card = this.el('ai-chat-ref-files-card');
@@ -788,11 +794,135 @@ export class AiChatTab {
         });
     }
 
+    normalizeNotebookSortMode(raw) {
+        const allowed = ['alpha-asc', 'alpha-desc', 'created-desc', 'created-asc', 'modified-desc', 'modified-asc'];
+        const candidate = String(raw || '').trim();
+        return allowed.includes(candidate) ? candidate : 'alpha-asc';
+    }
+
+    getNotebookSortMetaLabel(mode) {
+        switch (mode) {
+            case 'alpha-desc': return 'Z→A';
+            case 'created-desc': return 'Created ↓';
+            case 'created-asc': return 'Created ↑';
+            case 'modified-desc': return 'Modified ↓';
+            case 'modified-asc': return 'Modified ↑';
+            default: return 'A→Z';
+        }
+    }
+
+    parseNotebookDateMs(raw) {
+        const input = String(raw || '').trim();
+        if (!input) return null;
+        if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(input)) {
+            const parsedIso = Date.parse(input);
+            return Number.isFinite(parsedIso) ? parsedIso : null;
+        }
+        const stripped = input
+            .replace(/^(?:date\s+de\s+cr[eé]ation|derni[eè]re\s+modification|last\s+modified|modified|updated|modifi[eé]e?\s*(?:le)?|cr[eé][eé]e?\s*(?:le)?|created(?:\s+on)?)\s*[:\-]?\s*/i, '')
+            .trim();
+        if (!stripped) return null;
+        const monthMap = {
+            jan: 0, january: 0, janv: 0, janvier: 0,
+            feb: 1, february: 1, fev: 1, fevr: 1, fevrier: 1,
+            mar: 2, march: 2, mars: 2,
+            apr: 3, april: 3, avr: 3, avril: 3,
+            may: 4, mai: 4,
+            jun: 5, june: 5, juin: 5,
+            jul: 6, july: 6, juil: 6, juillet: 6,
+            aug: 7, august: 7, aout: 7,
+            sep: 8, sept: 8, september: 8, septembre: 8,
+            oct: 9, october: 9, octobre: 9,
+            nov: 10, november: 10, novembre: 10,
+            dec: 11, december: 11, decembre: 11
+        };
+        const folded = stripped
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\./g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+        const monthFirst = folded.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);
+        if (monthFirst) {
+            const monthIdx = monthMap[monthFirst[1]];
+            const day = Number(monthFirst[2]);
+            const year = Number(monthFirst[3]);
+            if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
+                return Date.UTC(year, monthIdx, day);
+            }
+        }
+        const dayFirst = folded.match(/^(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})$/);
+        if (dayFirst) {
+            const day = Number(dayFirst[1]);
+            const monthIdx = monthMap[dayFirst[2]];
+            const year = Number(dayFirst[3]);
+            if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
+                return Date.UTC(year, monthIdx, day);
+            }
+        }
+        const slashDate = folded.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (slashDate) {
+            const day = Number(slashDate[1]);
+            const month = Number(slashDate[2]);
+            const year = Number(slashDate[3]);
+            if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1970) {
+                return Date.UTC(year, month - 1, day);
+            }
+        }
+        const fallback = Date.parse(stripped);
+        return Number.isFinite(fallback) ? fallback : null;
+    }
+
+    compareNullableSortNumbers(a, b, descending) {
+        if (a !== null && b !== null) {
+            if (a !== b) return descending ? (b - a) : (a - b);
+            return 0;
+        }
+        if (a !== null) return -1;
+        if (b !== null) return 1;
+        return 0;
+    }
+
+    sortNotebooksByMode(list, mode = this.notebookSortMode) {
+        const normalized = this.normalizeNotebookSortMode(mode);
+        if (normalized === 'alpha-asc') {
+            return this.sortNotebooksAlpha(list);
+        }
+        if (normalized === 'alpha-desc') {
+            return this.sortNotebooksAlpha(list).reverse();
+        }
+        const compareAlpha = (a, b) => {
+            const cmp = this.normalizeNotebookKey(a.title).localeCompare(this.normalizeNotebookKey(b.title), undefined, { numeric: true, sensitivity: 'base' });
+            return cmp !== 0 ? cmp : String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
+        };
+        if (normalized === 'created-desc' || normalized === 'created-asc') {
+            const desc = normalized === 'created-desc';
+            return [...(list || [])].sort((a, b) => {
+                const cmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdLabel), this.parseNotebookDateMs(b.createdLabel), desc);
+                return cmp !== 0 ? cmp : compareAlpha(a, b);
+            });
+        }
+        const desc = normalized === 'modified-desc';
+        return [...(list || [])].sort((a, b) => {
+            const modA = this.parseNotebookDateMs(a.lastModifiedAt) ?? this.parseNotebookDateMs(a.updatedLabel);
+            const modB = this.parseNotebookDateMs(b.lastModifiedAt) ?? this.parseNotebookDateMs(b.updatedLabel);
+            const modCmp = this.compareNullableSortNumbers(modA, modB, desc);
+            if (modCmp !== 0) return modCmp;
+            const rankA = (typeof a.recentOrder === 'number' && Number.isFinite(a.recentOrder) && a.recentOrder > 0) ? a.recentOrder : null;
+            const rankB = (typeof b.recentOrder === 'number' && Number.isFinite(b.recentOrder) && b.recentOrder > 0) ? b.recentOrder : null;
+            const rankCmp = this.compareNullableSortNumbers(rankA, rankB, !desc);
+            if (rankCmp !== 0) return rankCmp;
+            const createdCmp = this.compareNullableSortNumbers(this.parseNotebookDateMs(a.createdLabel), this.parseNotebookDateMs(b.createdLabel), desc);
+            return createdCmp !== 0 ? createdCmp : compareAlpha(a, b);
+        });
+    }
+
     getNotebooksForCurrentTarget() {
         const targetId = this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
         const targets = this.bundle?.notebooksDoc?.targets || [];
         const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
-        return this.sortNotebooksAlpha(targetCfg?.notebooks || []);
+        return this.sortNotebooksByMode(targetCfg?.notebooks || [], this.notebookSortMode);
     }
 
     tokenizeRepoMatcher(text) {
@@ -824,10 +954,10 @@ export class AiChatTab {
         if (!notebook || timestamps.length === 0) {
             return { commitsBehind: 0, isBehind: false };
         }
-        const createdLabel = String(notebook.createdLabel || '').trim();
-        const dateMatch = createdLabel.match(/(?:created|cr[eé][eé])\s+(.+)$/i);
-        const parsedMs = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN;
-        if (!Number.isFinite(parsedMs)) {
+        const parsedMs = this.parseNotebookDateMs(notebook.lastModifiedAt)
+            ?? this.parseNotebookDateMs(notebook.updatedLabel)
+            ?? this.parseNotebookDateMs(notebook.createdLabel);
+        if (parsedMs === null || !Number.isFinite(parsedMs)) {
             return { commitsBehind: 0, isBehind: false };
         }
         const endOfDayMs = parsedMs + (24 * 60 * 60 * 1000) - 1;
@@ -867,6 +997,7 @@ export class AiChatTab {
                 this.externalFiles = [];
                 this.selectedExtraSkillIds = [];
                 this.attachPolicy = 'new-session-or-changed';
+                this.notebookSortMode = 'alpha-asc';
                 return;
             }
             const parsed = JSON.parse(raw);
@@ -897,12 +1028,14 @@ export class AiChatTab {
                 ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
                 : [];
             this.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
+            this.notebookSortMode = this.normalizeNotebookSortMode(parsed?.notebookSortMode);
         } catch {
             this.selectedNotebookIds = [];
             this.includeLatestExport = false;
             this.externalFiles = [];
             this.selectedExtraSkillIds = [];
             this.attachPolicy = 'new-session-or-changed';
+            this.notebookSortMode = 'alpha-asc';
         }
     }
 
@@ -917,7 +1050,8 @@ export class AiChatTab {
                     source: f.source || 'disk'
                 })),
                 extraSkillIds: [...this.selectedExtraSkillIds],
-                attachPolicy: this.attachPolicy
+                attachPolicy: this.attachPolicy,
+                notebookSortMode: this.notebookSortMode
             }));
         } catch {
             // ignore storage errors in restricted webviews
@@ -967,6 +1101,10 @@ export class AiChatTab {
         const selectEl = this.el('ai-chat-ref-attach-policy');
         if (selectEl) {
             selectEl.value = this.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
+        }
+        const sortEl = this.el('ai-chat-ref-notebooks-sort');
+        if (sortEl) {
+            sortEl.value = this.normalizeNotebookSortMode(this.notebookSortMode);
         }
     }
 
@@ -1062,8 +1200,12 @@ export class AiChatTab {
             countEl.textContent = `${selectedItems.length} selected`;
             countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
         }
+        const sortEl = this.el('ai-chat-ref-notebooks-sort');
+        if (sortEl && sortEl.value !== this.notebookSortMode) {
+            sortEl.value = this.notebookSortMode;
+        }
         if (metaEl) {
-            metaEl.textContent = `${allNotebooks.length} cached • A→Z`;
+            metaEl.textContent = `${allNotebooks.length} cached • ${this.getNotebookSortMetaLabel(this.notebookSortMode)}`;
         }
         if (clearBtn) {
             clearBtn.disabled = selectedItems.length === 0;
@@ -1092,6 +1234,20 @@ export class AiChatTab {
             }
             if (nb.createdLabel) {
                 metaParts.push(nb.createdLabel);
+            }
+            if (nb.updatedLabel) {
+                metaParts.push(nb.updatedLabel);
+            } else if (nb.lastModifiedAt) {
+                const modMs = this.parseNotebookDateMs(nb.lastModifiedAt);
+                if (modMs !== null) {
+                    metaParts.push(`Modified ${new Date(modMs).toISOString().slice(0, 10)}`);
+                }
+            } else if (
+                (this.notebookSortMode === 'modified-desc' || this.notebookSortMode === 'modified-asc')
+                && typeof nb.recentOrder === 'number'
+                && nb.recentOrder > 0
+            ) {
+                metaParts.push(`Recent #${nb.recentOrder}`);
             }
             if (nb.alias) {
                 metaParts.push(`Alias: ${nb.alias}`);
