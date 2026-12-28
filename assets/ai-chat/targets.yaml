@@ -16,14 +16,23 @@ targets:
         - '[role="textbox"][contenteditable="true"]'
         - 'textarea'
       sendButton:
-        - 'button[aria-label*="Send" i]'
-        - 'button[aria-label*="Envoyer" i]'
         - 'button.send-button'
         - 'button[data-test-id="send-button"]'
+        - 'button[aria-label*="Send message" i]'
+        - 'button[aria-label*="Envoyer le message" i]'
+        - 'button[aria-label="Send" i]'
+        - 'button[aria-label="Envoyer" i]'
+        - 'button[aria-label*="Send prompt" i]'
+        - 'button[aria-label*="Envoyer l" i]'
+        - 'button[mattooltip*="Send" i]'
       stopButton:
-        - 'button[aria-label*="Stop" i]'
-        - 'button[aria-label*="Arrêter" i]'
         - 'button.stop-button'
+        - 'button[aria-label*="Stop response" i]'
+        - 'button[aria-label*="Stop generating" i]'
+        - 'button[aria-label*="Arrêter la réponse" i]'
+        - 'button[aria-label*="Arrêter la génération" i]'
+        - 'button[aria-label="Stop" i]'
+        - 'button[aria-label="Arrêter" i]'
       newChatButton:
         - 'button[aria-label*="New chat" i]'
         - 'button[aria-label*="Nouvelle discussion" i]'
@@ -31,6 +40,8 @@ targets:
       responseContainer:
         - 'model-response .markdown'
         - 'model-response message-content'
+        - 'message-content .markdown'
+        - 'message-content'
         - 'model-response'
         - '.model-response-text'
       copyResponseButton:

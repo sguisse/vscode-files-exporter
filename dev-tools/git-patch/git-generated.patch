@@ -2,99 +2,310 @@ diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -310,4 +310,11 @@
- .ai-chat-hint-inline { font-size: 11px; color: var(--vscode-descriptionForeground); }
- .ai-chat-textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
-+.ai-chat-textarea-wrap { position: relative; display: flex; width: 100%; min-width: 0; flex-shrink: 0; }
-+.ai-chat-textarea-wrap.is-grow { flex: 1; min-height: 120px; }
-+.ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
-+.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 44px; }
-+.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 16px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
-+.ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
-+.ai-chat-textarea-copy-btn.is-copied { opacity: 1; color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
- .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
- .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
-diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
+@@ -292,7 +292,10 @@
+ .ai-chat-terminal-panel { overflow: hidden; }
+-.ai-chat-terminal-output { flex: 1; min-height: 0; overflow-y: auto; font-size: 11.5px; line-height: 1.45; }
+-.ai-chat-log-line { padding: 1px 0; white-space: pre-wrap; word-break: break-word; }
+-.ai-chat-log-line.is-success { color: var(--vscode-testing-iconPassed, #73c991); }
+-.ai-chat-log-line.is-warn { color: var(--vscode-editorWarning-foreground, #cca700); }
+-.ai-chat-log-line.is-error { color: var(--vscode-errorForeground, #f48771); }
++.ai-chat-terminal-output { flex: 1; min-height: 0; overflow-y: auto; font-size: 11.5px; line-height: 1.45; background: #1a1d23; color: #c5cad3; border-color: #2f3542; }
++.ai-chat-log-line { padding: 1px 0; white-space: pre-wrap; word-break: break-word; color: #c5cad3; }
++.ai-chat-log-line.is-std { color: #c5cad3; }
++.ai-chat-log-line.is-debug { color: #7d8590; }
++.ai-chat-log-line.is-info { color: #9ecbff; }
++.ai-chat-log-line.is-warn { color: #f9e79f; }
++.ai-chat-log-line.is-error { color: #f5a9a9; }
++.ai-chat-log-line.is-success { color: #b5e8b5; }
+ .ai-chat-pane-right { flex: 1; overflow: hidden; }
+@@ -312,4 +315,4 @@
+ .ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
+-.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 44px; }
+-.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 16px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
++.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 34px; }
++.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 5px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+ .ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
+diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab.js
-@@ -39,6 +39,7 @@
-         this.bindPresetModalEvents();
-         this.initSplitPane();
-         this.initResultVerticalSplit();
-+        this.initTextareaCopyButtons();
-         this.refreshActionButtons();
-         bridge.postMessage('aiChatLoadConfig');
+--- a/assets/ai-chat/targets.yaml
++++ b/assets/ai-chat/targets.yaml
+@@ -17,11 +17,20 @@
+         - 'textarea'
+       sendButton:
+-        - 'button[aria-label*="Send" i]'
+-        - 'button[aria-label*="Envoyer" i]'
+         - 'button.send-button'
+         - 'button[data-test-id="send-button"]'
++        - 'button[aria-label*="Send message" i]'
++        - 'button[aria-label*="Envoyer le message" i]'
++        - 'button[aria-label="Send" i]'
++        - 'button[aria-label="Envoyer" i]'
++        - 'button[aria-label*="Send prompt" i]'
++        - 'button[aria-label*="Envoyer l" i]'
++        - 'button[mattooltip*="Send" i]'
+       stopButton:
+-        - 'button[aria-label*="Stop" i]'
+-        - 'button[aria-label*="Arrêter" i]'
+         - 'button.stop-button'
++        - 'button[aria-label*="Stop response" i]'
++        - 'button[aria-label*="Stop generating" i]'
++        - 'button[aria-label*="Arrêter la réponse" i]'
++        - 'button[aria-label*="Arrêter la génération" i]'
++        - 'button[aria-label="Stop" i]'
++        - 'button[aria-label="Arrêter" i]'
+       newChatButton:
+@@ -31,6 +40,8 @@
+       responseContainer:
+         - 'model-response .markdown'
+         - 'model-response message-content'
++        - 'message-content .markdown'
++        - 'message-content'
+         - 'model-response'
+         - '.model-response-text'
+       copyResponseButton:
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -26,7 +26,7 @@
+     debugDir: string;
+     onStatus?: (message: string) => void;
+     onProgress?: (event: AiChatProgressEvent) => void;
+-    onLog?: (line: string) => void;
++    onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
+     signal?: AbortSignal;
+ }
+@@ -56,4 +56,63 @@
+         return null;
      }
-@@ -370,5 +371,64 @@
-         resizer.addEventListener('pointerup', stopDrag);
-         resizer.addEventListener('pointercancel', stopDrag);
-     }
-+
-+    initTextareaCopyButtons() {
-+        const root = this.el('view-main-ai-chat');
-+        if (!root) return;
-+
-+        const labelById = {
-+            'ai-chat-context-text': 'Context',
-+            'ai-chat-expected-text': 'Expected prompt',
-+            'ai-chat-output-text': 'Output contract',
-+            'ai-chat-patch-output': 'Git Patch / LLM Response',
-+            'ai-chat-commit-message': 'Git Commit Message',
-+            'ai-chat-skill-description': 'Skill description',
-+            'ai-chat-skill-instructions': 'Skill instructions',
-+            'ai-chat-preset-content': 'Preset content'
-+        };
-+
-+        root.querySelectorAll('textarea').forEach((textarea) => {
-+            if (textarea.parentElement?.classList.contains('ai-chat-textarea-wrap')) {
-+                return;
-+            }
-+            const wrap = document.createElement('div');
-+            wrap.className = 'ai-chat-textarea-wrap';
-+            if (textarea.classList.contains('ai-chat-textarea-expected')) {
-+                wrap.classList.add('is-grow');
-+            }
-+            if (
-+                textarea.classList.contains('ai-chat-textarea-patch') ||
-+                textarea.classList.contains('ai-chat-textarea-commit')
-+            ) {
-+                wrap.classList.add('is-fill');
-+            }
-+
-+            const label = labelById[textarea.id] || 'Textarea content';
-+            const copyBtn = document.createElement('button');
-+            copyBtn.type = 'button';
-+            copyBtn.className = 'ai-chat-textarea-copy-btn';
-+            copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
-+            copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
-+
-+            const icon = document.createElement('span');
-+            icon.className = 'codicon codicon-copy';
-+            copyBtn.appendChild(icon);
-+
-+            let resetTimer = null;
-+            copyBtn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                const value = textarea.value || '';
-+                bridge.postMessage('aiChatCopyText', { text: value, label });
-+                if (value.trim()) {
-+                    copyBtn.classList.add('is-copied');
-+                    icon.className = 'codicon codicon-check';
-+                    if (resetTimer) clearTimeout(resetTimer);
-+                    resetTimer = setTimeout(() => {
-+                        copyBtn.classList.remove('is-copied');
-+                        icon.className = 'codicon codicon-copy';
-+                    }, 1500);
-+                }
-+            });
-+
-+            textarea.parentNode?.insertBefore(wrap, textarea);
-+            wrap.appendChild(textarea);
-+            wrap.appendChild(copyBtn);
-+        });
-+    }
 
-     openSkillModal(skillId) {
-         const skill = this.bundle?.skills?.[skillId];
++    private async findFirstVisibleMatch(
++        page: PlaywrightPageLike,
++        selectors: string[],
++        timeoutMs = 4000,
++        excludeAriaPattern?: RegExp
++    ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
++        const deadline = Date.now() + timeoutMs;
++        while (Date.now() < deadline) {
++            for (const selector of selectors) {
++                try {
++                    const locator = page.locator(selector).first();
++                    if (!(await locator.isVisible())) {
++                        continue;
++                    }
++                    if (excludeAriaPattern) {
++                        const ariaLabel = await locator.evaluate((el: any): string =>
++                            String(el?.getAttribute?.('aria-label') || '')
++                        );
++                        if (excludeAriaPattern.test(ariaLabel)) {
++                            continue;
++                        }
++                    }
++                    return { locator, selector };
++                } catch {
++                    // Try next fallback selector
++                }
++            }
++            await page.waitForTimeout(100);
++        }
++        return null;
++    }
++
++    private async findVisibleNow(
++        page: PlaywrightPageLike,
++        selectors: string[]
++    ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
++        for (const selector of selectors) {
++            try {
++                const locator = page.locator(selector).first();
++                if (await locator.isVisible()) {
++                    return { locator, selector };
++                }
++            } catch {
++                // Try next fallback selector
++            }
++        }
++        return null;
++    }
++
++    private async getElementTextLength(locator: PlaywrightLocatorLike): Promise<number> {
++        try {
++            return await locator.evaluate((el: any): number =>
++                String(el?.value ?? el?.innerText ?? el?.textContent ?? '').trim().length
++            );
++        } catch {
++            return -1;
++        }
++    }
++
+     private async waitForAuthAndReady(
+@@ -254,48 +313,90 @@
+             const beforeCount = await this.countResponses(page, target.selectors.responseContainer);
+             const beforeText = beforeCount > 0
+                 ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
+                 : '';
++            options.onLog?.(`[debug] Before send: responseCount=${beforeCount}, latestChars=${beforeText.length}`, 'debug');
+
+             options.onProgress?.({ step: 3, total: 5, label: 'Inject & send prompt', detail: `${assembledPrompt.length} chars`, state: 'running' });
+             options.onStatus?.(`Injecting prompt into ${target.name}...`);
+-            options.onLog?.(`[3/5] Injecting prompt (${assembledPrompt.length} chars) into ${target.name}...`);
++            options.onLog?.(`[3/5] Injecting prompt (${assembledPrompt.length} chars) into ${target.name}...`, 'info');
+             await inputLocator.click();
+             const tagName = await inputLocator.evaluate((el: any): string => String(el?.tagName || '').toLowerCase());
+             if (tagName === 'textarea' || tagName === 'input') {
+                 await inputLocator.fill(assembledPrompt);
+             } else {
+                 await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
+                 await page.keyboard.press('Backspace');
+                 await page.keyboard.insertText(assembledPrompt);
++                const insertedLen = await this.getElementTextLength(inputLocator);
++                options.onLog?.(`[debug] Input length after insertText: ${insertedLen}`, 'debug');
++                if (insertedLen === 0) {
++                    options.onLog?.('insertText did not populate editor; retrying with fill()...', 'warn');
++                    await inputLocator.fill(assembledPrompt);
++                }
+             }
+
+-            await page.waitForTimeout(200);
+-            const sendBtn = await this.findFirstVisible(page, target.selectors.sendButton, 2000);
+-            if (sendBtn && await sendBtn.isEnabled()) {
+-                await sendBtn.click();
++            await page.waitForTimeout(150);
++            const sendMatch = await this.findFirstVisibleMatch(
++                page,
++                target.selectors.sendButton,
++                2000,
++                /feedback|commentaire/i
++            );
++            if (sendMatch && await sendMatch.locator.isEnabled()) {
++                options.onLog?.(`[debug] Clicking send button (${sendMatch.selector})`, 'debug');
++                await sendMatch.locator.click();
+             } else {
++                options.onLog?.('[debug] No enabled send button matched; pressing Enter', 'debug');
+                 await page.keyboard.press('Enter');
+             }
+
++            await page.waitForTimeout(350);
++            const remainingLen = await this.getElementTextLength(inputLocator);
++            if (remainingLen >= Math.min(10, assembledPrompt.trim().length)) {
++                options.onLog?.(`Prompt still in input box (${remainingLen} chars); sending Enter fallback...`, 'warn');
++                await inputLocator.click();
++                await page.keyboard.press('Enter');
++            }
++
+             options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: 'Waiting for LLM...', state: 'running' });
+             options.onStatus?.(`Waiting for ${target.name} response...`);
+-            options.onLog?.(`[4/5] Prompt sent. Waiting for ${target.name} response...`);
++            options.onLog?.(`[4/5] Prompt sent. Waiting for ${target.name} response...`, 'info');
+             let lastLoggedLen = 0;
+-            const deadline = Date.now() + target.timing.responseTimeoutMs;
++            const pollStartedAt = Date.now();
++            let lastHeartbeatAt = pollStartedAt;
++            const deadline = pollStartedAt + target.timing.responseTimeoutMs;
++            const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 4000);
+             let latestText = '';
+-            let lastChangeAt = Date.now();
++            let lastChangeAt = pollStartedAt;
+             let sawNewContent = false;
+
+             while (Date.now() < deadline) {
+                 this.throwIfAborted(combinedSignal);
+                 const currentCount = await this.countResponses(page, target.selectors.responseContainer);
+                 const currentText = await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer);
+
+                 if (currentCount > beforeCount || (currentText && currentText !== beforeText)) {
+                     sawNewContent = true;
+                 }
+
+                 if (sawNewContent && currentText !== latestText) {
+                     latestText = currentText;
+                     lastChangeAt = Date.now();
+                     const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+                     options.onStatus?.(`Streaming response (${latestText.length} chars, ${elapsedSec}s)...`);
+                     options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${latestText.length} chars (${elapsedSec}s)`, state: 'running' });
+                     if (latestText.length - lastLoggedLen >= 400 || lastLoggedLen === 0) {
+                         lastLoggedLen = latestText.length;
+-                        options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`);
++                        options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`, 'std');
+                     }
+                 }
+
+-                const stopBtn = await this.findFirstVisible(page, target.selectors.stopButton, 150);
+-                const isGenerating = Boolean(stopBtn);
++                const stopMatch = await this.findVisibleNow(page, target.selectors.stopButton);
++                const isGenerating = Boolean(stopMatch);
++                const now = Date.now();
++                const stableForMs = now - lastChangeAt;
+
+-                if (sawNewContent && !isGenerating && latestText.length > 0 && (Date.now() - lastChangeAt) >= target.timing.stabilityMs) {
++                if (now - lastHeartbeatAt >= 3000) {
++                    lastHeartbeatAt = now;
++                    const elapsedSec = Math.round((now - startedAt) / 1000);
++                    options.onLog?.(
++                        `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
++                        'debug'
++                    );
++                }
++
++                if (sawNewContent && !isGenerating && latestText.length > 0 && stableForMs >= target.timing.stabilityMs) {
+                     break;
+                 }
+-                await page.waitForTimeout(300);
++                if (sawNewContent && latestText.length > 0 && stableForMs >= forceStableMs) {
++                    options.onLog?.(
++                        `Stop selector "${stopMatch?.selector || 'unknown'}" remained visible after response stabilized for ${(stableForMs / 1000).toFixed(1)}s; finalizing capture.`,
++                        'warn'
++                    );
++                    break;
++                }
++                if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= 30000) {
++                    options.onLog?.(
++                        'No response started after 30s (no stop button, no new response). Check targets.yaml selectors and submission state.',
++                        'warn'
++                    );
++                    break;
++                }
++                await page.waitForTimeout(250);
+             }
+
+             if (!latestText) {
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -140,7 +140,7 @@
+         this.panel.webview.postMessage({ command: 'aiChatRunStatus', text });
+     }
+
+-    private postTerminal(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info'): void {
++    private postTerminal(text: string, level: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success' = 'std'): void {
+         const now = new Date();
+         const pad = (n: number) => String(n).padStart(2, '0');
+         const timestamp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+@@ -395,7 +395,7 @@
+                 debugDir: this.getDebugDir(),
+                 onStatus: (text) => this.postStatus(text),
+                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line) => this.postTerminal(line, 'info')
++                onLog: (line, level) => this.postTerminal(line, level || 'info')
+             });
+
+             const saved = await this.aiConfigService.saveSkill(skillId, {
+@@ -519,7 +519,7 @@
+                 debugDir: this.getDebugDir(),
+                 onStatus: (text) => this.postStatus(text),
+                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line) => this.postTerminal(line, 'info')
++                onLog: (line, level) => this.postTerminal(line, level || 'info')
+             });
+
+             this.activeSession = {
+@@ -658,7 +658,7 @@
+                 onLog: (line) => {
+                     postTerminalLog(this.panel, `${line}\n`);
+                     this.postStatus(line);
+-                    this.postTerminal(line, 'info');
++                    this.postTerminal(line, 'std');
+                     if (line.includes('Patch applied')) {
+                         this.postProgress(2, totalSteps, 'Running validators', line, 'running');
+                     } else if (line.includes('Running validator')) {

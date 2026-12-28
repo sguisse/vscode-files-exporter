@@ -139,7 +139,7 @@ export class AiChatHandler {
         this.panel.webview.postMessage({ command: 'aiChatRunStatus', text });
     }
 
-    private postTerminal(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info'): void {
+    private postTerminal(text: string, level: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success' = 'std'): void {
         const now = new Date();
         const pad = (n: number) => String(n).padStart(2, '0');
         const timestamp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
@@ -408,7 +408,7 @@ export class AiChatHandler {
                 debugDir: this.getDebugDir(),
                 onStatus: (text) => this.postStatus(text),
                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-                onLog: (line) => this.postTerminal(line, 'info')
+                onLog: (line, level) => this.postTerminal(line, level || 'info')
             });
 
             const saved = await this.aiConfigService.saveSkill(skillId, {
@@ -539,7 +539,7 @@ export class AiChatHandler {
                 debugDir: this.getDebugDir(),
                 onStatus: (text) => this.postStatus(text),
                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-                onLog: (line) => this.postTerminal(line, 'info')
+                onLog: (line, level) => this.postTerminal(line, level || 'info')
             });
 
             this.activeSession = {
@@ -682,7 +682,7 @@ export class AiChatHandler {
                 onLog: (line) => {
                     postTerminalLog(this.panel, `${line}\n`);
                     this.postStatus(line);
-                    this.postTerminal(line, 'info');
+                    this.postTerminal(line, 'std');
                     if (line.includes('Patch applied')) {
                         this.postProgress(2, totalSteps, 'Running validators', line, 'running');
                     } else if (line.includes('Running validator')) {

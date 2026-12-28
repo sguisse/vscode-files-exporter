@@ -28,7 +28,7 @@ export interface AiChatPlaywrightOptions {
     debugDir: string;
     onStatus?: (message: string) => void;
     onProgress?: (event: AiChatProgressEvent) => void;
-    onLog?: (line: string) => void;
+    onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
     signal?: AbortSignal;
 }
 
@@ -71,6 +71,65 @@ export class AiChatPlaywrightService {
             await page.waitForTimeout(150);
         }
         return null;
+    }
+
+    private async findFirstVisibleMatch(
+        page: PlaywrightPageLike,
+        selectors: string[],
+        timeoutMs = 4000,
+        excludeAriaPattern?: RegExp
+    ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            for (const selector of selectors) {
+                try {
+                    const locator = page.locator(selector).first();
+                    if (!(await locator.isVisible())) {
+                        continue;
+                    }
+                    if (excludeAriaPattern) {
+                        const ariaLabel = await locator.evaluate((el: any): string =>
+                            String(el?.getAttribute?.('aria-label') || '')
+                        );
+                        if (excludeAriaPattern.test(ariaLabel)) {
+                            continue;
+                        }
+                    }
+                    return { locator, selector };
+                } catch {
+                    // Try next fallback selector
+                }
+            }
+            await page.waitForTimeout(100);
+        }
+        return null;
+    }
+
+    private async findVisibleNow(
+        page: PlaywrightPageLike,
+        selectors: string[]
+    ): Promise<{ locator: PlaywrightLocatorLike; selector: string } | null> {
+        for (const selector of selectors) {
+            try {
+                const locator = page.locator(selector).first();
+                if (await locator.isVisible()) {
+                    return { locator, selector };
+                }
+            } catch {
+                // Try next fallback selector
+            }
+        }
+        return null;
+    }
+
+    private async getElementTextLength(locator: PlaywrightLocatorLike): Promise<number> {
+        try {
+            return await locator.evaluate((el: any): number =>
+                String(el?.value ?? el?.innerText ?? el?.textContent ?? '').trim().length
+            );
+        } catch {
+            return -1;
+        }
     }
 
     private async waitForAuthAndReady(
@@ -264,10 +323,11 @@ export class AiChatPlaywrightService {
             const beforeText = beforeCount > 0
                 ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
                 : '';
+            options.onLog?.(`[debug] Before send: responseCount=${beforeCount}, latestChars=${beforeText.length}`, 'debug');
 
             options.onProgress?.({ step: 3, total: 5, label: 'Inject & send prompt', detail: `${assembledPrompt.length} chars`, state: 'running' });
             options.onStatus?.(`Injecting prompt into ${target.name}...`);
-            options.onLog?.(`[3/5] Injecting prompt (${assembledPrompt.length} chars) into ${target.name}...`);
+            options.onLog?.(`[3/5] Injecting prompt (${assembledPrompt.length} chars) into ${target.name}...`, 'info');
             await inputLocator.click();
             const tagName = await inputLocator.evaluate((el: any): string => String(el?.tagName || '').toLowerCase());
             if (tagName === 'textarea' || tagName === 'input') {
@@ -276,23 +336,47 @@ export class AiChatPlaywrightService {
                 await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A');
                 await page.keyboard.press('Backspace');
                 await page.keyboard.insertText(assembledPrompt);
+                const insertedLen = await this.getElementTextLength(inputLocator);
+                options.onLog?.(`[debug] Input length after insertText: ${insertedLen}`, 'debug');
+                if (insertedLen === 0) {
+                    options.onLog?.('insertText did not populate editor; retrying with fill()...', 'warn');
+                    await inputLocator.fill(assembledPrompt);
+                }
             }
 
-            await page.waitForTimeout(200);
-            const sendBtn = await this.findFirstVisible(page, target.selectors.sendButton, 2000);
-            if (sendBtn && await sendBtn.isEnabled()) {
-                await sendBtn.click();
+            await page.waitForTimeout(150);
+            const sendMatch = await this.findFirstVisibleMatch(
+                page,
+                target.selectors.sendButton,
+                2000,
+                /feedback|commentaire/i
+            );
+            if (sendMatch && await sendMatch.locator.isEnabled()) {
+                options.onLog?.(`[debug] Clicking send button (${sendMatch.selector})`, 'debug');
+                await sendMatch.locator.click();
             } else {
+                options.onLog?.('[debug] No enabled send button matched; pressing Enter', 'debug');
+                await page.keyboard.press('Enter');
+            }
+
+            await page.waitForTimeout(350);
+            const remainingLen = await this.getElementTextLength(inputLocator);
+            if (remainingLen >= Math.min(10, assembledPrompt.trim().length)) {
+                options.onLog?.(`Prompt still in input box (${remainingLen} chars); sending Enter fallback...`, 'warn');
+                await inputLocator.click();
                 await page.keyboard.press('Enter');
             }
 
             options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: 'Waiting for LLM...', state: 'running' });
             options.onStatus?.(`Waiting for ${target.name} response...`);
-            options.onLog?.(`[4/5] Prompt sent. Waiting for ${target.name} response...`);
+            options.onLog?.(`[4/5] Prompt sent. Waiting for ${target.name} response...`, 'info');
             let lastLoggedLen = 0;
-            const deadline = Date.now() + target.timing.responseTimeoutMs;
+            const pollStartedAt = Date.now();
+            let lastHeartbeatAt = pollStartedAt;
+            const deadline = pollStartedAt + target.timing.responseTimeoutMs;
+            const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 4000);
             let latestText = '';
-            let lastChangeAt = Date.now();
+            let lastChangeAt = pollStartedAt;
             let sawNewContent = false;
 
             while (Date.now() < deadline) {
@@ -312,17 +396,42 @@ export class AiChatPlaywrightService {
                     options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${latestText.length} chars (${elapsedSec}s)`, state: 'running' });
                     if (latestText.length - lastLoggedLen >= 400 || lastLoggedLen === 0) {
                         lastLoggedLen = latestText.length;
-                        options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`);
+                        options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`, 'std');
                     }
                 }
 
-                const stopBtn = await this.findFirstVisible(page, target.selectors.stopButton, 150);
-                const isGenerating = Boolean(stopBtn);
+                const stopMatch = await this.findVisibleNow(page, target.selectors.stopButton);
+                const isGenerating = Boolean(stopMatch);
+                const now = Date.now();
+                const stableForMs = now - lastChangeAt;
 
-                if (sawNewContent && !isGenerating && latestText.length > 0 && (Date.now() - lastChangeAt) >= target.timing.stabilityMs) {
+                if (now - lastHeartbeatAt >= 3000) {
+                    lastHeartbeatAt = now;
+                    const elapsedSec = Math.round((now - startedAt) / 1000);
+                    options.onLog?.(
+                        `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
+                        'debug'
+                    );
+                }
+
+                if (sawNewContent && !isGenerating && latestText.length > 0 && stableForMs >= target.timing.stabilityMs) {
                     break;
                 }
-                await page.waitForTimeout(300);
+                if (sawNewContent && latestText.length > 0 && stableForMs >= forceStableMs) {
+                    options.onLog?.(
+                        `Stop selector "${stopMatch?.selector || 'unknown'}" remained visible after response stabilized for ${(stableForMs / 1000).toFixed(1)}s; finalizing capture.`,
+                        'warn'
+                    );
+                    break;
+                }
+                if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= 30000) {
+                    options.onLog?.(
+                        'No response started after 30s (no stop button, no new response). Check targets.yaml selectors and submission state.',
+                        'warn'
+                    );
+                    break;
+                }
+                await page.waitForTimeout(250);
             }
 
             if (!latestText) {

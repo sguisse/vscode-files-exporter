@@ -404,11 +404,14 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-left-tabpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px; }
 .ai-chat-left-tabpanel[hidden] { display: none; }
 .ai-chat-terminal-panel { overflow: hidden; }
-.ai-chat-terminal-output { flex: 1; min-height: 0; overflow-y: auto; font-size: 11.5px; line-height: 1.45; }
-.ai-chat-log-line { padding: 1px 0; white-space: pre-wrap; word-break: break-word; }
-.ai-chat-log-line.is-success { color: var(--vscode-testing-iconPassed, #73c991); }
-.ai-chat-log-line.is-warn { color: var(--vscode-editorWarning-foreground, #cca700); }
-.ai-chat-log-line.is-error { color: var(--vscode-errorForeground, #f48771); }
+.ai-chat-terminal-output { flex: 1; min-height: 0; overflow-y: auto; font-size: 11.5px; line-height: 1.45; background: #1a1d23; color: #c5cad3; border-color: #2f3542; }
+.ai-chat-log-line { padding: 1px 0; white-space: pre-wrap; word-break: break-word; color: #c5cad3; }
+.ai-chat-log-line.is-std { color: #c5cad3; }
+.ai-chat-log-line.is-debug { color: #7d8590; }
+.ai-chat-log-line.is-info { color: #9ecbff; }
+.ai-chat-log-line.is-warn { color: #f9e79f; }
+.ai-chat-log-line.is-error { color: #f5a9a9; }
+.ai-chat-log-line.is-success { color: #b5e8b5; }
 .ai-chat-pane-right { flex: 1; overflow: hidden; }
 .ai-chat-split-resizer { width: 4px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.15s; }
 .ai-chat-split-resizer:hover { background: var(--vscode-focusBorder); }
@@ -422,8 +425,8 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-textarea-wrap { position: relative; display: flex; width: 100%; min-width: 0; flex-shrink: 0; }
 .ai-chat-textarea-wrap.is-grow { flex: 1; min-height: 120px; }
 .ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
-.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 44px; }
-.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 16px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 34px; }
+.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 5px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
 .ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
 .ai-chat-textarea-copy-btn.is-copied { opacity: 1; color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
 .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
