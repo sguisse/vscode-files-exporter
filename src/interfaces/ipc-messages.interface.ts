@@ -69,6 +69,7 @@ export type WebviewInboundMessage =
   | { command: 'aiChatCopyModelsProposed' }
   | { command: 'aiChatDownloadModelsProposed' }
   | { command: 'aiChatOpenNotebooksConfig' }
+  | { command: 'aiChatFetchNotebooksFromTarget'; targetId?: string; headless?: boolean }
   | { command: 'aiChatOpenReferenceKitsConfig' }
   | { command: 'aiChatSaveYamlDiff'; kind?: 'models' | 'notebooks'; yamlContent?: string }
   | { command: 'aiChatOpenYamlDiff'; kind?: 'models' | 'notebooks' }

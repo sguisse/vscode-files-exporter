@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     AiChatModelOption,
+    AiChatNotebookItem,
     AiChatPlaywrightRunResult,
     AiChatPromptRequest,
     AiChatSkillDefinition,
@@ -49,6 +50,11 @@ export interface PulledModelsPayload {
     targetModelsConfig: AiChatTargetModelsConfig;
     detectedModels: string[];
     detectedLevels: string[];
+    sourceUrl: string;
+}
+
+export interface PulledNotebooksPayload {
+    notebooks: AiChatNotebookItem[];
     sourceUrl: string;
 }
 
@@ -1277,6 +1283,370 @@ export class AiChatPlaywrightService {
                 return this.fetchModelsFromTarget(
                     target,
                     existingModelsConfig,
+                    { ...options, headless: false },
+                    true
+                );
+            }
+            throw err;
+        } finally {
+            if (this.activeController === controller) {
+                this.activeController = undefined;
+            }
+        }
+    }
+
+    private normalizeNotebookTitleKey(value: string): string {
+        const raw = String(value || '').trim();
+        const stripped = raw
+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
+            .trim();
+        const base = stripped || raw;
+        return base
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+    }
+
+    private parseScrapedNotebookCard(lines: string[], attrTitle?: string): AiChatNotebookItem | null {
+        const cleanedLines = (lines || [])
+            .map((l) => String(l || '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean);
+        if (cleanedLines.length === 0) {
+            return null;
+        }
+        const ignoreLineRe = /^(add notebook|ajouter un notebook|notebooks?|cancel|annuler|add|ajouter|\d+\s+selected|\d+\s+s[eé]lectionn[eé]s?)$/i;
+        const metaLineRe = /(\d+)\s+sources?|(created|cr[eé][eé])\s+/i;
+        const titleLine = cleanedLines.find((l) => !ignoreLineRe.test(l) && !metaLineRe.test(l));
+        const attrClean = String(attrTitle || '').replace(/\s+/g, ' ').trim();
+        const attrUsable = attrClean && !ignoreLineRe.test(attrClean) && !metaLineRe.test(attrClean) ? attrClean : '';
+        let title = titleLine || attrUsable;
+        if (titleLine && attrUsable) {
+            const titleTrunc = /(\.{3}|…)$/.test(titleLine);
+            const attrTrunc = /(\.{3}|…)$/.test(attrUsable);
+            if (titleTrunc && !attrTrunc && attrUsable.length > titleLine.length) {
+                title = attrUsable;
+            }
+        }
+        if (!title || ignoreLineRe.test(title)) {
+            return null;
+        }
+
+        const metaLine = cleanedLines.find((l) => l !== title && metaLineRe.test(l)) || '';
+        let sourcesCount: number | undefined;
+        let createdLabel: string | undefined;
+        if (metaLine) {
+            const countMatch = metaLine.match(/(\d+)\s+sources?/i);
+            if (countMatch) {
+                const parsed = Number(countMatch[1]);
+                if (Number.isFinite(parsed)) {
+                    sourcesCount = parsed;
+                }
+            }
+            const parts = metaLine.split(/[•·]/).map((p) => p.trim()).filter(Boolean);
+            const createdPart = parts.find((p) => /created|cr[eé][eé]/i.test(p))
+                || (parts.length > 1 ? parts[parts.length - 1] : '');
+            if (createdPart && !/^\d+\s+sources?$/i.test(createdPart)) {
+                createdLabel = createdPart;
+            }
+        }
+
+        const stripped = title
+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
+            .trim();
+        const id = this.slugifyModelPart(stripped || title);
+        const matchTexts = Array.from(new Set([
+            title,
+            ...(stripped && stripped !== title ? [stripped] : [])
+        ]));
+        return {
+            id,
+            title,
+            ...(sourcesCount !== undefined ? { sourcesCount } : {}),
+            ...(createdLabel ? { createdLabel } : {}),
+            matchTexts
+        };
+    }
+
+    /**
+     * Opens the web chat attachment (+) menu and "Notebooks" modal, scrolls through
+     * all available notebooks to collect titles and metadata, and closes via Cancel.
+     */
+    public async fetchNotebooksFromTarget(
+        target: AiChatTargetConfig,
+        options: AiChatPlaywrightOptions,
+        _authRetry = false
+    ): Promise<PulledNotebooksPayload> {
+        const controller = new AbortController();
+        this.activeController = controller;
+        const combinedSignal = options.signal || controller.signal;
+
+        options.onProgress?.({ step: 1, total: 3, label: 'Chrome session', detail: 'Opening warm Chrome tab', state: 'running' });
+        options.onLog?.(`[1/3] Acquiring warm Chrome tab to fetch notebooks from ${target.name} (${options.headless ? 'headless' : 'visible'})...`);
+        const page = await this.browserDaemon.getOrCreatePage(`ai-chat:${target.id}`, {
+            profileDir: options.profileDir,
+            headless: options.headless,
+            idleTimeoutMs: options.idleTimeoutMs
+        });
+
+        try {
+            const currentUrl = page.url();
+            const isOnTarget = currentUrl.startsWith(new URL(target.baseUrl).origin);
+            options.onProgress?.({ step: 2, total: 3, label: 'Open & authenticate', detail: target.name, state: 'running' });
+            if (!isOnTarget) {
+                options.onStatus?.(`Opening ${target.name}...`);
+                options.onLog?.(`[2/3] Navigating to ${target.baseUrl}...`);
+                await page.goto(target.baseUrl, { waitUntil: 'domcontentloaded' });
+            } else {
+                options.onLog?.(`[2/3] Reusing active ${target.name} session (${currentUrl})`);
+            }
+
+            await this.waitForAuthAndReady(page, target, target.selectors.input, {
+                ...options,
+                signal: combinedSignal
+            });
+
+            options.onProgress?.({ step: 3, total: 3, label: 'Inspect Notebooks modal', detail: target.name, state: 'running' });
+            options.onStatus?.(`Opening Notebooks picker on ${target.name}...`);
+
+            const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
+                ? target.selectors.attachmentMenuButton
+                : [
+                    'button[aria-label*="Open upload file menu" i]',
+                    'button[aria-label*="Ouvrir le menu d" i]',
+                    'button[aria-label*="Add files" i]',
+                    'button[aria-label*="Ajouter des fichiers" i]',
+                    'uploader button[aria-haspopup="menu"]',
+                    'input-area-v2 button.upload-card-button',
+                    'input-area-v2 button:has(mat-icon[fonticon="add"])'
+                ];
+
+            const attachBtn = await this.findFirstVisibleMatch(
+                page,
+                menuButtonSelectors,
+                3000,
+                /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
+            );
+            if (!attachBtn) {
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-plus-not-found');
+                throw new Error(`Attachment (+) button not found on ${target.name}. Update attachmentMenuButton in targets.yaml.${shot ? ` Screenshot: ${shot}` : ''}`);
+            }
+            options.onLog?.(`[3/3] Clicking attachment menu button (${attachBtn.selector})`, 'debug');
+            await attachBtn.locator.click();
+            await page.waitForTimeout(350);
+
+            const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
+                ? target.selectors.attachmentNotebooksItem
+                : [
+                    '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
+                    '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
+                    '.cdk-overlay-pane button:has-text("Notebooks")'
+                ];
+            const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
+                || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
+            if (!nbMenuMatch) {
+                await page.keyboard.press('Escape').catch(() => {});
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-menu-not-found');
+                throw new Error(`"Notebooks" item not found in attachment menu on ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
+            }
+            await nbMenuMatch.locator.click();
+            await page.waitForTimeout(550);
+
+            const collected = new Map<string, AiChatNotebookItem>();
+            let stagnantPasses = 0;
+            for (let pass = 0; pass < 25; pass++) {
+                this.throwIfAborted(combinedSignal);
+                const step = await page.locator('body').evaluate((body: any): {
+                    foundDialog: boolean;
+                    cards: Array<{ lines: string[]; attrTitle: string }>;
+                    scrolledMore: boolean;
+                } => {
+                    const doc = body?.ownerDocument;
+                    const win = doc?.defaultView;
+                    if (!doc || !win) {
+                        return { foundDialog: false, cards: [], scrolledMore: false };
+                    }
+                    const isElVisible = (el: any): boolean => {
+                        if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+                        const style = win.getComputedStyle(el);
+                        if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+                            return false;
+                        }
+                        const rect = el.getBoundingClientRect();
+                        return rect.width > 0 && rect.height > 0;
+                    };
+                    const extractCleanLines = (root: any): string[] => {
+                        const chunks: string[] = [];
+                        const walk = (node: any): void => {
+                            if (!node) return;
+                            if (node.nodeType === 3) {
+                                chunks.push(node.textContent || '');
+                                return;
+                            }
+                            if (node.nodeType !== 1) return;
+                            const tag = String(node.tagName || '').toLowerCase();
+                            if (tag === 'mat-icon' || tag === 'svg' || tag === 'script' || tag === 'style') return;
+                            if (node.getAttribute?.('aria-hidden') === 'true') return;
+                            if (tag === 'br') {
+                                chunks.push('\n');
+                                return;
+                            }
+                            const isBlock = /^(div|p|span|li|h[1-6])$/.test(tag);
+                            const children = node.childNodes ? Array.from(node.childNodes) : [];
+                            for (const child of children) {
+                                walk(child);
+                            }
+                            if (isBlock) chunks.push('\n');
+                        };
+                        walk(root);
+                        return chunks
+                            .join('')
+                            .split('\n')
+                            .map((s) => s.replace(/\s+/g, ' ').trim())
+                            .filter((s) => s.length > 0);
+                    };
+
+                    const overlays = Array.from(doc.querySelectorAll('.cdk-overlay-pane, [role="dialog"], mat-dialog-container'))
+                        .filter(isElVisible);
+                    const dialog = overlays.find((el: any) => /add notebook|ajouter un notebook|\d+\s+sources?/i.test(String(el.innerText || '')))
+                        || overlays[overlays.length - 1];
+                    if (!dialog) {
+                        return { foundDialog: false, cards: [], scrolledMore: false };
+                    }
+
+                    const rawCandidates = Array.from(
+                        (dialog as any).querySelectorAll('[role="option"], [role="checkbox"], [role="listitem"], mat-list-option, button, li, div[tabindex]')
+                    ).filter((el: any) => {
+                        if (!isElVisible(el)) return false;
+                        const rect = el.getBoundingClientRect();
+                        if (rect.height < 24 || rect.height > 150 || rect.width < 120) return false;
+                        const txt = String(el.innerText || '').trim();
+                        if (!txt || /^(cancel|annuler|add|ajouter|add notebook|ajouter un notebook|\d+\s+selected)$/i.test(txt)) {
+                            return false;
+                        }
+                        const sourceMatches = txt.match(/\d+\s+sources?/gi);
+                        if (sourceMatches && sourceMatches.length > 1) {
+                            return false;
+                        }
+                        return true;
+                    });
+
+                    const candSet = new Set(rawCandidates);
+                    const cards: Array<{ lines: string[]; attrTitle: string }> = [];
+                    for (const el of rawCandidates) {
+                        let hasParentCand = false;
+                        let cur = (el as any).parentElement;
+                        while (cur && cur !== dialog) {
+                            if (candSet.has(cur)) {
+                                hasParentCand = true;
+                                break;
+                            }
+                            cur = cur.parentElement;
+                        }
+                        if (hasParentCand) continue;
+                        const lines = extractCleanLines(el);
+                        if (lines.length === 0) continue;
+                        const titledNodes = [el, ...Array.from((el as any).querySelectorAll('[title], [aria-label]'))];
+                        let attrTitle = '';
+                        for (const tn of titledNodes) {
+                            const candidate = String((tn as any).getAttribute?.('title') || (tn as any).getAttribute?.('aria-label') || '').trim();
+                            if (candidate.length > attrTitle.length) {
+                                attrTitle = candidate;
+                            }
+                        }
+                        cards.push({ lines, attrTitle });
+                    }
+
+                    let scrolledMore = false;
+                    const scrollCandidates = [dialog, ...Array.from((dialog as any).querySelectorAll('*'))].filter((el: any) => {
+                        if (!isElVisible(el)) return false;
+                        const style = win.getComputedStyle(el);
+                        const ov = style?.overflowY || '';
+                        return (ov === 'auto' || ov === 'scroll' || ov === 'overlay') && el.scrollHeight > el.clientHeight + 8;
+                    });
+                    const scroller = scrollCandidates.sort((a: any, b: any) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
+                    if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) {
+                        const beforeTop = scroller.scrollTop;
+                        scroller.scrollTop = Math.min(scroller.scrollHeight, beforeTop + Math.max(180, Math.floor(scroller.clientHeight * 0.72)));
+                        scrolledMore = scroller.scrollTop > beforeTop + 1;
+                    }
+                    return { foundDialog: true, cards, scrolledMore };
+                }).catch(() => ({ foundDialog: false, cards: [], scrolledMore: false }));
+
+                if (!step.foundDialog) {
+                    if (pass === 0) {
+                        await page.waitForTimeout(500);
+                        continue;
+                    }
+                    break;
+                }
+
+                const beforeSize = collected.size;
+                for (const card of step.cards) {
+                    const parsed = this.parseScrapedNotebookCard(card.lines, card.attrTitle);
+                    if (!parsed) continue;
+                    const key = this.normalizeNotebookTitleKey(parsed.title).replace(/\.{3}$|…$/, '').trim();
+                    const existing = collected.get(key);
+                    if (!existing) {
+                        collected.set(key, parsed);
+                    } else {
+                        const prevTrunc = /(\.{3}|…)$/.test(existing.title);
+                        const nextTrunc = /(\.{3}|…)$/.test(parsed.title);
+                        const bestTitle = (prevTrunc && !nextTrunc && parsed.title.length > existing.title.length)
+                            ? parsed.title
+                            : existing.title;
+                        collected.set(key, {
+                            ...existing,
+                            title: bestTitle,
+                            sourcesCount: existing.sourcesCount ?? parsed.sourcesCount,
+                            createdLabel: existing.createdLabel || parsed.createdLabel,
+                            matchTexts: Array.from(new Set([...existing.matchTexts, ...parsed.matchTexts, bestTitle]))
+                        });
+                    }
+                }
+
+                if (collected.size === beforeSize) {
+                    stagnantPasses++;
+                } else {
+                    stagnantPasses = 0;
+                }
+
+                if (!step.scrolledMore || stagnantPasses >= 3) {
+                    break;
+                }
+                await page.waitForTimeout(260);
+            }
+
+            const cancelSelectors = target.selectors.notebookModalCancelButton?.length
+                ? target.selectors.notebookModalCancelButton
+                : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
+            const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
+            if (cancelBtn) {
+                await cancelBtn.locator.click().catch(() => {});
+            } else {
+                await page.keyboard.press('Escape').catch(() => {});
+            }
+            await page.waitForTimeout(150);
+
+            const notebooks = Array.from(collected.values());
+            if (notebooks.length === 0) {
+                const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-notebooks-empty');
+                throw new Error(`Opened Notebooks dialog on ${target.name}, but no notebook items were detected.${shot ? ` Screenshot: ${shot}` : ''}`);
+            }
+
+            options.onLog?.(`[3/3] Scraped ${notebooks.length} notebook(s) from ${target.name}.`, 'success');
+            options.onProgress?.({ step: 3, total: 3, label: 'Notebooks fetched', detail: `${notebooks.length} notebook(s)`, state: 'done' });
+            return {
+                notebooks,
+                sourceUrl: page.url()
+            };
+        } catch (err: unknown) {
+            const code = (err as { code?: string } | null)?.code;
+            if (code === 'AUTH_REQUIRED' && options.headless && !_authRetry) {
+                await this.browserDaemon.dispose();
+                return this.fetchNotebooksFromTarget(
+                    target,
                     { ...options, headless: false },
                     true
                 );

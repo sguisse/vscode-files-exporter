@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import {
     AiChatHistorySearchFilter,
     AiChatNotebookItem,
@@ -100,6 +101,9 @@ export class AiChatHandler {
             }
             case 'aiChatFetchModelsFromTarget':
                 await this.handleFetchModelsFromTarget(message);
+                return true;
+            case 'aiChatFetchNotebooksFromTarget':
+                await this.handleFetchNotebooksFromTarget(message);
                 return true;
             case 'aiChatSaveModelsYaml':
                 await this.handleSaveYamlDiff(message, 'models');
@@ -259,10 +263,36 @@ export class AiChatHandler {
         });
     }
 
+    private getRepoGitFreshnessInfo(): { headTimestampMs: number | null; recentCommitTimestampsMs: number[] } {
+        const wsPath = this.configService.getActiveWorkspaceRootPath();
+        if (!wsPath) {
+            return { headTimestampMs: null, recentCommitTimestampsMs: [] };
+        }
+        try {
+            const raw = execFileSync('git', ['log', '-n', '50', '--format=%ct'], {
+                cwd: wsPath,
+                encoding: 'utf8',
+                timeout: 1500,
+                stdio: ['ignore', 'pipe', 'ignore']
+            });
+            const timestamps = raw
+                .split(/\r?\n/)
+                .map((s) => Number(s.trim()) * 1000)
+                .filter((n) => Number.isFinite(n) && n > 0);
+            return {
+                headTimestampMs: timestamps[0] ?? null,
+                recentCommitTimestampsMs: timestamps
+            };
+        } catch {
+            return { headTimestampMs: null, recentCommitTimestampsMs: [] };
+        }
+    }
+
     private async handleLoadConfig(notifyReload: boolean): Promise<void> {
         try {
             const bundle = this.aiConfigService.loadBundle();
             const currentRepo = this.configService.getRepoName();
+            const repoGitInfo = this.getRepoGitFreshnessInfo();
             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
             this.panel.webview.postMessage({
                 command: 'aiChatConfigLoaded',
@@ -270,6 +300,7 @@ export class AiChatHandler {
                 daemonStatus: this.browserDaemon.getStatus(),
                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
                 currentRepo,
+                repoGitInfo,
                 activeSession: this.activeSession || null,
                 history: recentHistory
             });
@@ -639,6 +670,51 @@ export class AiChatHandler {
             this.postProgress(0, 3, 'Fetch models failed', msg, 'error');
             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
             vscode.window.showErrorMessage(`Fetch models failed: ${msg}`);
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    private async handleFetchNotebooksFromTarget(message: any): Promise<void> {
+        if (this.busy) {
+            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
+            return;
+        }
+        this.busy = true;
+        try {
+            const target = this.aiConfigService.getTargetById(String(message.targetId || ''));
+            if (!target) {
+                throw new Error('No AI Chat target configured.');
+            }
+            const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
+
+            this.postTerminal(`--- Fetch Notebooks: ${target.name} ---`, 'info');
+            this.postProgress(1, 3, 'Chrome session', `Fetching notebooks from ${target.name}`, 'running');
+            this.postStatus(`Fetching available notebooks from ${target.name}...`);
+
+            const pulled = await this.playwrightService.fetchNotebooksFromTarget(target, {
+                profileDir: this.getProfileDir(),
+                headless,
+                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+                debugDir: this.getDebugDir(),
+                onStatus: (text) => this.postStatus(text),
+                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+                onLog: (line, level) => this.postTerminal(line, level || 'info')
+            });
+
+            await this.openNotebooksDiffReview({
+                targetId: target.id,
+                targetName: target.name,
+                scrapedNotebooks: pulled.notebooks,
+                sourceUrl: pulled.sourceUrl,
+                ignoreCountsOnly: false
+            });
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Fetch notebooks failed: ${msg}`, 'error');
+            this.postProgress(0, 3, 'Fetch notebooks failed', msg, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
+            vscode.window.showErrorMessage(`Fetch notebooks failed: ${msg}`);
         } finally {
             this.busy = false;
         }
