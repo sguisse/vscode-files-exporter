@@ -27,6 +27,11 @@ export class AiChatTab {
         this.notebookSearchQuery = '';
         this.notebooksCardCollapsed = false;
         this.persistedRepoKey = '';
+        this.includeLatestExport = false;
+        this.latestExportInfo = null;
+        this.externalFiles = [];
+        this.externalFilesCardCollapsed = false;
+        this.isRefreshingExport = false;
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -280,6 +285,22 @@ export class AiChatTab {
         });
         this.el('btn-ai-chat-fix-error')?.addEventListener('click', () => {
             this.sendErrorBackToChat();
+        });
+        this.el('btn-ai-chat-attach-missing-to-refs')?.addEventListener('click', () => {
+            if (this.lastMissingFiles.length > 0) {
+                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
+                    paths: this.lastMissingFiles,
+                    autoResend: false
+                });
+            }
+        });
+        this.el('btn-ai-chat-attach-missing-and-resend')?.addEventListener('click', () => {
+            if (this.lastMissingFiles.length > 0) {
+                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
+                    paths: this.lastMissingFiles,
+                    autoResend: true
+                });
+            }
         });
         this.el('btn-ai-chat-add-missing-files')?.addEventListener('click', () => {
             if (this.lastMissingFiles.length > 0) {
@@ -562,6 +583,104 @@ export class AiChatTab {
             this.notebookSearchQuery = String(e.target?.value || '');
             this.renderNotebooksReferenceList();
         });
+        this.el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
+            this.externalFilesCardCollapsed = !this.externalFilesCardCollapsed;
+            const card = this.el('ai-chat-ref-files-card');
+            const body = this.el('ai-chat-ref-files-body');
+            const btn = this.el('btn-ai-chat-ref-files-toggle');
+            const chev = this.el('ai-chat-ref-files-chevron');
+            if (card) card.classList.toggle('is-collapsed', this.externalFilesCardCollapsed);
+            if (body) body.hidden = this.externalFilesCardCollapsed;
+            if (btn) btn.setAttribute('aria-expanded', this.externalFilesCardCollapsed ? 'false' : 'true');
+            if (chev) chev.className = this.externalFilesCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+        });
+        this.el('btn-ai-chat-ref-inspect-files')?.addEventListener('click', () => {
+            this.resolveLatestExport();
+            this.inspectExternalFilesHealth();
+        });
+        this.el('btn-ai-chat-ref-add-disk')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatPickExternalFiles');
+        });
+        this.el('btn-ai-chat-ref-quick-disk')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatPickExternalFiles');
+        });
+        this.el('btn-ai-chat-ref-toggle-latest-export')?.addEventListener('click', () => {
+            this.includeLatestExport = !this.includeLatestExport;
+            this.savePersistedReferencesForRepo();
+            if (this.includeLatestExport) {
+                this.resolveLatestExport();
+            }
+            this.renderExternalFilesList();
+            this.renderActiveRefsBar();
+        });
+        this.el('btn-ai-chat-ref-add-active')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'active-editor' });
+        });
+        this.el('btn-ai-chat-ref-add-open-tabs')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'open-tabs' });
+        });
+        this.el('btn-ai-chat-ref-add-git-diff')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'git-diff' });
+        });
+        this.el('btn-ai-chat-ref-remove-missing-files')?.addEventListener('click', () => {
+            this.removeMissingExternalFiles();
+        });
+        this.el('btn-ai-chat-ref-clean-broken')?.addEventListener('click', () => {
+            this.removeMissingExternalFiles();
+        });
+        this.el('btn-ai-chat-clear-files')?.addEventListener('click', () => {
+            if (!this.includeLatestExport && this.externalFiles.length === 0) return;
+            this.includeLatestExport = false;
+            this.externalFiles = [];
+            this.savePersistedReferencesForRepo();
+            this.renderExternalFilesList();
+            this.renderActiveRefsBar();
+        });
+
+        const card = this.el('ai-chat-ref-files-card');
+        const dropzone = this.el('ai-chat-ref-files-dropzone');
+        let dragDepth = 0;
+        const setDragHighlight = (active) => {
+            card?.classList.toggle('is-dragover', active);
+            dropzone?.classList.toggle('is-dragover', active);
+        };
+        if (card) {
+            card.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                dragDepth++;
+                setDragHighlight(true);
+            });
+            card.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+            });
+            card.addEventListener('dragleave', () => {
+                dragDepth = Math.max(0, dragDepth - 1);
+                if (dragDepth === 0) setDragHighlight(false);
+            });
+            card.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dragDepth = 0;
+                setDragHighlight(false);
+                const rawItems = [];
+                const uriList = e.dataTransfer?.getData('text/uri-list') || '';
+                if (uriList) {
+                    rawItems.push(...uriList.split(/\r?\n/));
+                }
+                const plainText = e.dataTransfer?.getData('text/plain') || '';
+                if (rawItems.length === 0 && plainText) {
+                    rawItems.push(...plainText.split(/\r?\n/));
+                }
+                if (e.dataTransfer?.files?.length) {
+                    Array.from(e.dataTransfer.files).forEach((f) => {
+                        if (f?.path) rawItems.push(f.path);
+                    });
+                }
+                if (rawItems.length > 0) {
+                    bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'drop', rawItems });
+                }
+            });
+        }
     }
 
     normalizeNotebookKey(text) {
@@ -662,21 +781,51 @@ export class AiChatTab {
             const raw = window.localStorage.getItem(key);
             if (!raw) {
                 this.selectedNotebookIds = [];
+                this.includeLatestExport = false;
+                this.externalFiles = [];
                 return;
             }
             const parsed = JSON.parse(raw);
             this.selectedNotebookIds = Array.isArray(parsed?.notebookIds)
                 ? Array.from(new Set(parsed.notebookIds.map((v) => String(v || '').trim()).filter(Boolean)))
                 : [];
+            this.includeLatestExport = Boolean(parsed?.includeLatestExport);
+            this.externalFiles = Array.isArray(parsed?.externalFiles)
+                ? parsed.externalFiles
+                    .map((f) => {
+                        const p = String(f?.path || '').trim();
+                        if (!p) return null;
+                        return {
+                            path: p,
+                            label: String(f?.label || p.split(/[\\/]/).pop() || p),
+                            displayPath: p,
+                            source: String(f?.source || 'disk'),
+                            exists: true,
+                            isFile: true,
+                            sizeBytes: 0,
+                            isEmpty: false,
+                            pendingInspection: true
+                        };
+                    })
+                    .filter(Boolean)
+                : [];
         } catch {
             this.selectedNotebookIds = [];
+            this.includeLatestExport = false;
+            this.externalFiles = [];
         }
     }
 
     savePersistedReferencesForRepo() {
         try {
             window.localStorage.setItem(this.getRefsStorageKey(), JSON.stringify({
-                notebookIds: this.selectedNotebookIds
+                notebookIds: this.selectedNotebookIds,
+                includeLatestExport: Boolean(this.includeLatestExport),
+                externalFiles: this.externalFiles.map((f) => ({
+                    path: f.path,
+                    label: f.label,
+                    source: f.source || 'disk'
+                }))
             }));
         } catch {
             // ignore storage errors in restricted webviews
@@ -699,8 +848,12 @@ export class AiChatTab {
     collectReferencesSelection() {
         return {
             notebookIds: [...this.selectedNotebookIds],
-            includeLatestExport: false,
-            externalFiles: [],
+            includeLatestExport: Boolean(this.includeLatestExport),
+            externalFiles: this.externalFiles.map((f) => ({
+                path: f.path,
+                ...(f.label ? { label: f.label } : {}),
+                source: f.source || 'disk'
+            })),
             extraSkillIds: [],
             attachPolicy: 'new-session-or-changed'
         };
@@ -834,10 +987,296 @@ export class AiChatTab {
         });
     }
 
+    formatFileSize(bytes) {
+        const num = Number(bytes) || 0;
+        if (num <= 0) return '0 B';
+        if (num < 1024) return `${num} B`;
+        if (num < 1024 * 1024) return `${(num / 1024).toFixed(num < 10240 ? 1 : 0)} KB`;
+        return `${(num / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    formatRelativeAge(mtimeMs) {
+        if (!mtimeMs || !Number.isFinite(mtimeMs)) return '';
+        const diffSec = Math.max(0, Math.floor((Date.now() - mtimeMs) / 1000));
+        if (diffSec < 60) return 'just now';
+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+        return `${Math.floor(diffSec / 86400)}d ago`;
+    }
+
+    formatFileSourceLabel(source) {
+        switch (source) {
+            case 'latest-export': return 'Latest Export';
+            case 'active-editor': return 'Active Editor';
+            case 'open-tabs': return 'Open Tabs';
+            case 'git-diff': return 'Git Diff';
+            case 'missing-files': return 'Missing Files';
+            default: return 'Disk';
+        }
+    }
+
+    resolveLatestExport() {
+        bridge.postMessage('aiChatResolveLatestExport', {});
+    }
+
+    inspectExternalFilesHealth() {
+        if (this.externalFiles.length === 0) return;
+        bridge.postMessage('aiChatInspectExternalFiles', {
+            files: this.externalFiles.map((f) => ({
+                path: f.path,
+                label: f.label,
+                source: f.source || 'disk'
+            }))
+        });
+    }
+
+    refreshReferencesHealthOnFocus() {
+        this.resolveLatestExport();
+        this.inspectExternalFilesHealth();
+    }
+
+    mergeExternalFiles(incomingFiles) {
+        const byPath = new Map(this.externalFiles.map((f) => [f.path, f]));
+        let added = 0;
+        for (const raw of (incomingFiles || [])) {
+            const p = String(raw?.path || '').trim();
+            if (!p) continue;
+            const prev = byPath.get(p);
+            if (!prev) added++;
+            byPath.set(p, {
+                path: p,
+                label: String(raw?.label || p.split(/[\\/]/).pop() || p),
+                displayPath: String(raw?.displayPath || prev?.displayPath || p),
+                source: String(raw?.source || prev?.source || 'disk'),
+                exists: raw?.exists !== false,
+                isFile: raw?.isFile !== false,
+                sizeBytes: Number(raw?.sizeBytes) || 0,
+                mtimeMs: raw?.mtimeMs,
+                isEmpty: Boolean(raw?.isEmpty),
+                pendingInspection: false
+            });
+        }
+        this.externalFiles = Array.from(byPath.values());
+        this.savePersistedReferencesForRepo();
+        this.renderExternalFilesList();
+        this.renderActiveRefsBar();
+        return added;
+    }
+
+    removeExternalFile(filePath) {
+        const target = String(filePath || '');
+        this.externalFiles = this.externalFiles.filter((f) => f.path !== target);
+        this.savePersistedReferencesForRepo();
+        this.renderExternalFilesList();
+        this.renderActiveRefsBar();
+    }
+
+    removeMissingExternalFiles() {
+        const before = this.externalFiles.length;
+        this.externalFiles = this.externalFiles.filter((f) => f.pendingInspection || (f.exists && f.isFile));
+        if (this.externalFiles.length !== before) {
+            this.savePersistedReferencesForRepo();
+            this.renderExternalFilesList();
+            this.renderActiveRefsBar();
+        }
+    }
+
+    triggerRefreshLatestExport() {
+        if (this.isRefreshingExport) return;
+        this.isRefreshingExport = true;
+        this.renderExternalFilesList();
+        bridge.postMessage('aiChatRefreshLatestExport', {});
+    }
+
+    renderExternalFilesList() {
+        const listEl = this.el('ai-chat-ref-files-list');
+        const countEl = this.el('ai-chat-ref-files-count');
+        const clearBtn = this.el('btn-ai-chat-clear-files');
+        const toggleExportBtn = this.el('btn-ai-chat-ref-toggle-latest-export');
+        const healthBar = this.el('ai-chat-ref-files-health');
+        const healthText = this.el('ai-chat-ref-files-health-text');
+        const cleanBtn = this.el('btn-ai-chat-ref-clean-broken');
+        const removeMissingIconBtn = this.el('btn-ai-chat-ref-remove-missing-files');
+        if (!listEl) return;
+
+        const exportInfo = this.latestExportInfo;
+        const exportFiles = Array.isArray(exportInfo?.files) ? exportInfo.files : [];
+        const totalSelected = (this.includeLatestExport ? 1 : 0) + this.externalFiles.length;
+        const missingFiles = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
+        const emptyFiles = this.externalFiles.filter((f) => !f.pendingInspection && f.exists && f.isFile && f.isEmpty);
+        const exportMissing = this.includeLatestExport && exportFiles.length === 0;
+        const totalBytes = this.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
+            + (this.includeLatestExport ? (Number(exportInfo?.totalSizeBytes) || 0) : 0);
+
+        if (countEl) {
+            countEl.textContent = `${totalSelected} selected`;
+            countEl.className = missingFiles.length > 0 || exportMissing
+                ? 'ai-chat-pill ai-chat-pill-error'
+                : (totalSelected > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle');
+        }
+        if (clearBtn) {
+            clearBtn.disabled = totalSelected === 0;
+        }
+        if (toggleExportBtn) {
+            toggleExportBtn.classList.toggle('is-active', this.includeLatestExport);
+            const exportTooltip = exportFiles.length > 0
+                ? `Toggle Latest Export: ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(exportInfo.totalSizeBytes)})`
+                : 'Toggle dynamic Latest Export (auto) attachment';
+            toggleExportBtn.setAttribute('data-tooltip', exportTooltip);
+        }
+        if (removeMissingIconBtn) {
+            removeMissingIconBtn.hidden = missingFiles.length === 0;
+        }
+        if (healthBar && healthText) {
+            if (totalSelected === 0) {
+                healthBar.hidden = true;
+            } else {
+                const parts = [`${totalSelected} ref${totalSelected === 1 ? '' : 's'}`, this.formatFileSize(totalBytes)];
+                if (missingFiles.length > 0) {
+                    parts.push(`${missingFiles.length} missing`);
+                }
+                if (exportMissing) {
+                    parts.push('Latest Export missing');
+                }
+                if (emptyFiles.length > 0) {
+                    parts.push(`${emptyFiles.length} empty`);
+                }
+                if (this.includeLatestExport && exportInfo?.isStale) {
+                    parts.push('Export stale');
+                }
+                healthText.textContent = parts.join(' • ');
+                healthBar.className = `ai-chat-ref-health-bar${(missingFiles.length > 0 || exportMissing) ? ' is-error' : ((emptyFiles.length > 0 || (this.includeLatestExport && exportInfo?.isStale)) ? ' is-warn' : '')}`;
+                healthBar.hidden = false;
+                if (cleanBtn) {
+                    cleanBtn.hidden = missingFiles.length === 0;
+                }
+            }
+        }
+
+        const htmlParts = [];
+        if (this.includeLatestExport) {
+            const isStale = Boolean(exportInfo?.isStale);
+            const ageStr = this.formatRelativeAge(exportInfo?.latestMtimeMs);
+            const previewNames = exportFiles.length === 1
+                ? exportFiles[0].label
+                : (exportFiles.length > 1 ? `${exportFiles.length} files (${exportFiles.slice(0, 2).map((f) => f.label).join(', ')}${exportFiles.length > 2 ? ', …' : ''})` : 'No export artifact found yet');
+            const metaParts = [previewNames];
+            if (exportFiles.length > 0) {
+                metaParts.push(this.formatFileSize(exportInfo?.totalSizeBytes || 0));
+                if (ageStr) metaParts.push(ageStr);
+            }
+            const badges = ['<span class="ai-chat-ref-mini-pill is-repo">Auto</span>'];
+            if (exportMissing) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Run an export in the Export tab or click Refresh Export">Missing</span>');
+            } else if (isStale) {
+                badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="${escapeAttr(exportInfo?.staleReason || 'Workspace changed since last export')}">Stale</span>`);
+            }
+            const fullListTip = exportFiles.length > 0
+                ? exportFiles.map((f) => `${f.displayPath} (${this.formatFileSize(f.sizeBytes)})`).join('\n')
+                : (exportInfo?.destDir || 'Export directory');
+            htmlParts.push(`
+                <div class="ai-chat-ref-row is-latest-export${exportMissing ? ' is-error' : ''}" data-latest-export-row="1">
+                    <input type="checkbox" class="ai-chat-ref-row-check" checked tabindex="-1" aria-label="Include Latest Export (auto)" />
+                    <div class="ai-chat-ref-row-main">
+                        <div class="ai-chat-ref-row-top">
+                            <span class="codicon codicon-zap"></span>
+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(fullListTip)}">Latest Export (auto)</span>
+                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
+                        </div>
+                        <div class="ai-chat-ref-row-meta">
+                            <span title="${escapeAttr(fullListTip)}">${escapeHtml(metaParts.join(' • '))}</span>
+                        </div>
+                    </div>
+                    <div class="ai-chat-ref-row-actions">
+                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.isRefreshingExport ? 'disabled' : ''} data-tooltip="Re-run the last Export configuration and update Latest Export">
+                            <span class="codicon codicon-sync${this.isRefreshingExport ? ' spin-anim' : ''}"></span>
+                            <span>${this.isRefreshingExport ? 'Exporting…' : 'Refresh Export'}</span>
+                        </button>
+                    </div>
+                </div>
+            `);
+        }
+
+        for (const f of this.externalFiles) {
+            const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
+            const isEmpty = !f.pendingInspection && f.exists && f.isFile && f.isEmpty;
+            const metaParts = [f.displayPath || f.path];
+            if (f.pendingInspection) {
+                metaParts.push('checking…');
+            } else if (!isMissing) {
+                metaParts.push(this.formatFileSize(f.sizeBytes));
+            }
+            const badges = [`<span class="ai-chat-ref-mini-pill">${escapeHtml(this.formatFileSourceLabel(f.source))}</span>`];
+            if (isMissing) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="File not found on disk">Missing</span>');
+            } else if (isEmpty) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="File exists but is empty (0 bytes)">Empty</span>');
+            }
+            htmlParts.push(`
+                <div class="ai-chat-ref-row${isMissing ? ' is-error' : ''}" data-file-path="${escapeAttr(f.path)}">
+                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}" style="margin-top: 2px; flex-shrink: 0;"></span>
+                    <div class="ai-chat-ref-row-main">
+                        <div class="ai-chat-ref-row-top">
+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(f.path)}">${escapeHtml(f.label)}</span>
+                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
+                        </div>
+                        <div class="ai-chat-ref-row-meta">
+                            <span title="${escapeAttr(f.path)}">${escapeHtml(metaParts.join(' • '))}</span>
+                        </div>
+                    </div>
+                    <div class="ai-chat-ref-row-actions">
+                        ${isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-replace-file-path="${escapeAttr(f.path)}" title="Replace missing file"><span class="codicon codicon-replace"></span></button>` : `<button type="button" class="ai-chat-ref-icon-btn" data-open-file-path="${escapeAttr(f.path)}" title="Open file in VS Code"><span class="codicon codicon-go-to-file"></span></button>`}
+                        <button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-file-path="${escapeAttr(f.path)}" title="Remove file reference"><span class="codicon codicon-close"></span></button>
+                    </div>
+                </div>
+            `);
+        }
+
+        if (htmlParts.length === 0) {
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No external files attached. Toggle <strong>+ Latest Export</strong>, add workspace/disk files, or drop files below.</div>';
+            return;
+        }
+
+        listEl.innerHTML = htmlParts.join('');
+        this.el('btn-ai-chat-ref-refresh-export')?.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.triggerRefreshLatestExport();
+        });
+        listEl.querySelector('[data-latest-export-row]')?.addEventListener('click', (e) => {
+            if (e.target.closest('#btn-ai-chat-ref-refresh-export')) return;
+            this.includeLatestExport = false;
+            this.savePersistedReferencesForRepo();
+            this.renderExternalFilesList();
+            this.renderActiveRefsBar();
+        });
+        listEl.querySelectorAll('[data-open-file-path]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                bridge.postMessage('aiChatOpenExternalFile', { path: btn.dataset.openFilePath });
+            });
+        });
+        listEl.querySelectorAll('[data-replace-file-path]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                bridge.postMessage('aiChatReplaceExternalFile', { oldPath: btn.dataset.replaceFilePath });
+            });
+        });
+        listEl.querySelectorAll('[data-delete-file-path]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.removeExternalFile(btn.dataset.deleteFilePath);
+            });
+        });
+    }
+
     renderActiveRefsBar() {
         const chipsEl = this.el('ai-chat-active-refs-chips');
         const tabBadge = this.el('ai-chat-references-badge');
-        const totalCount = this.selectedNotebookIds.length;
+        const totalCount = this.selectedNotebookIds.length + (this.includeLatestExport ? 1 : 0) + this.externalFiles.length;
 
         if (tabBadge) {
             tabBadge.hidden = totalCount === 0;
@@ -863,6 +1302,36 @@ export class AiChatTab {
                 </span>
             `;
         });
+        if (this.includeLatestExport) {
+            const exportFiles = Array.isArray(this.latestExportInfo?.files) ? this.latestExportInfo.files : [];
+            const exportMissing = exportFiles.length === 0;
+            const isStale = Boolean(this.latestExportInfo?.isStale);
+            const tip = exportMissing
+                ? 'Latest Export (auto) — no export artifact found yet'
+                : `Latest Export (auto): ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(this.latestExportInfo.totalSizeBytes)})${isStale ? ` — STALE: ${this.latestExportInfo.staleReason || ''}` : ''}`;
+            chips.push(`
+                <span class="ai-chat-ref-chip is-export${exportMissing ? ' is-missing' : (isStale ? ' is-stale' : '')}" data-tooltip="${escapeAttr(tip)}">
+                    <span class="codicon codicon-zap"></span>
+                    <span class="ai-chat-ref-chip-text">Latest Export</span>
+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-latest-export="1" aria-label="Remove Latest Export">
+                        <span class="codicon codicon-close"></span>
+                    </button>
+                </span>
+            `);
+        }
+        this.externalFiles.forEach((f) => {
+            const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
+            const tip = `${f.displayPath || f.path} • ${this.formatFileSourceLabel(f.source)}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${this.formatFileSize(f.sizeBytes)}` : '')}`;
+            chips.push(`
+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
+                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}"></span>
+                    <span class="ai-chat-ref-chip-text">${escapeHtml(f.label)}</span>
+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-file-path="${escapeAttr(f.path)}" aria-label="Remove ${escapeAttr(f.label)}">
+                        <span class="codicon codicon-close"></span>
+                    </button>
+                </span>
+            `);
+        });
 
         if (chips.length === 0) {
             chips.push('<span class="ai-chat-hint-inline">No active references</span>');
@@ -875,6 +1344,23 @@ export class AiChatTab {
                 e.preventDefault();
                 e.stopPropagation();
                 this.toggleNotebookSelection(btn.dataset.removeNotebookId);
+            });
+        });
+        chipsEl.querySelectorAll('[data-remove-latest-export]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.includeLatestExport = false;
+                this.savePersistedReferencesForRepo();
+                this.renderExternalFilesList();
+                this.renderActiveRefsBar();
+            });
+        });
+        chipsEl.querySelectorAll('[data-remove-file-path]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.removeExternalFile(btn.dataset.removeFilePath);
             });
         });
         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
@@ -950,6 +1436,8 @@ export class AiChatTab {
             }
             const out = this.el('ai-chat-terminal-output');
             if (out) out.scrollTop = out.scrollHeight;
+        } else if (target === 'references') {
+            this.refreshReferencesHealthOnFocus();
         }
     }
 
@@ -1913,11 +2401,37 @@ export class AiChatTab {
                 turnCount: 0
             });
         }
-        if (Array.isArray(entry.references?.notebookIds)) {
-            this.selectedNotebookIds = [...entry.references.notebookIds];
+        if (entry.references) {
+            if (Array.isArray(entry.references.notebookIds)) {
+                this.selectedNotebookIds = [...entry.references.notebookIds];
+            }
+            if (typeof entry.references.includeLatestExport === 'boolean') {
+                this.includeLatestExport = entry.references.includeLatestExport;
+            }
+            if (Array.isArray(entry.references.externalFiles)) {
+                this.externalFiles = entry.references.externalFiles
+                    .map((f) => {
+                        const p = String(f?.path || '').trim();
+                        if (!p) return null;
+                        return {
+                            path: p,
+                            label: String(f?.label || p.split(/[\\/]/).pop() || p),
+                            displayPath: p,
+                            source: String(f?.source || 'disk'),
+                            exists: true,
+                            isFile: true,
+                            sizeBytes: 0,
+                            isEmpty: false,
+                            pendingInspection: true
+                        };
+                    })
+                    .filter(Boolean);
+            }
             this.savePersistedReferencesForRepo();
             this.renderNotebooksReferenceList();
+            this.renderExternalFilesList();
             this.renderActiveRefsBar();
+            this.refreshReferencesHealthOnFocus();
         }
         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
         this.refreshActionButtons();
@@ -1933,8 +2447,12 @@ export class AiChatTab {
                 this.bundle = message.bundle;
                 this.currentRepo = message.currentRepo || '';
                 this.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
+                if (message.latestExport) {
+                    this.latestExportInfo = message.latestExport;
+                }
                 const repoKey = this.getRefsStorageKey();
-                if (firstLoad || this.persistedRepoKey !== repoKey) {
+                const repoChanged = firstLoad || this.persistedRepoKey !== repoKey;
+                if (repoChanged) {
                     this.loadPersistedReferencesForRepo();
                 }
                 this.populateSelect(
@@ -1973,7 +2491,11 @@ export class AiChatTab {
                     this.renderHistoryList(message.history);
                 }
                 this.renderNotebooksReferenceList();
+                this.renderExternalFilesList();
                 this.renderActiveRefsBar();
+                if (repoChanged && this.externalFiles.length > 0) {
+                    this.inspectExternalFilesHealth();
+                }
                 this.refreshPresetDeleteButtons();
                 this.refreshActionButtons();
                 break;
@@ -1997,13 +2519,19 @@ export class AiChatTab {
             case 'aiChatRunStatus':
                 this.setStatus(message.text);
                 break;
-            case 'aiChatPromptCopied':
+            case 'aiChatPromptCopied': {
                 this.activeHistoryId = message.historyEntry?.id || '';
-                this.setStatus('Prompt copied to clipboard.');
+                const nbCount = this.selectedNotebookIds.length;
+                const fileCount = this.externalFiles.length + (this.includeLatestExport ? 1 : 0);
+                const refNote = (nbCount > 0 || fileCount > 0)
+                    ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`
+                    : '';
+                this.setStatus(`Prompt copied to clipboard.${refNote}`);
                 if (!this.el('ai-chat-history-panel')?.hidden) {
                     this.searchHistory();
                 }
                 break;
+            }
             case 'aiChatStreamChunk': {
                 const rawText = String(message.rawText || '');
                 const patchEl = this.el('ai-chat-patch-output');
@@ -2142,6 +2670,62 @@ export class AiChatTab {
             case 'aiChatBrowserStatus':
                 this.updateDaemonStatus(message.daemonStatus);
                 break;
+            case 'aiChatLatestExportResolved':
+                this.isRefreshingExport = false;
+                this.latestExportInfo = message.latestExport || null;
+                this.renderExternalFilesList();
+                this.renderActiveRefsBar();
+                if (message.refreshed) {
+                    const cnt = this.latestExportInfo?.files?.length || 0;
+                    this.setStatus(`Latest Export refreshed (${cnt} file(s)).`);
+                }
+                break;
+            case 'aiChatLatestExportRefreshError':
+                this.isRefreshingExport = false;
+                this.renderExternalFilesList();
+                this.setStatus(`Latest Export refresh failed: ${message.error || 'unknown error'}`);
+                break;
+            case 'aiChatExternalFilesAdded': {
+                const added = this.mergeExternalFiles(message.files || []);
+                this.setStatus(`Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
+                break;
+            }
+            case 'aiChatExternalFileReplaced':
+                if (message.oldPath && message.file) {
+                    this.externalFiles = this.externalFiles.filter((f) => f.path !== message.oldPath);
+                    this.mergeExternalFiles([message.file]);
+                    this.setStatus(`Replaced external file with ${message.file.label}.`);
+                }
+                break;
+            case 'aiChatExternalFilesInspected':
+                if (Array.isArray(message.files)) {
+                    const inspectedMap = new Map(message.files.map((f) => [f.path, f]));
+                    this.externalFiles = this.externalFiles.map((f) => {
+                        const fresh = inspectedMap.get(f.path);
+                        return fresh ? { ...fresh, pendingInspection: false } : f;
+                    });
+                    this.renderExternalFilesList();
+                    this.renderActiveRefsBar();
+                }
+                break;
+            case 'aiChatMissingFilesAttachedToRefs': {
+                const incoming = Array.isArray(message.files) ? message.files : [];
+                this.mergeExternalFiles(incoming);
+                const existing = incoming.filter((f) => f.exists && f.isFile);
+                if (message.autoResend && existing.length > 0 && !this.isBusy) {
+                    const newSessionEl = this.el('ai-chat-new-session');
+                    if (newSessionEl) newSessionEl.checked = false;
+                    const pathsList = existing.map((f) => `- ${f.displayPath || f.label}`).join('\n');
+                    const followUp = `I attached the requested missing file(s) to References:\n${pathsList}\nPlease continue from the previous turn.`;
+                    const expectedEl = this.el('ai-chat-expected-text');
+                    if (expectedEl) expectedEl.value = followUp;
+                    this.runPrompt(followUp);
+                } else {
+                    this.switchLeftTab('references');
+                    this.setStatus(`Attached ${existing.length}/${incoming.length} missing file(s) to External Files.`);
+                }
+                break;
+            }
             case 'aiChatMissingFilesAdded':
                 if (message.autoRunExport) {
                     const panels = document.getElementById('main-mode-panels');

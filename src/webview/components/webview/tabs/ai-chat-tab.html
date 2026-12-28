@@ -266,6 +266,58 @@
                             <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
                         </div>
                     </div>
+                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card">
+                        <div class="ai-chat-ref-card-header">
+                            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-files-body">
+                                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-down"></span>
+                                <span class="codicon codicon-files"></span>
+                                <span class="ai-chat-ref-card-title">External Files</span>
+                                <span id="ai-chat-ref-files-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
+                            </button>
+                            <div class="ai-chat-ref-card-actions">
+                                <vscode-button id="btn-ai-chat-ref-inspect-files" appearance="icon" class="icon-btn" data-tooltip="Re-check Latest Export freshness and external file health">
+                                    <span class="codicon codicon-refresh"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-ai-chat-ref-add-disk" appearance="icon" class="icon-btn" data-tooltip="Attach file(s) from disk">
+                                    <span class="codicon codicon-folder-opened"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-ai-chat-ref-remove-missing-files" appearance="icon" class="icon-btn" hidden data-tooltip="Remove all missing external files">
+                                    <span class="codicon codicon-warning"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-ai-chat-clear-files" appearance="icon" class="icon-btn" data-tooltip="Clear all external files and Latest Export" disabled>
+                                    <span class="codicon codicon-clear-all"></span>
+                                </vscode-button>
+                            </div>
+                        </div>
+                        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body">
+                            <div class="ai-chat-ref-smart-add-row">
+                                <button id="btn-ai-chat-ref-toggle-latest-export" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Toggle dynamic Latest Export (auto) attachment">
+                                    <span class="codicon codicon-zap"></span><span>+ Latest Export</span>
+                                </button>
+                                <button id="btn-ai-chat-ref-quick-disk" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Pick arbitrary files from disk">
+                                    <span class="codicon codicon-file-add"></span><span>+ Disk…</span>
+                                </button>
+                                <button id="btn-ai-chat-ref-add-active" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach the currently active VS Code editor file">
+                                    <span class="codicon codicon-file-code"></span><span>+ Active</span>
+                                </button>
+                                <button id="btn-ai-chat-ref-add-open-tabs" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach all open editor file tabs">
+                                    <span class="codicon codicon-files"></span><span>+ Open Tabs</span>
+                                </button>
+                                <button id="btn-ai-chat-ref-add-git-diff" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach modified and untracked Git files">
+                                    <span class="codicon codicon-git-compare"></span><span>+ Git Diff</span>
+                                </button>
+                            </div>
+                            <div id="ai-chat-ref-files-health" class="ai-chat-ref-health-bar" hidden>
+                                <span id="ai-chat-ref-files-health-text" class="ai-chat-ref-health-text"></span>
+                                <button id="btn-ai-chat-ref-clean-broken" type="button" class="ai-chat-ref-sync-btn" hidden data-tooltip="Remove all missing external file references">Remove Missing</button>
+                            </div>
+                            <div id="ai-chat-ref-files-list" class="ai-chat-ref-list" aria-label="Selected External Files"></div>
+                            <div id="ai-chat-ref-files-dropzone" class="ai-chat-ref-dropzone" tabindex="0" role="region" aria-label="Drop files to attach to External Files">
+                                <span class="codicon codicon-cloud-upload"></span>
+                                <span>Drop files here (VS Code Explorer / Finder) or use shortcuts above</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
@@ -340,8 +392,10 @@
                 <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
                     <span id="ai-chat-missing-files-text"></span>
                     <div class="ai-chat-banner-actions">
+                        <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
+                        <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
                         <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
-                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="primary">Add &amp; Open Export</vscode-button>
+                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
                     </div>
                 </div>
                 <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
