@@ -1,196 +1,71 @@
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -89,6 +89,7 @@
-   | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
-   | { command: 'aiChatPromptCreateExtraSkill' }
-+  | { command: 'aiChatDeleteExtraSkill'; skillId: string }
-   | { command: 'aiChatResetSessionLedger' }
-   | { command: 'aiChatOpenSkillsDir' }
-   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -55,8 +55,8 @@
+                 <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
+                     <span class="codicon codicon-checklist"></span>
+                 </vscode-button>
+-                <vscode-button id="btn-ai-chat-toggle-history" appearance="secondary" data-tooltip="Search and replay previous AI Chat prompt executions">
+-                    <span class="codicon codicon-history" style="margin-right: 4px;"></span>History
+-                </vscode-button>
++                <button id="btn-ai-chat-toggle-history" type="button" class="ai-chat-toggle-btn" aria-pressed="false" aria-expanded="false" aria-controls="ai-chat-history-panel" data-tooltip="Search and replay previous AI Chat prompt executions">
++                    <span class="codicon codicon-history"></span><span>History</span>
++                </button>
+             </div>
+         </div>
+diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -286,7 +286,39 @@
-         const loc = this.resolveSkillsDirLocations();
-         const fileName = `${clean}.yaml`;
-         return fs.existsSync(path.join(loc.writableDir, fileName)) || fs.existsSync(path.join(loc.bundledDir, fileName));
-     }
-
-+    public async deleteExtraSkill(skillId: string): Promise<{ id: string; deletedPath: string; stillBundled: boolean }> {
-+        const clean = String(skillId || '').trim();
-+        if (!clean || clean.includes('..') || /[\\/]/.test(clean)) {
-+            throw new Error(`Invalid AI Chat skill id: ${String(skillId)}`);
-+        }
-+        if (AI_CHAT_SKILL_IDS.includes(clean as AiChatSkillId)) {
-+            throw new Error(`Built-in skill "${clean}" cannot be deleted.`);
-+        }
-+        const loc = this.resolveSkillsDirLocations();
-+        const writableCandidates = [
-+            path.join(loc.writableDir, `${clean}.yaml`),
-+            path.join(loc.writableDir, `${clean}.yml`)
-+        ];
-+        const bundledCandidates = [
-+            path.join(loc.bundledDir, `${clean}.yaml`),
-+            path.join(loc.bundledDir, `${clean}.yml`)
-+        ];
-+        let deletedPath = '';
-+        for (const candidate of writableCandidates) {
-+            if (fs.existsSync(candidate)) {
-+                await fs.promises.unlink(candidate);
-+                deletedPath = candidate;
-+            }
-+        }
-+        const stillBundled = bundledCandidates.some((candidate) => fs.existsSync(candidate));
-+        if (!deletedPath && stillBundled) {
-+            throw new Error(`Skill "${clean}" is a bundled read-only skill and cannot be deleted.`);
-+        }
-+        if (!deletedPath) {
-+            throw new Error(`Extra skill "${clean}" was not found in ${loc.writableDir}.`);
-+        }
-+        return { id: clean, deletedPath, stillBundled };
-+    }
-+
-     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
-         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -191,9 +191,12 @@
-             case 'aiChatCreateExtraSkill':
-                 await this.handleCreateExtraSkill(message);
-                 return true;
-             case 'aiChatPromptCreateExtraSkill':
-                 await this.handlePromptCreateExtraSkill();
-                 return true;
-+            case 'aiChatDeleteExtraSkill':
-+                await this.handleDeleteExtraSkill(message);
-+                return true;
-             case 'aiChatResetSessionLedger':
-                 await this.handleResetSessionLedger();
-                 return true;
-@@ -1694,10 +1697,41 @@
-             this.panel.webview.postMessage({ command: 'aiChatExtraSkillCreated', skill: saved });
-             vscode.window.showInformationMessage(`Created Extra Skill "${saved.name}" (${path.basename(saved.filePath)}).`);
-         } catch (err: unknown) {
-             const msg = err instanceof Error ? err.message : String(err);
-             vscode.window.showErrorMessage(`Failed to create Extra Skill: ${msg}`);
-         }
-     }
-
-+    private async handleDeleteExtraSkill(message: any): Promise<void> {
-+        try {
-+            const skillId = this.resolveSkillId(message?.skillId);
-+            if (AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId)) {
-+                vscode.window.showWarningMessage(`Built-in skill "${skillId}" cannot be deleted.`);
-+                return;
-+            }
-+            const existing = this.aiConfigService.hasSkillFile(skillId)
-+                ? this.aiConfigService.loadSkill(skillId)
-+                : null;
-+            const displayName = existing?.name || skillId;
-+            const fileLabel = existing?.filePath ? path.basename(existing.filePath) : `${skillId}.yaml`;
-+            const confirm = await vscode.window.showWarningMessage(
-+                `Delete Extra Skill "${displayName}" (${fileLabel})? This removes the local YAML file from disk.`,
-+                { modal: true },
-+                'Delete'
-+            );
-+            if (confirm !== 'Delete') {
-+                return;
-+            }
-+            const deleted = await this.aiConfigService.deleteExtraSkill(skillId);
-+            await this.handleLoadConfig(false);
-+            this.panel.webview.postMessage({ command: 'aiChatExtraSkillDeleted', skillId });
-+            this.postTerminal(`Deleted Extra Skill "${displayName}" (${deleted.deletedPath}).`, 'warn');
-+            vscode.window.showInformationMessage(`Deleted Extra Skill "${displayName}".`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to delete Extra Skill: ${msg}`, 'error');
-+            vscode.window.showErrorMessage(`Failed to delete Extra Skill: ${msg}`);
-+        }
-+    }
-+
-     private async handleOpenSkillsDir(): Promise<void> {
-         const bundle = this.aiConfigService.loadBundle();
-         await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -315,5 +315,8 @@
+ .ai-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
+ .ai-chat-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+ .ai-chat-toolbar-spacer { flex: 1; min-width: 8px; }
++.ai-chat-toggle-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-input-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 12px; cursor: pointer; opacity: 0.72; transition: all 0.2s ease; }
++.ai-chat-toggle-btn:hover, .ai-chat-toggle-btn:focus-visible { opacity: 1; border-color: var(--vscode-focusBorder); outline: 1px solid var(--vscode-focusBorder); }
++.ai-chat-toggle-btn.active, .ai-chat-toggle-btn[aria-pressed="true"] { opacity: 1; font-weight: 600; background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.22)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground)); box-shadow: 0 0 0 1px var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
+ .ai-chat-inline-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
+ .ai-chat-select, .ai-chat-input { background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -1678,7 +1678,12 @@
-                         <div class="ai-chat-ref-row-meta">
-                             <span>${escapeHtml(metaParts.join(' • '))}</span>
-                         </div>
-                     </div>
--                    ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
-+                    <div class="ai-chat-ref-row-actions">
-+                        ${!isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button>` : ''}
-+                        ${!isMissing
-+                            ? `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-skill-id="${escapeAttr(skill.id)}" title="Delete Extra Skill YAML"><span class="codicon codicon-trash"></span></button>`
-+                            : `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-remove-missing-skill-id="${escapeAttr(skill.id)}" title="Remove missing skill reference"><span class="codicon codicon-trash"></span></button>`}
-+                    </div>
-                 </div>
-             `;
+@@ -85,12 +85,9 @@
+         this.el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
+         });
+         this.el('btn-ai-chat-toggle-history')?.addEventListener('click', () => {
+             const panel = this.el('ai-chat-history-panel');
+             if (!panel) return;
+-            panel.hidden = !panel.hidden;
+-            if (!panel.hidden) {
+-                this.searchHistory();
+-            }
++            this.setHistoryPanelOpen(panel.hidden);
+         });
+         this.el('btn-ai-chat-open-session')?.addEventListener('click', () => {
+@@ -2082,6 +2079,23 @@
          };
-@@ -1696,17 +1701,31 @@
-         listEl.innerHTML = htmlParts.join('');
-         listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
-             row.addEventListener('click', (e) => {
--                if (e.target.closest('[data-peek-skill-id]')) return;
-+                if (e.target.closest('.ai-chat-ref-row-actions')) return;
-                 this.toggleExtraSkillSelection(row.dataset.extraSkillId);
-             });
-         });
-         listEl.querySelectorAll('[data-peek-skill-id]').forEach((btn) => {
-             btn.addEventListener('click', (e) => {
-                 e.preventDefault();
-                 e.stopPropagation();
-                 this.openSkillModal(btn.dataset.peekSkillId);
-             });
-         });
-+        listEl.querySelectorAll('[data-delete-skill-id]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                bridge.postMessage('aiChatDeleteExtraSkill', { skillId: btn.dataset.deleteSkillId });
-+            });
-+        });
-+        listEl.querySelectorAll('[data-remove-missing-skill-id]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.toggleExtraSkillSelection(btn.dataset.removeMissingSkillId);
-+            });
-+        });
      }
-@@ -3071,6 +3090,24 @@
-                     this.renderActiveRefsBar();
-                     this.renderContextBudgetBar();
-                     this.openSkillModal(message.skill.id);
-                 }
-                 break;
-+            case 'aiChatExtraSkillDeleted':
-+                if (message.skillId) {
-+                    const id = String(message.skillId);
-+                    if (this.selectedExtraSkillIds.includes(id)) {
-+                        this.selectedExtraSkillIds = this.selectedExtraSkillIds.filter((item) => item !== id);
-+                        this.savePersistedReferencesForRepo();
-+                    }
-+                    if (this.activeSkillModalId === id) {
-+                        const dialog = this.el('ai-chat-skill-modal');
-+                        if (dialog?.open) {
-+                            dialog.close();
-+                        }
-+                        this.activeSkillModalId = '';
-+                    }
-+                    this.renderExtraSkillsList();
-+                    this.renderActiveRefsBar();
-+                    this.renderContextBudgetBar();
-+                    this.setStatus(`Deleted Extra Skill "${id}".`);
-+                }
-+                break;
-             case 'aiChatMissingFilesAdded':
-                 if (message.autoRunExport) {
+
++    setHistoryPanelOpen(open) {
++        const panel = this.el('ai-chat-history-panel');
++        const btn = this.el('btn-ai-chat-toggle-history');
++        const isOpen = Boolean(open);
++        if (panel) {
++            panel.hidden = !isOpen;
++        }
++        if (btn) {
++            btn.classList.toggle('active', isOpen);
++            btn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
++            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
++        }
++        if (isOpen) {
++            this.searchHistory();
++        }
++    }
++
+     searchHistory() {
+         bridge.postMessage('aiChatSearchHistory', { filter: this.collectHistoryFilter() });
+     }

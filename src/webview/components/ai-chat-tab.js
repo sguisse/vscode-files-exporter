@@ -111,10 +111,7 @@ export class AiChatTab {
         this.el('btn-ai-chat-toggle-history')?.addEventListener('click', () => {
             const panel = this.el('ai-chat-history-panel');
             if (!panel) return;
-            panel.hidden = !panel.hidden;
-            if (!panel.hidden) {
-                this.searchHistory();
-            }
+            this.setHistoryPanelOpen(panel.hidden);
         });
         this.el('btn-ai-chat-open-session')?.addEventListener('click', () => {
             if (this.activeSession?.sessionUrl) {
@@ -2580,6 +2577,23 @@ export class AiChatTab {
             repo: repoChoice === 'all' ? 'all' : this.currentRepo,
             limit: 150
         };
+    }
+
+    setHistoryPanelOpen(open) {
+        const panel = this.el('ai-chat-history-panel');
+        const btn = this.el('btn-ai-chat-toggle-history');
+        const isOpen = Boolean(open);
+        if (panel) {
+            panel.hidden = !isOpen;
+        }
+        if (btn) {
+            btn.classList.toggle('active', isOpen);
+            btn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
+            btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        }
+        if (isOpen) {
+            this.searchHistory();
+        }
     }
 
     searchHistory() {
