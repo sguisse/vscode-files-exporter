@@ -311,6 +311,16 @@
                     "default": "",
                     "description": "Optional path to a YAML file defining available LLM models and reflection levels per AI Chat target (default: Google Gemini models.yaml). Supports ~ and ${workspaceFolder}."
                 },
+                "filesExporter.aiChat.notebooksConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file caching available AI Chat Notebooks per target (default: bundled notebooks.yaml). Supports ~ and ${workspaceFolder}."
+                },
+                "filesExporter.aiChat.referenceKitsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining reusable Reference Kits (Notebooks, External Files, and Extra Skills presets). Supports ~ and ${workspaceFolder}."
+                },
                 "filesExporter.aiChat.validatorsConfigPath": {
                     "type": "string",
                     "default": "",

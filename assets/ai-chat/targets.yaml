@@ -60,6 +60,43 @@ targets:
       sessionTitle:
         - '[data-test-id="conversation-title"]'
         - '.conversation-title'
+      attachmentMenuButton:
+        - 'button[aria-label*="Open upload file menu" i]'
+        - 'button[aria-label*="Ouvrir le menu d" i]'
+        - 'button[aria-label*="Add files" i]'
+        - 'button[aria-label*="Ajouter des fichiers" i]'
+        - 'button[aria-label*="Upload" i]'
+        - 'button[aria-label*="Importer" i]'
+        - 'uploader button[aria-haspopup="menu"]'
+        - 'input-area-v2 button.upload-card-button'
+        - 'input-area-v2 button:has(mat-icon[fonticon="add"])'
+      attachmentFilesItem:
+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Files")'
+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Upload files")'
+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Fichiers")'
+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Importer des fichiers")'
+        - '.cdk-overlay-pane button:has-text("Files")'
+        - '.cdk-overlay-pane button:has-text("Fichiers")'
+      attachmentNotebooksItem:
+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")'
+        - '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")'
+        - '.cdk-overlay-pane button:has-text("Notebooks")'
+      notebookModalContainer:
+        - '.cdk-overlay-pane [role="dialog"]'
+        - '.cdk-overlay-pane mat-dialog-container'
+        - '.cdk-overlay-pane'
+      notebookModalItem:
+        - '[role="option"]'
+        - '[role="checkbox"]'
+        - '[role="listitem"]'
+        - 'button[aria-pressed]'
+        - 'mat-list-option'
+      notebookModalAddButton:
+        - 'button:has-text("Add")'
+        - 'button:has-text("Ajouter")'
+      notebookModalCancelButton:
+        - 'button:has-text("Cancel")'
+        - 'button:has-text("Annuler")'
       skillListItem:
         - '[data-test-id*="skill"]'
         - 'a[href*="/skills"]'

@@ -8,6 +8,13 @@ export interface AiChatTargetSelectors {
     responseContainer: string[];
     copyResponseButton: string[];
     sessionTitle: string[];
+    attachmentMenuButton?: string[];
+    attachmentFilesItem?: string[];
+    attachmentNotebooksItem?: string[];
+    notebookModalContainer?: string[];
+    notebookModalItem?: string[];
+    notebookModalAddButton?: string[];
+    notebookModalCancelButton?: string[];
     skillListItem: string[];
     skillNameField: string[];
     skillDescriptionField: string[];
@@ -93,9 +100,72 @@ export interface AiChatModelsDocument {
     targets: AiChatTargetModelsConfig[];
 }
 
+export type AiChatYamlSyncKind = 'models' | 'notebooks';
+
+export interface AiChatNotebookItem {
+    id: string;
+    title: string;
+    sourcesCount?: number;
+    createdLabel?: string;
+    matchTexts: string[];
+    alias?: string;
+    tags?: string[];
+}
+
+export interface AiChatTargetNotebooksConfig {
+    targetId: string;
+    notebooks: AiChatNotebookItem[];
+}
+
+export interface AiChatNotebooksDocument {
+    targets: AiChatTargetNotebooksConfig[];
+}
+
+export interface AiChatNotebooksDiffSummary {
+    added: number;
+    removed: number;
+    countsChanged: number;
+    total: number;
+    hasStructuralChanges: boolean;
+    ignoreCountsOnly: boolean;
+}
+
+export type AiChatAttachPolicy = 'new-session-or-changed' | 'always';
+
+export interface AiChatExternalFileRef {
+    path: string;
+    label?: string;
+    source: 'latest-export' | 'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files';
+}
+
+export interface AiChatReferencesSelection {
+    notebookIds: string[];
+    includeLatestExport: boolean;
+    externalFiles: AiChatExternalFileRef[];
+    extraSkillIds: string[];
+    attachPolicy: AiChatAttachPolicy;
+}
+
+export interface AiChatReferenceKit {
+    id: string;
+    label: string;
+    notebookIds: string[];
+    includeLatestExport: boolean;
+    externalFiles: AiChatExternalFileRef[];
+    extraSkillIds: string[];
+    attachPolicy: AiChatAttachPolicy;
+}
+
+export interface AiChatReferenceKitsDocument {
+    defaultId: string;
+    items: AiChatReferenceKit[];
+}
+
 export interface AiChatConfigBundle {
     targetsDoc: AiChatTargetsDocument;
     modelsDoc: AiChatModelsDocument;
+    notebooksDoc: AiChatNotebooksDocument;
+    referenceKitsDoc: AiChatReferenceKitsDocument;
     contextsDoc: AiChatPresetsDocument;
     outputsDoc: AiChatPresetsDocument;
     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
@@ -103,6 +173,8 @@ export interface AiChatConfigBundle {
     paths: {
         targetsConfigPath: string;
         modelsConfigPath: string;
+        notebooksConfigPath: string;
+        referenceKitsConfigPath: string;
         contextsConfigPath: string;
         outputsConfigPath: string;
         skillsConfigDir: string;
@@ -146,6 +218,7 @@ export interface AiChatPromptRequest {
     injectSkills?: AiChatSkillId[];
     linkedExportDir?: string;
     linkedNotebookId?: string;
+    references?: AiChatReferencesSelection;
 }
 
 export interface AiChatPlaywrightRunResult {
@@ -208,6 +281,7 @@ export interface AiChatHistoryEntry {
     rawResponse: string;
     patchText: string;
     commitMessage: string;
+    references?: AiChatReferencesSelection;
     status: AiChatHistoryStatus;
     validationSummary?: string;
     commitSha?: string;

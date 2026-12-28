@@ -4,12 +4,18 @@ import {
     AiChatConfigBundle,
     AiChatModelOption,
     AiChatModelsDocument,
+    AiChatNotebookItem,
+    AiChatNotebooksDiffSummary,
+    AiChatNotebooksDocument,
     AiChatPresetsDocument,
     AiChatPromptPreset,
+    AiChatReferenceKit,
+    AiChatReferenceKitsDocument,
     AiChatSkillDefinition,
     AiChatSkillId,
     AiChatTargetConfig,
     AiChatTargetModelsConfig,
+    AiChatTargetNotebooksConfig,
     AiChatTargetsDocument,
     AiChatValidatorRule,
     AiChatValidatorsDocument
@@ -89,10 +95,12 @@ export class AiChatConfigService {
         return { data: {} as T, activePath: writablePath, isOverridden: false };
     }
 
-    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
+    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'notebooks' | 'referenceKits' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
         const mapping: Record<typeof kind, { key: string; rel: string }> = {
             targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
             models: { key: 'modelsConfigPath', rel: 'models.yaml' },
+            notebooks: { key: 'notebooksConfigPath', rel: 'notebooks.yaml' },
+            referenceKits: { key: 'referenceKitsConfigPath', rel: 'reference-kits.yaml' },
             contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
             outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
             validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
@@ -150,6 +158,13 @@ export class AiChatConfigService {
                 responseContainer: Array.isArray(t?.selectors?.responseContainer) ? t.selectors.responseContainer.map(String) : [],
                 copyResponseButton: Array.isArray(t?.selectors?.copyResponseButton) ? t.selectors.copyResponseButton.map(String) : [],
                 sessionTitle: Array.isArray(t?.selectors?.sessionTitle) ? t.selectors.sessionTitle.map(String) : [],
+                attachmentMenuButton: Array.isArray(t?.selectors?.attachmentMenuButton) ? t.selectors.attachmentMenuButton.map(String) : [],
+                attachmentFilesItem: Array.isArray(t?.selectors?.attachmentFilesItem) ? t.selectors.attachmentFilesItem.map(String) : [],
+                attachmentNotebooksItem: Array.isArray(t?.selectors?.attachmentNotebooksItem) ? t.selectors.attachmentNotebooksItem.map(String) : [],
+                notebookModalContainer: Array.isArray(t?.selectors?.notebookModalContainer) ? t.selectors.notebookModalContainer.map(String) : [],
+                notebookModalItem: Array.isArray(t?.selectors?.notebookModalItem) ? t.selectors.notebookModalItem.map(String) : [],
+                notebookModalAddButton: Array.isArray(t?.selectors?.notebookModalAddButton) ? t.selectors.notebookModalAddButton.map(String) : [],
+                notebookModalCancelButton: Array.isArray(t?.selectors?.notebookModalCancelButton) ? t.selectors.notebookModalCancelButton.map(String) : [],
                 skillListItem: Array.isArray(t?.selectors?.skillListItem) ? t.selectors.skillListItem.map(String) : [],
                 skillNameField: Array.isArray(t?.selectors?.skillNameField) ? t.selectors.skillNameField.map(String) : [],
                 skillDescriptionField: Array.isArray(t?.selectors?.skillDescriptionField) ? t.selectors.skillDescriptionField.map(String) : [],
@@ -334,9 +349,381 @@ export class AiChatConfigService {
         return { activePath: targetPath, doc: reloaded.doc };
     }
 
+    public normalizeNotebookSortKey(title: string): string {
+        const raw = String(title || '').trim();
+        const stripped = raw
+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
+            .trim();
+        const base = stripped || raw;
+        return base
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .toLowerCase();
+    }
+
+    private stripLeadingEmoji(title: string): string {
+        return String(title || '')
+            .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
+            .trim();
+    }
+
+    private slugifyConfigId(value: string, fallbackPrefix: string): string {
+        const slug = this.normalizeNotebookSortKey(value)
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+        return slug || `${fallbackPrefix}-${Date.now()}`;
+    }
+
+    public sortNotebooksAlphabetically(notebooks: AiChatNotebookItem[]): AiChatNotebookItem[] {
+        return [...notebooks].sort((a, b) => {
+            const keyA = this.normalizeNotebookSortKey(a.title);
+            const keyB = this.normalizeNotebookSortKey(b.title);
+            const primary = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
+            if (primary !== 0) {
+                return primary;
+            }
+            return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
+        });
+    }
+
+    private serializeNotebookForYaml(item: AiChatNotebookItem): Record<string, unknown> {
+        const out: Record<string, unknown> = {
+            id: item.id,
+            title: item.title
+        };
+        if (typeof item.sourcesCount === 'number' && Number.isFinite(item.sourcesCount)) {
+            out.sourcesCount = item.sourcesCount;
+        }
+        if (item.createdLabel) {
+            out.createdLabel = item.createdLabel;
+        }
+        out.matchTexts = Array.from(new Set(item.matchTexts.map((t) => String(t || '').trim()).filter(Boolean)));
+        if (item.alias) {
+            out.alias = item.alias;
+        }
+        if (item.tags && item.tags.length > 0) {
+            out.tags = item.tags;
+        }
+        return out;
+    }
+
+    public loadNotebooks(): { doc: AiChatNotebooksDocument; activePath: string } {
+        const loc = this.resolveFileLocations('notebooksConfigPath', 'notebooks.yaml');
+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatNotebooksDocument>>(loc.writablePath, loc.bundledPath);
+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
+        const targets: AiChatTargetNotebooksConfig[] = rawTargets.map((t: any) => {
+            const rawItems = Array.isArray(t?.notebooks) ? t.notebooks : [];
+            const notebooks: AiChatNotebookItem[] = rawItems
+                .map((nb: any, idx: number): AiChatNotebookItem => {
+                    const title = String(nb?.title || nb?.name || '').trim();
+                    const id = String(nb?.id || '').trim() || this.slugifyConfigId(title, `notebook-${idx + 1}`);
+                    const parsedCount = nb?.sourcesCount !== undefined && nb?.sourcesCount !== ''
+                        ? Number(nb.sourcesCount)
+                        : undefined;
+                    const matchTexts = Array.isArray(nb?.matchTexts)
+                        ? nb.matchTexts.map((m: unknown) => String(m || '').trim()).filter(Boolean)
+                        : (title ? [title] : []);
+                    return {
+                        id,
+                        title: title || id,
+                        ...(parsedCount !== undefined && Number.isFinite(parsedCount) ? { sourcesCount: parsedCount } : {}),
+                        ...(nb?.createdLabel ? { createdLabel: String(nb.createdLabel).trim() } : {}),
+                        matchTexts: matchTexts.length > 0 ? matchTexts : [title || id],
+                        ...(nb?.alias ? { alias: String(nb.alias).trim() } : {}),
+                        ...(Array.isArray(nb?.tags) && nb.tags.length > 0 ? { tags: nb.tags.map((tag: unknown) => String(tag).trim()).filter(Boolean) } : {})
+                    };
+                })
+                .filter((nb: AiChatNotebookItem) => nb.title.length > 0);
+            return {
+                targetId: String(t?.targetId || 'google-gemini'),
+                notebooks: this.sortNotebooksAlphabetically(notebooks)
+            };
+        });
+        return { doc: { targets }, activePath };
+    }
+
+    public getTargetNotebooksConfig(targetId: string): AiChatTargetNotebooksConfig | undefined {
+        const { doc } = this.loadNotebooks();
+        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
+    }
+
+    public readNotebooksYamlRaw(): { rawYaml: string; activePath: string; isOverridden: boolean } {
+        const loc = this.resolveFileLocations('notebooksConfigPath', 'notebooks.yaml');
+        if (fs.existsSync(loc.writablePath)) {
+            return {
+                rawYaml: fs.readFileSync(loc.writablePath, 'utf8'),
+                activePath: loc.writablePath,
+                isOverridden: true
+            };
+        }
+        if (fs.existsSync(loc.bundledPath)) {
+            return {
+                rawYaml: fs.readFileSync(loc.bundledPath, 'utf8'),
+                activePath: loc.bundledPath,
+                isOverridden: false
+            };
+        }
+        return { rawYaml: '', activePath: loc.writablePath, isOverridden: false };
+    }
+
+    private matchesTruncatedTitle(a: string, b: string): boolean {
+        const clean = (s: string) => this.normalizeNotebookSortKey(s).replace(/\.{3}$|…$/, '').trim();
+        const normA = clean(a);
+        const normB = clean(b);
+        if (normA.length < 12 || normB.length < 12) {
+            return false;
+        }
+        const aTrunc = /(\.{3}|…)$/.test(a.trim());
+        const bTrunc = /(\.{3}|…)$/.test(b.trim());
+        if (aTrunc && normB.startsWith(normA)) {
+            return true;
+        }
+        if (bTrunc && normA.startsWith(normB)) {
+            return true;
+        }
+        return false;
+    }
+
+    public mergeNotebooksForTarget(
+        existingTarget: AiChatTargetNotebooksConfig | undefined,
+        targetId: string,
+        scrapedNotebooks: AiChatNotebookItem[],
+        options?: { ignoreCountsOnly?: boolean }
+    ): { mergedTarget: AiChatTargetNotebooksConfig; summary: AiChatNotebooksDiffSummary } {
+        const ignoreCountsOnly = Boolean(options?.ignoreCountsOnly);
+        const existingList = existingTarget?.notebooks || [];
+        const matchedExistingIds = new Set<string>();
+        const usedIds = new Set<string>();
+        const merged: AiChatNotebookItem[] = [];
+
+        let added = 0;
+        let countsChanged = 0;
+
+        for (const scraped of scrapedNotebooks) {
+            const scrapedTitle = String(scraped.title || '').trim();
+            if (!scrapedTitle) {
+                continue;
+            }
+            const scrapedKey = this.normalizeNotebookSortKey(scrapedTitle);
+            const existing = existingList.find((ex) => {
+                if (matchedExistingIds.has(ex.id)) {
+                    return false;
+                }
+                if (scraped.id && ex.id === scraped.id) {
+                    return true;
+                }
+                if (ex.title.trim().toLowerCase() === scrapedTitle.toLowerCase()) {
+                    return true;
+                }
+                if (this.normalizeNotebookSortKey(ex.title) === scrapedKey) {
+                    return true;
+                }
+                if (this.matchesTruncatedTitle(scrapedTitle, ex.title)) {
+                    return true;
+                }
+                return ex.matchTexts.some((mt) => this.normalizeNotebookSortKey(mt) === scrapedKey);
+            });
+
+            if (existing) {
+                matchedExistingIds.add(existing.id);
+                const scrapedIsTruncated = /(\.{3}|…)$/.test(scrapedTitle);
+                const existingIsTruncated = /(\.{3}|…)$/.test(existing.title.trim());
+                const chosenTitle = (scrapedIsTruncated && !existingIsTruncated && existing.title.length > scrapedTitle.length)
+                    ? existing.title
+                    : scrapedTitle;
+
+                const countDiffers = typeof scraped.sourcesCount === 'number'
+                    && Number.isFinite(scraped.sourcesCount)
+                    && scraped.sourcesCount !== existing.sourcesCount;
+                const createdDiffers = Boolean(scraped.createdLabel)
+                    && scraped.createdLabel !== existing.createdLabel;
+                if (countDiffers || createdDiffers) {
+                    countsChanged++;
+                }
+
+                const effectiveCount = ignoreCountsOnly
+                    ? (existing.sourcesCount !== undefined ? existing.sourcesCount : scraped.sourcesCount)
+                    : (scraped.sourcesCount !== undefined ? scraped.sourcesCount : existing.sourcesCount);
+                const effectiveCreated = ignoreCountsOnly
+                    ? (existing.createdLabel || scraped.createdLabel)
+                    : (scraped.createdLabel || existing.createdLabel);
+                const strippedTitle = this.stripLeadingEmoji(chosenTitle);
+                const matchTexts = Array.from(new Set([
+                    chosenTitle,
+                    ...(strippedTitle && strippedTitle !== chosenTitle ? [strippedTitle] : []),
+                    ...existing.matchTexts,
+                    ...(scraped.matchTexts || [])
+                ].map((t) => String(t || '').trim()).filter(Boolean)));
+
+                usedIds.add(existing.id);
+                merged.push({
+                    id: existing.id,
+                    title: chosenTitle,
+                    ...(effectiveCount !== undefined && Number.isFinite(effectiveCount) ? { sourcesCount: effectiveCount } : {}),
+                    ...(effectiveCreated ? { createdLabel: effectiveCreated } : {}),
+                    matchTexts,
+                    ...(existing.alias ? { alias: existing.alias } : {}),
+                    ...(existing.tags && existing.tags.length > 0 ? { tags: existing.tags } : {})
+                });
+            } else {
+                added++;
+                const baseId = scraped.id?.trim() || this.slugifyConfigId(scrapedTitle, 'notebook');
+                let uniqueId = baseId;
+                let suffix = 2;
+                while (usedIds.has(uniqueId)) {
+                    uniqueId = `${baseId}-${suffix++}`;
+                }
+                usedIds.add(uniqueId);
+                const strippedTitle = this.stripLeadingEmoji(scrapedTitle);
+                const matchTexts = Array.from(new Set([
+                    scrapedTitle,
+                    ...(strippedTitle && strippedTitle !== scrapedTitle ? [strippedTitle] : []),
+                    ...(scraped.matchTexts || [])
+                ].map((t) => String(t || '').trim()).filter(Boolean)));
+                merged.push({
+                    id: uniqueId,
+                    title: scrapedTitle,
+                    ...(typeof scraped.sourcesCount === 'number' && Number.isFinite(scraped.sourcesCount) ? { sourcesCount: scraped.sourcesCount } : {}),
+                    ...(scraped.createdLabel ? { createdLabel: scraped.createdLabel } : {}),
+                    matchTexts
+                });
+            }
+        }
+
+        const removed = existingList.filter((ex) => !matchedExistingIds.has(ex.id)).length;
+        const sortedNotebooks = this.sortNotebooksAlphabetically(merged);
+
+        return {
+            mergedTarget: {
+                targetId,
+                notebooks: sortedNotebooks
+            },
+            summary: {
+                added,
+                removed,
+                countsChanged,
+                total: sortedNotebooks.length,
+                hasStructuralChanges: added > 0 || removed > 0,
+                ignoreCountsOnly
+            }
+        };
+    }
+
+    public buildProposedNotebooksYaml(
+        targetId: string,
+        scrapedNotebooks: AiChatNotebookItem[],
+        options?: { ignoreCountsOnly?: boolean }
+    ): {
+        currentYaml: string;
+        proposedYaml: string;
+        activePath: string;
+        summary: AiChatNotebooksDiffSummary;
+        mergedTarget: AiChatTargetNotebooksConfig;
+    } {
+        const current = this.readNotebooksYamlRaw();
+        const { doc } = this.loadNotebooks();
+        const existingTarget = doc.targets.find((t) => t.targetId === targetId);
+        const { mergedTarget, summary } = this.mergeNotebooksForTarget(existingTarget, targetId, scrapedNotebooks, options);
+
+        const idx = doc.targets.findIndex((t) => t.targetId === targetId);
+        const updatedTargets = idx >= 0
+            ? doc.targets.map((t, i) => (i === idx ? mergedTarget : t))
+            : [...doc.targets, mergedTarget];
+
+        const serializableTargets = updatedTargets.map((t) => ({
+            targetId: t.targetId,
+            notebooks: this.sortNotebooksAlphabetically(t.notebooks).map((nb) => this.serializeNotebookForYaml(nb))
+        }));
+        const proposedYaml = stringifySimpleYaml({ targets: serializableTargets });
+
+        return {
+            currentYaml: current.rawYaml,
+            proposedYaml,
+            activePath: current.activePath,
+            summary,
+            mergedTarget
+        };
+    }
+
+    public async saveNotebooksYamlRaw(rawYaml: string): Promise<{ activePath: string; doc: AiChatNotebooksDocument }> {
+        const normalized = String(rawYaml || '').replace(/\r\n/g, '\n');
+        if (!normalized.trim()) {
+            throw new Error('notebooks.yaml content cannot be empty.');
+        }
+        const parsed = parseSimpleYaml<Partial<AiChatNotebooksDocument>>(normalized);
+        if (!parsed || !Array.isArray(parsed.targets) || parsed.targets.length === 0) {
+            throw new Error('Invalid notebooks.yaml: expected a non-empty "targets" list.');
+        }
+        for (const t of parsed.targets) {
+            if (!t || !String((t as any).targetId || '').trim() || !Array.isArray((t as any).notebooks)) {
+                throw new Error('Invalid notebooks.yaml: each target entry must define "targetId" and a "notebooks" list.');
+            }
+        }
+        const targetPath = await this.ensureWritableConfigFile('notebooks');
+        const finalContent = normalized.endsWith('\n') ? normalized : `${normalized}\n`;
+        await fs.promises.writeFile(targetPath, finalContent, 'utf8');
+        const reloaded = this.loadNotebooks();
+        return { activePath: targetPath, doc: reloaded.doc };
+    }
+
+    public loadReferenceKits(): { doc: AiChatReferenceKitsDocument; activePath: string } {
+        const loc = this.resolveFileLocations('referenceKitsConfigPath', 'reference-kits.yaml');
+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatReferenceKitsDocument>>(loc.writablePath, loc.bundledPath);
+        const rawItems = Array.isArray(data.items) ? data.items : [];
+        const items: AiChatReferenceKit[] = rawItems
+            .map((item: any, idx: number): AiChatReferenceKit => ({
+                id: String(item?.id || `kit-${idx + 1}`).trim(),
+                label: String(item?.label || item?.id || `Kit ${idx + 1}`).trim(),
+                notebookIds: Array.isArray(item?.notebookIds) ? item.notebookIds.map((v: unknown) => String(v).trim()).filter(Boolean) : [],
+                includeLatestExport: Boolean(item?.includeLatestExport),
+                externalFiles: Array.isArray(item?.externalFiles)
+                    ? item.externalFiles
+                        .map((f: any) => ({
+                            path: String(f?.path || '').trim(),
+                            ...(f?.label ? { label: String(f.label).trim() } : {}),
+                            source: (f?.source || 'disk') as AiChatReferenceKit['externalFiles'][number]['source']
+                        }))
+                        .filter((f: { path: string }) => f.path.length > 0)
+                    : [],
+                extraSkillIds: Array.isArray(item?.extraSkillIds) ? item.extraSkillIds.map((v: unknown) => String(v).trim()).filter(Boolean) : [],
+                attachPolicy: item?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed'
+            }))
+            .filter((kit) => kit.label.length > 0);
+        const defaultId = String(data.defaultId || '');
+        return { doc: { defaultId, items }, activePath };
+    }
+
+    public async saveReferenceKits(doc: AiChatReferenceKitsDocument): Promise<string> {
+        const targetPath = await this.ensureWritableConfigFile('referenceKits');
+        const sanitized = {
+            defaultId: String(doc.defaultId || ''),
+            items: (doc.items || []).map((kit, idx) => ({
+                id: String(kit.id || `kit-${idx + 1}`).trim(),
+                label: String(kit.label || `Kit ${idx + 1}`).trim(),
+                notebookIds: Array.from(new Set((kit.notebookIds || []).map((v) => String(v).trim()).filter(Boolean))),
+                includeLatestExport: Boolean(kit.includeLatestExport),
+                externalFiles: (kit.externalFiles || [])
+                    .filter((f) => String(f?.path || '').trim().length > 0)
+                    .map((f) => ({
+                        path: String(f.path).trim(),
+                        ...(f.label ? { label: String(f.label).trim() } : {}),
+                        source: f.source || 'disk'
+                    })),
+                extraSkillIds: Array.from(new Set((kit.extraSkillIds || []).map((v) => String(v).trim()).filter(Boolean))),
+                attachPolicy: kit.attachPolicy === 'always' ? 'always' : 'new-session-or-changed'
+            }))
+        };
+        await fs.promises.writeFile(targetPath, stringifySimpleYaml(sanitized), 'utf8');
+        return targetPath;
+    }
+
     public loadBundle(): AiChatConfigBundle {
         const targets = this.loadTargets();
         const models = this.loadModels();
+        const notebooks = this.loadNotebooks();
+        const referenceKits = this.loadReferenceKits();
         const contexts = this.loadPresets('contexts');
         const outputs = this.loadPresets('outputs');
         const validators = this.loadValidators();
@@ -350,6 +737,8 @@ export class AiChatConfigService {
         return {
             targetsDoc: targets.doc,
             modelsDoc: models.doc,
+            notebooksDoc: notebooks.doc,
+            referenceKitsDoc: referenceKits.doc,
             contextsDoc: contexts.doc,
             outputsDoc: outputs.doc,
             skills,
@@ -357,6 +746,8 @@ export class AiChatConfigService {
             paths: {
                 targetsConfigPath: targets.activePath,
                 modelsConfigPath: models.activePath,
+                notebooksConfigPath: notebooks.activePath,
+                referenceKitsConfigPath: referenceKits.activePath,
                 contextsConfigPath: contexts.activePath,
                 outputsConfigPath: outputs.activePath,
                 skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
