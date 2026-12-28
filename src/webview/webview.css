@@ -1668,6 +1668,543 @@ html[data-ui-theme="classic"] .ai-chat-root .ai-chat-split-resizer::after,
 html[data-ui-theme="classic"] .ai-chat-root .ai-chat-result-resizer::after {
     display: none;
 }
+/* Cross-Tab Theme Tokens & Homogeneous Rendering (Export, Import, Config, Help, Modals) */
+html[data-ui-theme="calm"],
+html[data-ui-theme="pastel"] {
+    --vfe-border-hairline: color-mix(in srgb, var(--vscode-foreground) 9%, transparent);
+    --vfe-border-subtle: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+    --vfe-border-strong: color-mix(in srgb, var(--vscode-foreground) 22%, transparent);
+    --vfe-surface: var(--vscode-editor-background);
+    --vfe-canvas-bg: color-mix(in srgb, #64748b 4%, var(--vscode-editor-background));
+    --vfe-surface-soft: color-mix(in srgb, #64748b 3.5%, var(--vscode-editor-background));
+    --vfe-surface-muted: color-mix(in srgb, #64748b 6%, var(--vscode-editor-background));
+    --vfe-surface-recessed: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+    --vfe-brand: #2563eb;
+    --vfe-brand-cta: #2563eb;
+    --vfe-brand-cta-hover: #1d4ed8;
+    --vfe-tint-brand-soft: color-mix(in srgb, #2563eb 7%, var(--vscode-editor-background));
+    --vfe-border-brand: color-mix(in srgb, #2563eb 34%, transparent);
+    --vfe-text-info: color-mix(in srgb, #1d4ed8 78%, var(--vscode-foreground));
+    --vfe-text-warn: color-mix(in srgb, #b45309 84%, var(--vscode-foreground));
+    --vfe-text-err: color-mix(in srgb, #dc2626 84%, var(--vscode-foreground));
+    --vfe-text-ok: color-mix(in srgb, #15803d 80%, var(--vscode-foreground));
+    --vfe-tint-amber: color-mix(in srgb, #f59e0b 11%, var(--vscode-editor-background));
+    --vfe-border-amber: color-mix(in srgb, #d97706 42%, transparent);
+    --vfe-tint-rose: color-mix(in srgb, #ef4444 9%, var(--vscode-editor-background));
+    --vfe-border-rose: color-mix(in srgb, #dc2626 36%, transparent);
+    --vfe-tint-sage: color-mix(in srgb, #16a34a 9%, var(--vscode-editor-background));
+    --vfe-border-sage: color-mix(in srgb, #16a34a 28%, transparent);
+    --vfe-tint-sky: color-mix(in srgb, #3b82f6 5.5%, var(--vscode-editor-background));
+    --vfe-accent-sky: color-mix(in srgb, #3b82f6 58%, var(--vscode-editor-background));
+    --vfe-tint-lavender: color-mix(in srgb, #8b5cf6 6%, var(--vscode-editor-background));
+    --vfe-accent-lavender: color-mix(in srgb, #8b5cf6 56%, var(--vscode-editor-background));
+    --vfe-tint-cyan: color-mix(in srgb, #0ea5e9 6.5%, var(--vscode-editor-background));
+    --vfe-accent-cyan: color-mix(in srgb, #0ea5e9 56%, var(--vscode-editor-background));
+    --vfe-tint-mint: color-mix(in srgb, #10b981 6.5%, var(--vscode-editor-background));
+    --vfe-accent-mint: color-mix(in srgb, #10b981 56%, var(--vscode-editor-background));
+    --vfe-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --vfe-shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+    --vfe-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+    --vfe-shadow-float: 0 14px 32px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.08);
+    --vfe-radius-lg: 10px;
+    --vfe-radius-md: 8px;
+    --vfe-radius-sm: 6px;
+    --vfe-radius-pill: 999px;
+    --dropdown-border: var(--vfe-border-subtle);
+    --divider-background: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] {
+    --vfe-canvas-bg: color-mix(in srgb, var(--vscode-foreground) 3.5%, var(--vscode-editor-background));
+    --vfe-surface-soft: color-mix(in srgb, var(--vscode-foreground) 2.5%, var(--vscode-editor-background));
+    --vfe-surface-muted: color-mix(in srgb, var(--vscode-foreground) 4%, var(--vscode-editor-background));
+}
+html[data-ui-theme="calm"] body.vscode-dark,
+html[data-ui-theme="pastel"] body.vscode-dark {
+    --vfe-border-hairline: color-mix(in srgb, var(--vscode-foreground) 11%, transparent);
+    --vfe-border-subtle: color-mix(in srgb, var(--vscode-foreground) 17%, transparent);
+    --vfe-border-strong: color-mix(in srgb, var(--vscode-foreground) 26%, transparent);
+    --vfe-canvas-bg: color-mix(in srgb, #000000 18%, var(--vscode-editor-background));
+    --vfe-surface-soft: color-mix(in srgb, var(--vscode-foreground) 3%, var(--vscode-editor-background));
+    --vfe-surface-muted: color-mix(in srgb, var(--vscode-foreground) 5%, var(--vscode-editor-background));
+    --vfe-surface-recessed: color-mix(in srgb, var(--vscode-foreground) 3.5%, var(--vscode-editor-background));
+    --vfe-brand: #60a5fa;
+    --vfe-tint-brand-soft: color-mix(in srgb, #3b82f6 14%, var(--vscode-editor-background));
+    --vfe-border-brand: color-mix(in srgb, #60a5fa 40%, transparent);
+    --vfe-text-info: color-mix(in srgb, #60a5fa 78%, var(--vscode-foreground));
+    --vfe-text-warn: color-mix(in srgb, #fbbf24 82%, var(--vscode-foreground));
+    --vfe-text-err: color-mix(in srgb, #f87171 82%, var(--vscode-foreground));
+    --vfe-text-ok: color-mix(in srgb, #4ade80 78%, var(--vscode-foreground));
+    --vfe-shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.25);
+    --vfe-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.22);
+    --vfe-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.38), 0 1px 4px rgba(0, 0, 0, 0.25);
+    --vfe-shadow-float: 0 16px 36px rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+html[data-ui-theme="calm"] body.vscode-high-contrast,
+html[data-ui-theme="pastel"] body.vscode-high-contrast {
+    --vfe-border-hairline: var(--vscode-contrastBorder, var(--vscode-panel-border));
+    --vfe-border-subtle: var(--vscode-contrastBorder, var(--vscode-panel-border));
+    --vfe-border-strong: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+/* Shared Main Header, Toolkit Controls, Dividers & Tooltips (Calm + Pastel) */
+html[data-ui-theme="calm"] .vertical-divider,
+html[data-ui-theme="pastel"] .vertical-divider {
+    background-color: var(--vfe-border-subtle);
+}
+html[data-ui-theme="calm"] #main-mode-panels::part(tablist),
+html[data-ui-theme="calm"] #main-mode-panels::part(end),
+html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
+html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
+    border-bottom: 1px solid var(--vfe-border-hairline);
+}
+html[data-ui-theme="pastel"] #main-mode-panels::part(tablist),
+html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
+    background: var(--vfe-surface-soft);
+}
+html[data-ui-theme="calm"] .workspace-toggle-btn,
+html[data-ui-theme="pastel"] .workspace-toggle-btn {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-sm);
+    background: var(--vfe-surface);
+    box-shadow: var(--vfe-shadow-xs);
+}
+html[data-ui-theme="calm"] .workspace-toggle-btn:hover,
+html[data-ui-theme="pastel"] .workspace-toggle-btn:hover {
+    border-color: var(--vfe-border-strong);
+    outline: none;
+}
+html[data-ui-theme="calm"] .workspace-toggle-btn.active,
+html[data-ui-theme="pastel"] .workspace-toggle-btn.active {
+    background: var(--vfe-tint-brand-soft);
+    border-color: var(--vfe-border-brand);
+    box-shadow: var(--vfe-shadow-xs), 0 0 0 1px var(--vfe-border-brand);
+}
+html[data-ui-theme="calm"] .toolbar-theme-select,
+html[data-ui-theme="pastel"] .toolbar-theme-select {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-sm);
+    background: var(--vfe-surface);
+    box-shadow: var(--vfe-shadow-xs);
+}
+html[data-ui-theme="calm"] .toolbar-theme-select:hover,
+html[data-ui-theme="pastel"] .toolbar-theme-select:hover {
+    border-color: var(--vfe-border-strong);
+}
+html[data-ui-theme="calm"] vscode-text-field::part(root),
+html[data-ui-theme="calm"] vscode-text-area::part(control),
+html[data-ui-theme="calm"] vscode-dropdown::part(control),
+html[data-ui-theme="pastel"] vscode-text-field::part(root),
+html[data-ui-theme="pastel"] vscode-text-area::part(control),
+html[data-ui-theme="pastel"] vscode-dropdown::part(control) {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-sm);
+    background: var(--vfe-surface);
+}
+html[data-ui-theme="calm"] vscode-text-field:focus-within::part(root),
+html[data-ui-theme="calm"] vscode-text-area:focus-within::part(control),
+html[data-ui-theme="calm"] vscode-dropdown:focus-within::part(control),
+html[data-ui-theme="pastel"] vscode-text-field:focus-within::part(root),
+html[data-ui-theme="pastel"] vscode-text-area:focus-within::part(control),
+html[data-ui-theme="pastel"] vscode-dropdown:focus-within::part(control) {
+    border-color: var(--vscode-focusBorder);
+}
+html[data-ui-theme="calm"] .tree-spinner-input,
+html[data-ui-theme="pastel"] .tree-spinner-input {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-sm);
+    background: var(--vfe-surface);
+}
+html[data-ui-theme="calm"] #global-cursor-tooltip,
+html[data-ui-theme="pastel"] #global-cursor-tooltip {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-sm);
+    box-shadow: var(--vfe-shadow-md);
+}
+
+/* Export Tab Homogeneous Surface & Card Hierarchy */
+html[data-ui-theme="calm"] #view-main-export,
+html[data-ui-theme="pastel"] #view-main-export {
+    padding-top: 8px;
+}
+html[data-ui-theme="calm"] #view-main-export .export-tab-layout,
+html[data-ui-theme="pastel"] #view-main-export .export-tab-layout {
+    background: var(--vfe-canvas-bg);
+    border-radius: var(--vfe-radius-lg);
+    padding: 8px;
+    gap: 8px !important;
+}
+html[data-ui-theme="calm"] #view-main-export .export-tab-layout > .collapsible-block,
+html[data-ui-theme="pastel"] #view-main-export .export-tab-layout > .collapsible-block {
+    background: var(--vfe-surface);
+    border: 1px solid var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    box-shadow: var(--vfe-shadow-sm);
+    padding: 8px 12px;
+    margin-bottom: 0;
+}
+html[data-ui-theme="calm"] #view-main-export #block-history,
+html[data-ui-theme="pastel"] #view-main-export #block-history {
+    background: var(--vfe-surface);
+    padding: 8px 12px;
+    margin-bottom: 0;
+    box-shadow: var(--vfe-shadow-md);
+}
+html[data-ui-theme="calm"] #view-main-export .collapsible-block-header,
+html[data-ui-theme="pastel"] #view-main-export .collapsible-block-header {
+    font-size: 13px;
+    border-bottom: 1px solid var(--vfe-border-hairline);
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+}
+html[data-ui-theme="calm"] #view-main-export .collapsible-block:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header,
+html[data-ui-theme="pastel"] #view-main-export .collapsible-block:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header {
+    border-bottom-color: transparent;
+    padding-bottom: 0;
+    margin-bottom: 0;
+}
+html[data-ui-theme="calm"] #view-main-export .collapsible-block-content,
+html[data-ui-theme="pastel"] #view-main-export .collapsible-block-content {
+    margin-bottom: 2px;
+}
+html[data-ui-theme="calm"] #view-main-export #block-sourcepaths {
+    border-left: 3px solid var(--vfe-brand);
+}
+html[data-ui-theme="calm"] #view-main-export #block-history {
+    background: var(--vfe-surface-soft);
+}
+html[data-ui-theme="pastel"] #view-main-export #block-history {
+    background: var(--vfe-surface-muted);
+}
+html[data-ui-theme="pastel"] #view-main-export #block-sourcepaths {
+    background: var(--vfe-tint-sky);
+    border-left: 3px solid var(--vfe-accent-sky);
+}
+html[data-ui-theme="pastel"] #view-main-export #block-filters {
+    background: var(--vfe-tint-lavender);
+    border-left: 3px solid var(--vfe-accent-lavender);
+}
+html[data-ui-theme="pastel"] #view-main-export #block-destination {
+    background: var(--vfe-tint-cyan);
+    border-left: 3px solid var(--vfe-accent-cyan);
+}
+html[data-ui-theme="pastel"] #view-main-export #block-options {
+    background: var(--vfe-tint-mint);
+    border-left: 3px solid var(--vfe-accent-mint);
+}
+html[data-ui-theme="calm"] .options-group-card,
+html[data-ui-theme="pastel"] .options-group-card {
+    border: 1px solid var(--vfe-border-hairline);
+    border-radius: var(--vfe-radius-md);
+    background: var(--vfe-surface-soft);
+    box-shadow: var(--vfe-shadow-xs);
+}
+html[data-ui-theme="pastel"] #view-main-export .options-group-card {
+    background: var(--vfe-surface);
+}
+html[data-ui-theme="calm"] .options-group-title,
+html[data-ui-theme="pastel"] .options-group-title {
+    border-bottom-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] .options-group-content,
+html[data-ui-theme="pastel"] .options-group-content {
+    border-top-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] #view-main-export .options-group-header,
+html[data-ui-theme="pastel"] #view-main-export .options-group-header {
+    border-bottom: none;
+    padding-bottom: 0;
+    margin-bottom: 0;
+}
+html[data-ui-theme="calm"] .path-excluded-warning,
+html[data-ui-theme="pastel"] .path-excluded-warning {
+    border-radius: var(--vfe-radius-sm);
+    border-color: var(--vfe-border-amber);
+    background: var(--vfe-tint-amber);
+    color: var(--vfe-text-warn);
+}
+html[data-ui-theme="calm"] #view-main-export #btn-run,
+html[data-ui-theme="calm"] #view-main-export #btn-run.loading {
+    background: var(--vfe-brand-cta);
+    border: 1px solid var(--vfe-brand-cta);
+    border-radius: var(--vfe-radius-md);
+    box-shadow: var(--vfe-shadow-xs);
+    letter-spacing: 0.3px;
+}
+html[data-ui-theme="calm"] #view-main-export #btn-run:hover:not(:disabled) {
+    background: var(--vfe-brand-cta-hover);
+    border-color: var(--vfe-brand-cta-hover);
+    box-shadow: var(--vfe-shadow-sm);
+}
+html[data-ui-theme="pastel"] #view-main-export #btn-run {
+    border-radius: var(--vfe-radius-md);
+    box-shadow: var(--vfe-shadow-sm);
+}
+html[data-ui-theme="calm"] #view-main-export vscode-panels:not(#tree-sub-panels),
+html[data-ui-theme="pastel"] #view-main-export vscode-panels:not(#tree-sub-panels) {
+    margin-top: 2px;
+    border: 1px solid var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    background: var(--vfe-surface);
+    box-shadow: var(--vfe-shadow-sm);
+    padding: 6px 10px;
+}
+html[data-ui-theme="calm"] #view-main-export .paths-list,
+html[data-ui-theme="pastel"] #view-main-export .paths-list {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-md);
+    background: var(--vfe-surface-recessed);
+}
+html[data-ui-theme="calm"] #content-reportTableSection > div,
+html[data-ui-theme="pastel"] #content-reportTableSection > div {
+    border-color: var(--vfe-border-subtle) !important;
+    border-radius: var(--vfe-radius-md);
+    box-shadow: var(--vfe-shadow-xs);
+}
+html[data-ui-theme="calm"] #split-right-tree,
+html[data-ui-theme="pastel"] #split-right-tree {
+    border-left-color: var(--vfe-border-hairline) !important;
+}
+html[data-ui-theme="calm"] #split-resizer,
+html[data-ui-theme="pastel"] #split-resizer {
+    width: 8px;
+    background: transparent;
+    position: relative;
+}
+html[data-ui-theme="calm"] #split-resizer::after,
+html[data-ui-theme="pastel"] #split-resizer::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 3px;
+    height: 36px;
+    border-radius: var(--vfe-radius-pill);
+    background: var(--vfe-border-subtle);
+    transition: background-color 0.15s ease, height 0.15s ease;
+}
+html[data-ui-theme="calm"] #split-resizer:hover,
+html[data-ui-theme="pastel"] #split-resizer:hover {
+    background: transparent;
+}
+html[data-ui-theme="calm"] #split-resizer:hover::after,
+html[data-ui-theme="pastel"] #split-resizer:hover::after {
+    height: 56px;
+    background: var(--vfe-brand);
+}
+html[data-ui-theme="calm"] #pricingTable,
+html[data-ui-theme="pastel"] #pricingTable,
+html[data-ui-theme="calm"] #pricingTable th,
+html[data-ui-theme="pastel"] #pricingTable th,
+html[data-ui-theme="calm"] #pricingTable td,
+html[data-ui-theme="pastel"] #pricingTable td,
+html[data-ui-theme="calm"] #reportTable th,
+html[data-ui-theme="pastel"] #reportTable th,
+html[data-ui-theme="calm"] #block-options-anonymization th,
+html[data-ui-theme="pastel"] #block-options-anonymization th {
+    border-color: var(--vfe-border-hairline) !important;
+}
+html[data-ui-theme="calm"] #pricingTable thead tr,
+html[data-ui-theme="calm"] #reportTable thead tr {
+    background: var(--vfe-surface-soft) !important;
+    color: var(--vfe-text-info) !important;
+}
+html[data-ui-theme="pastel"] #pricingTable thead tr,
+html[data-ui-theme="pastel"] #reportTable thead tr {
+    background: var(--vfe-tint-sky) !important;
+    color: var(--vfe-text-info) !important;
+}
+html[data-ui-theme="calm"] #view-terminal .terminal {
+    background: var(--vfe-surface-recessed) !important;
+    color: var(--vscode-foreground) !important;
+    border-color: var(--vfe-border-subtle) !important;
+    border-radius: var(--vfe-radius-md) !important;
+}
+html[data-ui-theme="pastel"] #view-terminal .terminal {
+    border-color: var(--vfe-border-subtle) !important;
+    border-radius: var(--vfe-radius-md) !important;
+}
+html[data-ui-theme="calm"] .tree-folder > .tree-children,
+html[data-ui-theme="pastel"] .tree-folder > .tree-children {
+    border-left-color: var(--vfe-border-hairline);
+}
+
+/* Import Tab Homogeneous Styling */
+html[data-ui-theme="calm"] #view-main-import,
+html[data-ui-theme="pastel"] #view-main-import {
+    padding-top: 8px;
+}
+html[data-ui-theme="calm"] #view-main-import > div,
+html[data-ui-theme="pastel"] #view-main-import > div {
+    background: var(--vfe-canvas-bg);
+    border-radius: var(--vfe-radius-lg);
+    padding: 8px !important;
+    gap: 8px !important;
+}
+html[data-ui-theme="calm"] #view-main-import > div > div:first-child,
+html[data-ui-theme="pastel"] #view-main-import > div > div:first-child {
+    background: var(--vfe-surface);
+    border: 1px solid var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    padding: 8px 10px;
+    box-shadow: var(--vfe-shadow-sm);
+}
+html[data-ui-theme="pastel"] #view-main-import > div > div:first-child {
+    background: var(--vfe-surface-muted);
+}
+html[data-ui-theme="calm"] .import-layout,
+html[data-ui-theme="pastel"] .import-layout {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    box-shadow: var(--vfe-shadow-sm);
+    background: var(--vfe-surface);
+}
+html[data-ui-theme="calm"] .import-sidebar,
+html[data-ui-theme="pastel"] .import-sidebar {
+    border-right-color: var(--vfe-border-hairline);
+    background: var(--vfe-surface-soft);
+}
+html[data-ui-theme="pastel"] .import-sidebar {
+    background: var(--vfe-tint-lavender);
+}
+html[data-ui-theme="calm"] .import-sidebar > div:first-child,
+html[data-ui-theme="pastel"] .import-sidebar > div:first-child {
+    border-bottom-color: var(--vfe-border-hairline) !important;
+    color: var(--vscode-foreground) !important;
+}
+html[data-ui-theme="calm"] .import-sidebar-toolbar,
+html[data-ui-theme="pastel"] .import-sidebar-toolbar {
+    border-bottom-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] .import-kpi-card,
+html[data-ui-theme="pastel"] .import-kpi-card {
+    border-color: var(--vfe-border-hairline);
+    border-radius: var(--vfe-radius-md);
+    background: var(--vfe-surface-soft);
+    box-shadow: var(--vfe-shadow-xs);
+}
+html[data-ui-theme="pastel"] .import-kpi-card {
+    background: var(--vfe-tint-sky);
+}
+html[data-ui-theme="calm"] .import-badge,
+html[data-ui-theme="pastel"] .import-badge {
+    border-radius: var(--vfe-radius-pill);
+    padding: 2px 8px;
+    background: var(--vfe-tint-brand-soft);
+    color: var(--vfe-text-info);
+    border: 1px solid var(--vfe-border-brand);
+}
+html[data-ui-theme="calm"] .import-detail-pane .paths-list,
+html[data-ui-theme="pastel"] .import-detail-pane .paths-list,
+html[data-ui-theme="calm"] .import-detail-pane .terminal,
+html[data-ui-theme="pastel"] .import-detail-pane .terminal {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-md);
+}
+
+/* Config Tab Homogeneous Styling */
+html[data-ui-theme="calm"] #view-main-config,
+html[data-ui-theme="pastel"] #view-main-config {
+    padding-top: 8px;
+}
+html[data-ui-theme="calm"] #view-main-config > div,
+html[data-ui-theme="pastel"] #view-main-config > div {
+    background: var(--vfe-canvas-bg);
+    border-radius: var(--vfe-radius-lg);
+    padding: 8px !important;
+    gap: 10px !important;
+}
+html[data-ui-theme="calm"] #view-main-config > div > div:first-child,
+html[data-ui-theme="pastel"] #view-main-config > div > div:first-child {
+    background: var(--vfe-surface);
+    border: 1px solid var(--vfe-border-subtle) !important;
+    border-radius: var(--vfe-radius-lg);
+    padding: 8px 12px !important;
+    box-shadow: var(--vfe-shadow-sm);
+}
+html[data-ui-theme="pastel"] #view-main-config > div > div:first-child {
+    background: var(--vfe-surface-muted);
+}
+html[data-ui-theme="calm"] #view-main-config .options-group-card,
+html[data-ui-theme="pastel"] #view-main-config .options-group-card {
+    background: var(--vfe-surface);
+    border: 1px solid var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    padding: 12px 14px;
+    box-shadow: var(--vfe-shadow-sm);
+}
+html[data-ui-theme="pastel"] #view-main-config .options-group-card:nth-child(odd) {
+    border-left: 3px solid var(--vfe-accent-sky);
+}
+html[data-ui-theme="pastel"] #view-main-config .options-group-card:nth-child(even) {
+    border-left: 3px solid var(--vfe-accent-lavender);
+}
+
+/* Help Tab & Shared Dialogs Homogeneous Styling */
+html[data-ui-theme="calm"] #view-main-help,
+html[data-ui-theme="pastel"] #view-main-help {
+    padding-top: 8px;
+}
+html[data-ui-theme="calm"] #view-main-help > *,
+html[data-ui-theme="pastel"] #view-main-help > * {
+    background: var(--vfe-canvas-bg);
+    border-radius: var(--vfe-radius-lg);
+    padding: 10px 12px;
+}
+html[data-ui-theme="calm"] .section-title,
+html[data-ui-theme="pastel"] .section-title {
+    color: var(--vscode-foreground);
+    border-bottom-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] #view-main-help .collapsible-block,
+html[data-ui-theme="pastel"] #view-main-help .collapsible-block {
+    background: var(--vfe-surface);
+    border: 1px solid var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    box-shadow: var(--vfe-shadow-sm);
+}
+html[data-ui-theme="calm"] #view-main-help .collapsible-block-header,
+html[data-ui-theme="pastel"] #view-main-help .collapsible-block-header {
+    border-bottom-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] dialog.vfe-modal,
+html[data-ui-theme="pastel"] dialog.vfe-modal {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    box-shadow: var(--vfe-shadow-float);
+}
+html[data-ui-theme="calm"] .nb-sync-header,
+html[data-ui-theme="pastel"] .nb-sync-header,
+html[data-ui-theme="calm"] .nb-sync-actions,
+html[data-ui-theme="pastel"] .nb-sync-actions,
+html[data-ui-theme="calm"] .ai-chat-modal-header,
+html[data-ui-theme="pastel"] .ai-chat-modal-header,
+html[data-ui-theme="calm"] .ai-chat-modal-actions,
+html[data-ui-theme="pastel"] .ai-chat-modal-actions {
+    border-color: var(--vfe-border-hairline);
+}
+html[data-ui-theme="calm"] .nb-sync-panel,
+html[data-ui-theme="pastel"] .nb-sync-panel {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-md);
+    box-shadow: var(--vfe-shadow-xs);
+}
+html[data-ui-theme="calm"] .nb-sync-title,
+html[data-ui-theme="calm"] .ai-chat-modal-title {
+    color: var(--vscode-foreground);
+}
+html[data-ui-theme="calm"] .nb-sync-run {
+    background: var(--vfe-brand-cta);
+    border-color: var(--vfe-brand-cta);
+    border-radius: var(--vfe-radius-sm);
+}
+html[data-ui-theme="calm"] .nb-sync-stop {
+    background: #b91c1c;
+    border-color: #b91c1c;
+    border-radius: var(--vfe-radius-sm);
+}
 .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
 .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }
 .nb-sync-actions { display: flex; gap: 10px; justify-content: flex-end; border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; margin-top: auto; }
