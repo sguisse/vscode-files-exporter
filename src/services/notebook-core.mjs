@@ -102,6 +102,15 @@ async function waitForNotebookPage(context, target, timeoutMs = SIGN_IN_TIMEOUT_
     throw new Error('Timed out waiting for the notebook page. Sign in to Google in the Chrome window, then retry.');
 }
 
+function isGoogleAuthUrl(rawUrl) {
+    try {
+        const url = new URL(rawUrl);
+        return /(^|\.)accounts\.google\.com$/i.test(url.hostname) || /\/signin/i.test(url.pathname);
+    } catch {
+        return false;
+    }
+}
+
 async function saveDebugScreenshot(page, debugDir) {
     try {
         const dir = debugDir || path.join(os.tmpdir(), 'files-exporter-notebook-debug');
@@ -118,7 +127,7 @@ async function saveDebugScreenshot(page, debugDir) {
  * Opens the notebook in a persistent Chrome profile (keeps the Google SSO login), runs `action(page)`
  * with a global deadline, and always closes Chrome afterwards.
  */
-export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, headless = false, signal = /** @type {AbortSignal | undefined} */ (undefined), log = (_message) => {}, action }) {
+export async function withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, headless = false, signal = /** @type {AbortSignal | undefined} */ (undefined), log = (_message) => {}, action, _authRetry = false }) {
     await fs.promises.mkdir(profileDir, { recursive: true });
     log(`Opening notebook ${notebookUrl} (complete the SSO login in Chrome if prompted)...`);
     // Omit --enable-automation and --disable-blink-features to avoid Google SSO blocks and Chrome's unsupported-flag banner.
@@ -139,6 +148,7 @@ export async function withNotebookSession({ chromium, profileDir, notebookUrl, d
     }
     let deadlineTimer;
     let onAbort;
+    let contextClosed = false;
     try {
         const stopped = new Promise((_, reject) => {
             onAbort = () => reject(new Error('Stopped by user.'));
@@ -154,6 +164,14 @@ export async function withNotebookSession({ chromium, profileDir, notebookUrl, d
                 context.setDefaultTimeout(ACTION_TIMEOUT_MS);
                 const firstPage = context.pages()[0] || await context.newPage();
                 await firstPage.goto(notebookUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
+                if (headless && !_authRetry) {
+                    await firstPage.waitForTimeout(1500);
+                    if (isGoogleAuthUrl(firstPage.url())) {
+                        const authErr = new Error('AUTH_REQUIRED');
+                        authErr.code = 'AUTH_REQUIRED';
+                        throw authErr;
+                    }
+                }
                 log(headless
                     ? 'Waiting for the notebook. If sign-in is required, disable Headless Sync and sign in first.'
                     : 'If Google asks you to sign in, complete it in the Chrome window and keep it open (waiting up to 5 minutes)...');
@@ -181,10 +199,20 @@ export async function withNotebookSession({ chromium, profileDir, notebookUrl, d
             const debugPath = await saveDebugScreenshot(page, debugDir);
             throw new Error(`${err.message}${debugPath ? ` (page screenshot: ${debugPath})` : ''}`);
         }
+    } catch (err) {
+        if (err && err.code === 'AUTH_REQUIRED' && headless && !_authRetry) {
+            log('Google authentication required in headless mode; switching automatically to visible Chrome window...');
+            contextClosed = true;
+            await context.close().catch(() => {});
+            return withNotebookSession({ chromium, profileDir, notebookUrl, debugDir, headless: false, signal, log, action, _authRetry: true });
+        }
+        throw err;
     } finally {
         signal?.removeEventListener('abort', onAbort);
         clearTimeout(deadlineTimer);
-        await context.close();
+        if (!contextClosed) {
+            await context.close();
+        }
     }
 }
 

@@ -145,9 +145,14 @@ export class AiChatPlaywrightService {
             const currentUrl = page.url();
             if (/accounts\.google\.com|signin/i.test(currentUrl) && !notifiedSignIn) {
                 notifiedSignIn = true;
-                const signInMsg = options.headless
-                    ? 'Google sign-in required. Disable headless mode in settings, sign in once, and re-run.'
-                    : 'Waiting for Google SSO sign-in in the Chrome window...';
+                if (options.headless) {
+                    options.onLog?.('Google authentication required in headless mode; switching automatically to visible Chrome window...', 'warn');
+                    options.onProgress?.({ step: 2, total: 5, label: 'Switching to visible mode', detail: 'Google SSO required', state: 'running' });
+                    const err = new Error('AUTH_REQUIRED') as Error & { code?: string };
+                    err.code = 'AUTH_REQUIRED';
+                    throw err;
+                }
+                const signInMsg = 'Waiting for Google SSO sign-in in the Chrome window...';
                 options.onStatus?.(signInMsg);
                 options.onLog?.(signInMsg);
                 options.onProgress?.({ step: 2, total: 5, label: 'Waiting for Google SSO', detail: signInMsg, state: 'running' });
@@ -277,7 +282,8 @@ export class AiChatPlaywrightService {
         target: AiChatTargetConfig,
         request: AiChatPromptRequest,
         assembledPrompt: string,
-        options: AiChatPlaywrightOptions
+        options: AiChatPlaywrightOptions,
+        _authRetry = false
     ): Promise<AiChatPlaywrightRunResult> {
         const startedAt = Date.now();
         const controller = new AbortController();
@@ -493,6 +499,17 @@ export class AiChatPlaywrightService {
                 durationMs: Date.now() - startedAt
             };
         } catch (err: unknown) {
+            const code = (err as { code?: string } | null)?.code;
+            if (code === 'AUTH_REQUIRED' && options.headless && !_authRetry) {
+                await this.browserDaemon.dispose();
+                return this.sendPrompt(
+                    target,
+                    { ...request, headless: false },
+                    assembledPrompt,
+                    { ...options, headless: false },
+                    true
+                );
+            }
             const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-error');
             const msg = err instanceof Error ? err.message : String(err);
             throw new Error(`${msg}${shot && !msg.includes('Screenshot:') ? ` (Debug screenshot: ${shot})` : ''}`);
@@ -534,7 +551,8 @@ export class AiChatPlaywrightService {
     public async syncSkillFromTarget(
         target: AiChatTargetConfig,
         skill: AiChatSkillDefinition,
-        options: AiChatPlaywrightOptions
+        options: AiChatPlaywrightOptions,
+        _authRetry = false
     ): Promise<PulledSkillPayload> {
         const controller = new AbortController();
         this.activeController = controller;
@@ -604,6 +622,18 @@ export class AiChatPlaywrightService {
                 instructions: instructions || skill.instructions,
                 sourceUrl: page.url()
             };
+        } catch (err: unknown) {
+            const code = (err as { code?: string } | null)?.code;
+            if (code === 'AUTH_REQUIRED' && options.headless && !_authRetry) {
+                await this.browserDaemon.dispose();
+                return this.syncSkillFromTarget(
+                    target,
+                    skill,
+                    { ...options, headless: false },
+                    true
+                );
+            }
+            throw err;
         } finally {
             if (this.activeController === controller) {
                 this.activeController = undefined;
