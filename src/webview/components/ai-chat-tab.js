@@ -26,12 +26,12 @@ export class AiChatTab {
         this.selectedNotebookIds = [];
         this.notebookSearchQuery = '';
         this.notebookSortMode = 'alpha-asc';
-        this.notebooksCardCollapsed = false;
+        this.notebooksCardCollapsed = true;
         this.persistedRepoKey = '';
         this.includeLatestExport = false;
         this.latestExportInfo = null;
         this.externalFiles = [];
-        this.externalFilesCardCollapsed = false;
+        this.externalFilesCardCollapsed = true;
         this.isRefreshingExport = false;
         this.selectedExtraSkillIds = [];
         this.extraSkillSearchQuery = '';
@@ -3339,9 +3339,6 @@ export class AiChatTab {
                     this.renderHistoryList(message.history);
                 }
                 this.syncAttachPolicyControl();
-                if (this.selectedExtraSkillIds.length > 0) {
-                    this.setExtraSkillsCardCollapsed(false);
-                }
                 this.renderNotebooksReferenceList();
                 this.renderExternalFilesList();
                 this.renderExtraSkillsList();

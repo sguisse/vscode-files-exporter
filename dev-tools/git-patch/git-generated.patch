@@ -1,97 +1,84 @@
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -529,4 +529,6 @@
- .ai-chat-ref-chip.is-skill { border-color: var(--vscode-symbolIcon-eventForeground, #b180d7); }
- .ai-chat-ref-kits-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
- .ai-chat-ref-kit-select { flex: 1 1 160px; min-width: 140px; }
-+.ai-chat-ref-kit-select.is-dirty { background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.14)); border-color: var(--vscode-inputValidation-warningBorder, #cca700); box-shadow: 0 0 0 1px var(--vscode-inputValidation-warningBorder, #cca700); }
-+.ai-chat-ref-kit-select.is-dirty:focus { outline: 1px solid var(--vscode-inputValidation-warningBorder, #cca700); border-color: var(--vscode-inputValidation-warningBorder, #cca700); }
- .ai-chat-ref-mini-pill.is-token { background: rgba(128, 128, 128, 0.14); color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family, monospace); }
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -253,11 +253,11 @@
+                         <vscode-button id="btn-ai-chat-ref-force-reattach" appearance="secondary" data-tooltip="Clear current session attachment ledger so all selected references upload on next send">
+                             <span class="codicon codicon-sync" style="margin-right: 4px;"></span>Force re-attach
+                         </vscode-button>
+                     </div>
+-                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
++                    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-collapsed">
+                         <div class="ai-chat-ref-card-header">
+-                            <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
+-                                <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-down"></span>
++                            <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-notebooks-body">
++                                <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-right"></span>
+                                 <span class="codicon codicon-book"></span>
+                                 <span class="ai-chat-ref-card-title">Notebooks</span>
+                                 <span id="ai-chat-ref-notebooks-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
+@@ -272,9 +272,9 @@
+                                 <vscode-button id="btn-ai-chat-clear-notebooks" appearance="icon" class="icon-btn" data-tooltip="Clear selected notebooks" disabled>
+                                     <span class="codicon codicon-clear-all"></span>
+                                 </vscode-button>
+                             </div>
+                         </div>
+-                        <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body">
++                        <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body" hidden>
+                             <div class="ai-chat-ref-search-row">
+                                 <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
+                                 <select id="ai-chat-ref-notebooks-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort notebooks" data-tooltip="Sort cached notebooks by name, creation date, or latest modification">
+@@ -290,10 +290,10 @@
+                             <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
+                         </div>
+                     </div>
+-                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card">
++                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-collapsed">
+                         <div class="ai-chat-ref-card-header">
+-                            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-files-body">
+-                                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-down"></span>
++                            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-files-body">
++                                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-right"></span>
+                                 <span class="codicon codicon-files"></span>
+                                 <span class="ai-chat-ref-card-title">External Files</span>
+                                 <span id="ai-chat-ref-files-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
+@@ -311,9 +311,9 @@
+                                 <vscode-button id="btn-ai-chat-clear-files" appearance="icon" class="icon-btn" data-tooltip="Clear all external files and Latest Export" disabled>
+                                     <span class="codicon codicon-clear-all"></span>
+                                 </vscode-button>
+                             </div>
+                         </div>
+-                        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body">
++                        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body" hidden>
+                             <div class="ai-chat-ref-smart-add-row">
+                                 <button id="btn-ai-chat-ref-toggle-latest-export" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Toggle dynamic Latest Export (auto) attachment">
+                                     <span class="codicon codicon-zap"></span><span>+ Latest Export</span>
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -1744,10 +1744,71 @@
-         this.refreshReferenceKitButtons();
-     }
-
-+    getReferenceKitDiffParts(kit) {
-+        if (!kit) return [];
-+        const normalizeIds = (arr) => Array.from(new Set(
-+            (Array.isArray(arr) ? arr : []).map((v) => String(v || '').trim()).filter(Boolean)
-+        )).sort();
-+        const normalizeFiles = (arr) => Array.from(new Set(
-+            (Array.isArray(arr) ? arr : [])
-+                .map((f) => {
-+                    const p = String(f?.path || '').trim();
-+                    if (!p) return '';
-+                    const src = String(f?.source || 'disk').trim().toLowerCase() || 'disk';
-+                    return `${p}|${src}`;
-+                })
-+                .filter(Boolean)
-+        )).sort();
-+        const normalizePolicy = (val) => (val === 'always' ? 'always' : 'new-session-or-changed');
-+
-+        const changed = [];
-+        if (JSON.stringify(normalizeIds(this.selectedNotebookIds)) !== JSON.stringify(normalizeIds(kit.notebookIds))) {
-+            changed.push('Notebooks');
-+        }
-+        if (Boolean(this.includeLatestExport) !== Boolean(kit.includeLatestExport)) {
-+            changed.push('Latest Export');
-+        }
-+        if (JSON.stringify(normalizeFiles(this.externalFiles)) !== JSON.stringify(normalizeFiles(kit.externalFiles))) {
-+            changed.push('External Files');
-+        }
-+        if (JSON.stringify(normalizeIds(this.selectedExtraSkillIds)) !== JSON.stringify(normalizeIds(kit.extraSkillIds))) {
-+            changed.push('Extra Skills');
-+        }
-+        if (normalizePolicy(this.attachPolicy) !== normalizePolicy(kit.attachPolicy)) {
-+            changed.push('Attach Policy');
-+        }
-+        return changed;
-+    }
-+
-     refreshReferenceKitButtons() {
-+        const selectEl = this.el('ai-chat-ref-kit-select');
-+        const saveBtn = this.el('btn-ai-chat-ref-kit-save');
-         const hasSelection = Boolean(this.selectedReferenceKitId);
-         const delBtn = this.el('btn-ai-chat-ref-kit-delete');
-         if (delBtn) delBtn.disabled = !hasSelection;
-+
-+        const kit = hasSelection
-+            ? (this.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === this.selectedReferenceKitId)
-+            : null;
-+        const diffParts = kit ? this.getReferenceKitDiffParts(kit) : [];
-+        const isDirty = diffParts.length > 0;
-+        if (selectEl) {
-+            selectEl.classList.toggle('is-dirty', isDirty);
-+            selectEl.setAttribute(
-+                'data-tooltip',
-+                isDirty
-+                    ? `Configuration changed (${diffParts.join(', ')}) — save Reference Kit "${kit.label}" or unsaved changes will be lost on refresh`
-+                    : 'Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy'
-+            );
-+        }
-+        if (saveBtn) {
-+            saveBtn.setAttribute(
-+                'data-tooltip',
-+                isDirty
-+                    ? `Save unsaved changes (${diffParts.join(', ')}) to Reference Kit "${kit.label}" in reference-kits.yaml`
-+                    : 'Save current References selection as a Reference Kit in reference-kits.yaml'
-+            );
-+        }
-     }
-
-     applyReferenceKit(kitId) {
-@@ -1910,8 +1971,9 @@
-         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
-             this.switchLeftTab('references');
-             this.el('ai-chat-ref-notebooks-search')?.focus();
-         });
-         this.renderContextBudgetBar();
-+        this.refreshReferenceKitButtons();
-     }
-
-     openPresetModal(kind) {
+@@ -26,11 +26,11 @@
+         this.selectedNotebookIds = [];
+         this.notebookSearchQuery = '';
+         this.notebookSortMode = 'alpha-asc';
+-        this.notebooksCardCollapsed = false;
++        this.notebooksCardCollapsed = true;
+         this.persistedRepoKey = '';
+         this.includeLatestExport = false;
+         this.latestExportInfo = null;
+         this.externalFiles = [];
+-        this.externalFilesCardCollapsed = false;
++        this.externalFilesCardCollapsed = true;
+         this.isRefreshingExport = false;
+         this.selectedExtraSkillIds = [];
+@@ -1413,10 +1413,7 @@
+                 if (Array.isArray(message.history)) {
+                     this.renderHistoryList(message.history);
+                 }
+                 this.syncAttachPolicyControl();
+-                if (this.selectedExtraSkillIds.length > 0) {
+-                    this.setExtraSkillsCardCollapsed(false);
+-                }
+                 this.renderNotebooksReferenceList();
+                 this.renderExternalFilesList();
+                 this.renderExtraSkillsList();
