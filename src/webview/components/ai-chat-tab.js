@@ -386,6 +386,40 @@ export class AiChatTab {
             if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url')) return;
             this.setHistoryPanelOpen(false);
         });
+        this.initHistoryVerticalSplit();
+    }
+
+    initHistoryVerticalSplit() {
+        const resizer = this.el('ai-chat-history-resizer');
+        const panel = this.el('ai-chat-history-panel');
+        const stage = panel?.parentElement;
+        if (!resizer || !panel || !stage) {
+            return;
+        }
+
+        let dragging = false;
+        resizer.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            dragging = true;
+            resizer.setPointerCapture(e.pointerId);
+            e.preventDefault();
+        });
+        resizer.addEventListener('pointermove', (e) => {
+            if (!dragging) return;
+            const panelRect = panel.getBoundingClientRect();
+            const stageRect = stage.getBoundingClientRect();
+            const minHeight = 140;
+            const maxHeight = Math.max(minHeight, stageRect.height - 24);
+            const desiredHeight = e.clientY - panelRect.top;
+            const clamped = Math.max(minHeight, Math.min(maxHeight, desiredHeight));
+            panel.style.maxHeight = 'none';
+            panel.style.height = `${Math.round(clamped)}px`;
+        });
+        const stopDrag = () => {
+            dragging = false;
+        };
+        resizer.addEventListener('pointerup', stopDrag);
+        resizer.addEventListener('pointercancel', stopDrag);
     }
 
     bindSkillModalEvents() {

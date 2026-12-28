@@ -817,6 +817,8 @@ body.vscode-high-contrast .ai-chat-root {
     left: 0;
     right: 0;
     z-index: 40;
+    height: 240px;
+    min-height: 140px;
     max-height: 320px;
     border: 1px solid var(--ai-border-subtle);
     border-radius: var(--ai-radius-lg);
@@ -827,6 +829,30 @@ body.vscode-high-contrast .ai-chat-root {
 }
 .ai-chat-root .ai-chat-history-panel[hidden] {
     display: none;
+}
+.ai-chat-root .ai-chat-history-resizer {
+    height: 8px;
+    margin: 0 -10px -10px -10px;
+    cursor: row-resize;
+    position: relative;
+    flex-shrink: 0;
+    border-radius: 0 0 var(--ai-radius-lg) var(--ai-radius-lg);
+}
+.ai-chat-root .ai-chat-history-resizer::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 44px;
+    height: 3px;
+    border-radius: var(--ai-radius-pill);
+    background: var(--ai-border-subtle);
+    transition: background-color 0.15s ease, width 0.15s ease;
+}
+.ai-chat-root .ai-chat-history-resizer:hover::after {
+    width: 68px;
+    background: var(--ai-accent-sky);
 }
 .ai-chat-root .ai-chat-history-filters {
     padding-bottom: 8px;
