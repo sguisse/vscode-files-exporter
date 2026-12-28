@@ -85,8 +85,7 @@ export class BrowserDaemonService {
 
     private loadChromium(): PlaywrightChromiumLike {
         try {
-            const req = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
-            return (req('playwright-core') as { chromium: PlaywrightChromiumLike }).chromium;
+            return (__non_webpack_require__!('playwright-core') as { chromium: PlaywrightChromiumLike }).chromium;
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             throw new Error(`Playwright is unavailable (requires VS Code with Node 20+): ${msg}`);
