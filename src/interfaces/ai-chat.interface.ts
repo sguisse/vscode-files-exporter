@@ -60,6 +60,7 @@ export interface AiChatSkillDefinition {
     name: string;
     description: string;
     instructions: string;
+    isExtra?: boolean;
 }
 
 export interface AiChatValidatorRule {
@@ -192,6 +193,7 @@ export interface AiChatConfigBundle {
     contextsDoc: AiChatPresetsDocument;
     outputsDoc: AiChatPresetsDocument;
     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
+    extraSkills: AiChatSkillDefinition[];
     validatorsDoc: AiChatValidatorsDocument;
     paths: {
         targetsConfigPath: string;

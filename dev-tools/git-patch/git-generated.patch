@@ -1,875 +1,287 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -263,6 +263,58 @@
-                             <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
-                         </div>
-                     </div>
-+                    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card">
-+                        <div class="ai-chat-ref-card-header">
-+                            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-files-body">
-+                                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-down"></span>
-+                                <span class="codicon codicon-files"></span>
-+                                <span class="ai-chat-ref-card-title">External Files</span>
-+                                <span id="ai-chat-ref-files-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
-+                            </button>
-+                            <div class="ai-chat-ref-card-actions">
-+                                <vscode-button id="btn-ai-chat-ref-inspect-files" appearance="icon" class="icon-btn" data-tooltip="Re-check Latest Export freshness and external file health">
-+                                    <span class="codicon codicon-refresh"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-ref-add-disk" appearance="icon" class="icon-btn" data-tooltip="Attach file(s) from disk">
-+                                    <span class="codicon codicon-folder-opened"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-ref-remove-missing-files" appearance="icon" class="icon-btn" hidden data-tooltip="Remove all missing external files">
-+                                    <span class="codicon codicon-warning"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-clear-files" appearance="icon" class="icon-btn" data-tooltip="Clear all external files and Latest Export" disabled>
-+                                    <span class="codicon codicon-clear-all"></span>
-+                                </vscode-button>
-+                            </div>
-+                        </div>
-+                        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body">
-+                            <div class="ai-chat-ref-smart-add-row">
-+                                <button id="btn-ai-chat-ref-toggle-latest-export" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Toggle dynamic Latest Export (auto) attachment">
-+                                    <span class="codicon codicon-zap"></span><span>+ Latest Export</span>
-+                                </button>
-+                                <button id="btn-ai-chat-ref-quick-disk" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Pick arbitrary files from disk">
-+                                    <span class="codicon codicon-file-add"></span><span>+ Disk…</span>
-+                                </button>
-+                                <button id="btn-ai-chat-ref-add-active" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach the currently active VS Code editor file">
-+                                    <span class="codicon codicon-file-code"></span><span>+ Active</span>
-+                                </button>
-+                                <button id="btn-ai-chat-ref-add-open-tabs" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach all open editor file tabs">
-+                                    <span class="codicon codicon-files"></span><span>+ Open Tabs</span>
-+                                </button>
-+                                <button id="btn-ai-chat-ref-add-git-diff" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach modified and untracked Git files">
-+                                    <span class="codicon codicon-git-compare"></span><span>+ Git Diff</span>
-+                                </button>
-+                            </div>
-+                            <div id="ai-chat-ref-files-health" class="ai-chat-ref-health-bar" hidden>
-+                                <span id="ai-chat-ref-files-health-text" class="ai-chat-ref-health-text"></span>
-+                                <button id="btn-ai-chat-ref-clean-broken" type="button" class="ai-chat-ref-sync-btn" hidden data-tooltip="Remove all missing external file references">Remove Missing</button>
-+                            </div>
-+                            <div id="ai-chat-ref-files-list" class="ai-chat-ref-list" aria-label="Selected External Files"></div>
-+                            <div id="ai-chat-ref-files-dropzone" class="ai-chat-ref-dropzone" tabindex="0" role="region" aria-label="Drop files to attach to External Files">
-+                                <span class="codicon codicon-cloud-upload"></span>
-+                                <span>Drop files here (VS Code Explorer / Finder) or use shortcuts above</span>
-+                            </div>
-+                        </div>
-+                    </div>
-                 </div>
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -47,6 +47,7 @@
+     name: string;
+     description: string;
+     instructions: string;
++    isExtra?: boolean;
+ }
 
-                 <div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
-@@ -333,9 +385,11 @@
-                 <!-- Smart Contextual Banners -->
-                 <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-                     <span id="ai-chat-missing-files-text"></span>
-                     <div class="ai-chat-banner-actions">
-+                        <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
-+                        <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
-                         <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
--                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="primary">Add &amp; Open Export</vscode-button>
-+                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
-                     </div>
-                 </div>
-                 <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+ export interface AiChatValidatorRule {
+@@ -162,6 +163,7 @@
+     contextsDoc: AiChatPresetsDocument;
+     outputsDoc: AiChatPresetsDocument;
+     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
++    extraSkills: AiChatSkillDefinition[];
+     validatorsDoc: AiChatValidatorsDocument;
+     paths: {
+         targetsConfigPath: string;
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -451,5 +451,5 @@
- .ai-chat-banner-info { background: var(--vscode-inputValidation-infoBackground, rgba(33, 150, 243, 0.12)); border: 1px solid var(--vscode-inputValidation-infoBorder, #2196f3); }
- .ai-chat-banner-error { background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12)); border: 1px solid var(--vscode-inputValidation-errorBorder, #f44336); color: var(--vscode-errorForeground, #f48771); white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
--.ai-chat-banner-actions { display: flex; gap: 6px; }
-+.ai-chat-banner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
- .ai-chat-meta-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
- .ai-chat-meta-strip[hidden] { display: none; }
-@@ -551,6 +551,28 @@
- .ai-chat-ref-chip-remove:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); color: var(--vscode-errorForeground, #f48771); }
- .ai-chat-ref-chip-add { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 10px; border: 1px dashed var(--vscode-panel-border); background: transparent; color: var(--vscode-textLink-foreground, #3794ff); font-family: var(--vscode-font-family); font-size: 11px; font-weight: 600; cursor: pointer; }
- .ai-chat-ref-chip-add:hover { background: var(--vscode-list-hoverBackground); border-color: var(--vscode-focusBorder); }
-+.ai-chat-ref-card.is-dragover { border-color: var(--vscode-focusBorder, #3794ff); box-shadow: 0 0 0 1px var(--vscode-focusBorder, #3794ff); }
-+.ai-chat-ref-smart-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-+.ai-chat-ref-quick-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 11px; cursor: pointer; transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease; }
-+.ai-chat-ref-quick-btn:hover { background: var(--vscode-list-hoverBackground); border-color: var(--vscode-focusBorder); }
-+.ai-chat-ref-quick-btn.is-active { background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.2)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder, #3794ff)); color: var(--vscode-textLink-foreground, #3794ff); font-weight: 600; }
-+.ai-chat-ref-health-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.ai-chat-ref-health-bar[hidden] { display: none; }
-+.ai-chat-ref-health-bar.is-warn { border-color: var(--vscode-editorWarning-foreground, #cca700); background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.12)); color: var(--vscode-editorWarning-foreground, #cca700); }
-+.ai-chat-ref-health-bar.is-error { border-color: var(--vscode-errorForeground, #f48771); background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12)); color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-ref-health-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.ai-chat-ref-row.is-latest-export { border-left: 3px solid var(--vscode-textLink-foreground, #3794ff); background: rgba(33, 150, 243, 0.08); }
-+.ai-chat-ref-row.is-error { border-color: var(--vscode-errorForeground, #f48771); border-left: 3px solid var(--vscode-errorForeground, #f48771); background: rgba(244, 67, 54, 0.08); }
-+.ai-chat-ref-row-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; align-self: center; }
-+.ai-chat-ref-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; }
-+.ai-chat-ref-icon-btn:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-panel-border); color: var(--vscode-foreground); }
-+.ai-chat-ref-icon-btn.is-danger:hover { color: var(--vscode-errorForeground, #f48771); border-color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-ref-sync-btn.is-warn { color: var(--vscode-editorWarning-foreground, #cca700); border-color: var(--vscode-editorWarning-foreground, #cca700); }
-+.ai-chat-ref-sync-btn:disabled { opacity: 0.6; cursor: wait; }
-+.ai-chat-ref-dropzone { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border: 1px dashed var(--vscode-panel-border); border-radius: 4px; font-size: 11px; color: var(--vscode-descriptionForeground); background: rgba(128, 128, 128, 0.04); transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease; }
-+.ai-chat-ref-dropzone.is-dragover { border-color: var(--vscode-focusBorder, #3794ff); background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.14)); color: var(--vscode-textLink-foreground, #3794ff); }
-+.ai-chat-ref-chip.is-export { border-color: var(--vscode-textLink-foreground, #3794ff); }
-+.ai-chat-ref-chip.is-stale { border-color: var(--vscode-editorWarning-foreground, #cca700); color: var(--vscode-editorWarning-foreground, #cca700); }
- .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
- .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
- .ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }
-diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -84,6 +84,10 @@
+   | { command: 'aiChatInspectExternalFiles'; files: Array<{ path: string; label?: string; source?: string }> }
+   | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
+   | { command: 'aiChatOpenExternalFile'; path: string }
++  | { command: 'aiChatSaveReferenceKit'; id?: string; label: string; selection: Record<string, unknown>; setDefault?: boolean }
++  | { command: 'aiChatDeleteReferenceKit'; id: string }
++  | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
++  | { command: 'aiChatOpenSkillsDir' }
+   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
+   | { command: 'aiChatCopySkill'; skillId: string }
+   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
+diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab.js
-@@ -26,6 +26,11 @@
-         this.notebookSearchQuery = '';
-         this.notebooksCardCollapsed = false;
-         this.persistedRepoKey = '';
-+        this.includeLatestExport = false;
-+        this.latestExportInfo = null;
-+        this.externalFiles = [];
-+        this.externalFilesCardCollapsed = false;
-+        this.isRefreshingExport = false;
-         this.pendingContinueAfterApply = false;
-         this.isBusy = false;
-         this.initialized = false;
-@@ -269,6 +274,20 @@
-         this.el('btn-ai-chat-fix-error')?.addEventListener('click', () => {
-             this.sendErrorBackToChat();
-         });
-+        this.el('btn-ai-chat-attach-missing-to-refs')?.addEventListener('click', () => {
-+            if (this.lastMissingFiles.length > 0) {
-+                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
-+                    paths: this.lastMissingFiles,
-+                    autoResend: false
-+                });
-+            }
-+        });
-+        this.el('btn-ai-chat-attach-missing-and-resend')?.addEventListener('click', () => {
-+            if (this.lastMissingFiles.length > 0) {
-+                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
-+                    paths: this.lastMissingFiles,
-+                    autoResend: true
-+                });
-+            }
-+        });
-         this.el('btn-ai-chat-add-missing-files')?.addEventListener('click', () => {
-             if (this.lastMissingFiles.length > 0) {
-                 bridge.postMessage('aiChatAddMissingFilesToExport', {
-@@ -544,6 +563,98 @@
-         this.el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
-             this.notebookSearchQuery = String(e.target?.value || '');
-             this.renderNotebooksReferenceList();
-         });
-+        this.el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
-+            this.externalFilesCardCollapsed = !this.externalFilesCardCollapsed;
-+            const card = this.el('ai-chat-ref-files-card');
-+            const body = this.el('ai-chat-ref-files-body');
-+            const btn = this.el('btn-ai-chat-ref-files-toggle');
-+            const chev = this.el('ai-chat-ref-files-chevron');
-+            if (card) card.classList.toggle('is-collapsed', this.externalFilesCardCollapsed);
-+            if (body) body.hidden = this.externalFilesCardCollapsed;
-+            if (btn) btn.setAttribute('aria-expanded', this.externalFilesCardCollapsed ? 'false' : 'true');
-+            if (chev) chev.className = this.externalFilesCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
-+        });
-+        this.el('btn-ai-chat-ref-inspect-files')?.addEventListener('click', () => {
-+            this.resolveLatestExport();
-+            this.inspectExternalFilesHealth();
-+        });
-+        this.el('btn-ai-chat-ref-add-disk')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatPickExternalFiles');
-+        });
-+        this.el('btn-ai-chat-ref-quick-disk')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatPickExternalFiles');
-+        });
-+        this.el('btn-ai-chat-ref-toggle-latest-export')?.addEventListener('click', () => {
-+            this.includeLatestExport = !this.includeLatestExport;
-+            this.savePersistedReferencesForRepo();
-+            if (this.includeLatestExport) {
-+                this.resolveLatestExport();
-+            }
-+            this.renderExternalFilesList();
-+            this.renderActiveRefsBar();
-+        });
-+        this.el('btn-ai-chat-ref-add-active')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'active-editor' });
-+        });
-+        this.el('btn-ai-chat-ref-add-open-tabs')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'open-tabs' });
-+        });
-+        this.el('btn-ai-chat-ref-add-git-diff')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'git-diff' });
-+        });
-+        this.el('btn-ai-chat-ref-remove-missing-files')?.addEventListener('click', () => {
-+            this.removeMissingExternalFiles();
-+        });
-+        this.el('btn-ai-chat-ref-clean-broken')?.addEventListener('click', () => {
-+            this.removeMissingExternalFiles();
-+        });
-+        this.el('btn-ai-chat-clear-files')?.addEventListener('click', () => {
-+            if (!this.includeLatestExport && this.externalFiles.length === 0) return;
-+            this.includeLatestExport = false;
-+            this.externalFiles = [];
-+            this.savePersistedReferencesForRepo();
-+            this.renderExternalFilesList();
-+            this.renderActiveRefsBar();
-+        });
-+
-+        const card = this.el('ai-chat-ref-files-card');
-+        const dropzone = this.el('ai-chat-ref-files-dropzone');
-+        let dragDepth = 0;
-+        const setDragHighlight = (active) => {
-+            card?.classList.toggle('is-dragover', active);
-+            dropzone?.classList.toggle('is-dragover', active);
-+        };
-+        if (card) {
-+            card.addEventListener('dragenter', (e) => {
-+                e.preventDefault();
-+                dragDepth++;
-+                setDragHighlight(true);
-+            });
-+            card.addEventListener('dragover', (e) => {
-+                e.preventDefault();
-+                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-+            });
-+            card.addEventListener('dragleave', () => {
-+                dragDepth = Math.max(0, dragDepth - 1);
-+                if (dragDepth === 0) setDragHighlight(false);
-+            });
-+            card.addEventListener('drop', (e) => {
-+                e.preventDefault();
-+                dragDepth = 0;
-+                setDragHighlight(false);
-+                const rawItems = [];
-+                const uriList = e.dataTransfer?.getData('text/uri-list') || '';
-+                if (uriList) {
-+                    rawItems.push(...uriList.split(/\r?\n/));
-+                }
-+                const plainText = e.dataTransfer?.getData('text/plain') || '';
-+                if (rawItems.length === 0 && plainText) {
-+                    rawItems.push(...plainText.split(/\r?\n/));
-+                }
-+                if (e.dataTransfer?.files?.length) {
-+                    Array.from(e.dataTransfer.files).forEach((f) => {
-+                        if (f?.path) rawItems.push(f.path);
-+                    });
-+                }
-+                if (rawItems.length > 0) {
-+                    bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'drop', rawItems });
-+                }
-+            });
-+        }
+--- a/src/services/ai-chat-config.service.ts
++++ b/src/services/ai-chat-config.service.ts
+@@ -116,7 +116,7 @@
+         return loc.writablePath;
      }
 
-     normalizeNotebookKey(text) {
-@@ -637,22 +748,40 @@
-             const raw = window.localStorage.getItem(key);
-             if (!raw) {
-                 this.selectedNotebookIds = [];
-+                this.includeLatestExport = false;
-+                this.externalFiles = [];
-                 return;
-             }
-             const parsed = JSON.parse(raw);
-             this.selectedNotebookIds = Array.isArray(parsed?.notebookIds)
-                 ? Array.from(new Set(parsed.notebookIds.map((v) => String(v || '').trim()).filter(Boolean)))
-                 : [];
-+            this.includeLatestExport = Boolean(parsed?.includeLatestExport);
-+            this.externalFiles = Array.isArray(parsed?.externalFiles)
-+                ? parsed.externalFiles
-+                    .map((f) => {
-+                        const p = String(f?.path || '').trim();
-+                        if (!p) return null;
-+                        return {
-+                            path: p,
-+                            label: String(f?.label || p.split(/[\\/]/).pop() || p),
-+                            displayPath: p,
-+                            source: String(f?.source || 'disk'),
-+                            exists: true,
-+                            isFile: true,
-+                            sizeBytes: 0,
-+                            isEmpty: false,
-+                            pendingInspection: true
-+                        };
-+                    })
-+                    .filter(Boolean)
-+                : [];
-         } catch {
-             this.selectedNotebookIds = [];
-+            this.includeLatestExport = false;
-+            this.externalFiles = [];
-         }
+-    public async ensureWritableSkillFile(skillId: AiChatSkillId): Promise<string> {
++    public async ensureWritableSkillFile(skillId: string): Promise<string> {
+         const loc = this.resolveSkillsDirLocations();
+         const fileName = `${skillId}.yaml`;
+         const writablePath = path.join(loc.writableDir, fileName);
+@@ -200,7 +200,7 @@
+         return targetPath;
      }
 
-     savePersistedReferencesForRepo() {
-         try {
-             window.localStorage.setItem(this.getRefsStorageKey(), JSON.stringify({
--                notebookIds: this.selectedNotebookIds
-+                notebookIds: this.selectedNotebookIds,
-+                includeLatestExport: Boolean(this.includeLatestExport),
-+                externalFiles: this.externalFiles.map((f) => ({
-+                    path: f.path,
-+                    label: f.label,
-+                    source: f.source || 'disk'
-+                }))
-             }));
-         } catch {
-             // ignore storage errors in restricted webviews
-@@ -676,12 +805,16 @@
-     collectReferencesSelection() {
+-    public loadSkill(skillId: AiChatSkillId): AiChatSkillDefinition {
++    public loadSkill(skillId: string): AiChatSkillDefinition {
+         const loc = this.resolveSkillsDirLocations();
+         const fileName = `${skillId}.yaml`;
+         const writablePath = path.join(loc.writableDir, fileName);
+@@ -211,8 +211,9 @@
+             instructions?: string;
+         }>(writablePath, bundledPath);
+
          return {
-             notebookIds: [...this.selectedNotebookIds],
--            includeLatestExport: false,
--            externalFiles: [],
-+            includeLatestExport: Boolean(this.includeLatestExport),
-+            externalFiles: this.externalFiles.map((f) => ({
-+                path: f.path,
-+                ...(f.label ? { label: f.label } : {}),
-+                source: f.source || 'disk'
-+            })),
-             extraSkillIds: [],
-             attachPolicy: 'new-session-or-changed'
-         };
+-            id: skillId,
++            id: skillId as AiChatSkillId,
+             filePath: activePath,
+             isOverridden,
++            isExtra: !AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId),
+             name: String(data.name || skillId),
+             description: String(data.description || ''),
+             instructions: String(data.instructions || '')
+@@ -220,7 +221,7 @@
      }
 
-     renderNotebooksReferenceList() {
-@@ -780,10 +913,271 @@
+     public async saveSkill(
+-        skillId: AiChatSkillId,
++        skillId: string,
+         payload: { name: string; description: string; instructions: string }
+     ): Promise<AiChatSkillDefinition> {
+         const targetPath = await this.ensureWritableSkillFile(skillId);
+@@ -232,6 +233,31 @@
+         return this.loadSkill(skillId);
+     }
+
++    public listExtraSkills(): AiChatSkillDefinition[] {
++        const loc = this.resolveSkillsDirLocations();
++        const builtInSet = new Set<string>(AI_CHAT_SKILL_IDS);
++        const discoveredIds = new Set<string>();
++
++        for (const dir of [loc.bundledDir, loc.writableDir]) {
++            if (!fs.existsSync(dir)) {
++                continue;
++            }
++            try {
++                const entries = fs.readdirSync(dir, { withFileTypes: true });
++                for (const entry of entries) {
++                    if (!entry.isFile()) continue;
++                    if (!/\.ya?ml$/i.test(entry.name)) continue;
++                    const skillId = entry.name.replace(/\.ya?ml$/i, '').trim();
++                    if (!skillId || builtInSet.has(skillId)) continue;
++                    discoveredIds.add(skillId);
++                }
++            } catch {
++                // ignore unreadable skill directories
++            }
++        }
++
++        return Array.from(discoveredIds)
++            .map((id) => this.loadSkill(id))
++            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
++    }
++
+     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
+         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
+@@ -625,6 +651,7 @@
+             contextsDoc: contexts.doc,
+             outputsDoc: outputs.doc,
+             skills,
++            extraSkills: this.listExtraSkills(),
+             validatorsDoc: validators.doc,
+             paths: {
+                 targetsConfigPath: targets.activePath,
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -171,6 +171,18 @@
+             case 'aiChatOpenExternalFile':
+                 await this.handleOpenExternalFile(message);
+                 return true;
++            case 'aiChatSaveReferenceKit':
++                await this.handleSaveReferenceKit(message);
++                return true;
++            case 'aiChatDeleteReferenceKit':
++                await this.handleDeleteReferenceKit(message);
++                return true;
++            case 'aiChatCreateExtraSkill':
++                await this.handleCreateExtraSkill(message);
++                return true;
++            case 'aiChatOpenSkillsDir':
++                await this.handleOpenSkillsDir();
++                return true;
+             case 'aiChatSaveSkill':
+                 await this.handleSaveSkill(message);
+                 return true;
+@@ -249,17 +261,25 @@
          });
      }
 
-+    formatFileSize(bytes) {
-+        const num = Number(bytes) || 0;
-+        if (num <= 0) return '0 B';
-+        if (num < 1024) return `${num} B`;
-+        if (num < 1024 * 1024) return `${(num / 1024).toFixed(num < 10240 ? 1 : 0)} KB`;
-+        return `${(num / (1024 * 1024)).toFixed(2)} MB`;
-+    }
-+
-+    formatRelativeAge(mtimeMs) {
-+        if (!mtimeMs || !Number.isFinite(mtimeMs)) return '';
-+        const diffSec = Math.max(0, Math.floor((Date.now() - mtimeMs) / 1000));
-+        if (diffSec < 60) return 'just now';
-+        if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-+        if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-+        return `${Math.floor(diffSec / 86400)}d ago`;
-+    }
-+
-+    formatFileSourceLabel(source) {
-+        switch (source) {
-+            case 'latest-export': return 'Latest Export';
-+            case 'active-editor': return 'Active Editor';
-+            case 'open-tabs': return 'Open Tabs';
-+            case 'git-diff': return 'Git Diff';
-+            case 'missing-files': return 'Missing Files';
-+            default: return 'Disk';
+-    private resolveSkillId(raw: unknown): AiChatSkillId {
+-        const candidate = String(raw || '').trim() as AiChatSkillId;
+-        if (AI_CHAT_SKILL_IDS.includes(candidate)) {
+-            return candidate;
++    private resolveSkillId(raw: unknown): string {
++        const candidate = String(raw || '').trim();
++        if (!candidate) {
++            throw new Error('AI Chat skill id cannot be empty.');
 +        }
-+    }
-+
-+    resolveLatestExport() {
-+        bridge.postMessage('aiChatResolveLatestExport', {});
-+    }
-+
-+    inspectExternalFilesHealth() {
-+        if (this.externalFiles.length === 0) return;
-+        bridge.postMessage('aiChatInspectExternalFiles', {
-+            files: this.externalFiles.map((f) => ({
-+                path: f.path,
-+                label: f.label,
-+                source: f.source || 'disk'
-+            }))
-+        });
-+    }
-+
-+    refreshReferencesHealthOnFocus() {
-+        this.resolveLatestExport();
-+        this.inspectExternalFilesHealth();
-+    }
-+
-+    mergeExternalFiles(incomingFiles) {
-+        const byPath = new Map(this.externalFiles.map((f) => [f.path, f]));
-+        let added = 0;
-+        for (const raw of (incomingFiles || [])) {
-+            const p = String(raw?.path || '').trim();
-+            if (!p) continue;
-+            const prev = byPath.get(p);
-+            if (!prev) added++;
-+            byPath.set(p, {
-+                path: p,
-+                label: String(raw?.label || p.split(/[\\/]/).pop() || p),
-+                displayPath: String(raw?.displayPath || prev?.displayPath || p),
-+                source: String(raw?.source || prev?.source || 'disk'),
-+                exists: raw?.exists !== false,
-+                isFile: raw?.isFile !== false,
-+                sizeBytes: Number(raw?.sizeBytes) || 0,
-+                mtimeMs: raw?.mtimeMs,
-+                isEmpty: Boolean(raw?.isEmpty),
-+                pendingInspection: false
-+            });
-+        }
-+        this.externalFiles = Array.from(byPath.values());
-+        this.savePersistedReferencesForRepo();
-+        this.renderExternalFilesList();
-+        this.renderActiveRefsBar();
-+        return added;
-+    }
-+
-+    removeExternalFile(filePath) {
-+        const target = String(filePath || '');
-+        this.externalFiles = this.externalFiles.filter((f) => f.path !== target);
-+        this.savePersistedReferencesForRepo();
-+        this.renderExternalFilesList();
-+        this.renderActiveRefsBar();
-+    }
-+
-+    removeMissingExternalFiles() {
-+        const before = this.externalFiles.length;
-+        this.externalFiles = this.externalFiles.filter((f) => f.pendingInspection || (f.exists && f.isFile));
-+        if (this.externalFiles.length !== before) {
-+            this.savePersistedReferencesForRepo();
-+            this.renderExternalFilesList();
-+            this.renderActiveRefsBar();
-+        }
-+    }
-+
-+    triggerRefreshLatestExport() {
-+        if (this.isRefreshingExport) return;
-+        this.isRefreshingExport = true;
-+        this.renderExternalFilesList();
-+        bridge.postMessage('aiChatRefreshLatestExport', {});
-+    }
-+
-+    renderExternalFilesList() {
-+        const listEl = this.el('ai-chat-ref-files-list');
-+        const countEl = this.el('ai-chat-ref-files-count');
-+        const clearBtn = this.el('btn-ai-chat-clear-files');
-+        const toggleExportBtn = this.el('btn-ai-chat-ref-toggle-latest-export');
-+        const healthBar = this.el('ai-chat-ref-files-health');
-+        const healthText = this.el('ai-chat-ref-files-health-text');
-+        const cleanBtn = this.el('btn-ai-chat-ref-clean-broken');
-+        const removeMissingIconBtn = this.el('btn-ai-chat-ref-remove-missing-files');
-+        if (!listEl) return;
-+
-+        const exportInfo = this.latestExportInfo;
-+        const exportFiles = Array.isArray(exportInfo?.files) ? exportInfo.files : [];
-+        const totalSelected = (this.includeLatestExport ? 1 : 0) + this.externalFiles.length;
-+        const missingFiles = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
-+        const emptyFiles = this.externalFiles.filter((f) => !f.pendingInspection && f.exists && f.isFile && f.isEmpty);
-+        const exportMissing = this.includeLatestExport && exportFiles.length === 0;
-+        const totalBytes = this.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
-+            + (this.includeLatestExport ? (Number(exportInfo?.totalSizeBytes) || 0) : 0);
-+
-+        if (countEl) {
-+            countEl.textContent = `${totalSelected} selected`;
-+            countEl.className = missingFiles.length > 0 || exportMissing
-+                ? 'ai-chat-pill ai-chat-pill-error'
-+                : (totalSelected > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle');
-+        }
-+        if (clearBtn) {
-+            clearBtn.disabled = totalSelected === 0;
-+        }
-+        if (toggleExportBtn) {
-+            toggleExportBtn.classList.toggle('is-active', this.includeLatestExport);
-+            const exportTooltip = exportFiles.length > 0
-+                ? `Toggle Latest Export: ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(exportInfo.totalSizeBytes)})`
-+                : 'Toggle dynamic Latest Export (auto) attachment';
-+            toggleExportBtn.setAttribute('data-tooltip', exportTooltip);
-+        }
-+        if (removeMissingIconBtn) {
-+            removeMissingIconBtn.hidden = missingFiles.length === 0;
-+        }
-+        if (healthBar && healthText) {
-+            if (totalSelected === 0) {
-+                healthBar.hidden = true;
-+            } else {
-+                const parts = [`${totalSelected} ref${totalSelected === 1 ? '' : 's'}`, this.formatFileSize(totalBytes)];
-+                if (missingFiles.length > 0) {
-+                    parts.push(`${missingFiles.length} missing`);
-+                }
-+                if (exportMissing) {
-+                    parts.push('Latest Export missing');
-+                }
-+                if (emptyFiles.length > 0) {
-+                    parts.push(`${emptyFiles.length} empty`);
-+                }
-+                if (this.includeLatestExport && exportInfo?.isStale) {
-+                    parts.push('Export stale');
-+                }
-+                healthText.textContent = parts.join(' • ');
-+                healthBar.className = `ai-chat-ref-health-bar${(missingFiles.length > 0 || exportMissing) ? ' is-error' : ((emptyFiles.length > 0 || (this.includeLatestExport && exportInfo?.isStale)) ? ' is-warn' : '')}`;
-+                healthBar.hidden = false;
-+                if (cleanBtn) {
-+                    cleanBtn.hidden = missingFiles.length === 0;
-+                }
-+            }
-+        }
-+
-+        const htmlParts = [];
-+        if (this.includeLatestExport) {
-+            const isStale = Boolean(exportInfo?.isStale);
-+            const ageStr = this.formatRelativeAge(exportInfo?.latestMtimeMs);
-+            const previewNames = exportFiles.length === 1
-+                ? exportFiles[0].label
-+                : (exportFiles.length > 1 ? `${exportFiles.length} files (${exportFiles.slice(0, 2).map((f) => f.label).join(', ')}${exportFiles.length > 2 ? ', …' : ''})` : 'No export artifact found yet');
-+            const metaParts = [previewNames];
-+            if (exportFiles.length > 0) {
-+                metaParts.push(this.formatFileSize(exportInfo?.totalSizeBytes || 0));
-+                if (ageStr) metaParts.push(ageStr);
-+            }
-+            const badges = ['<span class="ai-chat-ref-mini-pill is-repo">Auto</span>'];
-+            if (exportMissing) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Run an export in the Export tab or click Refresh Export">Missing</span>');
-+            } else if (isStale) {
-+                badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="${escapeAttr(exportInfo?.staleReason || 'Workspace changed since last export')}">Stale</span>`);
-+            }
-+            const fullListTip = exportFiles.length > 0
-+                ? exportFiles.map((f) => `${f.displayPath} (${this.formatFileSize(f.sizeBytes)})`).join('\n')
-+                : (exportInfo?.destDir || 'Export directory');
-+            htmlParts.push(`
-+                <div class="ai-chat-ref-row is-latest-export${exportMissing ? ' is-error' : ''}" data-latest-export-row="1">
-+                    <input type="checkbox" class="ai-chat-ref-row-check" checked tabindex="-1" aria-label="Include Latest Export (auto)" />
-+                    <div class="ai-chat-ref-row-main">
-+                        <div class="ai-chat-ref-row-top">
-+                            <span class="codicon codicon-zap"></span>
-+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(fullListTip)}">Latest Export (auto)</span>
-+                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
-+                        </div>
-+                        <div class="ai-chat-ref-row-meta">
-+                            <span title="${escapeAttr(fullListTip)}">${escapeHtml(metaParts.join(' • '))}</span>
-+                        </div>
-+                    </div>
-+                    <div class="ai-chat-ref-row-actions">
-+                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.isRefreshingExport ? 'disabled' : ''} data-tooltip="Re-run the last Export configuration and update Latest Export">
-+                            <span class="codicon codicon-sync${this.isRefreshingExport ? ' spin-anim' : ''}"></span>
-+                            <span>${this.isRefreshingExport ? 'Exporting…' : 'Refresh Export'}</span>
-+                        </button>
-+                    </div>
-+                </div>
-+            `);
-+        }
-+
-+        for (const f of this.externalFiles) {
-+            const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
-+            const isEmpty = !f.pendingInspection && f.exists && f.isFile && f.isEmpty;
-+            const metaParts = [f.displayPath || f.path];
-+            if (f.pendingInspection) {
-+                metaParts.push('checking…');
-+            } else if (!isMissing) {
-+                metaParts.push(this.formatFileSize(f.sizeBytes));
-+            }
-+            const badges = [`<span class="ai-chat-ref-mini-pill">${escapeHtml(this.formatFileSourceLabel(f.source))}</span>`];
-+            if (isMissing) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="File not found on disk">Missing</span>');
-+            } else if (isEmpty) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="File exists but is empty (0 bytes)">Empty</span>');
-+            }
-+            htmlParts.push(`
-+                <div class="ai-chat-ref-row${isMissing ? ' is-error' : ''}" data-file-path="${escapeAttr(f.path)}">
-+                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}" style="margin-top: 2px; flex-shrink: 0;"></span>
-+                    <div class="ai-chat-ref-row-main">
-+                        <div class="ai-chat-ref-row-top">
-+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(f.path)}">${escapeHtml(f.label)}</span>
-+                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
-+                        </div>
-+                        <div class="ai-chat-ref-row-meta">
-+                            <span title="${escapeAttr(f.path)}">${escapeHtml(metaParts.join(' • '))}</span>
-+                        </div>
-+                    </div>
-+                    <div class="ai-chat-ref-row-actions">
-+                        ${isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-replace-file-path="${escapeAttr(f.path)}" title="Replace missing file"><span class="codicon codicon-replace"></span></button>` : `<button type="button" class="ai-chat-ref-icon-btn" data-open-file-path="${escapeAttr(f.path)}" title="Open file in VS Code"><span class="codicon codicon-go-to-file"></span></button>`}
-+                        <button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-file-path="${escapeAttr(f.path)}" title="Remove file reference"><span class="codicon codicon-close"></span></button>
-+                    </div>
-+                </div>
-+            `);
-+        }
-+
-+        if (htmlParts.length === 0) {
-+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No external files attached. Toggle <strong>+ Latest Export</strong>, add workspace/disk files, or drop files below.</div>';
-+            return;
-+        }
-+
-+        listEl.innerHTML = htmlParts.join('');
-+        this.el('btn-ai-chat-ref-refresh-export')?.addEventListener('click', (e) => {
-+            e.preventDefault();
-+            e.stopPropagation();
-+            this.triggerRefreshLatestExport();
-+        });
-+        listEl.querySelector('[data-latest-export-row]')?.addEventListener('click', (e) => {
-+            if (e.target.closest('#btn-ai-chat-ref-refresh-export')) return;
-+            this.includeLatestExport = false;
-+            this.savePersistedReferencesForRepo();
-+            this.renderExternalFilesList();
-+            this.renderActiveRefsBar();
-+        });
-+        listEl.querySelectorAll('[data-open-file-path]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                bridge.postMessage('aiChatOpenExternalFile', { path: btn.dataset.openFilePath });
-+            });
-+        });
-+        listEl.querySelectorAll('[data-replace-file-path]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                bridge.postMessage('aiChatReplaceExternalFile', { oldPath: btn.dataset.replaceFilePath });
-+            });
-+        });
-+        listEl.querySelectorAll('[data-delete-file-path]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.removeExternalFile(btn.dataset.deleteFilePath);
-+            });
-+        });
-+    }
-+
-     renderActiveRefsBar() {
-         const chipsEl = this.el('ai-chat-active-refs-chips');
-         const tabBadge = this.el('ai-chat-references-badge');
--        const totalCount = this.selectedNotebookIds.length;
-+        const totalCount = this.selectedNotebookIds.length + (this.includeLatestExport ? 1 : 0) + this.externalFiles.length;
-
-         if (tabBadge) {
-             tabBadge.hidden = totalCount === 0;
-             tabBadge.textContent = totalCount > 99 ? '99+' : String(totalCount);
++        if (candidate.includes('..') || /[\\/]/.test(candidate)) {
++            throw new Error(`Invalid AI Chat skill id: ${candidate}`);
          }
-         if (!chipsEl) return;
-
-         const byId = new Map(this.getNotebooksForCurrentTarget().map((nb) => [nb.id, nb]));
-         const chips = this.selectedNotebookIds.map((id) => {
-             const nb = byId.get(id);
-             const title = nb?.title || id;
-             const isMissing = !nb;
-             const details = nb
-                 ? [nb.title, typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
-                 : `${id} (missing in notebooks.yaml)`;
-             return `
-                 <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
-                     <span class="codicon codicon-book"></span>
-                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
-                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-notebook-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(title)}">
-                         <span class="codicon codicon-close"></span>
-                     </button>
-                 </span>
-             `;
-         });
-+        if (this.includeLatestExport) {
-+            const exportFiles = Array.isArray(this.latestExportInfo?.files) ? this.latestExportInfo.files : [];
-+            const exportMissing = exportFiles.length === 0;
-+            const isStale = Boolean(this.latestExportInfo?.isStale);
-+            const tip = exportMissing
-+                ? 'Latest Export (auto) — no export artifact found yet'
-+                : `Latest Export (auto): ${exportFiles.map((f) => f.label).join(', ')} (${this.formatFileSize(this.latestExportInfo.totalSizeBytes)})${isStale ? ` — STALE: ${this.latestExportInfo.staleReason || ''}` : ''}`;
-+            chips.push(`
-+                <span class="ai-chat-ref-chip is-export${exportMissing ? ' is-missing' : (isStale ? ' is-stale' : '')}" data-tooltip="${escapeAttr(tip)}">
-+                    <span class="codicon codicon-zap"></span>
-+                    <span class="ai-chat-ref-chip-text">Latest Export</span>
-+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-latest-export="1" aria-label="Remove Latest Export">
-+                        <span class="codicon codicon-close"></span>
-+                    </button>
-+                </span>
-+            `);
-+        }
-+        this.externalFiles.forEach((f) => {
-+            const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
-+            const tip = `${f.displayPath || f.path} • ${this.formatFileSourceLabel(f.source)}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${this.formatFileSize(f.sizeBytes)}` : '')}`;
-+            chips.push(`
-+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
-+                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}"></span>
-+                    <span class="ai-chat-ref-chip-text">${escapeHtml(f.label)}</span>
-+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-file-path="${escapeAttr(f.path)}" aria-label="Remove ${escapeAttr(f.label)}">
-+                        <span class="codicon codicon-close"></span>
-+                    </button>
-+                </span>
-+            `);
-+        });
-
-         if (chips.length === 0) {
-             chips.push('<span class="ai-chat-hint-inline">No active references</span>');
-         }
-         chips.push('<button id="btn-ai-chat-quick-open-refs" type="button" class="ai-chat-ref-chip-add" data-tooltip="Manage Notebooks and References"><span class="codicon codicon-add"></span><span>Ref</span></button>');
-
-         chipsEl.innerHTML = chips.join('');
-         chipsEl.querySelectorAll('[data-remove-notebook-id]').forEach((btn) => {
-             btn.addEventListener('click', (e) => {
-                 e.preventDefault();
-                 e.stopPropagation();
-                 this.toggleNotebookSelection(btn.dataset.removeNotebookId);
-             });
-         });
-+        chipsEl.querySelectorAll('[data-remove-latest-export]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.includeLatestExport = false;
-+                this.savePersistedReferencesForRepo();
-+                this.renderExternalFilesList();
-+                this.renderActiveRefsBar();
-+            });
-+        });
-+        chipsEl.querySelectorAll('[data-remove-file-path]').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.removeExternalFile(btn.dataset.removeFilePath);
-+            });
-+        });
-         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
-             this.switchLeftTab('references');
-             this.el('ai-chat-ref-notebooks-search')?.focus();
-         });
+-        throw new Error(`Unsupported AI Chat skill id: ${String(raw)}`);
++        return candidate;
      }
-@@ -850,6 +1244,8 @@
-             const out = this.el('ai-chat-terminal-output');
-             if (out) out.scrollTop = out.scrollHeight;
-+        } else if (target === 'references') {
-+            this.refreshReferencesHealthOnFocus();
+
+     private buildAssembledPrompt(request: AiChatPromptRequest): string {
+-        const injected = Array.isArray(request.injectSkills)
+-            ? request.injectSkills
+-                .filter((id): id is AiChatSkillId => AI_CHAT_SKILL_IDS.includes(id))
+-                .map((id) => this.aiConfigService.loadSkill(id))
+-            : [];
++        const requestedIds = new Set<string>();
++        if (Array.isArray(request.injectSkills)) {
++            request.injectSkills.forEach((id) => {
++                const clean = String(id || '').trim();
++                if (clean) requestedIds.add(clean);
++            });
++        }
++        if (Array.isArray(request.references?.extraSkillIds)) {
++            request.references.extraSkillIds.forEach((id) => {
++                const clean = String(id || '').trim();
++                if (clean) requestedIds.add(clean);
++            });
++        }
++        const injected = Array.from(requestedIds).map((id) => this.aiConfigService.loadSkill(id));
+         return assembleAiChatPrompt({
+             contextText: request.contextText || '',
+             expectedText: request.expectedText || '',
+@@ -1525,6 +1545,96 @@
          }
      }
-@@ -1650,12 +2046,35 @@
-                 turnCount: 0
-             });
-         }
--        if (Array.isArray(entry.references?.notebookIds)) {
--            this.selectedNotebookIds = [...entry.references.notebookIds];
-+        if (entry.references) {
-+            if (Array.isArray(entry.references.notebookIds)) {
-+                this.selectedNotebookIds = [...entry.references.notebookIds];
+
++    private async handleSaveReferenceKit(message: any): Promise<void> {
++        try {
++            const label = String(message?.label || '').trim();
++            if (!label) {
++                vscode.window.showWarningMessage('Reference kit label is required.');
++                return;
 +            }
-+            if (typeof entry.references.includeLatestExport === 'boolean') {
-+                this.includeLatestExport = entry.references.includeLatestExport;
++            const id = this.slugifyPresetId(String(message?.id || label), 'kit');
++            const sel = (message?.selection || {}) as Record<string, any>;
++            const { doc } = this.aiConfigService.loadReferenceKits();
++            const existingIdx = doc.items.findIndex((item) => item.id === id);
++            const kit = {
++                id,
++                label,
++                notebookIds: Array.isArray(sel.notebookIds) ? sel.notebookIds.map(String) : [],
++                includeLatestExport: Boolean(sel.includeLatestExport),
++                externalFiles: Array.isArray(sel.externalFiles)
++                    ? sel.externalFiles.map((f: any) => ({
++                        path: String(f?.path || '').trim(),
++                        ...(f?.label ? { label: String(f.label).trim() } : {}),
++                        source: this.normalizeExternalSource(f?.source, 'disk')
++                    })).filter((f) => f.path.length > 0)
++                    : [],
++                extraSkillIds: Array.isArray(sel.extraSkillIds) ? sel.extraSkillIds.map(String) : [],
++                attachPolicy: sel.attachPolicy === 'always' ? 'always' as const : 'new-session-or-changed' as const
++            };
++            const items = existingIdx >= 0
++                ? doc.items.map((item, idx) => (idx === existingIdx ? kit : item))
++                : [...doc.items, kit];
++            const defaultId = message?.setDefault ? id : (doc.defaultId || '');
++            await this.aiConfigService.saveReferenceKits({ defaultId, items });
++            await this.handleLoadConfig(false);
++            this.panel.webview.postMessage({ command: 'aiChatReferenceKitSaved', kit });
++            vscode.window.showInformationMessage(`Saved Reference Kit "${kit.label}" to reference-kits.yaml.`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(`Failed to save Reference Kit: ${msg}`);
++        }
++    }
++
++    private async handleDeleteReferenceKit(message: any): Promise<void> {
++        try {
++            const id = String(message?.id || '').trim();
++            const { doc } = this.aiConfigService.loadReferenceKits();
++            const target = doc.items.find((item) => item.id === id);
++            if (!target) {
++                return;
 +            }
-+            if (Array.isArray(entry.references.externalFiles)) {
-+                this.externalFiles = entry.references.externalFiles
-+                    .map((f) => {
-+                        const p = String(f?.path || '').trim();
-+                        if (!p) return null;
-+                        return {
-+                            path: p,
-+                            label: String(f?.label || p.split(/[\\/]/).pop() || p),
-+                            displayPath: p,
-+                            source: String(f?.source || 'disk'),
-+                            exists: true,
-+                            isFile: true,
-+                            sizeBytes: 0,
-+                            isEmpty: false,
-+                            pendingInspection: true
-+                        };
-+                    })
-+                    .filter(Boolean);
++            const confirm = await vscode.window.showWarningMessage(
++                `Delete Reference Kit "${target.label}" from reference-kits.yaml?`,
++                { modal: true },
++                'Delete'
++            );
++            if (confirm !== 'Delete') {
++                return;
 +            }
-             this.savePersistedReferencesForRepo();
-             this.renderNotebooksReferenceList();
-+            this.renderExternalFilesList();
-             this.renderActiveRefsBar();
-+            this.refreshReferencesHealthOnFocus();
-         }
-         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
-         this.refreshActionButtons();
-@@ -1671,10 +2090,15 @@
-                 this.bundle = message.bundle;
-                 this.currentRepo = message.currentRepo || '';
-                 this.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
-+                if (message.latestExport) {
-+                    this.latestExportInfo = message.latestExport;
-+                }
-                 const repoKey = this.getRefsStorageKey();
--                if (firstLoad || this.persistedRepoKey !== repoKey) {
-+                const repoChanged = firstLoad || this.persistedRepoKey !== repoKey;
-+                if (repoChanged) {
-                     this.loadPersistedReferencesForRepo();
-                 }
-                 this.populateSelect(
-@@ -1709,7 +2133,11 @@
-                 if (Array.isArray(message.history)) {
-                     this.renderHistoryList(message.history);
-                 }
-                 this.renderNotebooksReferenceList();
-+                this.renderExternalFilesList();
-                 this.renderActiveRefsBar();
-+                if (repoChanged && this.externalFiles.length > 0) {
-+                    this.inspectExternalFilesHealth();
-+                }
-                 this.refreshPresetDeleteButtons();
-                 this.refreshActionButtons();
-                 break;
-@@ -1729,12 +2157,17 @@
-             case 'aiChatRunStatus':
-                 this.setStatus(message.text);
-                 break;
--            case 'aiChatPromptCopied':
-+            case 'aiChatPromptCopied': {
-                 this.activeHistoryId = message.historyEntry?.id || '';
--                this.setStatus('Prompt copied to clipboard.');
-+                const nbCount = this.selectedNotebookIds.length;
-+                const fileCount = this.externalFiles.length + (this.includeLatestExport ? 1 : 0);
-+                const refNote = (nbCount > 0 || fileCount > 0)
-+                    ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`
-+                    : '';
-+                this.setStatus(`Prompt copied to clipboard.${refNote}`);
-                 if (!this.el('ai-chat-history-panel')?.hidden) {
-                     this.searchHistory();
-                 }
-                 break;
++            const items = doc.items.filter((item) => item.id !== id);
++            const defaultId = doc.defaultId === id ? '' : doc.defaultId;
++            await this.aiConfigService.saveReferenceKits({ defaultId, items });
++            await this.handleLoadConfig(false);
++            this.panel.webview.postMessage({ command: 'aiChatReferenceKitDeleted', id });
++            vscode.window.showInformationMessage(`Deleted Reference Kit "${target.label}".`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(`Failed to delete Reference Kit: ${msg}`);
++        }
++    }
++
++    private async handleCreateExtraSkill(message: any): Promise<void> {
++        try {
++            const name = String(message?.name || '').trim();
++            if (!name) {
++                vscode.window.showWarningMessage('Skill name is required.');
++                return;
 +            }
-             case 'aiChatStreamChunk': {
-@@ -1886,6 +2319,65 @@
-             case 'aiChatBrowserStatus':
-                 this.updateDaemonStatus(message.daemonStatus);
-                 break;
-+            case 'aiChatLatestExportResolved':
-+                this.isRefreshingExport = false;
-+                this.latestExportInfo = message.latestExport || null;
-+                this.renderExternalFilesList();
-+                this.renderActiveRefsBar();
-+                if (message.refreshed) {
-+                    const cnt = this.latestExportInfo?.files?.length || 0;
-+                    this.setStatus(`Latest Export refreshed (${cnt} file(s)).`);
-+                }
-+                break;
-+            case 'aiChatLatestExportRefreshError':
-+                this.isRefreshingExport = false;
-+                this.renderExternalFilesList();
-+                this.setStatus(`Latest Export refresh failed: ${message.error || 'unknown error'}`);
-+                break;
-+            case 'aiChatExternalFilesAdded': {
-+                const added = this.mergeExternalFiles(message.files || []);
-+                this.setStatus(`Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
-+                break;
-+            }
-+            case 'aiChatExternalFileReplaced':
-+                if (message.oldPath && message.file) {
-+                    this.externalFiles = this.externalFiles.filter((f) => f.path !== message.oldPath);
-+                    this.mergeExternalFiles([message.file]);
-+                    this.setStatus(`Replaced external file with ${message.file.label}.`);
-+                }
-+                break;
-+            case 'aiChatExternalFilesInspected':
-+                if (Array.isArray(message.files)) {
-+                    const inspectedMap = new Map(message.files.map((f) => [f.path, f]));
-+                    this.externalFiles = this.externalFiles.map((f) => {
-+                        const fresh = inspectedMap.get(f.path);
-+                        return fresh ? { ...fresh, pendingInspection: false } : f;
-+                    });
-+                    this.renderExternalFilesList();
-+                    this.renderActiveRefsBar();
-+                }
-+                break;
-+            case 'aiChatMissingFilesAttachedToRefs': {
-+                const incoming = Array.isArray(message.files) ? message.files : [];
-+                this.mergeExternalFiles(incoming);
-+                const existing = incoming.filter((f) => f.exists && f.isFile);
-+                if (message.autoResend && existing.length > 0 && !this.isBusy) {
-+                    const newSessionEl = this.el('ai-chat-new-session');
-+                    if (newSessionEl) newSessionEl.checked = false;
-+                    const pathsList = existing.map((f) => `- ${f.displayPath || f.label}`).join('\n');
-+                    const followUp = `I attached the requested missing file(s) to References:\n${pathsList}\nPlease continue from the previous turn.`;
-+                    const expectedEl = this.el('ai-chat-expected-text');
-+                    if (expectedEl) expectedEl.value = followUp;
-+                    this.runPrompt(followUp);
-+                } else {
-+                    this.switchLeftTab('references');
-+                    this.setStatus(`Attached ${existing.length}/${incoming.length} missing file(s) to External Files.`);
-+                }
-+                break;
-+            }
-             case 'aiChatMissingFilesAdded':
-                 if (message.autoRunExport) {
-                     const panels = document.getElementById('main-mode-panels');
++            const id = this.slugifyPresetId(String(message?.id || name), 'skill');
++            const saved = await this.aiConfigService.saveSkill(id, {
++                name,
++                description: String(message?.description || '').trim(),
++                instructions: String(message?.instructions || '')
++            });
++            await this.handleLoadConfig(false);
++            this.panel.webview.postMessage({ command: 'aiChatExtraSkillCreated', skill: saved });
++            vscode.window.showInformationMessage(`Created Extra Skill "${saved.name}" (${path.basename(saved.filePath)}).`);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(`Failed to create Extra Skill: ${msg}`);
++        }
++    }
++
++    private async handleOpenSkillsDir(): Promise<void> {
++        const bundle = this.aiConfigService.loadBundle();
++        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
++    }
++
+     private async handleAddMissingFilesToExport(message: any): Promise<void> {

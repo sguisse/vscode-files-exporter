@@ -118,7 +118,7 @@ export class AiChatConfigService {
         return loc.writablePath;
     }
 
-    public async ensureWritableSkillFile(skillId: AiChatSkillId): Promise<string> {
+    public async ensureWritableSkillFile(skillId: string): Promise<string> {
         const loc = this.resolveSkillsDirLocations();
         const fileName = `${skillId}.yaml`;
         const writablePath = path.join(loc.writableDir, fileName);
@@ -205,7 +205,7 @@ export class AiChatConfigService {
         return targetPath;
     }
 
-    public loadSkill(skillId: AiChatSkillId): AiChatSkillDefinition {
+    public loadSkill(skillId: string): AiChatSkillDefinition {
         const loc = this.resolveSkillsDirLocations();
         const fileName = `${skillId}.yaml`;
         const writablePath = path.join(loc.writableDir, fileName);
@@ -217,9 +217,10 @@ export class AiChatConfigService {
         }>(writablePath, bundledPath);
 
         return {
-            id: skillId,
+            id: skillId as AiChatSkillId,
             filePath: activePath,
             isOverridden,
+            isExtra: !AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId),
             name: String(data.name || skillId),
             description: String(data.description || ''),
             instructions: String(data.instructions || '')
@@ -227,7 +228,7 @@ export class AiChatConfigService {
     }
 
     public async saveSkill(
-        skillId: AiChatSkillId,
+        skillId: string,
         payload: { name: string; description: string; instructions: string }
     ): Promise<AiChatSkillDefinition> {
         const targetPath = await this.ensureWritableSkillFile(skillId);
@@ -238,6 +239,34 @@ export class AiChatConfigService {
         });
         await fs.promises.writeFile(targetPath, yamlContent, 'utf8');
         return this.loadSkill(skillId);
+    }
+
+    public listExtraSkills(): AiChatSkillDefinition[] {
+        const loc = this.resolveSkillsDirLocations();
+        const builtInSet = new Set<string>(AI_CHAT_SKILL_IDS);
+        const discoveredIds = new Set<string>();
+
+        for (const dir of [loc.bundledDir, loc.writableDir]) {
+            if (!fs.existsSync(dir)) {
+                continue;
+            }
+            try {
+                const entries = fs.readdirSync(dir, { withFileTypes: true });
+                for (const entry of entries) {
+                    if (!entry.isFile()) continue;
+                    if (!/\.ya?ml$/i.test(entry.name)) continue;
+                    const skillId = entry.name.replace(/\.ya?ml$/i, '').trim();
+                    if (!skillId || builtInSet.has(skillId)) continue;
+                    discoveredIds.add(skillId);
+                }
+            } catch {
+                // ignore unreadable skill directories
+            }
+        }
+
+        return Array.from(discoveredIds)
+            .map((id) => this.loadSkill(id))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     }
 
     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
@@ -742,6 +771,7 @@ export class AiChatConfigService {
             contextsDoc: contexts.doc,
             outputsDoc: outputs.doc,
             skills,
+            extraSkills: this.listExtraSkills(),
             validatorsDoc: validators.doc,
             paths: {
                 targetsConfigPath: targets.activePath,

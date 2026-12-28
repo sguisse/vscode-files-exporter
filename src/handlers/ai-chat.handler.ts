@@ -176,6 +176,18 @@ export class AiChatHandler {
             case 'aiChatOpenExternalFile':
                 await this.handleOpenExternalFile(message);
                 return true;
+            case 'aiChatSaveReferenceKit':
+                await this.handleSaveReferenceKit(message);
+                return true;
+            case 'aiChatDeleteReferenceKit':
+                await this.handleDeleteReferenceKit(message);
+                return true;
+            case 'aiChatCreateExtraSkill':
+                await this.handleCreateExtraSkill(message);
+                return true;
+            case 'aiChatOpenSkillsDir':
+                await this.handleOpenSkillsDir();
+                return true;
             case 'aiChatSaveSkill':
                 await this.handleSaveSkill(message);
                 return true;
@@ -269,20 +281,32 @@ export class AiChatHandler {
         });
     }
 
-    private resolveSkillId(raw: unknown): AiChatSkillId {
-        const candidate = String(raw || '').trim() as AiChatSkillId;
-        if (AI_CHAT_SKILL_IDS.includes(candidate)) {
-            return candidate;
+    private resolveSkillId(raw: unknown): string {
+        const candidate = String(raw || '').trim();
+        if (!candidate) {
+            throw new Error('AI Chat skill id cannot be empty.');
         }
-        throw new Error(`Unsupported AI Chat skill id: ${String(raw)}`);
+        if (candidate.includes('..') || /[\\/]/.test(candidate)) {
+            throw new Error(`Invalid AI Chat skill id: ${candidate}`);
+        }
+        return candidate;
     }
 
     private buildAssembledPrompt(request: AiChatPromptRequest): string {
-        const injected = Array.isArray(request.injectSkills)
-            ? request.injectSkills
-                .filter((id): id is AiChatSkillId => AI_CHAT_SKILL_IDS.includes(id))
-                .map((id) => this.aiConfigService.loadSkill(id))
-            : [];
+        const requestedIds = new Set<string>();
+        if (Array.isArray(request.injectSkills)) {
+            request.injectSkills.forEach((id) => {
+                const clean = String(id || '').trim();
+                if (clean) requestedIds.add(clean);
+            });
+        }
+        if (Array.isArray(request.references?.extraSkillIds)) {
+            request.references.extraSkillIds.forEach((id) => {
+                const clean = String(id || '').trim();
+                if (clean) requestedIds.add(clean);
+            });
+        }
+        const injected = Array.from(requestedIds).map((id) => this.aiConfigService.loadSkill(id));
         return assembleAiChatPrompt({
             contextText: request.contextText || '',
             expectedText: request.expectedText || '',
@@ -1797,6 +1821,101 @@ export class AiChatHandler {
             const msg = err instanceof Error ? err.message : String(err);
             vscode.window.showErrorMessage(`Failed to open file: ${msg}`);
         }
+    }
+
+    private async handleSaveReferenceKit(message: any): Promise<void> {
+        try {
+            const label = String(message?.label || '').trim();
+            if (!label) {
+                vscode.window.showWarningMessage('Reference kit label is required.');
+                return;
+            }
+            const id = this.slugifyPresetId(String(message?.id || label), 'kit');
+            const sel = (message?.selection || {}) as Record<string, any>;
+            const { doc } = this.aiConfigService.loadReferenceKits();
+            const existingIdx = doc.items.findIndex((item) => item.id === id);
+            const kit = {
+                id,
+                label,
+                notebookIds: Array.isArray(sel.notebookIds) ? sel.notebookIds.map(String) : [],
+                includeLatestExport: Boolean(sel.includeLatestExport),
+                externalFiles: Array.isArray(sel.externalFiles)
+                    ? sel.externalFiles.map((f: any) => ({
+                        path: String(f?.path || '').trim(),
+                        ...(f?.label ? { label: String(f.label).trim() } : {}),
+                        source: this.normalizeExternalSource(f?.source, 'disk')
+                    })).filter((f) => f.path.length > 0)
+                    : [],
+                extraSkillIds: Array.isArray(sel.extraSkillIds) ? sel.extraSkillIds.map(String) : [],
+                attachPolicy: sel.attachPolicy === 'always' ? 'always' as const : 'new-session-or-changed' as const
+            };
+            const items = existingIdx >= 0
+                ? doc.items.map((item, idx) => (idx === existingIdx ? kit : item))
+                : [...doc.items, kit];
+            const defaultId = message?.setDefault ? id : (doc.defaultId || '');
+            await this.aiConfigService.saveReferenceKits({ defaultId, items });
+            await this.handleLoadConfig(false);
+            this.panel.webview.postMessage({ command: 'aiChatReferenceKitSaved', kit });
+            vscode.window.showInformationMessage(`Saved Reference Kit "${kit.label}" to reference-kits.yaml.`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Failed to save Reference Kit: ${msg}`);
+        }
+    }
+
+    private async handleDeleteReferenceKit(message: any): Promise<void> {
+        try {
+            const id = String(message?.id || '').trim();
+            const { doc } = this.aiConfigService.loadReferenceKits();
+            const target = doc.items.find((item) => item.id === id);
+            if (!target) {
+                return;
+            }
+            const confirm = await vscode.window.showWarningMessage(
+                `Delete Reference Kit "${target.label}" from reference-kits.yaml?`,
+                { modal: true },
+                'Delete'
+            );
+            if (confirm !== 'Delete') {
+                return;
+            }
+            const items = doc.items.filter((item) => item.id !== id);
+            const defaultId = doc.defaultId === id ? '' : doc.defaultId;
+            await this.aiConfigService.saveReferenceKits({ defaultId, items });
+            await this.handleLoadConfig(false);
+            this.panel.webview.postMessage({ command: 'aiChatReferenceKitDeleted', id });
+            vscode.window.showInformationMessage(`Deleted Reference Kit "${target.label}".`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Failed to delete Reference Kit: ${msg}`);
+        }
+    }
+
+    private async handleCreateExtraSkill(message: any): Promise<void> {
+        try {
+            const name = String(message?.name || '').trim();
+            if (!name) {
+                vscode.window.showWarningMessage('Skill name is required.');
+                return;
+            }
+            const id = this.slugifyPresetId(String(message?.id || name), 'skill');
+            const saved = await this.aiConfigService.saveSkill(id, {
+                name,
+                description: String(message?.description || '').trim(),
+                instructions: String(message?.instructions || '')
+            });
+            await this.handleLoadConfig(false);
+            this.panel.webview.postMessage({ command: 'aiChatExtraSkillCreated', skill: saved });
+            vscode.window.showInformationMessage(`Created Extra Skill "${saved.name}" (${path.basename(saved.filePath)}).`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Failed to create Extra Skill: ${msg}`);
+        }
+    }
+
+    private async handleOpenSkillsDir(): Promise<void> {
+        const bundle = this.aiConfigService.loadBundle();
+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
     }
 
     private async handleAddMissingFilesToExport(message: any): Promise<void> {
