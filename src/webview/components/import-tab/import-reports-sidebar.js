@@ -101,7 +101,7 @@ export class ImportReportsSidebar {
     requestReportsList(destDir = '') {
         const listEl = document.getElementById('import-reports-list');
         if (listEl) {
-            listEl.innerHTML = '<div style="padding: 10px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Scanning export reports...</div>';
+            listEl.innerHTML = '<div class="import-list-hint">⏳ Scanning export reports...</div>';
         }
         this.syncHomeFieldHighlight(destDir);
         bridge.postMessage('listExportReports', { destDir });
@@ -128,7 +128,7 @@ export class ImportReportsSidebar {
 
         if (this.reports.length === 0) {
             if (countBadge) countBadge.textContent = '(0)';
-            listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No <code>*-report.json</code> files found in:<br/><code>${escapeHtml(this.currentDir || '(unknown)')}</code></div>`;
+            listEl.innerHTML = `<div class="import-list-hint">No <code>*-report.json</code> files found in:<br/><code>${escapeHtml(this.currentDir || '(unknown)')}</code></div>`;
             return;
         }
 
@@ -147,7 +147,7 @@ export class ImportReportsSidebar {
         }
 
         if (filtered.length === 0) {
-            listEl.innerHTML = `<div style="padding: 12px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">No configurations match "<strong>${escapeHtml(this.searchQuery)}</strong>".</div>`;
+            listEl.innerHTML = `<div class="import-list-hint">No configurations match "<strong>${escapeHtml(this.searchQuery)}</strong>".</div>`;
             return;
         }
 
@@ -170,12 +170,11 @@ export class ImportReportsSidebar {
             const iconHtml = this.buildIconHtml(r.reportIcon, r.compressed ? '<span class="codicon codicon-file-zip"></span>' : '<span class="codicon codicon-file-code"></span>');
             return `
                 <div class="import-report-item ${isSelected ? 'selected-row' : ''}"
-                     data-path="${escapeAttr(r.filePath)}"
-                     style="position: relative; padding: 8px 34px 8px 10px; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; flex-direction: column; gap: 3px;">
-                    <button type="button" class="import-report-delete" title="Move this export folder and its contents to Trash" aria-label="Remove export ${escapeAttr(r.fileName)}" ${this.pendingRemovals.has(r.filePath) ? 'disabled' : ''}><span class="codicon codicon-trash"></span></button>
-                    <div class="${r.compressed ? 'import-report-compressed' : ''}" style="font-weight: 600; font-size: 12px; word-break: break-all; display: flex; align-items: center; gap: 6px;">${iconHtml}<span>${escapeHtml(r.fileName)}</span></div>
+                     data-path="${escapeAttr(r.filePath)}">
+                    <button type="button" class="import-report-delete tooltip-left" data-tooltip="Move this export folder and its contents to Trash" aria-label="Remove export ${escapeAttr(r.fileName)}" ${this.pendingRemovals.has(r.filePath) ? 'disabled' : ''}><span class="codicon codicon-trash"></span></button>
+                    <div class="import-report-title ${r.compressed ? 'import-report-compressed' : ''}">${iconHtml}<span>${escapeHtml(r.fileName)}</span></div>
                     <div class="import-report-meta">
-                        <span><span class="codicon codicon-history" style="font-size: 11px; vertical-align: middle;"></span> ${escapeHtml(r.modifiedAt)}</span>
+                        <span><span class="codicon codicon-history import-meta-icon"></span> ${escapeHtml(r.modifiedAt)}</span>
                         <span>${sizeKb} KB</span>
                     </div>
                 </div>

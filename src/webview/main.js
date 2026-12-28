@@ -67,6 +67,7 @@ const initApp = () => {
     EmojiPicker.init();
     InitializationManager.init(tabs);
     SplitPane.init('split-resizer', 'split-left-table', 'split-right-tree');
+    SplitPane.init('import-split-resizer', 'import-split-left', 'import-report-detail');
 };
 
 if (document.readyState === 'loading') {

@@ -16,14 +16,20 @@ export class ImportReportDetailView {
         this.currentImportCommand = '';
         const detailEl = document.getElementById('import-report-detail');
         if (detailEl) {
-            detailEl.innerHTML = '<div style="padding: 24px; color: var(--vscode-descriptionForeground); font-style: italic; font-size: 12px;">Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.</div>';
+            detailEl.innerHTML = `
+                <div class="import-empty-state">
+                    <span class="codicon codicon-cloud-download import-empty-state-icon" aria-hidden="true"></span>
+                    <div class="import-empty-state-title">No Export Report Selected</div>
+                    <div class="import-empty-state-hint">Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.</div>
+                </div>
+            `;
         }
     }
 
     showLoading() {
         const detailEl = document.getElementById('import-report-detail');
         if (detailEl) {
-            detailEl.innerHTML = '<div style="padding: 16px; font-style: italic; color: var(--vscode-descriptionForeground);">⏳ Loading report details...</div>';
+            detailEl.innerHTML = '<div class="import-empty-state is-loading"><span class="codicon codicon-loading spin-anim import-empty-state-icon" aria-hidden="true"></span><div class="import-empty-state-hint">Loading report details...</div></div>';
         }
     }
 
@@ -60,7 +66,7 @@ export class ImportReportDetailView {
         if (!detailEl) return;
 
         if (payload.error) {
-            detailEl.innerHTML = `<div style="padding: 16px; color: #f44336;">❌ ${escapeHtml(payload.error)}</div>`;
+            detailEl.innerHTML = `<div class="import-detail-error"><span class="codicon codicon-error"></span><span>${escapeHtml(payload.error)}</span></div>`;
             return;
         }
 
@@ -89,11 +95,11 @@ export class ImportReportDetailView {
                 const rejStr = rej > 0 ? `${rej} (${m.size_rejected.min} / ${m.size_rejected.max})` : '-';
                 return `
                     <tr>
-                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${escapeHtml(ext || 'no_ext')}</td>
-                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.exported || '-'}</td>
-                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.estimated_tokens ? m.estimated_tokens.toLocaleString() : '-'}</td>
-                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${escapeHtml(rejStr)}</td>
-                        <td style="padding: 4px 8px; border: 1px solid var(--vscode-panel-border);">${m.regex_excluded || '-'}</td>
+                        <td>${escapeHtml(ext || 'no_ext')}</td>
+                        <td>${m.exported || '-'}</td>
+                        <td>${m.estimated_tokens ? m.estimated_tokens.toLocaleString() : '-'}</td>
+                        <td>${escapeHtml(rejStr)}</td>
+                        <td>${m.regex_excluded || '-'}</td>
                     </tr>
                 `;
             }).join('');
@@ -101,42 +107,42 @@ export class ImportReportDetailView {
         const exportFilesList = (generated.exports || []).map((fp) => {
             const name = fp.split(/[\\/]/).pop() || fp;
             return `
-                <div style="display: flex; align-items: center; justify-content: space-between; padding: 3px 6px; border-bottom: 1px solid var(--vscode-panel-border);">
-                    <span class="import-open-file" data-path="${escapeAttr(fp)}" style="color: var(--vscode-textLink-foreground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 11px;"><span class="codicon codicon-file" style="vertical-align: middle; margin-right: 4px;"></span>${escapeHtml(name)}</span>
-                    <vscode-button appearance="icon" class="import-reveal-file" data-path="${escapeAttr(fp)}" style="height: 20px; width: 20px;" title="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                <div class="import-file-row">
+                    <span class="import-open-file" data-path="${escapeAttr(fp)}"><span class="codicon codicon-file"></span><span>${escapeHtml(name)}</span></span>
+                    <vscode-button appearance="icon" class="import-reveal-file tooltip-left icon-btn" data-path="${escapeAttr(fp)}" data-tooltip="Reveal in OS Explorer" aria-label="Reveal in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
                 </div>
             `;
-        }).join('') || '<div style="padding: 6px; font-style: italic; color: var(--vscode-descriptionForeground);">No export chunks listed.</div>';
+        }).join('') || '<div class="import-list-hint">No export chunks listed.</div>';
 
         const treeSectionHtml = payload.hasTree
             ? `
-                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-                    <vscode-button id="btn-import-tree-toggle-mode" appearance="icon" class="icon-btn" title="Toggle Tree View mode (Folders / By Extension)">
+                <div class="import-tree-toolbar">
+                    <vscode-button id="btn-import-tree-toggle-mode" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Toggle Tree View mode (Folders / By Extension)" aria-label="Toggle Tree View mode">
                         <span class="codicon ${treeViewMode === 'extension' ? 'codicon-file' : 'codicon-list-flat'}"></span>
                     </vscode-button>
-                    <span id="import-tree-mode-label" style="font-size: 11px; color: var(--vscode-descriptionForeground);">
+                    <span id="import-tree-mode-label" class="import-tree-mode-label">
                         Mode: <strong>${treeViewMode === 'extension' ? 'Grouped by Extension' : 'Folder Hierarchy'}</strong>
                     </span>
                 </div>
-                <div id="import-lazy-tree" style="font-family: var(--vscode-font-family); font-size: 11px; max-height: 420px; overflow-y: auto; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px; background: var(--vscode-editor-background);"></div>
+                <div id="import-lazy-tree" class="import-lazy-tree-box"></div>
             `
-            : '<div style="padding: 10px; font-style: italic; color: var(--vscode-descriptionForeground); font-size: 12px;">No tree manifest available for this report (enable Tree View during export to browse files here).</div>';
+            : '<div class="import-list-hint">No tree manifest available for this report (enable Tree View during export to browse files here).</div>';
 
         detailEl.innerHTML = `
-            <div style="display: flex; flex-direction: column; gap: 12px; padding: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
-                    <div>
-                        <div style="font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px;">
+            <div class="import-detail-body">
+                <div class="import-detail-header">
+                    <div class="import-detail-heading">
+                        <div class="import-detail-title">
                             <span class="codicon codicon-graph"></span>
-                            <span class="import-reveal-report" data-path="${escapeAttr(payload.reportPath || '')}" style="cursor: pointer;" title="Select this file in the workspace Explorer (or reveal in Finder if outside the workspace)">${escapeHtml(payload.fileName || 'Export Report')}</span>
+                            <span class="import-reveal-report tooltip-bottom" data-path="${escapeAttr(payload.reportPath || '')}" data-tooltip="Select this file in the workspace Explorer (or reveal in Finder if outside the workspace)">${escapeHtml(payload.fileName || 'Export Report')}</span>
                         </div>
-                        <div style="font-size: 11px; color: var(--vscode-descriptionForeground);">Timestamp: ${escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
+                        <div class="import-detail-subtitle">Timestamp: ${escapeHtml(report.timestamp || '-')} • Format: ${(config.format || 'yaml').toUpperCase()}</div>
                     </div>
-                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                        <vscode-button id="btn-import-extract-workspace" appearance="primary" title="Extract exported files relatively into the current workspace"><span class="codicon codicon-desktop-download" style="margin-right: 4px;"></span>Extract to Workspace</vscode-button>
-                        <vscode-button id="btn-import-extract-folder" appearance="secondary" title="Choose a destination folder to extract exported files"><span class="codicon codicon-folder-opened" style="margin-right: 4px;"></span>Extract to Folder...</vscode-button>
+                    <div class="import-detail-actions">
+                        <vscode-button id="btn-import-extract-workspace" appearance="primary" class="tooltip-left" data-tooltip="Extract exported files relatively into the current workspace"><span class="codicon codicon-desktop-download" style="margin-right: 4px;"></span>Extract to Workspace</vscode-button>
+                        <vscode-button id="btn-import-extract-folder" appearance="secondary" class="tooltip-left" data-tooltip="Choose a destination folder to extract exported files"><span class="codicon codicon-folder-opened" style="margin-right: 4px;"></span>Extract to Folder...</vscode-button>
                         <vscode-button id="btn-import-open-raw" appearance="secondary"><span class="codicon codicon-json" style="margin-right: 4px;"></span>Open JSON</vscode-button>
-                        <vscode-button id="btn-import-reveal-raw" appearance="icon" title="Reveal report in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                        <vscode-button id="btn-import-reveal-raw" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal report in OS Explorer" aria-label="Reveal report in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>
                 </div>
 
@@ -144,23 +150,23 @@ export class ImportReportDetailView {
                     <div class="import-kpi-card"><div class="import-kpi-label">Exported Files</div><div class="import-kpi-value">${summary.total_exported ?? 0}</div></div>
                     <div class="import-kpi-card"><div class="import-kpi-label">Chunks</div><div class="import-kpi-value">${summary.chunks_generated ?? 0}</div></div>
                     <div class="import-kpi-card"><div class="import-kpi-label">Est. Tokens</div><div class="import-kpi-value">${estTokens.toLocaleString()}</div></div>
-                    <div class="import-kpi-card"><div class="import-kpi-label">Size Rejected</div><div class="import-kpi-value" style="color: #ffc107;">${summary.total_size_rejected ?? 0}</div></div>
-                    <div class="import-kpi-card"><div class="import-kpi-label">Excluded</div><div class="import-kpi-value" style="color: #f44336;">${summary.total_regex_excluded ?? 0}</div></div>
+                    <div class="import-kpi-card"><div class="import-kpi-label">Size Rejected</div><div class="import-kpi-value is-warn">${summary.total_size_rejected ?? 0}</div></div>
+                    <div class="import-kpi-card"><div class="import-kpi-label">Excluded</div><div class="import-kpi-value is-error">${summary.total_regex_excluded ?? 0}</div></div>
                 </div>
 
-                <div style="background: var(--vscode-sideBar-background); border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 6px;">
+                <div class="import-summary-card">
                     <div>
-                        <div style="font-weight: 600; margin-bottom: 4px;">Sources:</div>
+                        <div class="import-summary-label">Sources:</div>
                         <vscode-text-area id="import-sources-textarea" class="full-width" rows="3" resize="vertical" readonly></vscode-text-area>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 4px;"><strong>Destination:</strong> <code>${escapeHtml(config.dest_dir || '-')}</code>
-                        <vscode-button appearance="icon" class="import-reveal-dest" data-path="${escapeAttr(config.dest_dir || '')}" style="height: 20px; width: 20px;" title="Select this folder in the workspace Explorer (or reveal in Finder if outside the workspace)"><span class="codicon codicon-folder-opened"></span></vscode-button>
+                    <div class="import-summary-row"><strong>Destination:</strong> <code>${escapeHtml(config.dest_dir || '-')}</code>
+                        <vscode-button appearance="icon" class="import-reveal-dest tooltip-right icon-btn" data-path="${escapeAttr(config.dest_dir || '')}" data-tooltip="Select this folder in the workspace Explorer (or reveal in Finder if outside the workspace)" aria-label="Reveal destination"><span class="codicon codicon-folder-opened"></span></vscode-button>
                     </div>
                     <div><strong>Limits:</strong> Max File: ${config.max_file_size_kb ?? '-'} KB • Max Chunk: ${config.max_output_size_kb ? config.max_output_size_kb + ' KB' : 'Unlimited'}</div>
-                    ${activeAiFlags ? `<div style="margin-top: 2px;"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
+                    ${activeAiFlags ? `<div class="import-summary-options"><strong>Options:</strong> ${activeAiFlags}</div>` : ''}
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-cmd">
+                <div class="collapsible-block import-collapsible import-card-cmd" id="import-block-cmd">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-down" id="icon-import-block-cmd"></span>
@@ -169,17 +175,17 @@ export class ImportReportDetailView {
                         </div>
                         <span class="collapsible-summary-text" id="summary-import-block-cmd"></span>
                     </div>
-                    <div class="collapsible-block-content" id="content-import-block-cmd" style="display: block; padding-top: 5px;">
-                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
-                            <div class="terminal" id="import-terminal-cmd" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 90px; height: 130px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
-                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
-                                <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy import command to clipboard">
+                    <div class="collapsible-block-content" id="content-import-block-cmd" style="display: block;">
+                        <div class="import-terminal-row">
+                            <div class="terminal import-terminal-box" id="import-terminal-cmd"></div>
+                            <div class="import-terminal-actions">
+                                <vscode-button id="btn-import-copy-cmd" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy import command to clipboard">
                                     <span class="codicon codicon-copy"></span>
                                 </vscode-button>
-                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Download complete standalone import bundle (.zip) with files-importer.py, run-import.sh, and all exported configuration files">
+                                <vscode-button id="btn-import-download-cmd-zip" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Download complete standalone import bundle (.zip) with files-importer.py, run-import.sh, and all exported configuration files">
                                     <span class="codicon codicon-cloud-download"></span>
                                 </vscode-button>
-                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy complete standalone import bundle (files-importer.py, run-import.sh, and all exported configuration files) to a selected folder">
+                                <vscode-button id="btn-import-export-cmd-folder" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy complete standalone import bundle (files-importer.py, run-import.sh, and all exported configuration files) to a selected folder">
                                     <span class="codicon codicon-folder-library"></span>
                                 </vscode-button>
                             </div>
@@ -187,7 +193,7 @@ export class ImportReportDetailView {
                     </div>
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-tree">
+                <div class="collapsible-block import-collapsible import-card-tree" id="import-block-tree">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-down" id="icon-import-block-tree"></span>
@@ -201,7 +207,7 @@ export class ImportReportDetailView {
                     </div>
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-files">
+                <div class="collapsible-block import-collapsible import-card-files" id="import-block-files">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-down" id="icon-import-block-files"></span>
@@ -211,11 +217,11 @@ export class ImportReportDetailView {
                         <span class="collapsible-summary-text" id="summary-import-block-files"></span>
                     </div>
                     <div class="collapsible-block-content" id="content-import-block-files" style="display: block;">
-                        <div class="paths-list" style="max-height: 180px;">${exportFilesList}</div>
+                        <div class="paths-list import-files-list">${exportFilesList}</div>
                     </div>
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-metrics">
+                <div class="collapsible-block import-collapsible import-card-metrics" id="import-block-metrics">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-down" id="icon-import-block-metrics"></span>
@@ -225,22 +231,22 @@ export class ImportReportDetailView {
                         <span class="collapsible-summary-text" id="summary-import-block-metrics"></span>
                     </div>
                     <div class="collapsible-block-content" id="content-import-block-metrics" style="display: block;">
-                        <table style="width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px;">
+                        <table class="import-metrics-table">
                             <thead>
-                                <tr style="background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left;">
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Extension</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Exported</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Est. Tokens</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Size Rejected</th>
-                                    <th style="padding: 6px 8px; border: 1px solid var(--vscode-panel-border);">Excluded</th>
+                                <tr>
+                                    <th>Extension</th>
+                                    <th>Exported</th>
+                                    <th>Est. Tokens</th>
+                                    <th>Size Rejected</th>
+                                    <th>Excluded</th>
                                 </tr>
                             </thead>
-                            <tbody>${extRows || '<tr><td colspan="5" style="padding: 8px; font-style: italic;">No metrics</td></tr>'}</tbody>
+                            <tbody>${extRows || '<tr><td colspan="5" class="import-list-hint">No metrics</td></tr>'}</tbody>
                         </table>
                     </div>
                 </div>
 
-                <div class="collapsible-block import-collapsible" id="import-block-python-logs">
+                <div class="collapsible-block import-collapsible import-card-logs" id="import-block-python-logs">
                     <div class="collapsible-block-header">
                         <div class="collapsible-title-group">
                             <span class="codicon codicon-chevron-down" id="import-icon-python-logs"></span>
@@ -249,14 +255,14 @@ export class ImportReportDetailView {
                         </div>
                         <span class="collapsible-summary-text" id="summary-import-block-python-logs"></span>
                     </div>
-                    <div class="collapsible-block-content" id="import-content-python-logs" style="display: block; padding-top: 5px;">
-                        <div style="display: flex; flex-direction: row; align-items: flex-start; gap: 8px; width: 100%; box-sizing: border-box;">
-                            <div class="terminal" id="import-terminal-logs" style="flex: 1; min-width: 0; box-sizing: border-box; background: #1e1e1e; color: #d4d4d4; border-radius: 4px; border: 1px solid var(--vscode-panel-border); padding: 12px; min-height: 120px; height: 180px; resize: vertical; overflow: auto; font-family: var(--vscode-font-family); font-size: 12px; margin: 0;"></div>
-                            <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 2px;">
-                                <vscode-button id="btn-import-copy-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Copy Python import logs to clipboard">
+                    <div class="collapsible-block-content" id="import-content-python-logs" style="display: block;">
+                        <div class="import-terminal-row">
+                            <div class="terminal import-terminal-box is-logs" id="import-terminal-logs"></div>
+                            <div class="import-terminal-actions">
+                                <vscode-button id="btn-import-copy-logs" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Copy Python import logs to clipboard">
                                     <span class="codicon codicon-copy"></span>
                                 </vscode-button>
-                                <vscode-button id="btn-import-clear-logs" appearance="icon" class="tooltip-right icon-btn" data-tooltip="Clear Python import logs">
+                                <vscode-button id="btn-import-clear-logs" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Clear Python import logs">
                                     <span class="codicon codicon-trash"></span>
                                 </vscode-button>
                             </div>
