@@ -71,6 +71,12 @@ export class AiChatHandler {
             case 'aiChatCopyText':
                 await this.handleCopyText(message);
                 return true;
+            case 'aiChatOpenModelsConfig': {
+                const modelsPath = await this.aiConfigService.ensureWritableConfigFile('models');
+                const doc = await vscode.workspace.openTextDocument(modelsPath);
+                await vscode.window.showTextDocument(doc, { preview: false });
+                return true;
+            }
             case 'aiChatSaveSkill':
                 await this.handleSaveSkill(message);
                 return true;
@@ -530,13 +536,24 @@ export class AiChatHandler {
                 sessionUrl: request.newSession ? undefined : (request.sessionUrl || this.activeSession?.sessionUrl)
             };
 
-            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}) ---`, 'info');
+            const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
+            const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
+                || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
+            const reqTimeoutSec = Number(request.responseTimeoutSeconds);
+            const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
+                ? Math.min(600, Math.round(reqTimeoutSec))
+                : this.configService.getAiChatResponseTimeoutSeconds();
+            const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
+            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
             this.postProgress(1, 5, 'Chrome session', target.name, 'running');
             const result = await this.playwrightService.sendPrompt(target, effectiveRequest, assembledPrompt, {
                 profileDir: this.getProfileDir(),
                 headless,
                 idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
                 debugDir: this.getDebugDir(),
+                responseTimeoutMs: effectiveTimeoutSec * 1000,
+                targetModelsConfig,
+                selectedModelOption,
                 onStatus: (text) => this.postStatus(text),
                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
                 onLog: (line, level) => this.postTerminal(line, level || 'info')

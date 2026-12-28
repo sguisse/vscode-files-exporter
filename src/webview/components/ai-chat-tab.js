@@ -49,6 +49,12 @@ export class AiChatTab {
         this.el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
         });
+        this.el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenModelsConfig');
+        });
+        this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
+            this.populateModelsForTarget(e.target.value);
+        });
         this.el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
             bridge.postMessage('aiChatReloadConfig');
         });
@@ -596,6 +602,20 @@ export class AiChatTab {
         });
     }
 
+    populateModelsForTarget(targetId, preferredOptionId) {
+        const selectEl = this.el('ai-chat-model-select');
+        if (!selectEl) return;
+        const targets = this.bundle?.modelsDoc?.targets || [];
+        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
+        const options = targetCfg?.options || [];
+        const currentVal = preferredOptionId || selectEl.value;
+        const selectedId = options.some((o) => o.id === currentVal)
+            ? currentVal
+            : (targetCfg?.defaultOptionId || options[0]?.id || '');
+        this.populateSelect(selectEl, options, selectedId, 'label');
+        selectEl.disabled = options.length === 0;
+    }
+
     applySelectedPreset(kind, presetId) {
         const doc = kind === 'outputs' ? this.bundle?.outputsDoc : this.bundle?.contextsDoc;
         const textarea = this.el(kind === 'outputs' ? 'ai-chat-output-text' : 'ai-chat-context-text');
@@ -634,8 +654,13 @@ export class AiChatTab {
             injectSkills.push('missing-files-list-builder');
         }
 
+        const rawTimeout = Number(this.el('ai-chat-timeout-seconds')?.value);
+        const defaultTimeout = Number(this.bundle?.responseTimeoutSeconds) || 60;
+        const responseTimeoutSeconds = Number.isFinite(rawTimeout) && rawTimeout >= 5 ? Math.min(600, Math.round(rawTimeout)) : defaultTimeout;
         return {
             targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
+            modelId: this.el('ai-chat-model-select')?.value || '',
+            responseTimeoutSeconds,
             contextPresetId: this.el('ai-chat-context-select')?.value || '',
             contextText: this.el('ai-chat-context-text')?.value || '',
             expectedText: overrideExpected !== undefined ? overrideExpected : (this.el('ai-chat-expected-text')?.value || ''),
@@ -976,6 +1001,7 @@ export class AiChatTab {
         this.activeHistoryId = entry.id || '';
         if (entry.targetId && this.el('ai-chat-target-select')) {
             this.el('ai-chat-target-select').value = entry.targetId;
+            this.populateModelsForTarget(entry.targetId, entry.modelId);
         }
         if (entry.contextPresetId && this.el('ai-chat-context-select')) {
             this.el('ai-chat-context-select').value = entry.contextPresetId;
@@ -1018,6 +1044,10 @@ export class AiChatTab {
                     this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId,
                     'name'
                 );
+                this.populateModelsForTarget(
+                    this.el('ai-chat-target-select')?.value,
+                    this.el('ai-chat-model-select')?.value
+                );
                 const prevCtxId = this.el('ai-chat-context-select')?.value || this.bundle?.contextsDoc?.defaultId;
                 const prevOutId = this.el('ai-chat-output-select')?.value || this.bundle?.outputsDoc?.defaultId;
                 this.populateSelect(this.el('ai-chat-context-select'), this.bundle?.contextsDoc?.items || [], prevCtxId, 'label');
@@ -1031,6 +1061,9 @@ export class AiChatTab {
                 }
                 if (firstLoad && this.el('ai-chat-headless')) {
                     this.el('ai-chat-headless').checked = Boolean(this.bundle?.headless);
+                }
+                if (firstLoad && this.el('ai-chat-timeout-seconds')) {
+                    this.el('ai-chat-timeout-seconds').value = String(this.bundle?.responseTimeoutSeconds || 60);
                 }
                 if (this.el('btn-ai-chat-revert-patch')) {
                     this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;

@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+    AiChatModelOption,
     AiChatPlaywrightRunResult,
     AiChatPromptRequest,
     AiChatSkillDefinition,
-    AiChatTargetConfig
+    AiChatTargetConfig,
+    AiChatTargetModelsConfig
 } from '../interfaces/ai-chat.interface';
 import {
     BrowserDaemonService,
@@ -26,6 +28,9 @@ export interface AiChatPlaywrightOptions {
     headless: boolean;
     idleTimeoutMs: number;
     debugDir: string;
+    responseTimeoutMs?: number;
+    targetModelsConfig?: AiChatTargetModelsConfig;
+    selectedModelOption?: AiChatModelOption;
     onStatus?: (message: string) => void;
     onProgress?: (event: AiChatProgressEvent) => void;
     onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
@@ -129,6 +134,107 @@ export class AiChatPlaywrightService {
             );
         } catch {
             return -1;
+        }
+    }
+
+    private async findVisibleMenuItemByTexts(
+        page: PlaywrightPageLike,
+        texts: string[],
+        timeoutMs = 2000
+    ): Promise<{ locator: PlaywrightLocatorLike; text: string } | null> {
+        const cleaned = texts.map((t) => t.trim()).filter(Boolean);
+        if (cleaned.length === 0) {
+            return null;
+        }
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+            for (const text of cleaned) {
+                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+                const selectors = [
+                    `.cdk-overlay-pane [role="menuitem"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane [role="menuitemradio"]:has-text("${safe}")`,
+                    `.cdk-overlay-pane button:has-text("${safe}")`,
+                    `[role="menu"] [role="menuitem"]:has-text("${safe}")`,
+                    `[role="menu"] button:has-text("${safe}")`
+                ];
+                for (const selector of selectors) {
+                    try {
+                        const locator = page.locator(selector).first();
+                        if (await locator.isVisible()) {
+                            return { locator, text };
+                        }
+                    } catch {
+                        // Try next menu selector
+                    }
+                }
+            }
+            await page.waitForTimeout(100);
+        }
+        return null;
+    }
+
+    private async selectModelAndLevel(
+        page: PlaywrightPageLike,
+        modelsConfig: AiChatTargetModelsConfig | undefined,
+        option: AiChatModelOption | undefined,
+        options: AiChatPlaywrightOptions
+    ): Promise<void> {
+        if (!modelsConfig || !option || option.modelMatchTexts.length === 0) {
+            return;
+        }
+        const pickerSelectors = modelsConfig.pickerSelectors.length > 0
+            ? modelsConfig.pickerSelectors
+            : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch'];
+
+        const openPicker = async (): Promise<boolean> => {
+            const match = await this.findFirstVisibleMatch(page, pickerSelectors, 2500);
+            if (!match) {
+                return false;
+            }
+            await match.locator.click();
+            await page.waitForTimeout(250);
+            return true;
+        };
+
+        options.onLog?.(`[debug] Selecting model "${option.label}"...`, 'debug');
+        if (!(await openPicker())) {
+            options.onLog?.(`Model picker button not found; keeping current model instead of "${option.label}".`, 'warn');
+            return;
+        }
+
+        const modelItem = await this.findVisibleMenuItemByTexts(page, option.modelMatchTexts, 2000);
+        if (!modelItem) {
+            options.onLog?.(`Model menu item not found for "${option.label}"; closing menu.`, 'warn');
+            await page.keyboard.press('Escape');
+            return;
+        }
+        await modelItem.locator.click();
+        await page.waitForTimeout(300);
+        options.onLog?.(`[debug] Selected model item "${modelItem.text}".`, 'debug');
+
+        if (option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0) {
+            let levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 700);
+            if (!levelTrigger) {
+                if (await openPicker()) {
+                    levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 1500);
+                }
+            }
+            if (!levelTrigger) {
+                options.onLog?.(`Reflection level menu not available for "${option.label}".`, 'warn');
+                await page.keyboard.press('Escape');
+                return;
+            }
+            await levelTrigger.locator.click();
+            await page.waitForTimeout(250);
+            const levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
+            if (levelItem) {
+                await levelItem.locator.click();
+                await page.waitForTimeout(250);
+                options.onLog?.(`[debug] Selected reflection level "${levelItem.text}".`, 'debug');
+            } else {
+                options.onLog?.(`Reflection level option not found for "${option.label}"; closing menu.`, 'warn');
+                await page.keyboard.press('Escape');
+            }
         }
     }
 
@@ -332,6 +438,13 @@ export class AiChatPlaywrightService {
                 signal: combinedSignal
             });
 
+            await this.selectModelAndLevel(
+                page,
+                options.targetModelsConfig,
+                options.selectedModelOption,
+                options
+            );
+
             const beforeCount = await this.countResponses(page, target.selectors.responseContainer);
             const beforeText = beforeCount > 0
                 ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
@@ -402,7 +515,10 @@ export class AiChatPlaywrightService {
             let lastLoggedLen = 0;
             const pollStartedAt = Date.now();
             let lastHeartbeatAt = pollStartedAt;
-            const deadline = pollStartedAt + target.timing.responseTimeoutMs;
+            const effectiveResponseTimeoutMs = (options.responseTimeoutMs && options.responseTimeoutMs > 0)
+                ? options.responseTimeoutMs
+                : target.timing.responseTimeoutMs;
+            const deadline = pollStartedAt + effectiveResponseTimeoutMs;
             const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 4000);
             let latestText = '';
             let lastChangeAt = pollStartedAt;
@@ -455,7 +571,7 @@ export class AiChatPlaywrightService {
                 }
                 const modelResponseCount = await page.locator('model-response').count().catch(() => 0);
                 const isThinkingOrSearching = modelResponseCount > beforeCount;
-                const nonStartTimeoutMs = isThinkingOrSearching ? 120000 : 45000;
+                const nonStartTimeoutMs = Math.min(isThinkingOrSearching ? 120000 : 45000, effectiveResponseTimeoutMs);
                 if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= nonStartTimeoutMs) {
                     options.onLog?.(
                         `No response started after ${Math.round(nonStartTimeoutMs / 1000)}s (no stop button, no new response). Check targets.yaml selectors and submission state.`,

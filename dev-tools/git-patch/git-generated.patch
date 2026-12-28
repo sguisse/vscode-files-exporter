@@ -1,325 +1,354 @@
-diff --git a/assets/ai-chat/models.yaml b/assets/ai-chat/models.yaml
-new file mode 100644
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
 index 0000000..0000000
---- /dev/null
-+++ b/assets/ai-chat/models.yaml
-@@ -0,0 +1,123 @@
-+targets:
-+  - targetId: "google-gemini"
-+    defaultOptionId: "auto"
-+    pickerSelectors:
-+      - 'button[data-test-id="bard-mode-menu-button"]'
-+      - 'bard-mode-switcher button'
-+      - 'button.input-area-switch'
-+      - 'input-area-v2 button[aria-haspopup="menu"]'
-+      - '.input-area-container button[aria-haspopup="menu"]'
-+    levelMenuTexts:
-+      - "Niveau de réflexion"
-+      - "Thinking level"
-+      - "Reasoning level"
-+    options:
-+      - id: "auto"
-+        label: "Auto"
-+        model: "Auto"
-+        level: ""
-+        modelMatchTexts:
-+          - "Auto"
-+        levelMatchTexts: []
-+      - id: "helium-low"
-+        label: "Helium - Low"
-+        model: "Helium"
-+        level: "Low"
-+        modelMatchTexts:
-+          - "Helium"
-+          - "Aide au quotidien"
-+        levelMatchTexts:
-+          - "Bas"
-+          - "Low"
-+      - id: "helium-medium"
-+        label: "Helium - Medium"
-+        model: "Helium"
-+        level: "Medium"
-+        modelMatchTexts:
-+          - "Helium"
-+          - "Aide au quotidien"
-+        levelMatchTexts:
-+          - "Moyen"
-+          - "Medium"
-+      - id: "helium-high"
-+        label: "Helium - High"
-+        model: "Helium"
-+        level: "High"
-+        modelMatchTexts:
-+          - "Helium"
-+          - "Aide au quotidien"
-+        levelMatchTexts:
-+          - "Élevé"
-+          - "High"
-+      - id: "neon-low"
-+        label: "Neon - Low"
-+        model: "Neon"
-+        level: "Low"
-+        modelMatchTexts:
-+          - "Neon"
-+          - "Analyse plus approfondie"
-+        levelMatchTexts:
-+          - "Bas"
-+          - "Low"
-+      - id: "neon-medium"
-+        label: "Neon - Medium"
-+        model: "Neon"
-+        level: "Medium"
-+        modelMatchTexts:
-+          - "Neon"
-+          - "Analyse plus approfondie"
-+        levelMatchTexts:
-+          - "Moyen"
-+          - "Medium"
-+      - id: "neon-high"
-+        label: "Neon - High"
-+        model: "Neon"
-+        level: "High"
-+        modelMatchTexts:
-+          - "Neon"
-+          - "Analyse plus approfondie"
-+        levelMatchTexts:
-+          - "Élevé"
-+          - "High"
-+      - id: "carbon-low"
-+        label: "Carbon - Low"
-+        model: "Carbon"
-+        level: "Low"
-+        modelMatchTexts:
-+          - "Carbon"
-+          - "Code et tâches complexes"
-+        levelMatchTexts:
-+          - "Bas"
-+          - "Low"
-+      - id: "carbon-medium"
-+        label: "Carbon - Medium"
-+        model: "Carbon"
-+        level: "Medium"
-+        modelMatchTexts:
-+          - "Carbon"
-+          - "Code et tâches complexes"
-+        levelMatchTexts:
-+          - "Moyen"
-+          - "Medium"
-+      - id: "carbon-high"
-+        label: "Carbon - High"
-+        model: "Carbon"
-+        level: "High"
-+        modelMatchTexts:
-+          - "Carbon"
-+          - "Code et tâches complexes"
-+        levelMatchTexts:
-+          - "Élevé"
-+          - "High"
-diff --git a/package.json b/package.json
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -57,6 +57,7 @@
+   | { command: 'aiChatAddPreset'; kind: 'contexts' | 'outputs'; id?: string; label: string; content: string; setDefault?: boolean }
+   | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'outputs'; id: string }
+   | { command: 'aiChatCopyText'; text: string; label?: string }
++  | { command: 'aiChatOpenModelsConfig' }
+   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
+   | { command: 'aiChatCopySkill'; skillId: string }
+   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
 index 0000000..0000000
---- a/package.json
-+++ b/package.json
-@@ -307,11 +307,23 @@
-                     "default": "",
-                     "description": "Optional directory path containing reusable AI Chat skill YAML files (git-patch-manifest-builder.yaml, missing-files-list-builder.yaml). Supports ~ and ${workspaceFolder}."
-                 },
-+                "filesExporter.aiChat.modelsConfigPath": {
-+                    "type": "string",
-+                    "default": "",
-+                    "description": "Optional path to a YAML file defining available LLM models and reflection levels per AI Chat target (default: Google Gemini models.yaml). Supports ~ and ${workspaceFolder}."
-+                },
-                 "filesExporter.aiChat.validatorsConfigPath": {
-                     "type": "string",
-                     "default": "",
-                     "description": "Optional path to a YAML file defining polyglot pre-commit validation rules by file extension (ts/tsx, py, java, json, etc.). Supports ~ and ${workspaceFolder}."
-                 },
-+                "filesExporter.aiChat.responseTimeoutSeconds": {
-+                    "type": "number",
-+                    "default": 60,
-+                    "minimum": 5,
-+                    "maximum": 600,
-+                    "description": "Default LLM response timeout in seconds used to initialize the AI Chat timeout spinner."
-+                },
-                 "filesExporter.aiChat.historyPath": {
-                     "type": "string",
-                     "default": "~/files-exporter/.files-exporter-ai-chat-history.jsonl",
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
-index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -71,19 +71,42 @@
- export interface AiChatValidatorsDocument {
-     validators: AiChatValidatorRule[];
- }
-
-+export interface AiChatModelOption {
-+    id: string;
-+    label: string;
-+    model: string;
-+    level: string;
-+    modelMatchTexts: string[];
-+    levelMatchTexts: string[];
-+}
-+
-+export interface AiChatTargetModelsConfig {
-+    targetId: string;
-+    defaultOptionId: string;
-+    pickerSelectors: string[];
-+    levelMenuTexts: string[];
-+    options: AiChatModelOption[];
-+}
-+
-+export interface AiChatModelsDocument {
-+    targets: AiChatTargetModelsConfig[];
-+}
-+
- export interface AiChatConfigBundle {
-     targetsDoc: AiChatTargetsDocument;
-+    modelsDoc: AiChatModelsDocument;
-     contextsDoc: AiChatPresetsDocument;
-     outputsDoc: AiChatPresetsDocument;
-     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
-     validatorsDoc: AiChatValidatorsDocument;
-     paths: {
-         targetsConfigPath: string;
-+        modelsConfigPath: string;
-         contextsConfigPath: string;
-         outputsConfigPath: string;
-         skillsConfigDir: string;
-         validatorsConfigPath: string;
-         historyPath: string;
-     };
-     headless: boolean;
-     chromeIdleTimeoutMinutes: number;
-+    responseTimeoutSeconds: number;
- }
-@@ -108,6 +131,8 @@
- export interface AiChatPromptRequest {
-     targetId: string;
-+    modelId?: string;
-+    responseTimeoutSeconds?: number;
-     contextPresetId: string;
-     contextText: string;
-     expectedText: string;
-@@ -167,6 +192,8 @@
-     repo: string;
-     targetId: string;
-     targetName: string;
-+    modelId?: string;
-+    modelLabel?: string;
-     sessionName: string;
-     sessionUrl: string;
-     isNewSession: boolean;
-diff --git a/src/services/config.service.ts b/src/services/config.service.ts
-index 0000000..0000000
---- a/src/services/config.service.ts
-+++ b/src/services/config.service.ts
-@@ -276,6 +276,12 @@
-         return this.getConfiguration(resourceUri).get<boolean>('aiChat.headless') ?? false;
-     }
-
-+    public getAiChatResponseTimeoutSeconds(resourceUri?: vscode.Uri): number {
-+        const raw = this.getConfiguration(resourceUri).get<number>('aiChat.responseTimeoutSeconds') ?? 60;
-+        const num = Number.isFinite(raw) ? Math.round(raw) : 60;
-+        return Math.max(5, Math.min(600, num));
-+    }
-+
-     public getAiChatPatchTempFilePath(resourceUri?: vscode.Uri): string {
-         const raw = this.getConfiguration(resourceUri).get<string>('aiChat.patchTempFilePath')
-             || 'dev-tools/git-patch/git-generated.patch';
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -2,11 +2,14 @@
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -2,8 +2,10 @@
  import * as path from 'path';
  import {
-     AiChatConfigBundle,
 +    AiChatModelOption,
-+    AiChatModelsDocument,
-     AiChatPresetsDocument,
-     AiChatPromptPreset,
+     AiChatPlaywrightRunResult,
+     AiChatPromptRequest,
      AiChatSkillDefinition,
-     AiChatSkillId,
-     AiChatTargetConfig,
-+    AiChatTargetModelsConfig,
-     AiChatTargetsDocument,
-     AiChatValidatorRule,
-     AiChatValidatorsDocument
-@@ -86,12 +89,13 @@
-         return { data: {} as T, activePath: writablePath, isOverridden: false };
+-    AiChatTargetConfig
++    AiChatTargetConfig,
++    AiChatTargetModelsConfig
+ } from '../interfaces/ai-chat.interface';
+ import {
+@@ -24,6 +26,9 @@
+     headless: boolean;
+     idleTimeoutMs: number;
+     debugDir: string;
++    responseTimeoutMs?: number;
++    targetModelsConfig?: AiChatTargetModelsConfig;
++    selectedModelOption?: AiChatModelOption;
+     onStatus?: (message: string) => void;
+     onProgress?: (event: AiChatProgressEvent) => void;
+     onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
+@@ -122,6 +127,107 @@
+         }
      }
 
--    public async ensureWritableConfigFile(kind: 'targets' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
-+    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
-         const mapping: Record<typeof kind, { key: string; rel: string }> = {
-             targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
-+            models: { key: 'modelsConfigPath', rel: 'models.yaml' },
-             contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
-             outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
-             validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
-         };
-@@ -241,10 +245,42 @@
-         return { doc: { validators }, activePath };
-     }
++    private async findVisibleMenuItemByTexts(
++        page: PlaywrightPageLike,
++        texts: string[],
++        timeoutMs = 2000
++    ): Promise<{ locator: PlaywrightLocatorLike; text: string } | null> {
++        const cleaned = texts.map((t) => t.trim()).filter(Boolean);
++        if (cleaned.length === 0) {
++            return null;
++        }
++        const deadline = Date.now() + timeoutMs;
++        while (Date.now() < deadline) {
++            for (const text of cleaned) {
++                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
++                const selectors = [
++                    `.cdk-overlay-pane [role="menuitem"]:has-text("${safe}")`,
++                    `.cdk-overlay-pane [role="menuitemradio"]:has-text("${safe}")`,
++                    `.cdk-overlay-pane button:has-text("${safe}")`,
++                    `[role="menu"] [role="menuitem"]:has-text("${safe}")`,
++                    `[role="menu"] button:has-text("${safe}")`
++                ];
++                for (const selector of selectors) {
++                    try {
++                        const locator = page.locator(selector).first();
++                        if (await locator.isVisible()) {
++                            return { locator, text };
++                        }
++                    } catch {
++                        // Try next menu selector
++                    }
++                }
++            }
++            await page.waitForTimeout(100);
++        }
++        return null;
++    }
++
++    private async selectModelAndLevel(
++        page: PlaywrightPageLike,
++        modelsConfig: AiChatTargetModelsConfig | undefined,
++        option: AiChatModelOption | undefined,
++        options: AiChatPlaywrightOptions
++    ): Promise<void> {
++        if (!modelsConfig || !option || option.modelMatchTexts.length === 0) {
++            return;
++        }
++        const pickerSelectors = modelsConfig.pickerSelectors.length > 0
++            ? modelsConfig.pickerSelectors
++            : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch'];
++
++        const openPicker = async (): Promise<boolean> => {
++            const match = await this.findFirstVisibleMatch(page, pickerSelectors, 2500);
++            if (!match) {
++                return false;
++            }
++            await match.locator.click();
++            await page.waitForTimeout(250);
++            return true;
++        };
++
++        options.onLog?.(`[debug] Selecting model "${option.label}"...`, 'debug');
++        if (!(await openPicker())) {
++            options.onLog?.(`Model picker button not found; keeping current model instead of "${option.label}".`, 'warn');
++            return;
++        }
++
++        const modelItem = await this.findVisibleMenuItemByTexts(page, option.modelMatchTexts, 2000);
++        if (!modelItem) {
++            options.onLog?.(`Model menu item not found for "${option.label}"; closing menu.`, 'warn');
++            await page.keyboard.press('Escape');
++            return;
++        }
++        await modelItem.locator.click();
++        await page.waitForTimeout(300);
++        options.onLog?.(`[debug] Selected model item "${modelItem.text}".`, 'debug');
++
++        if (option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0) {
++            let levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 700);
++            if (!levelTrigger) {
++                if (await openPicker()) {
++                    levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 1500);
++                }
++            }
++            if (!levelTrigger) {
++                options.onLog?.(`Reflection level menu not available for "${option.label}".`, 'warn');
++                await page.keyboard.press('Escape');
++                return;
++            }
++            await levelTrigger.locator.click();
++            await page.waitForTimeout(250);
++            const levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
++            if (levelItem) {
++                await levelItem.locator.click();
++                await page.waitForTimeout(250);
++                options.onLog?.(`[debug] Selected reflection level "${levelItem.text}".`, 'debug');
++            } else {
++                options.onLog?.(`Reflection level option not found for "${option.label}"; closing menu.`, 'warn');
++                await page.keyboard.press('Escape');
++            }
++        }
++    }
++
+     private async waitForAuthAndReady(
+         page: PlaywrightPageLike,
+         target: AiChatTargetConfig,
+@@ -314,6 +420,13 @@
+                 signal: combinedSignal
+             });
 
-+    public loadModels(): { doc: AiChatModelsDocument; activePath: string } {
-+        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
-+        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-+        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => {
-+            const rawOptions = Array.isArray(t?.options) ? t.options : [];
-+            const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => ({
-+                id: String(opt?.id || `model-${idx + 1}`),
-+                label: String(opt?.label || opt?.model || `Model ${idx + 1}`),
-+                model: String(opt?.model || ''),
-+                level: String(opt?.level || ''),
-+                modelMatchTexts: Array.isArray(opt?.modelMatchTexts) ? opt.modelMatchTexts.map(String) : [],
-+                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : []
-+            }));
-+            return {
-+                targetId: String(t?.targetId || 'google-gemini'),
-+                defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
-+                pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
-+                levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
++            await this.selectModelAndLevel(
++                page,
++                options.targetModelsConfig,
++                options.selectedModelOption,
 +                options
-+            };
-+        });
-+        return { doc: { targets }, activePath };
-+    }
++            );
 +
-+    public getTargetModelsConfig(targetId: string): AiChatTargetModelsConfig | undefined {
-+        const { doc } = this.loadModels();
-+        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
-+    }
-+
-     public loadBundle(): AiChatConfigBundle {
-         const targets = this.loadTargets();
-+        const models = this.loadModels();
-         const contexts = this.loadPresets('contexts');
-         const outputs = this.loadPresets('outputs');
-         const validators = this.loadValidators();
-@@ -256,19 +292,22 @@
+             const beforeCount = await this.countResponses(page, target.selectors.responseContainer);
+             const beforeText = beforeCount > 0
+                 ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
+@@ -382,10 +495,13 @@
+             options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: 'Waiting for LLM...', state: 'running' });
+             options.onStatus?.(`Waiting for ${target.name} response...`);
+             options.onLog?.(`[4/5] Prompt sent. Waiting for ${target.name} response...`, 'info');
+             let lastLoggedLen = 0;
+             const pollStartedAt = Date.now();
+             let lastHeartbeatAt = pollStartedAt;
+-            const deadline = pollStartedAt + target.timing.responseTimeoutMs;
++            const effectiveResponseTimeoutMs = (options.responseTimeoutMs && options.responseTimeoutMs > 0)
++                ? options.responseTimeoutMs
++                : target.timing.responseTimeoutMs;
++            const deadline = pollStartedAt + effectiveResponseTimeoutMs;
+             const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 4000);
+             let latestText = '';
+             let lastChangeAt = pollStartedAt;
+@@ -437,7 +553,7 @@
+                 }
+                 const modelResponseCount = await page.locator('model-response').count().catch(() => 0);
+                 const isThinkingOrSearching = modelResponseCount > beforeCount;
+-                const nonStartTimeoutMs = isThinkingOrSearching ? 120000 : 45000;
++                const nonStartTimeoutMs = Math.min(isThinkingOrSearching ? 120000 : 45000, effectiveResponseTimeoutMs);
+                 if (!sawNewContent && !isGenerating && (now - pollStartedAt) >= nonStartTimeoutMs) {
+                     options.onLog?.(
+                         `No response started after ${Math.round(nonStartTimeoutMs / 1000)}s (no stop button, no new response). Check targets.yaml selectors and submission state.`,
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -71,6 +71,12 @@
+             case 'aiChatCopyText':
+                 await this.handleCopyText(message);
+                 return true;
++            case 'aiChatOpenModelsConfig': {
++                const modelsPath = await this.aiConfigService.ensureWritableConfigFile('models');
++                const doc = await vscode.workspace.openTextDocument(modelsPath);
++                await vscode.window.showTextDocument(doc, { preview: false });
++                return true;
++            }
+             case 'aiChatSaveSkill':
+                 await this.handleSaveSkill(message);
+                 return true;
+@@ -510,13 +516,24 @@
+                 sessionUrl: request.newSession ? undefined : (request.sessionUrl || this.activeSession?.sessionUrl)
+             };
 
-         return {
-             targetsDoc: targets.doc,
-+            modelsDoc: models.doc,
-             contextsDoc: contexts.doc,
-             outputsDoc: outputs.doc,
-             skills,
-             validatorsDoc: validators.doc,
-             paths: {
-                 targetsConfigPath: targets.activePath,
-+                modelsConfigPath: models.activePath,
-                 contextsConfigPath: contexts.activePath,
-                 outputsConfigPath: outputs.activePath,
-                 skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
-                 validatorsConfigPath: validators.activePath,
-                 historyPath: this.configService.getAiChatHistoryPath()
-             },
-             headless: this.configService.getAiChatHeadless(),
--            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000)
-+            chromeIdleTimeoutMinutes: Math.round(this.configService.getAiChatChromeIdleTimeoutMs() / 60000),
-+            responseTimeoutSeconds: this.configService.getAiChatResponseTimeoutSeconds()
-         };
+-            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}) ---`, 'info');
++            const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
++            const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
++                || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
++            const reqTimeoutSec = Number(request.responseTimeoutSeconds);
++            const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
++                ? Math.min(600, Math.round(reqTimeoutSec))
++                : this.configService.getAiChatResponseTimeoutSeconds();
++            const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
++            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
+             this.postProgress(1, 5, 'Chrome session', target.name, 'running');
+             const result = await this.playwrightService.sendPrompt(target, effectiveRequest, assembledPrompt, {
+                 profileDir: this.getProfileDir(),
+                 headless,
+                 idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+                 debugDir: this.getDebugDir(),
++                responseTimeoutMs: effectiveTimeoutSec * 1000,
++                targetModelsConfig,
++                selectedModelOption,
+                 onStatus: (text) => this.postStatus(text),
+                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+                 onLog: (line, level) => this.postTerminal(line, level || 'info')
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
+index 0000000..0000000
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -27,6 +27,14 @@
+                 </vscode-button>
+             </div>
+
++            <div class="ai-chat-toolbar-group">
++                <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
++                <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
++                <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
++                    <span class="codicon codicon-go-to-file"></span>
++                </vscode-button>
++            </div>
++
+             <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
+                 <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
+                 <div class="ai-chat-progress-track">
+@@ -183,6 +191,11 @@
+                             <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
+                                 <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+                             </vscode-button>
++                            <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
++                                <span class="codicon codicon-watch"></span>
++                                <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
++                                <span class="ai-chat-timeout-unit">s</span>
++                            </label>
+                             <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
+                                 <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
+                             </button>
+diff --git a/src/webview/webview.css b/src/webview/webview.css
+index 0000000..0000000
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -360,4 +360,9 @@
+ .ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
+ .ai-chat-target-select { min-width: 150px; }
++.ai-chat-model-select { min-width: 145px; max-width: 210px; }
++.ai-chat-timeout-wrap { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 26px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); font-size: 11px; }
++.ai-chat-timeout-input { width: 52px; height: 22px; padding: 0 3px; border: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font-size: 12px; text-align: right; }
++.ai-chat-timeout-input:focus { outline: none; }
++.ai-chat-timeout-unit { font-size: 11px; color: var(--vscode-descriptionForeground); }
+ .ai-chat-preset-select { flex: 1 1 240px; min-width: 180px; max-width: 340px; width: 330px; }
+ .ai-chat-progress-wrap { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); max-width: 340px; }
+diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab.js
+@@ -48,7 +48,13 @@
+     bindToolbarEvents() {
+         this.el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
+         });
++        this.el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenModelsConfig');
++        });
++        this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
++            this.populateModelsForTarget(e.target.value);
++        });
+         this.el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatReloadConfig');
+         });
+@@ -602,6 +608,21 @@
+         });
      }
+
++    populateModelsForTarget(targetId, preferredOptionId) {
++        const selectEl = this.el('ai-chat-model-select');
++        if (!selectEl) return;
++        const targets = this.bundle?.modelsDoc?.targets || [];
++        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
++        const options = targetCfg?.options || [];
++        const currentVal = preferredOptionId || selectEl.value;
++        const selectedId = options.some((o) => o.id === currentVal)
++            ? currentVal
++            : (targetCfg?.defaultOptionId || options[0]?.id || '');
++        this.populateSelect(selectEl, options, selectedId, 'label');
++        selectEl.disabled = options.length === 0;
++    }
++
+     applySelectedPreset(kind, presetId) {
+         const doc = kind === 'outputs' ? this.bundle?.outputsDoc : this.bundle?.contextsDoc;
+         const textarea = this.el(kind === 'outputs' ? 'ai-chat-output-text' : 'ai-chat-context-text');
+@@ -654,8 +675,13 @@
+             injectSkills.push('missing-files-list-builder');
+         }
+
++        const rawTimeout = Number(this.el('ai-chat-timeout-seconds')?.value);
++        const defaultTimeout = Number(this.bundle?.responseTimeoutSeconds) || 60;
++        const responseTimeoutSeconds = Number.isFinite(rawTimeout) && rawTimeout >= 5 ? Math.min(600, Math.round(rawTimeout)) : defaultTimeout;
+         return {
+             targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
++            modelId: this.el('ai-chat-model-select')?.value || '',
++            responseTimeoutSeconds,
+             contextPresetId: this.el('ai-chat-context-select')?.value || '',
+             contextText: this.el('ai-chat-context-text')?.value || '',
+             expectedText: overrideExpected !== undefined ? overrideExpected : (this.el('ai-chat-expected-text')?.value || ''),
+@@ -1001,6 +1027,7 @@
+         this.activeHistoryId = entry.id || '';
+         if (entry.targetId && this.el('ai-chat-target-select')) {
+             this.el('ai-chat-target-select').value = entry.targetId;
++            this.populateModelsForTarget(entry.targetId, entry.modelId);
+         }
+         if (entry.contextPresetId && this.el('ai-chat-context-select')) {
+             this.el('ai-chat-context-select').value = entry.contextPresetId;
+@@ -1044,6 +1071,10 @@
+                     this.el('ai-chat-target-select')?.value || this.bundle?.targetsDoc?.defaultTargetId,
+                     'name'
+                 );
++                this.populateModelsForTarget(
++                    this.el('ai-chat-target-select')?.value,
++                    this.el('ai-chat-model-select')?.value
++                );
+                 const prevCtxId = this.el('ai-chat-context-select')?.value || this.bundle?.contextsDoc?.defaultId;
+                 const prevOutId = this.el('ai-chat-output-select')?.value || this.bundle?.outputsDoc?.defaultId;
+                 this.populateSelect(this.el('ai-chat-context-select'), this.bundle?.contextsDoc?.items || [], prevCtxId, 'label');
+@@ -1062,6 +1093,9 @@
+                 if (firstLoad && this.el('ai-chat-headless')) {
+                     this.el('ai-chat-headless').checked = Boolean(this.bundle?.headless);
+                 }
++                if (firstLoad && this.el('ai-chat-timeout-seconds')) {
++                    this.el('ai-chat-timeout-seconds').value = String(this.bundle?.responseTimeoutSeconds || 60);
++                }
+                 if (this.el('btn-ai-chat-revert-patch')) {
+                     this.el('btn-ai-chat-revert-patch').disabled = !message.hasRevertSnapshot;
+                 }
