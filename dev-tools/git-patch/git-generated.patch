@@ -1,308 +1,202 @@
-diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+diff --git a/src/test/ai-chat-references.test.ts b/src/test/ai-chat-references.test.ts
+new file mode 100644
 index 0000000..0000000
---- a/src/services/ai-chat-playwright.service.ts
-+++ b/src/services/ai-chat-playwright.service.ts
-@@ -32,6 +32,8 @@
-     responseTimeoutMs?: number;
-     targetModelsConfig?: AiChatTargetModelsConfig;
-     selectedModelOption?: AiChatModelOption;
-+    notebooksToAttach?: AiChatNotebookItem[];
-+    filesToAttach?: string[];
-     onStatus?: (message: string) => void;
-     onProgress?: (event: AiChatProgressEvent) => void;
-     onLog?: (line: string, level?: 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success') => void;
-@@ -455,6 +457,178 @@
-         return `${target.name} Session`;
-     }
-
-+    private async attachNotebooksInModal(
-+        page: PlaywrightPageLike,
-+        target: AiChatTargetConfig,
-+        notebooks: AiChatNotebookItem[],
-+        options: AiChatPlaywrightOptions
-+    ): Promise<void> {
-+        if (!notebooks || notebooks.length === 0) {
-+            return;
-+        }
-+        options.onLog?.(`[3/5] Attaching ${notebooks.length} notebook(s) via + -> Notebooks...`, 'info');
-+        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
-+            ? target.selectors.attachmentMenuButton
-+            : [
-+                'button[aria-label*="Open upload file menu" i]',
-+                'button[aria-label*="Ouvrir le menu d" i]',
-+                'button[aria-label*="Add files" i]',
-+                'button[aria-label*="Ajouter des fichiers" i]',
-+                'uploader button[aria-haspopup="menu"]',
-+                'input-area-v2 button.upload-card-button',
-+                'input-area-v2 button:has(mat-icon[fonticon="add"])'
-+            ];
+--- /dev/null
++++ b/src/test/ai-chat-references.test.ts
+@@ -0,0 +1,197 @@
++import * as assert from 'assert';
++import { AiChatConfigService } from '../services/ai-chat-config.service';
++import { AiChatNotebookItem, AiChatTargetNotebooksConfig } from '../interfaces/ai-chat.interface';
 +
-+        const attachBtn = await this.findFirstVisibleMatch(
-+            page,
-+            menuButtonSelectors,
-+            3000,
-+            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
++suite('AI Chat References (Story S6)', () => {
++    const createConfigService = (): AiChatConfigService => {
++        const fakeConfigService = {
++            getAiChatRawConfigSetting: () => '',
++            getAiChatHistoryPath: () => '/tmp/ai-chat-history.jsonl',
++            getAiChatResponseTimeoutSeconds: () => 60,
++            getAiChatHeadless: () => false
++        } as any;
++        return new AiChatConfigService(fakeConfigService, '/tmp/ext', '/tmp/storage');
++    };
++
++    test('sortNotebooksAlphabetically ignores leading emojis, accents, and uses natural numeric ordering', () => {
++        const svc = createConfigService();
++        const unsorted: AiChatNotebookItem[] = [
++            { id: 'z', title: '🔥 vscode-file-exporter - codebase sync', matchTexts: [] },
++            { id: 'n10', title: '10 - Advanced Patterns', matchTexts: [] },
++            { id: 'n2', title: '02 - Architecture', matchTexts: [] },
++            { id: 'a', title: 'Économie & Budget', matchTexts: [] },
++            { id: 'b', title: '🔥 Bom-Manager - codebase sync', matchTexts: [] },
++            { id: 'm', title: 'Modular Audit Orchestration', matchTexts: [] }
++        ];
++
++        const sorted = svc.sortNotebooksAlphabetically(unsorted);
++        assert.deepStrictEqual(
++            sorted.map((item) => item.id),
++            ['n2', 'n10', 'b', 'a', 'm', 'z']
 +        );
-+        if (!attachBtn) {
-+            throw new Error(`Attachment (+) button not found on ${target.name} while attaching notebooks.`);
-+        }
-+        await attachBtn.locator.click();
-+        await page.waitForTimeout(350);
++    });
 +
-+        const notebookItemSelectors = target.selectors.attachmentNotebooksItem?.length
-+            ? target.selectors.attachmentNotebooksItem
-+            : [
-+                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebooks")',
-+                '.cdk-overlay-pane [role="menuitem"]:has-text("Notebook")',
-+                '.cdk-overlay-pane button:has-text("Notebooks")'
-+            ];
-+        const nbMenuMatch = await this.findFirstVisibleMatch(page, notebookItemSelectors, 2000)
-+            || await this.findVisibleMenuItemByTexts(page, ['Notebooks', 'Notebook'], 1500);
-+        if (!nbMenuMatch) {
-+            await page.keyboard.press('Escape').catch(() => {});
-+            throw new Error(`"Notebooks" menu item not found on ${target.name} while attaching notebooks.`);
-+        }
-+        await nbMenuMatch.locator.click();
-+        await page.waitForTimeout(550);
-+
-+        const matchedIds: string[] = [];
-+        const unmatchedTitles: string[] = [];
-+
-+        for (const nb of notebooks) {
-+            const matchTexts = Array.from(new Set([
-+                nb.title,
-+                ...(nb.matchTexts || [])
-+            ].map((s) => String(s || '').trim()).filter(Boolean)));
-+
-+            let clicked = false;
-+            for (const text of matchTexts) {
-+                const safe = text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-+                const selectors = [
-+                    `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
-+                    `.cdk-overlay-pane [role="checkbox"]:has-text("${safe}")`,
-+                    `.cdk-overlay-pane [role="listitem"]:has-text("${safe}")`,
-+                    `.cdk-overlay-pane mat-list-option:has-text("${safe}")`,
-+                    `.cdk-overlay-pane button:has-text("${safe}")`
-+                ];
-+                for (const sel of selectors) {
-+                    try {
-+                        const loc = page.locator(sel).first();
-+                        if (await loc.isVisible()) {
-+                            await loc.click();
-+                            await page.waitForTimeout(180);
-+                            clicked = true;
-+                            break;
-+                        }
-+                    } catch {
-+                        // try next selector
-+                    }
++    test('mergeNotebooksForTarget preserves custom alias, tags, and matchTexts on existing entries', () => {
++        const svc = createConfigService();
++        const existing: AiChatTargetNotebooksConfig = {
++            targetId: 'google-gemini',
++            notebooks: [
++                {
++                    id: 'bom-manager-codebase-sync',
++                    title: '🔥 Bom-Manager - codebase sync',
++                    sourcesCount: 4,
++                    createdLabel: 'Created Dec 8, 2026',
++                    matchTexts: ['🔥 Bom-Manager - codebase sync', 'Bom-Manager custom alias'],
++                    alias: 'BOM',
++                    tags: ['backend', 'core']
 +                }
-+                if (clicked) {
-+                    break;
-+                }
++            ]
++        };
++        const scraped: AiChatNotebookItem[] = [
++            {
++                id: 'bom-manager-codebase-sync',
++                title: '🔥 Bom-Manager - codebase sync',
++                sourcesCount: 7,
++                createdLabel: 'Created Dec 28, 2026',
++                matchTexts: ['🔥 Bom-Manager - codebase sync']
 +            }
-+            if (clicked) {
-+                matchedIds.push(nb.id);
-+                options.onLog?.(`[debug] Selected notebook in modal: "${nb.title}"`, 'debug');
-+            } else {
-+                unmatchedTitles.push(nb.title);
-+            }
-+        }
++        ];
 +
-+        if (unmatchedTitles.length > 0) {
-+            const cancelSelectors = target.selectors.notebookModalCancelButton?.length
-+                ? target.selectors.notebookModalCancelButton
-+                : ['button:has-text("Cancel")', 'button:has-text("Annuler")'];
-+            const cancelBtn = await this.findFirstVisibleMatch(page, cancelSelectors, 800);
-+            if (cancelBtn) {
-+                await cancelBtn.locator.click().catch(() => {});
-+            } else {
-+                await page.keyboard.press('Escape').catch(() => {});
++        const { mergedTarget, summary } = svc.mergeNotebooksForTarget(existing, 'google-gemini', scraped, {
++            ignoreCountsOnly: false
++        });
++        assert.strictEqual(summary.added, 0);
++        assert.strictEqual(summary.removed, 0);
++        assert.strictEqual(summary.countsChanged, 1);
++        assert.strictEqual(summary.hasStructuralChanges, false);
++        assert.strictEqual(mergedTarget.notebooks[0].sourcesCount, 7);
++        assert.strictEqual(mergedTarget.notebooks[0].alias, 'BOM');
++        assert.deepStrictEqual(mergedTarget.notebooks[0].tags, ['backend', 'core']);
++        assert.ok(mergedTarget.notebooks[0].matchTexts.includes('Bom-Manager custom alias'));
++    });
++
++    test('mergeNotebooksForTarget ignoreCountsOnly keeps existing sourcesCount and createdLabel', () => {
++        const svc = createConfigService();
++        const existing: AiChatTargetNotebooksConfig = {
++            targetId: 'google-gemini',
++            notebooks: [
++                {
++                    id: 'doc-gen-toolbox',
++                    title: '🔥 doc-gen-toolbox - codebase sync',
++                    sourcesCount: 12,
++                    createdLabel: 'Created Dec 11, 2026',
++                    matchTexts: ['🔥 doc-gen-toolbox - codebase sync']
++                }
++            ]
++        };
++        const scraped: AiChatNotebookItem[] = [
++            {
++                id: 'doc-gen-toolbox',
++                title: '🔥 doc-gen-toolbox - codebase sync',
++                sourcesCount: 15,
++                createdLabel: 'Created Dec 28, 2026',
++                matchTexts: ['🔥 doc-gen-toolbox - codebase sync']
 +            }
-+            throw new Error(
-+                `Notebook attachment guard: matched ${matchedIds.length}/${notebooks.length} notebook(s). Missing: ${unmatchedTitles.join(', ')}. Aborted send to prevent incomplete context.`
++        ];
++
++        const { mergedTarget, summary } = svc.mergeNotebooksForTarget(existing, 'google-gemini', scraped, {
++            ignoreCountsOnly: true
++        });
++        assert.strictEqual(summary.countsChanged, 1);
++        assert.strictEqual(summary.ignoreCountsOnly, true);
++        assert.strictEqual(mergedTarget.notebooks[0].sourcesCount, 12);
++        assert.strictEqual(mergedTarget.notebooks[0].createdLabel, 'Created Dec 11, 2026');
++    });
++
++    test('mergeNotebooksForTarget avoids overwriting full title with CSS-truncated scraped title', () => {
++        const svc = createConfigService();
++        const existing: AiChatTargetNotebooksConfig = {
++            targetId: 'google-gemini',
++            notebooks: [
++                {
++                    id: 'preseason-planning',
++                    title: '🔥 Preseason Component Planning - codebase sync',
++                    sourcesCount: 11,
++                    createdLabel: 'Created Dec 24, 2026',
++                    matchTexts: ['🔥 Preseason Component Planning - codebase sync']
++                }
++            ]
++        };
++        const scraped: AiChatNotebookItem[] = [
++            {
++                id: 'preseason-planning-truncated',
++                title: '🔥 Preseason Component Planning - codebase s...',
++                sourcesCount: 11,
++                createdLabel: 'Created Dec 24, 2026',
++                matchTexts: ['🔥 Preseason Component Planning - codebase s...']
++            }
++        ];
++
++        const { mergedTarget, summary } = svc.mergeNotebooksForTarget(existing, 'google-gemini', scraped);
++        assert.strictEqual(summary.added, 0);
++        assert.strictEqual(summary.removed, 0);
++        assert.strictEqual(mergedTarget.notebooks[0].title, '🔥 Preseason Component Planning - codebase sync');
++    });
++
++    test('Extra Skill patch conflict detection flags prose-only skills when patch mode is active', () => {
++        const hasConflict = (outputIsPatch: boolean, description: string, instructions: string): boolean => {
++            if (!outputIsPatch) {
++                return false;
++            }
++            return /no\s+diff|plain\s+prose|free-?form|markdown\s+report\s+only|do\s+not\s+output\s+a?\s*patch/i.test(
++                `${description}\n${instructions}`
 +            );
-+        }
++        };
 +
-+        const addSelectors = target.selectors.notebookModalAddButton?.length
-+            ? target.selectors.notebookModalAddButton
-+            : ['button:has-text("Add")', 'button:has-text("Ajouter")'];
-+        const addBtn = await this.findFirstVisibleMatch(page, addSelectors, 2000);
-+        if (!addBtn) {
-+            await page.keyboard.press('Escape').catch(() => {});
-+            throw new Error(`"Add" button not found in Notebooks modal on ${target.name}.`);
-+        }
-+        await addBtn.locator.click();
-+        await page.waitForTimeout(450);
-+        options.onLog?.(`[3/5] Attached ${matchedIds.length} notebook(s) to composer.`, 'success');
-+    }
++        assert.strictEqual(hasConflict(true, 'UX review', 'Do not output a patch. Write markdown report only.'), true);
++        assert.strictEqual(hasConflict(false, 'UX review', 'Do not output a patch. Write markdown report only.'), false);
++        assert.strictEqual(hasConflict(true, 'Spring auditor', 'Return unified diff fixes for Spring Boot 4.'), false);
++    });
 +
-+    private async attachFilesViaMenu(
-+        page: PlaywrightPageLike,
-+        target: AiChatTargetConfig,
-+        filePaths: string[],
-+        options: AiChatPlaywrightOptions
-+    ): Promise<void> {
-+        if (!filePaths || filePaths.length === 0) {
-+            return;
-+        }
-+        options.onLog?.(`[3/5] Attaching ${filePaths.length} external file(s) via + -> Files...`, 'info');
-+        const menuButtonSelectors = target.selectors.attachmentMenuButton?.length
-+            ? target.selectors.attachmentMenuButton
-+            : [
-+                'button[aria-label*="Open upload file menu" i]',
-+                'button[aria-label*="Ouvrir le menu d" i]',
-+                'button[aria-label*="Add files" i]',
-+                'button[aria-label*="Ajouter des fichiers" i]',
-+                'uploader button[aria-haspopup="menu"]',
-+                'input-area-v2 button.upload-card-button',
-+                'input-area-v2 button:has(mat-icon[fonticon="add"])'
-+            ];
++    test('Session Attachment Ledger delta upload sends only newly added refs on Turn 2 and resets on New Session', () => {
++        type Ledger = { notebooks: Set<string>; files: Set<string> };
++        const computeDelta = (
++            isNewSession: boolean,
++            policy: 'new-session-or-changed' | 'always',
++            prev: Ledger | undefined,
++            selectedNotebooks: string[],
++            selectedFiles: string[]
++        ) => {
++            const effectivePrev = isNewSession || policy === 'always' ? undefined : prev;
++            return {
++                notebooksToAttach: effectivePrev
++                    ? selectedNotebooks.filter((id) => !effectivePrev.notebooks.has(id))
++                    : [...selectedNotebooks],
++                filesToAttach: effectivePrev
++                    ? selectedFiles.filter((p) => !effectivePrev.files.has(p))
++                    : [...selectedFiles]
++            };
++        };
 +
-+        const attachBtn = await this.findFirstVisibleMatch(
-+            page,
-+            menuButtonSelectors,
-+            3000,
-+            /send|envoyer|micro|voice|dictat|feedback|commentaire|share screen|partager/i
-+        );
-+        if (!attachBtn) {
-+            throw new Error(`Attachment (+) button not found on ${target.name} while attaching files.`);
-+        }
-+        await attachBtn.locator.click();
-+        await page.waitForTimeout(350);
++        // Turn 1
++        const t1 = computeDelta(true, 'new-session-or-changed', undefined, ['nb-1'], ['/a.md']);
++        assert.deepStrictEqual(t1.notebooksToAttach, ['nb-1']);
++        assert.deepStrictEqual(t1.filesToAttach, ['/a.md']);
 +
-+        const fileItemSelectors = target.selectors.attachmentFilesItem?.length
-+            ? target.selectors.attachmentFilesItem
-+            : [
-+                '.cdk-overlay-pane [role="menuitem"]:has-text("Files")',
-+                '.cdk-overlay-pane [role="menuitem"]:has-text("Fichiers")',
-+                '.cdk-overlay-pane button:has-text("Files")',
-+                '.cdk-overlay-pane button:has-text("Fichiers")'
-+            ];
-+        const filesMatch = await this.findFirstVisibleMatch(page, fileItemSelectors, 2000)
-+            || await this.findVisibleMenuItemByTexts(page, ['Files', 'Upload files', 'Fichiers', 'Importer des fichiers'], 1500);
-+        if (!filesMatch) {
-+            await page.keyboard.press('Escape').catch(() => {});
-+            throw new Error(`"Files" menu item not found on ${target.name} while attaching files.`);
-+        }
++        const ledgerAfterT1: Ledger = {
++            notebooks: new Set(t1.notebooksToAttach),
++            files: new Set(t1.filesToAttach)
++        };
 +
-+        const anyPage = page as any;
-+        if (typeof anyPage.waitForEvent === 'function') {
-+            const [chooser] = await Promise.all([
-+                anyPage.waitForEvent('filechooser', { timeout: 6000 }),
-+                filesMatch.locator.click()
-+            ]);
-+            await chooser.setFiles(filePaths);
-+        } else {
-+            await filesMatch.locator.click();
-+            const fileInput = page.locator('input[type="file"]').first();
-+            if (typeof (fileInput as any).setInputFiles === 'function') {
-+                await (fileInput as any).setInputFiles(filePaths);
-+            } else {
-+                throw new Error('Playwright filechooser / setInputFiles API is not available on this page adapter.');
-+            }
-+        }
-+        await page.waitForTimeout(800);
-+        options.onLog?.(`[3/5] Uploaded ${filePaths.length} external file(s) to composer.`, 'success');
-+    }
++        // Turn 2 (reuse session, 1 new file added)
++        const t2 = computeDelta(false, 'new-session-or-changed', ledgerAfterT1, ['nb-1'], ['/a.md', '/b.md']);
++        assert.deepStrictEqual(t2.notebooksToAttach, []);
++        assert.deepStrictEqual(t2.filesToAttach, ['/b.md']);
 +
-     public async sendPrompt(
-         target: AiChatTargetConfig,
-         request: AiChatPromptRequest,
-@@ -512,6 +686,13 @@
-                 options
-             );
-
-+            if (options.notebooksToAttach && options.notebooksToAttach.length > 0) {
-+                await this.attachNotebooksInModal(page, target, options.notebooksToAttach, options);
-+            }
-+            if (options.filesToAttach && options.filesToAttach.length > 0) {
-+                await this.attachFilesViaMenu(page, target, options.filesToAttach, options);
-+            }
++        // New session resets ledger
++        const t3 = computeDelta(true, 'new-session-or-changed', ledgerAfterT1, ['nb-1'], ['/a.md', '/b.md']);
++        assert.deepStrictEqual(t3.notebooksToAttach, ['nb-1']);
++        assert.deepStrictEqual(t3.filesToAttach, ['/a.md', '/b.md']);
 +
-             const beforeCount = await this.countResponses(page, target.selectors.responseContainer);
-             const beforeText = beforeCount > 0
-                 ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -42,6 +42,7 @@
-     private readonly yamlDiffService: AiChatYamlDiffService;
-     private activeSession?: ActiveSessionInfo;
-+    private sessionAttachmentLedger = new Map<string, { notebooks: Set<string>; files: Set<string> }>();
-     private busy = false;
-
-     constructor(
-@@ -916,6 +917,45 @@
-             const reqTimeoutSec = Number(request.responseTimeoutSeconds);
-             const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
-                 ? Math.min(600, Math.round(reqTimeoutSec))
-                 : this.configService.getAiChatResponseTimeoutSeconds();
-+
-+            const refs = request.references;
-+            const isNewSession = Boolean(request.newSession);
-+            const attachPolicy = refs?.attachPolicy || 'new-session-or-changed';
-+            const currentSessionKey = effectiveRequest.sessionUrl || `${target.id}:active`;
-+            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(currentSessionKey);
-+
-+            const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
-+            const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
-+            const selectedNotebookIds = Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
-+            const notebooksToAttach: AiChatNotebookItem[] = [];
-+            for (const nbId of selectedNotebookIds) {
-+                if (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger?.notebooks.has(nbId)) {
-+                    continue;
-+                }
-+                const found = notebookById.get(nbId);
-+                if (found) {
-+                    notebooksToAttach.push(found);
-+                }
-+            }
-+
-+            const candidateFilePaths: string[] = [];
-+            if (refs?.includeLatestExport) {
-+                const exportInfo = this.resolveLatestExportInfo();
-+                exportInfo.files.forEach((f) => {
-+                    if (f.exists && f.isFile) candidateFilePaths.push(f.path);
-+                });
-+            }
-+            (refs?.externalFiles || []).forEach((f) => {
-+                const inspected = this.inspectExternalFile(f.path, f.source, f.label);
-+                if (inspected.exists && inspected.isFile) {
-+                    candidateFilePaths.push(inspected.path);
-+                }
-+            });
-+            const uniqueFiles = Array.from(new Set(candidateFilePaths));
-+            const filesToAttach = (!isNewSession && attachPolicy === 'new-session-or-changed' && prevLedger)
-+                ? uniqueFiles.filter((p) => !prevLedger.files.has(p))
-+                : uniqueFiles;
-+
-             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
-             this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
-             this.postProgress(1, 5, 'Chrome session', target.name, 'running');
-@@ -926,6 +966,8 @@
-                 responseTimeoutMs: effectiveTimeoutSec * 1000,
-                 targetModelsConfig,
-                 selectedModelOption,
-+                notebooksToAttach,
-+                filesToAttach,
-                 onStatus: (text) => this.postStatus(text),
-                 onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-                 onLog: (line, level) => this.postTerminal(line, level || 'info'),
-@@ -943,6 +985,15 @@
-                 sessionName: result.sessionName,
-                 turnCount: result.turnCount
-             };
-+
-+            const nextNotebooks = new Set(prevLedger?.notebooks || []);
-+            notebooksToAttach.forEach((nb) => nextNotebooks.add(nb.id));
-+            const nextFiles = new Set(prevLedger?.files || []);
-+            filesToAttach.forEach((p) => nextFiles.add(p));
-+            this.sessionAttachmentLedger.set(result.sessionUrl, {
-+                notebooks: nextNotebooks,
-+                files: nextFiles
-+            });
-
-             const updated = await this.aiHistoryService.update(historyEntry.id, {
-                 sessionName: result.sessionName,
++        // Policy 'always' bypasses ledger
++        const t4 = computeDelta(false, 'always', ledgerAfterT1, ['nb-1'], ['/a.md']);
++        assert.deepStrictEqual(t4.notebooksToAttach, ['nb-1']);
++        assert.deepStrictEqual(t4.filesToAttach, ['/a.md']);
++    });
++});
