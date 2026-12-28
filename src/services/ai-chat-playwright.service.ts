@@ -445,6 +445,13 @@ export class AiChatPlaywrightService {
                         'No response started after 30s (no stop button, no new response). Check targets.yaml selectors and submission state.',
                         'warn'
                     );
+                    const domHint = await page.locator('body').evaluate((body: any): string => {
+                        const candidates = Array.from(body.querySelectorAll('model-response, message-content, [data-message-author-role], .response-container, .markdown, main article, main section'))
+                            .slice(-5)
+                            .map((el: any) => `${el.tagName.toLowerCase()}${el.className ? '.' + String(el.className).trim().split(/\s+/).slice(0, 2).join('.') : ''}`);
+                        return `url=${window.location.href}, bodyChars=${(body.innerText || '').length}, candidates=[${candidates.join(', ')}]`;
+                    }).catch(() => 'dom-inspect-failed');
+                    options.onLog?.(`[debug] DOM snapshot: ${domHint}`, 'debug');
                     break;
                 }
                 await page.waitForTimeout(250);
