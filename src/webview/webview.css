@@ -419,6 +419,13 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-block-controls { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .ai-chat-hint-inline { font-size: 11px; color: var(--vscode-descriptionForeground); }
 .ai-chat-textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
+.ai-chat-textarea-wrap { position: relative; display: flex; width: 100%; min-width: 0; flex-shrink: 0; }
+.ai-chat-textarea-wrap.is-grow { flex: 1; min-height: 120px; }
+.ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
+.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 44px; }
+.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 16px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+.ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
+.ai-chat-textarea-copy-btn.is-copied { opacity: 1; color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
 .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
 .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
 .ai-chat-inject-skills { display: flex; gap: 12px; flex-wrap: wrap; }

@@ -1,646 +1,100 @@
-diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
-index 0000000..0000000
---- a/src/webview/components/webview/tabs/ai-chat-tab.html
-+++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -27,6 +27,14 @@
-                 </vscode-button>
-             </div>
-
-+            <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
-+                <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
-+                <div class="ai-chat-progress-track">
-+                    <div id="ai-chat-progress-bar" class="ai-chat-progress-bar"></div>
-+                </div>
-+                <span id="ai-chat-progress-label" class="ai-chat-progress-label"></span>
-+            </div>
-+
-             <div class="ai-chat-toolbar-spacer"></div>
-
-             <div class="ai-chat-toolbar-group">
-@@ -93,71 +101,107 @@
-
-         <!-- Main Split-Pane Workspace -->
-         <div class="ai-chat-workspace">
--            <!-- Left Pane: 3-Block Prompt Constitution -->
-+            <!-- Left Pane: Context & Prompt + Terminal Tabs -->
-             <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
--                <div class="ai-chat-block">
--                    <div class="ai-chat-block-header">
--                        <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
--                        <div class="ai-chat-block-controls">
--                            <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
--                            <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
--                                <span class="codicon codicon-save"></span>
--                            </vscode-button>
--                            <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
--                                <span class="codicon codicon-go-to-file"></span>
--                            </vscode-button>
-+                <div class="ai-chat-left-tabs" role="tablist" aria-label="AI Chat Left Panel Tabs">
-+                    <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
-+                        <span class="codicon codicon-edit"></span>
-+                        <span>Context &amp; Prompt</span>
-+                    </button>
-+                    <button id="btn-ai-chat-left-tab-terminal" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-terminal">
-+                        <span class="codicon codicon-terminal"></span>
-+                        <span>Terminal</span>
-+                        <span id="ai-chat-terminal-badge" class="ai-chat-tab-badge" hidden>0</span>
-+                    </button>
-+                </div>
-+
-+                <div id="ai-chat-left-panel-prompt" class="ai-chat-left-tabpanel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-prompt">
-+                    <div class="ai-chat-block">
-+                        <div class="ai-chat-block-header">
-+                            <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
-+                            <div class="ai-chat-block-controls">
-+                                <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
-+                                <vscode-button id="btn-ai-chat-add-context-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new context preset to contexts.yaml">
-+                                    <span class="codicon codicon-add"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
-+                                    <span class="codicon codicon-save"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-delete-context-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected context preset from contexts.yaml">
-+                                    <span class="codicon codicon-trash"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
-+                                    <span class="codicon codicon-go-to-file"></span>
-+                                </vscode-button>
-+                            </div>
-                         </div>
-+                        <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
-                     </div>
--                    <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
--                </div>
-
--                <div class="ai-chat-block ai-chat-block-grow">
--                    <div class="ai-chat-block-header">
--                        <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
--                        <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
-+                    <div class="ai-chat-block ai-chat-block-grow">
-+                        <div class="ai-chat-block-header">
-+                            <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
-+                            <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
-+                        </div>
-+                        <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
-                     </div>
--                    <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
--                </div>
-
--                <div class="ai-chat-block">
--                    <div class="ai-chat-block-header">
--                        <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
--                        <div class="ai-chat-block-controls">
--                            <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
--                            <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
--                                <span class="codicon codicon-save"></span>
--                            </vscode-button>
--                            <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
--                                <span class="codicon codicon-go-to-file"></span>
--                            </vscode-button>
-+                    <div class="ai-chat-block">
-+                        <div class="ai-chat-block-header">
-+                            <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
-+                            <div class="ai-chat-block-controls">
-+                                <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
-+                                <vscode-button id="btn-ai-chat-add-output-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new output preset to outputs.yaml">
-+                                    <span class="codicon codicon-add"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
-+                                    <span class="codicon codicon-save"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-delete-output-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected output preset from outputs.yaml">
-+                                    <span class="codicon codicon-trash"></span>
-+                                </vscode-button>
-+                                <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
-+                                    <span class="codicon codicon-go-to-file"></span>
-+                                </vscode-button>
-+                            </div>
-                         </div>
-+                        <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
-                     </div>
--                    <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
--                </div>
-
--                <div class="ai-chat-left-footer">
--                    <div class="ai-chat-inject-skills">
--                        <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
--                            <input id="ai-chat-inject-skill-patch" type="checkbox" />
--                            <span>Embed patch skill</span>
--                        </label>
--                        <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
--                            <input id="ai-chat-inject-skill-missing" type="checkbox" />
--                            <span>Embed missing-files skill</span>
--                        </label>
-+                    <div class="ai-chat-left-footer">
-+                        <div class="ai-chat-inject-skills">
-+                            <label class="ai-chat-checkbox-label" data-tooltip="Include git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
-+                                <input id="ai-chat-inject-skill-patch" type="checkbox" />
-+                                <span>Embed patch skill</span>
-+                            </label>
-+                            <label class="ai-chat-checkbox-label" data-tooltip="Include missing-files-list-builder instructions directly inside the prompt">
-+                                <input id="ai-chat-inject-skill-missing" type="checkbox" />
-+                                <span>Embed missing-files skill</span>
-+                            </label>
-+                        </div>
-+                        <div class="ai-chat-run-actions">
-+                            <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-+                                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-+                            </vscode-button>
-+                            <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
-+                                <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
-+                            </button>
-+                            <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
-+                                <span class="codicon codicon-debug-stop"></span><span>Stop</span>
-+                            </button>
-+                        </div>
-                     </div>
--                    <div class="ai-chat-run-actions">
--                        <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
--                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
--                        </vscode-button>
--                        <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
--                            <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
--                        </button>
--                        <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
--                            <span class="codicon codicon-debug-stop"></span><span>Stop</span>
--                        </button>
-+                </div>
-+
-+                <div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
-+                    <div class="ai-chat-block-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-terminal"></span> Background Task Logs</span>
-+                        <div class="ai-chat-block-controls">
-+                            <vscode-button id="btn-ai-chat-terminal-copy" appearance="secondary" data-tooltip="Copy terminal log content to clipboard">
-+                                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy
-+                            </vscode-button>
-+                            <vscode-button id="btn-ai-chat-terminal-clear" appearance="icon" class="icon-btn" data-tooltip="Clear AI Chat terminal logs">
-+                                <span class="codicon codicon-clear-all"></span>
-+                            </vscode-button>
-+                        </div>
-                     </div>
-+                    <div id="ai-chat-terminal-output" class="terminal ai-chat-terminal-output" role="log" aria-live="polite"></div>
-                 </div>
-             </div>
-
-@@ -204,8 +248,10 @@
-                     <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
-                 </div>
-
-+                <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize Git Patch and Git Commit Message blocks"></div>
-+
-                 <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
--                <div class="ai-chat-commit-footer">
-+                <div id="ai-chat-commit-footer" class="ai-chat-commit-footer">
-                     <div class="ai-chat-commit-footer-header">
-                         <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
-                         <span id="ai-chat-commit-hint" class="ai-chat-hint-inline">Required to commit (kept uncommitted on validation error)</span>
-@@ -261,4 +307,38 @@
-             </vscode-button>
-         </div>
-     </dialog>
-+
-+    <!-- Add Context / Output Preset Modal -->
-+    <dialog id="ai-chat-preset-modal" class="vfe-modal ai-chat-preset-modal" aria-labelledby="ai-chat-preset-modal-title">
-+        <div class="ai-chat-modal-header">
-+            <div>
-+                <div id="ai-chat-preset-modal-title" class="ai-chat-modal-title">Add Preset</div>
-+                <div id="ai-chat-preset-modal-subtitle" class="ai-chat-modal-subtitle">Saved directly to YAML configuration</div>
-+            </div>
-+            <vscode-button id="btn-ai-chat-preset-close" appearance="icon" class="icon-btn" aria-label="Close preset dialog">
-+                <span class="codicon codicon-close"></span>
-+            </vscode-button>
-+        </div>
-+        <div class="ai-chat-modal-body">
-+            <label class="field-label" for="ai-chat-preset-label"><strong>Label</strong></label>
-+            <input id="ai-chat-preset-label" type="text" class="ai-chat-input full-width" placeholder="e.g. Code Review + Unified Patch" />
-+
-+            <label class="field-label" for="ai-chat-preset-id" style="margin-top: 8px;"><strong>ID (optional, auto-generated from label)</strong></label>
-+            <input id="ai-chat-preset-id" type="text" class="ai-chat-input full-width" placeholder="e.g. code-review-unified-patch" />
-+
-+            <label class="field-label" for="ai-chat-preset-content" style="margin-top: 8px;"><strong>Content</strong></label>
-+            <textarea id="ai-chat-preset-content" class="ai-chat-textarea full-width" rows="8" placeholder="Enter preset block content..."></textarea>
-+
-+            <label class="ai-chat-checkbox-label" style="margin-top: 8px;">
-+                <input id="ai-chat-preset-default" type="checkbox" />
-+                <span>Set as default preset</span>
-+            </label>
-+        </div>
-+        <div class="ai-chat-modal-actions">
-+            <vscode-button id="btn-ai-chat-preset-cancel" appearance="secondary">Cancel</vscode-button>
-+            <div class="ai-chat-toolbar-spacer"></div>
-+            <vscode-button id="btn-ai-chat-preset-save" appearance="primary">
-+                <span class="codicon codicon-add" style="margin-right: 4px;"></span>Add Preset
-+            </vscode-button>
-+        </div>
-+    </dialog>
- </vscode-panel-view>
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -251,7 +251,14 @@
- .ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
- .ai-chat-target-select { min-width: 150px; }
--.ai-chat-preset-select { max-width: 220px; min-width: 140px; }
-+.ai-chat-preset-select { flex: 1 1 240px; min-width: 180px; max-width: 340px; width: 330px; }
-+.ai-chat-progress-wrap { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-editor-background); max-width: 340px; }
-+.ai-chat-progress-wrap[hidden] { display: none; }
-+.ai-chat-progress-step { font-size: 11px; font-weight: 700; font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-textLink-foreground, #3794ff); white-space: nowrap; }
-+.ai-chat-progress-track { width: 76px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.3)); flex-shrink: 0; }
-+.ai-chat-progress-bar { height: 100%; width: 0; background: var(--vscode-progressBar-background, #0e70c0); transition: width 0.2s ease, background-color 0.2s ease; }
-+.ai-chat-progress-bar.is-done { background: var(--vscode-testing-iconPassed, #73c991); }
-+.ai-chat-progress-bar.is-error { background: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-progress-label { font-size: 11px; color: var(--vscode-descriptionForeground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
- .ai-chat-input-compact { width: auto; min-width: 110px; }
- .ai-chat-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; border: 1px solid var(--vscode-panel-border); }
-@@ -276,7 +283,20 @@
- .ai-chat-pane { display: flex; flex-direction: column; min-width: 280px; min-height: 0; padding: 10px; gap: 8px; }
--.ai-chat-pane-left { width: 48%; overflow-y: auto; }
-+.ai-chat-pane-left { width: 48%; overflow: hidden; }
-+.ai-chat-left-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 6px; flex-shrink: 0; }
-+.ai-chat-left-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--vscode-descriptionForeground); cursor: pointer; font-family: var(--vscode-font-family); font-size: 12px; font-weight: 600; }
-+.ai-chat-left-tab:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
-+.ai-chat-left-tab.active { background: var(--vscode-sideBar-background); border-color: var(--vscode-panel-border); color: var(--vscode-foreground); }
-+.ai-chat-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 8px; font-size: 10px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-+.ai-chat-tab-badge[hidden] { display: none; }
-+.ai-chat-left-tabpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding-right: 2px; }
-+.ai-chat-left-tabpanel[hidden] { display: none; }
-+.ai-chat-terminal-panel { overflow: hidden; }
-+.ai-chat-terminal-output { flex: 1; min-height: 0; overflow-y: auto; font-size: 11.5px; line-height: 1.45; }
-+.ai-chat-log-line { padding: 1px 0; white-space: pre-wrap; word-break: break-word; }
-+.ai-chat-log-line.is-success { color: var(--vscode-testing-iconPassed, #73c991); }
-+.ai-chat-log-line.is-warn { color: var(--vscode-editorWarning-foreground, #cca700); }
-+.ai-chat-log-line.is-error { color: var(--vscode-errorForeground, #f48771); }
- .ai-chat-pane-right { flex: 1; overflow: hidden; }
- .ai-chat-split-resizer { width: 4px; cursor: col-resize; background: var(--vscode-panel-border); flex-shrink: 0; transition: background 0.15s; }
- .ai-chat-split-resizer:hover { background: var(--vscode-focusBorder); }
-@@ -284,7 +304,7 @@
- .ai-chat-block-grow { flex: 1; min-height: 140px; }
- .ai-chat-block-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
- .ai-chat-block-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
--.ai-chat-block-controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-+.ai-chat-block-controls { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
+@@ -310,4 +310,11 @@
  .ai-chat-hint-inline { font-size: 11px; color: var(--vscode-descriptionForeground); }
-@@ -305,13 +325,18 @@
- .ai-chat-file-chip { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-family: var(--vscode-editor-font-family, monospace); }
--.ai-chat-patch-wrapper { flex: 1; min-height: 140px; display: flex; }
-+.ai-chat-patch-wrapper { flex: 1 1 0; min-height: 120px; display: flex; }
- .ai-chat-textarea-patch { flex: 1; height: 100%; resize: none; }
--.ai-chat-commit-footer { flex-shrink: 0; border-top: 2px solid var(--vscode-panel-border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; }
--.ai-chat-commit-footer-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
--.ai-chat-commit-footer-body { display: flex; gap: 8px; align-items: stretch; }
--.ai-chat-textarea-commit { flex: 1; min-height: 62px; max-height: 120px; resize: vertical; }
-+.ai-chat-result-resizer { height: 5px; cursor: row-resize; background: var(--vscode-panel-border); border-radius: 2px; flex-shrink: 0; margin: 0 -10px; transition: background 0.15s; }
-+.ai-chat-result-resizer:hover { background: var(--vscode-focusBorder); }
-+.ai-chat-commit-footer { flex: 0 0 128px; min-height: 92px; max-height: 65%; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; overflow: hidden; }
-+.ai-chat-commit-footer-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
-+.ai-chat-commit-footer-body { display: flex; gap: 8px; align-items: stretch; flex: 1; min-height: 0; }
-+.ai-chat-textarea-commit { flex: 1; height: 100%; min-height: 54px; resize: none; }
- .ai-chat-commit-actions { display: flex; flex-direction: column; gap: 6px; justify-content: space-between; flex-shrink: 0; }
- .ai-chat-skill-modal { width: 760px; max-height: 86vh; display: none; flex-direction: column; gap: 10px; }
- .ai-chat-skill-modal[open] { display: flex; }
-+.ai-chat-preset-modal { width: 620px; max-height: 82vh; display: none; flex-direction: column; gap: 10px; }
-+.ai-chat-preset-modal[open] { display: flex; }
- .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
+ .ai-chat-textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
++.ai-chat-textarea-wrap { position: relative; display: flex; width: 100%; min-width: 0; flex-shrink: 0; }
++.ai-chat-textarea-wrap.is-grow { flex: 1; min-height: 120px; }
++.ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
++.ai-chat-textarea-wrap > .ai-chat-textarea { padding-right: 44px; }
++.ai-chat-textarea-copy-btn { position: absolute; top: 5px; right: 16px; z-index: 3; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); color: var(--vscode-foreground); opacity: 0.72; cursor: pointer; transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
++.ai-chat-textarea-copy-btn:hover, .ai-chat-textarea-copy-btn:focus-visible { opacity: 1; background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); border-color: var(--vscode-focusBorder); outline: none; }
++.ai-chat-textarea-copy-btn.is-copied { opacity: 1; color: var(--vscode-testing-iconPassed, #73c991); border-color: var(--vscode-testing-iconPassed, #73c991); }
+ .ai-chat-textarea-expected { flex: 1; min-height: 120px; }
+ .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -11,10 +11,14 @@
-         this.activeHistoryId = '';
-         this.activeSkillModalId = '';
-+        this.activePresetModalKind = '';
-+        this.activeLeftTab = 'prompt';
-+        this.terminalUnreadCount = 0;
-+        this.terminalLines = [];
-         this.lastParsed = null;
-         this.lastErrorContextForChat = '';
-         this.lastMissingFiles = [];
-         this.pendingContinueAfterApply = false;
-         this.isBusy = false;
-         this.initialized = false;
-     }
-@@ -28,11 +32,14 @@
-         }
-         this.initialized = true;
-         this.bindToolbarEvents();
-+        this.bindLeftTabsEvents();
-         this.bindPromptEvents();
-         this.bindResultEvents();
-         this.bindHistoryEvents();
-         this.bindSkillModalEvents();
-+        this.bindPresetModalEvents();
+@@ -39,6 +39,7 @@
+         this.bindPresetModalEvents();
          this.initSplitPane();
-+        this.initResultVerticalSplit();
+         this.initResultVerticalSplit();
++        this.initTextareaCopyButtons();
          this.refreshActionButtons();
          bridge.postMessage('aiChatLoadConfig');
      }
-@@ -76,17 +83,46 @@
-         });
-     }
-
-+    bindLeftTabsEvents() {
-+        this.el('btn-ai-chat-left-tab-prompt')?.addEventListener('click', () => {
-+            this.switchLeftTab('prompt');
-+        });
-+        this.el('btn-ai-chat-left-tab-terminal')?.addEventListener('click', () => {
-+            this.switchLeftTab('terminal');
-+        });
-+        this.el('btn-ai-chat-terminal-copy')?.addEventListener('click', () => {
-+            const text = this.terminalLines.join('\n');
-+            bridge.postMessage('aiChatCopyText', { text, label: 'AI Chat terminal logs' });
-+        });
-+        this.el('btn-ai-chat-terminal-clear')?.addEventListener('click', () => {
-+            this.clearTerminal();
-+        });
-+    }
-+
-     bindPromptEvents() {
-         this.el('ai-chat-context-select')?.addEventListener('change', (e) => {
-             this.applySelectedPreset('contexts', e.target.value);
-         });
-         this.el('ai-chat-output-select')?.addEventListener('change', (e) => {
-             this.applySelectedPreset('outputs', e.target.value);
-         });
-+        this.el('btn-ai-chat-add-context-preset')?.addEventListener('click', () => {
-+            this.openPresetModal('contexts');
-+        });
-+        this.el('btn-ai-chat-add-output-preset')?.addEventListener('click', () => {
-+            this.openPresetModal('outputs');
-+        });
-         this.el('btn-ai-chat-save-context-preset')?.addEventListener('click', () => {
-             this.saveCurrentPreset('contexts');
-         });
-         this.el('btn-ai-chat-save-output-preset')?.addEventListener('click', () => {
-             this.saveCurrentPreset('outputs');
-         });
-+        this.el('btn-ai-chat-delete-context-preset')?.addEventListener('click', () => {
-+            this.deleteCurrentPreset('contexts');
-+        });
-+        this.el('btn-ai-chat-delete-output-preset')?.addEventListener('click', () => {
-+            this.deleteCurrentPreset('outputs');
-+        });
-         this.el('btn-ai-chat-open-contexts-yaml')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatOpenConfigFile', { kind: 'contexts' });
-@@ -238,6 +274,47 @@
-         });
-     }
-
-+    bindPresetModalEvents() {
-+        const dialog = this.el('ai-chat-preset-modal');
-+        const closeModal = () => {
-+            if (dialog?.open) {
-+                dialog.close();
-+            }
-+            this.activePresetModalKind = '';
-+        };
-+
-+        this.el('btn-ai-chat-preset-close')?.addEventListener('click', closeModal);
-+        this.el('btn-ai-chat-preset-cancel')?.addEventListener('click', closeModal);
-+        dialog?.addEventListener('click', (e) => {
-+            if (e.target === dialog) {
-+                closeModal();
-+            }
-+        });
-+        this.el('btn-ai-chat-preset-save')?.addEventListener('click', () => {
-+            if (!this.activePresetModalKind) return;
-+            const label = (this.el('ai-chat-preset-label')?.value || '').trim();
-+            const id = (this.el('ai-chat-preset-id')?.value || '').trim();
-+            const content = this.el('ai-chat-preset-content')?.value || '';
-+            const setDefault = !!this.el('ai-chat-preset-default')?.checked;
-+            if (!label) {
-+                bridge.postMessage('showNotification', { type: 'warn', text: 'Preset label is required.' });
-+                this.el('ai-chat-preset-label')?.focus();
-+                return;
-+            }
-+            bridge.postMessage('aiChatAddPreset', {
-+                kind: this.activePresetModalKind,
-+                id,
-+                label,
-+                content,
-+                setDefault
-+            });
-+            closeModal();
-+        });
-+    }
-+
-+    openPresetModal(kind) {
-+        this.activePresetModalKind = kind === 'outputs' ? 'outputs' : 'contexts';
-+        const isOutput = this.activePresetModalKind === 'outputs';
-+        this.el('ai-chat-preset-modal-title').textContent = isOutput ? 'Add Output Preset' : 'Add Context Preset';
-+        this.el('ai-chat-preset-modal-subtitle').textContent = isOutput ? 'Saved directly to outputs.yaml' : 'Saved directly to contexts.yaml';
-+        this.el('ai-chat-preset-label').value = '';
-+        this.el('ai-chat-preset-id').value = '';
-+        this.el('ai-chat-preset-content').value = '';
-+        this.el('ai-chat-preset-default').checked = false;
-+        const dialog = this.el('ai-chat-preset-modal');
-+        if (dialog && !dialog.open) {
-+            dialog.showModal();
-+            this.el('ai-chat-preset-label')?.focus();
-+        }
-+    }
-+
-+    deleteCurrentPreset(kind) {
-+        const selectEl = this.el(kind === 'outputs' ? 'ai-chat-output-select' : 'ai-chat-context-select');
-+        const id = selectEl?.value || '';
-+        if (!id) return;
-+        bridge.postMessage('aiChatDeletePreset', { kind, id });
-+    }
-+
-+    refreshPresetDeleteButtons() {
-+        const ctxCount = this.bundle?.contextsDoc?.items?.length || 0;
-+        const outCount = this.bundle?.outputsDoc?.items?.length || 0;
-+        const ctxBtn = this.el('btn-ai-chat-delete-context-preset');
-+        const outBtn = this.el('btn-ai-chat-delete-output-preset');
-+        if (ctxBtn) ctxBtn.disabled = ctxCount <= 1;
-+        if (outBtn) outBtn.disabled = outCount <= 1;
-+    }
-+
-+    switchLeftTab(tab) {
-+        const target = tab === 'terminal' ? 'terminal' : 'prompt';
-+        this.activeLeftTab = target;
-+        const promptBtn = this.el('btn-ai-chat-left-tab-prompt');
-+        const termBtn = this.el('btn-ai-chat-left-tab-terminal');
-+        const promptPanel = this.el('ai-chat-left-panel-prompt');
-+        const termPanel = this.el('ai-chat-left-panel-terminal');
-+
-+        if (promptBtn) {
-+            promptBtn.classList.toggle('active', target === 'prompt');
-+            promptBtn.setAttribute('aria-selected', target === 'prompt' ? 'true' : 'false');
-+        }
-+        if (termBtn) {
-+            termBtn.classList.toggle('active', target === 'terminal');
-+            termBtn.setAttribute('aria-selected', target === 'terminal' ? 'true' : 'false');
-+        }
-+        if (promptPanel) promptPanel.hidden = target !== 'prompt';
-+        if (termPanel) termPanel.hidden = target !== 'terminal';
-+
-+        if (target === 'terminal') {
-+            this.terminalUnreadCount = 0;
-+            const badge = this.el('ai-chat-terminal-badge');
-+            if (badge) {
-+                badge.hidden = true;
-+                badge.textContent = '0';
-+            }
-+            const out = this.el('ai-chat-terminal-output');
-+            if (out) out.scrollTop = out.scrollHeight;
-+        }
-+    }
-+
-+    appendTerminalLog(text, level = 'info', timestamp = '') {
-+        const out = this.el('ai-chat-terminal-output');
-+        if (!out) return;
-+        const lineText = timestamp ? `[${timestamp}] ${text}` : String(text || '');
-+        this.terminalLines.push(lineText);
-+        if (this.terminalLines.length > 1000) {
-+            this.terminalLines.shift();
-+            if (out.firstChild) out.removeChild(out.firstChild);
-+        }
-+        const row = document.createElement('div');
-+        row.className = `ai-chat-log-line is-${level || 'info'}`;
-+        row.textContent = lineText;
-+        out.appendChild(row);
-+        out.scrollTop = out.scrollHeight;
-+
-+        if (this.activeLeftTab !== 'terminal') {
-+            this.terminalUnreadCount += 1;
-+            const badge = this.el('ai-chat-terminal-badge');
-+            if (badge) {
-+                badge.hidden = false;
-+                badge.textContent = this.terminalUnreadCount > 99 ? '99+' : String(this.terminalUnreadCount);
-+            }
-+        }
-+    }
-+
-+    clearTerminal() {
-+        this.terminalLines = [];
-+        this.terminalUnreadCount = 0;
-+        const out = this.el('ai-chat-terminal-output');
-+        if (out) out.textContent = '';
-+        const badge = this.el('ai-chat-terminal-badge');
-+        if (badge) {
-+            badge.hidden = true;
-+            badge.textContent = '0';
-+        }
-+    }
-+
-+    updateProgress(progress) {
-+        const wrap = this.el('ai-chat-progress-wrap');
-+        const stepEl = this.el('ai-chat-progress-step');
-+        const barEl = this.el('ai-chat-progress-bar');
-+        const labelEl = this.el('ai-chat-progress-label');
-+        if (!wrap || !stepEl || !barEl || !labelEl) return;
-+
-+        if (!progress || !progress.total) {
-+            wrap.hidden = true;
-+            return;
-+        }
-+        wrap.hidden = false;
-+        const step = Math.max(0, Math.min(progress.total, Number(progress.step) || 0));
-+        const total = Math.max(1, Number(progress.total) || 1);
-+        const pct = Math.round((step / total) * 100);
-+
-+        stepEl.textContent = `${step}/${total}`;
-+        barEl.style.width = `${pct}%`;
-+        barEl.className = `ai-chat-progress-bar${progress.state === 'done' ? ' is-done' : (progress.state === 'error' ? ' is-error' : '')}`;
-+        const desc = progress.detail ? `${progress.label} — ${progress.detail}` : (progress.label || '');
-+        labelEl.textContent = desc;
-+        labelEl.title = desc;
-+    }
-+
-     initSplitPane() {
-         const resizer = this.el('ai-chat-split-resizer');
-@@ -264,6 +341,37 @@
+@@ -370,5 +371,64 @@
+         resizer.addEventListener('pointerup', stopDrag);
          resizer.addEventListener('pointercancel', stopDrag);
      }
-
-+    initResultVerticalSplit() {
-+        const resizer = this.el('ai-chat-result-resizer');
-+        const footer = this.el('ai-chat-commit-footer');
-+        const rightPane = this.el('ai-chat-split-right');
-+        if (!resizer || !footer || !rightPane) {
-+            return;
-+        }
 +
-+        let dragging = false;
-+        resizer.addEventListener('pointerdown', (e) => {
-+            if (e.button !== 0) return;
-+            dragging = true;
-+            resizer.setPointerCapture(e.pointerId);
-+            e.preventDefault();
-+        });
-+        resizer.addEventListener('pointermove', (e) => {
-+            if (!dragging) return;
-+            const paneRect = rightPane.getBoundingClientRect();
-+            if (paneRect.height <= 0) return;
-+            const desiredFooterHeight = paneRect.bottom - e.clientY;
-+            const minFooter = 92;
-+            const maxFooter = Math.max(minFooter, paneRect.height - 200);
-+            const clamped = Math.max(minFooter, Math.min(maxFooter, desiredFooterHeight));
-+            footer.style.flex = `0 0 ${Math.round(clamped)}px`;
-+        });
-+        const stopDrag = () => {
-+            dragging = false;
++    initTextareaCopyButtons() {
++        const root = this.el('view-main-ai-chat');
++        if (!root) return;
++
++        const labelById = {
++            'ai-chat-context-text': 'Context',
++            'ai-chat-expected-text': 'Expected prompt',
++            'ai-chat-output-text': 'Output contract',
++            'ai-chat-patch-output': 'Git Patch / LLM Response',
++            'ai-chat-commit-message': 'Git Commit Message',
++            'ai-chat-skill-description': 'Skill description',
++            'ai-chat-skill-instructions': 'Skill instructions',
++            'ai-chat-preset-content': 'Preset content'
 +        };
-+        resizer.addEventListener('pointerup', stopDrag);
-+        resizer.addEventListener('pointercancel', stopDrag);
-+    }
 +
-     openSkillModal(skillId) {
-@@ -330,6 +438,8 @@
-         }
-         this.hideErrorBanner();
-+        this.switchLeftTab('terminal');
-+        this.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
-         this.setBusy(true, 'Launching Playwright prompt run...');
-         bridge.postMessage('aiChatRunPrompt', { request });
-     }
-@@ -520,6 +630,7 @@
-                 if (Array.isArray(message.history)) {
-                     this.renderHistoryList(message.history);
-                 }
-+                this.refreshPresetDeleteButtons();
-                 this.refreshActionButtons();
-                 break;
-             }
-+            case 'aiChatTerminalLog':
-+                this.appendTerminalLog(message.text, message.level, message.timestamp);
-+                break;
-+            case 'aiChatProgress':
-+                this.updateProgress(message.progress);
-+                break;
-+            case 'aiChatPresetSelected': {
-+                const kind = message.kind === 'outputs' ? 'outputs' : 'contexts';
-+                const selectEl = this.el(kind === 'outputs' ? 'ai-chat-output-select' : 'ai-chat-context-select');
-+                if (selectEl && message.id) {
-+                    selectEl.value = message.id;
-+                    this.applySelectedPreset(kind, message.id);
-+                }
-+                this.refreshPresetDeleteButtons();
-+                break;
++        root.querySelectorAll('textarea').forEach((textarea) => {
++            if (textarea.parentElement?.classList.contains('ai-chat-textarea-wrap')) {
++                return;
 +            }
-             case 'aiChatRunStatus':
-                 this.setStatus(message.text);
-                 break;
-@@ -540,6 +651,7 @@
-                 this.renderParsedOutput(message.result?.parsed);
-                 this.renderValidators([]);
-+                this.switchLeftTab('prompt');
-                 if (!this.el('ai-chat-history-panel')?.hidden) {
-                     this.searchHistory();
-                 }
-@@ -549,6 +661,7 @@
-                 this.pendingContinueAfterApply = false;
-                 this.setBusy(false, 'Playwright run failed.');
-                 this.updateDaemonStatus(message.daemonStatus);
-+                this.switchLeftTab('terminal');
-                 this.showErrorBanner(message.error || 'Playwright execution failed.');
-                 break;
-             case 'aiChatResponseParsed':
-@@ -571,6 +684,7 @@
-                 if (res.error) {
-                     this.pendingContinueAfterApply = false;
-+                    this.switchLeftTab('terminal');
-                     this.showErrorBanner(res.error);
-                     this.lastErrorContextForChat = res.errorContextForChat || '';
-                     const fixBtn = this.el('btn-ai-chat-fix-error');
++            const wrap = document.createElement('div');
++            wrap.className = 'ai-chat-textarea-wrap';
++            if (textarea.classList.contains('ai-chat-textarea-expected')) {
++                wrap.classList.add('is-grow');
++            }
++            if (
++                textarea.classList.contains('ai-chat-textarea-patch') ||
++                textarea.classList.contains('ai-chat-textarea-commit')
++            ) {
++                wrap.classList.add('is-fill');
++            }
++
++            const label = labelById[textarea.id] || 'Textarea content';
++            const copyBtn = document.createElement('button');
++            copyBtn.type = 'button';
++            copyBtn.className = 'ai-chat-textarea-copy-btn';
++            copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
++            copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
++
++            const icon = document.createElement('span');
++            icon.className = 'codicon codicon-copy';
++            copyBtn.appendChild(icon);
++
++            let resetTimer = null;
++            copyBtn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                const value = textarea.value || '';
++                bridge.postMessage('aiChatCopyText', { text: value, label });
++                if (value.trim()) {
++                    copyBtn.classList.add('is-copied');
++                    icon.className = 'codicon codicon-check';
++                    if (resetTimer) clearTimeout(resetTimer);
++                    resetTimer = setTimeout(() => {
++                        copyBtn.classList.remove('is-copied');
++                        icon.className = 'codicon codicon-copy';
++                    }, 1500);
++                }
++            });
++
++            textarea.parentNode?.insertBefore(wrap, textarea);
++            wrap.appendChild(textarea);
++            wrap.appendChild(copyBtn);
++        });
++    }
+
+     openSkillModal(skillId) {
+         const skill = this.bundle?.skills?.[skillId];

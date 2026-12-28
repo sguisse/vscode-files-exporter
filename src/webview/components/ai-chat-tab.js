@@ -40,6 +40,7 @@ export class AiChatTab {
         this.bindPresetModalEvents();
         this.initSplitPane();
         this.initResultVerticalSplit();
+        this.initTextareaCopyButtons();
         this.refreshActionButtons();
         bridge.postMessage('aiChatLoadConfig');
     }
@@ -496,6 +497,71 @@ export class AiChatTab {
         };
         resizer.addEventListener('pointerup', stopDrag);
         resizer.addEventListener('pointercancel', stopDrag);
+    }
+
+    initTextareaCopyButtons() {
+        const root = this.el('view-main-ai-chat');
+        if (!root) return;
+
+        const labelById = {
+            'ai-chat-context-text': 'Context',
+            'ai-chat-expected-text': 'Expected prompt',
+            'ai-chat-output-text': 'Output contract',
+            'ai-chat-patch-output': 'Git Patch / LLM Response',
+            'ai-chat-commit-message': 'Git Commit Message',
+            'ai-chat-skill-description': 'Skill description',
+            'ai-chat-skill-instructions': 'Skill instructions',
+            'ai-chat-preset-content': 'Preset content'
+        };
+
+        root.querySelectorAll('textarea').forEach((textarea) => {
+            if (textarea.parentElement?.classList.contains('ai-chat-textarea-wrap')) {
+                return;
+            }
+            const wrap = document.createElement('div');
+            wrap.className = 'ai-chat-textarea-wrap';
+            if (textarea.classList.contains('ai-chat-textarea-expected')) {
+                wrap.classList.add('is-grow');
+            }
+            if (
+                textarea.classList.contains('ai-chat-textarea-patch') ||
+                textarea.classList.contains('ai-chat-textarea-commit')
+            ) {
+                wrap.classList.add('is-fill');
+            }
+
+            const label = labelById[textarea.id] || 'Textarea content';
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'ai-chat-textarea-copy-btn';
+            copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
+            copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
+
+            const icon = document.createElement('span');
+            icon.className = 'codicon codicon-copy';
+            copyBtn.appendChild(icon);
+
+            let resetTimer = null;
+            copyBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const value = textarea.value || '';
+                bridge.postMessage('aiChatCopyText', { text: value, label });
+                if (value.trim()) {
+                    copyBtn.classList.add('is-copied');
+                    icon.className = 'codicon codicon-check';
+                    if (resetTimer) clearTimeout(resetTimer);
+                    resetTimer = setTimeout(() => {
+                        copyBtn.classList.remove('is-copied');
+                        icon.className = 'codicon codicon-copy';
+                    }, 1500);
+                }
+            });
+
+            textarea.parentNode?.insertBefore(wrap, textarea);
+            wrap.appendChild(textarea);
+            wrap.appendChild(copyBtn);
+        });
     }
 
     openSkillModal(skillId) {
