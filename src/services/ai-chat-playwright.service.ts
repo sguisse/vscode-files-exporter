@@ -1565,7 +1565,7 @@ export class AiChatPlaywrightService {
                         const ov = style?.overflowY || '';
                         return (ov === 'auto' || ov === 'scroll' || ov === 'overlay') && el.scrollHeight > el.clientHeight + 8;
                     });
-                    const scroller = scrollCandidates.sort((a: any, b: any) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
+                    const scroller: any = scrollCandidates.sort((a: any, b: any) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
                     if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 4) {
                         const beforeTop = scroller.scrollTop;
                         scroller.scrollTop = Math.min(scroller.scrollHeight, beforeTop + Math.max(180, Math.floor(scroller.clientHeight * 0.72)));
