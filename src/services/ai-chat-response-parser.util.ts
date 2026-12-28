@@ -11,6 +11,23 @@ interface FencedBlock {
     endIndex: number;
 }
 
+function escapeXmlAttribute(value: string): string {
+    return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+function indentBlock(text: string, prefix: string): string {
+    return String(text || '')
+        .replace(/\r\n/g, '\n')
+        .trim()
+        .split('\n')
+        .map((line) => (line.length > 0 ? `${prefix}${line}` : ''))
+        .join('\n');
+}
+
 export function assembleAiChatPrompt(params: {
     contextText: string;
     expectedText: string;
@@ -20,9 +37,21 @@ export function assembleAiChatPrompt(params: {
     const sections: string[] = [];
 
     if (params.injectedSkills && params.injectedSkills.length > 0) {
-        const skillsBody = params.injectedSkills
-            .map((s) => `## Skill: ${s.name}\nDescription: ${s.description}\n\n${s.instructions.trim()}`)
-            .join('\n\n---\n\n');
+        const skillsBody = params.injectedSkills.map((s) => {
+            const nameAttr = escapeXmlAttribute(s.name || s.id);
+            const descBody = indentBlock(s.description || '', '      ');
+            const instrBody = indentBlock(s.instructions || '', '      ');
+            return [
+                `  <skill name="${nameAttr}">`,
+                '    <description>',
+                descBody,
+                '    </description>',
+                '    <instructions>',
+                instrBody,
+                '    </instructions>',
+                '  </skill>'
+            ].join('\n');
+        }).join('\n');
         sections.push(`<skills>\n${skillsBody}\n</skills>`);
     }
 

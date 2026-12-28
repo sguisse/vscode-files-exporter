@@ -54,6 +54,9 @@ export type WebviewInboundMessage =
   | { command: 'aiChatReloadConfig' }
   | { command: 'aiChatOpenConfigFile'; kind: string; skillId?: string }
   | { command: 'aiChatSavePresets'; kind: 'contexts' | 'outputs'; doc: Record<string, unknown> }
+  | { command: 'aiChatAddPreset'; kind: 'contexts' | 'outputs'; id?: string; label: string; content: string; setDefault?: boolean }
+  | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'outputs'; id: string }
+  | { command: 'aiChatCopyText'; text: string; label?: string }
   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
   | { command: 'aiChatCopySkill'; skillId: string }
   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }

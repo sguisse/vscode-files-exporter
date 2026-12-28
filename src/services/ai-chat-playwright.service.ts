@@ -13,12 +13,22 @@ import {
 } from './browser-daemon.service';
 import { parseAiChatResponse } from './ai-chat-response-parser.util';
 
+export interface AiChatProgressEvent {
+    step: number;
+    total: number;
+    label: string;
+    detail?: string;
+    state?: 'running' | 'done' | 'error';
+}
+
 export interface AiChatPlaywrightOptions {
     profileDir: string;
     headless: boolean;
     idleTimeoutMs: number;
     debugDir: string;
     onStatus?: (message: string) => void;
+    onProgress?: (event: AiChatProgressEvent) => void;
+    onLog?: (line: string) => void;
     signal?: AbortSignal;
 }
 
@@ -76,11 +86,12 @@ export class AiChatPlaywrightService {
             const currentUrl = page.url();
             if (/accounts\.google\.com|signin/i.test(currentUrl) && !notifiedSignIn) {
                 notifiedSignIn = true;
-                options.onStatus?.(
-                    options.headless
-                        ? 'Google sign-in required. Disable headless mode in settings, sign in once, and re-run.'
-                        : 'Waiting for Google SSO sign-in in the Chrome window...'
-                );
+                const signInMsg = options.headless
+                    ? 'Google sign-in required. Disable headless mode in settings, sign in once, and re-run.'
+                    : 'Waiting for Google SSO sign-in in the Chrome window...';
+                options.onStatus?.(signInMsg);
+                options.onLog?.(signInMsg);
+                options.onProgress?.({ step: 2, total: 5, label: 'Waiting for Google SSO', detail: signInMsg, state: 'running' });
             }
             const ready = await this.findFirstVisible(page, readySelectors, 1000);
             if (ready) {
@@ -214,6 +225,8 @@ export class AiChatPlaywrightService {
         this.activeController = controller;
         const combinedSignal = options.signal || controller.signal;
 
+        options.onProgress?.({ step: 1, total: 5, label: 'Chrome session', detail: 'Acquiring warm persistent Chrome tab', state: 'running' });
+        options.onLog?.(`[1/5] Acquiring warm Chrome tab for ${target.name} (${options.headless ? 'headless' : 'visible'})...`);
         const page = await this.browserDaemon.getOrCreatePage(`ai-chat:${target.id}`, {
             profileDir: options.profileDir,
             headless: options.headless,
@@ -225,15 +238,21 @@ export class AiChatPlaywrightService {
             const shouldOpenExplicitUrl = Boolean(request.sessionUrl && !request.newSession && currentUrl !== request.sessionUrl);
             const isOnTarget = currentUrl.startsWith(new URL(target.baseUrl).origin);
 
+            options.onProgress?.({ step: 2, total: 5, label: 'Open & authenticate', detail: target.name, state: 'running' });
             if (request.newSession) {
                 options.onStatus?.(`Starting new ${target.name} chat session...`);
+                options.onLog?.(`[2/5] Opening new chat session: ${target.newChatUrl || target.baseUrl}`);
                 await page.goto(target.newChatUrl || target.baseUrl, { waitUntil: 'domcontentloaded' });
             } else if (shouldOpenExplicitUrl && request.sessionUrl) {
                 options.onStatus?.(`Opening saved ${target.name} session...`);
+                options.onLog?.(`[2/5] Opening saved session: ${request.sessionUrl}`);
                 await page.goto(request.sessionUrl, { waitUntil: 'domcontentloaded' });
             } else if (!isOnTarget) {
                 options.onStatus?.(`Opening ${target.name}...`);
+                options.onLog?.(`[2/5] Navigating to ${target.baseUrl}`);
                 await page.goto(target.baseUrl, { waitUntil: 'domcontentloaded' });
+            } else {
+                options.onLog?.(`[2/5] Reusing active ${target.name} session (${currentUrl})`);
             }
 
             const inputLocator = await this.waitForAuthAndReady(page, target, target.selectors.input, {
@@ -246,7 +265,9 @@ export class AiChatPlaywrightService {
                 ? await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer)
                 : '';
 
+            options.onProgress?.({ step: 3, total: 5, label: 'Inject & send prompt', detail: `${assembledPrompt.length} chars`, state: 'running' });
             options.onStatus?.(`Injecting prompt into ${target.name}...`);
+            options.onLog?.(`[3/5] Injecting prompt (${assembledPrompt.length} chars) into ${target.name}...`);
             await inputLocator.click();
             const tagName = await inputLocator.evaluate((el: any): string => String(el?.tagName || '').toLowerCase());
             if (tagName === 'textarea' || tagName === 'input') {
@@ -265,7 +286,10 @@ export class AiChatPlaywrightService {
                 await page.keyboard.press('Enter');
             }
 
+            options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: 'Waiting for LLM...', state: 'running' });
             options.onStatus?.(`Waiting for ${target.name} response...`);
+            options.onLog?.(`[4/5] Prompt sent. Waiting for ${target.name} response...`);
+            let lastLoggedLen = 0;
             const deadline = Date.now() + target.timing.responseTimeoutMs;
             let latestText = '';
             let lastChangeAt = Date.now();
@@ -283,7 +307,13 @@ export class AiChatPlaywrightService {
                 if (sawNewContent && currentText !== latestText) {
                     latestText = currentText;
                     lastChangeAt = Date.now();
-                    options.onStatus?.(`Streaming response (${latestText.length} chars)...`);
+                    const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+                    options.onStatus?.(`Streaming response (${latestText.length} chars, ${elapsedSec}s)...`);
+                    options.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${latestText.length} chars (${elapsedSec}s)`, state: 'running' });
+                    if (latestText.length - lastLoggedLen >= 400 || lastLoggedLen === 0) {
+                        lastLoggedLen = latestText.length;
+                        options.onLog?.(`[4/5] Streaming... ${latestText.length} chars (${elapsedSec}s)`);
+                    }
                 }
 
                 const stopBtn = await this.findFirstVisible(page, target.selectors.stopButton, 150);
@@ -300,6 +330,7 @@ export class AiChatPlaywrightService {
                 throw new Error(`No response captured from ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
             }
 
+            options.onProgress?.({ step: 5, total: 5, label: 'Parse response', detail: `${latestText.length} chars`, state: 'running' });
             const sessionUrl = page.url();
             const sessionName = await this.readSessionTitle(page, target, request.sessionName);
             const prevTurns = request.newSession ? 0 : (this.sessionTurnCounts.get(sessionUrl) || 0);
@@ -307,6 +338,8 @@ export class AiChatPlaywrightService {
             this.sessionTurnCounts.set(sessionUrl, turnCount);
 
             const parsed = parseAiChatResponse(latestText);
+            options.onLog?.(`[5/5] Captured ${latestText.length} chars (kind=${parsed.responseKind}, files=${parsed.affectedFiles.length}).`);
+            options.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
             return {
                 targetId: target.id,
                 targetName: target.name,
@@ -366,6 +399,8 @@ export class AiChatPlaywrightService {
         const combinedSignal = options.signal || controller.signal;
 
         const skillsUrl = target.skillsUrl || 'https://gemini.google.com/skills';
+        options.onProgress?.({ step: 1, total: 4, label: 'Chrome session', detail: 'Opening warm Chrome tab', state: 'running' });
+        options.onLog?.(`[1/4] Acquiring warm Chrome tab for Gemini Skills sync...`);
         const page = await this.browserDaemon.getOrCreatePage(`ai-chat-skill:${target.id}`, {
             profileDir: options.profileDir,
             headless: options.headless,
@@ -373,7 +408,9 @@ export class AiChatPlaywrightService {
         });
 
         try {
+            options.onProgress?.({ step: 2, total: 4, label: 'Open Gemini Skills', detail: skillsUrl, state: 'running' });
             options.onStatus?.(`Opening ${target.name} Skills (${skillsUrl})...`);
+            options.onLog?.(`[2/4] Navigating to ${skillsUrl}...`);
             await page.goto(skillsUrl, { waitUntil: 'domcontentloaded' });
             await this.waitForAuthAndReady(
                 page,
@@ -382,12 +419,15 @@ export class AiChatPlaywrightService {
                 { ...options, signal: combinedSignal }
             );
 
+            options.onProgress?.({ step: 3, total: 4, label: 'Locate skill', detail: skill.name, state: 'running' });
+            options.onLog?.(`[3/4] Searching for Gemini skill "${skill.name}"...`);
             const candidates = Array.from(new Set([skill.name, skill.id].filter(Boolean)));
             let clicked = false;
             for (const candidate of candidates) {
                 const textMatch = page.getByText(candidate, { exact: false }).first();
                 if (await textMatch.isVisible().catch(() => false)) {
                     options.onStatus?.(`Opening Gemini skill "${candidate}"...`);
+                    options.onLog?.(`[3/4] Opened skill "${candidate}".`);
                     await textMatch.click();
                     clicked = true;
                     break;
@@ -401,6 +441,8 @@ export class AiChatPlaywrightService {
                 );
             }
 
+            options.onProgress?.({ step: 4, total: 4, label: 'Read skill fields', detail: skill.name, state: 'running' });
+            options.onLog?.(`[4/4] Reading name, description, and instructions from Gemini Skills...`);
             await page.waitForTimeout(1000);
             const name = (await this.readFieldValue(page, target.selectors.skillNameField)) || skill.name;
             const description = await this.readFieldValue(page, target.selectors.skillDescriptionField);
@@ -413,6 +455,7 @@ export class AiChatPlaywrightService {
                 );
             }
 
+            options.onProgress?.({ step: 4, total: 4, label: 'Skill synced', detail: name, state: 'done' });
             return {
                 name,
                 description: description || skill.description,

@@ -62,6 +62,15 @@ export class AiChatHandler {
             case 'aiChatSavePresets':
                 await this.handleSavePresets(message);
                 return true;
+            case 'aiChatAddPreset':
+                await this.handleAddPreset(message);
+                return true;
+            case 'aiChatDeletePreset':
+                await this.handleDeletePreset(message);
+                return true;
+            case 'aiChatCopyText':
+                await this.handleCopyText(message);
+                return true;
             case 'aiChatSaveSkill':
                 await this.handleSaveSkill(message);
                 return true;
@@ -80,6 +89,8 @@ export class AiChatHandler {
             case 'aiChatStopRun':
                 this.playwrightService.abort();
                 this.postStatus('Stopping active Playwright run...');
+                this.postTerminal('Stop requested by user. Aborting active Playwright task...', 'warn');
+                this.postProgress(0, 0, 'Stopped', 'Aborted by user', 'error');
                 return true;
             case 'aiChatParseResponse':
                 await this.handleParseResponse(message);
@@ -126,6 +137,31 @@ export class AiChatHandler {
 
     private postStatus(text: string): void {
         this.panel.webview.postMessage({ command: 'aiChatRunStatus', text });
+    }
+
+    private postTerminal(text: string, level: 'info' | 'success' | 'warn' | 'error' = 'info'): void {
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const timestamp = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+        this.panel.webview.postMessage({
+            command: 'aiChatTerminalLog',
+            text,
+            level,
+            timestamp
+        });
+    }
+
+    private postProgress(
+        step: number,
+        total: number,
+        label: string,
+        detail = '',
+        state: 'running' | 'done' | 'error' = 'running'
+    ): void {
+        this.panel.webview.postMessage({
+            command: 'aiChatProgress',
+            progress: { step, total, label, detail, state }
+        });
     }
 
     private resolveSkillId(raw: unknown): AiChatSkillId {
@@ -206,11 +242,106 @@ export class AiChatHandler {
             const doc = message.doc as AiChatPresetsDocument;
             await this.aiConfigService.savePresets(kind, doc);
             await this.handleLoadConfig(false);
+            this.postTerminal(`Saved ${kind} YAML presets.`, 'success');
             vscode.window.showInformationMessage(`Saved AI Chat ${kind} YAML presets.`);
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to save ${message.kind || 'presets'}: ${msg}`, 'error');
             vscode.window.showErrorMessage(`Failed to save presets: ${msg}`);
         }
+    }
+
+    private slugifyPresetId(raw: string, fallbackPrefix: string): string {
+        const slug = String(raw || '')
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+        return slug || `${fallbackPrefix}-${Date.now()}`;
+    }
+
+    private async handleAddPreset(message: any): Promise<void> {
+        try {
+            const kind: 'contexts' | 'outputs' = message.kind === 'outputs' ? 'outputs' : 'contexts';
+            const label = String(message.label || '').trim();
+            const content = String(message.content ?? '');
+            const setDefault = Boolean(message.setDefault);
+            if (!label) {
+                vscode.window.showWarningMessage('Preset label is required.');
+                return;
+            }
+
+            const id = this.slugifyPresetId(String(message.id || label), kind);
+            const { doc } = this.aiConfigService.loadPresets(kind);
+            if (doc.items.some((item) => item.id === id)) {
+                vscode.window.showWarningMessage(`A preset with id "${id}" already exists in ${kind}.yaml.`);
+                return;
+            }
+
+            const updated: AiChatPresetsDocument = {
+                defaultId: setDefault ? id : (doc.defaultId || id),
+                items: [...doc.items, { id, label, content }]
+            };
+            await this.aiConfigService.savePresets(kind, updated);
+            await this.handleLoadConfig(false);
+            this.panel.webview.postMessage({ command: 'aiChatPresetSelected', kind, id });
+            this.postTerminal(`Added ${kind === 'outputs' ? 'output' : 'context'} preset "${label}" (${id}).`, 'success');
+            vscode.window.showInformationMessage(`Added "${label}" to ${kind}.yaml.`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to add preset: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to add preset: ${msg}`);
+        }
+    }
+
+    private async handleDeletePreset(message: any): Promise<void> {
+        try {
+            const kind: 'contexts' | 'outputs' = message.kind === 'outputs' ? 'outputs' : 'contexts';
+            const id = String(message.id || '').trim();
+            const { doc } = this.aiConfigService.loadPresets(kind);
+            const target = doc.items.find((item) => item.id === id);
+            if (!target) {
+                vscode.window.showWarningMessage(`Preset "${id}" not found in ${kind}.yaml.`);
+                return;
+            }
+            if (doc.items.length <= 1) {
+                vscode.window.showWarningMessage(`Cannot delete "${target.label}": at least one preset must remain in ${kind}.yaml.`);
+                return;
+            }
+
+            const kindLabel = kind === 'outputs' ? 'output' : 'context';
+            const confirm = await vscode.window.showWarningMessage(
+                `Remove ${kindLabel} preset "${target.label}" (${target.id}) from ${kind}.yaml?`,
+                { modal: true },
+                'Remove'
+            );
+            if (confirm !== 'Remove') {
+                return;
+            }
+
+            const remaining = doc.items.filter((item) => item.id !== id);
+            const nextDefaultId = doc.defaultId === id ? remaining[0].id : doc.defaultId;
+            await this.aiConfigService.savePresets(kind, { defaultId: nextDefaultId, items: remaining });
+            await this.handleLoadConfig(false);
+            this.panel.webview.postMessage({ command: 'aiChatPresetSelected', kind, id: remaining[0].id });
+            this.postTerminal(`Removed ${kindLabel} preset "${target.label}" (${target.id}).`, 'warn');
+            vscode.window.showInformationMessage(`Removed "${target.label}" from ${kind}.yaml.`);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to remove preset: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to remove preset: ${msg}`);
+        }
+    }
+
+    private async handleCopyText(message: any): Promise<void> {
+        const text = String(message.text || '');
+        const label = String(message.label || 'Content');
+        if (!text.trim()) {
+            vscode.window.showWarningMessage(`${label} is empty.`);
+            return;
+        }
+        await vscode.env.clipboard.writeText(text);
+        vscode.window.showInformationMessage(`${label} copied to clipboard.`);
     }
 
     private async handleSaveSkill(message: any): Promise<void> {
@@ -267,13 +398,17 @@ export class AiChatHandler {
             const currentSkill = this.aiConfigService.loadSkill(skillId);
             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
 
+            this.postTerminal(`--- Skill Sync: ${currentSkill.name} (${target.name}) ---`, 'info');
+            this.postProgress(1, 4, 'Chrome session', `Syncing ${currentSkill.name}`, 'running');
             this.postStatus(`Pulling "${currentSkill.name}" from ${target.name} Skills...`);
             const pulled = await this.playwrightService.syncSkillFromTarget(target, currentSkill, {
                 profileDir: this.getProfileDir(),
                 headless,
                 idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
                 debugDir: this.getDebugDir(),
-                onStatus: (text) => this.postStatus(text)
+                onStatus: (text) => this.postStatus(text),
+                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+                onLog: (line) => this.postTerminal(line, 'info')
             });
 
             const saved = await this.aiConfigService.saveSkill(skillId, {
@@ -282,6 +417,7 @@ export class AiChatHandler {
                 instructions: pulled.instructions
             });
             postTerminalLog(this.panel, `\n🤖 [AI Chat] Synced local YAML skill "${saved.name}" from ${pulled.sourceUrl}\n`);
+            this.postTerminal(`Saved synced skill "${saved.name}" to ${saved.filePath}`, 'success');
             await this.handleLoadConfig(false);
             this.panel.webview.postMessage({
                 command: 'aiChatSkillSynced',
@@ -292,6 +428,8 @@ export class AiChatHandler {
             vscode.window.showInformationMessage(`Updated local skill "${saved.name}" from ${target.name}.`);
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Skill sync failed: ${msg}`, 'error');
+            this.postProgress(0, 4, 'Skill sync failed', msg, 'error');
             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
             vscode.window.showErrorMessage(`Skill sync failed: ${msg}`);
         } finally {
@@ -392,12 +530,16 @@ export class AiChatHandler {
                 sessionUrl: request.newSession ? undefined : (request.sessionUrl || this.activeSession?.sessionUrl)
             };
 
+            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}) ---`, 'info');
+            this.postProgress(1, 5, 'Chrome session', target.name, 'running');
             const result = await this.playwrightService.sendPrompt(target, effectiveRequest, assembledPrompt, {
                 profileDir: this.getProfileDir(),
                 headless,
                 idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
                 debugDir: this.getDebugDir(),
-                onStatus: (text) => this.postStatus(text)
+                onStatus: (text) => this.postStatus(text),
+                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+                onLog: (line) => this.postTerminal(line, 'info')
             });
 
             this.activeSession = {
@@ -420,6 +562,10 @@ export class AiChatHandler {
                 this.panel,
                 `\n🤖 [AI Chat] Response received from ${result.targetName} (${(result.durationMs / 1000).toFixed(1)}s, turn ${result.turnCount}, kind=${result.parsed.responseKind}).\n`
             );
+            this.postTerminal(
+                `Completed in ${(result.durationMs / 1000).toFixed(1)}s (turn ${result.turnCount}, kind=${result.parsed.responseKind}, files=${result.parsed.affectedFiles.length}).`,
+                'success'
+            );
 
             this.panel.webview.postMessage({
                 command: 'aiChatRunResult',
@@ -436,6 +582,8 @@ export class AiChatHandler {
                 errorMessage: msg
             });
             postTerminalLog(this.panel, `\n❌ [AI Chat] Playwright execution failed: ${msg}\n`);
+            this.postTerminal(`Playwright execution failed: ${msg}`, 'error');
+            this.postProgress(0, 5, 'Playwright failed', msg, 'error');
             this.panel.webview.postMessage({
                 command: 'aiChatRunError',
                 error: `${msg} (Prompt copied to clipboard as fallback.)`,
@@ -496,10 +644,16 @@ export class AiChatHandler {
     private async handlePreviewDiff(message: any): Promise<void> {
         try {
             const workspaceRoot = this.configService.getWorkspaceRootPath();
+            this.postTerminal('--- Preview Diff ---', 'info');
+            this.postProgress(1, 2, 'Preview diff', 'Dry-run applying patch...', 'running');
             const files = await this.patchService.previewDiff(String(message.patchText || ''), workspaceRoot);
+            this.postProgress(2, 2, 'Preview opened', `${files.length} file(s)`, 'done');
+            this.postTerminal(`Opened VS Code Diff preview for ${files.length} file(s): ${files.join(', ')}`, 'success');
             vscode.window.showInformationMessage(`Opened diff preview for ${files.length} file(s).`);
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
+            this.postProgress(1, 2, 'Preview failed', msg, 'error');
+            this.postTerminal(`Diff preview failed: ${msg}`, 'error');
             vscode.window.showErrorMessage(`Diff preview failed: ${msg}`);
         }
     }
@@ -514,7 +668,10 @@ export class AiChatHandler {
             const commitMessage = String(message.commitMessage || '');
             const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
 
+            const totalSteps = commitAfterValidation ? 4 : 3;
+            this.postTerminal(`--- ${commitAfterValidation ? 'Apply, Validate & Commit' : 'Apply & Validate'} ---`, 'info');
             this.postStatus(commitAfterValidation ? 'Applying patch, validating & committing...' : 'Applying patch & running validators...');
+            this.postProgress(1, totalSteps, 'Check & snapshot', 'git apply --check', 'running');
             const result = await this.patchService.applyAndCommit({
                 patchText,
                 commitMessage,
@@ -525,8 +682,26 @@ export class AiChatHandler {
                 onLog: (line) => {
                     postTerminalLog(this.panel, `${line}\n`);
                     this.postStatus(line);
+                    this.postTerminal(line, 'info');
+                    if (line.includes('Patch applied')) {
+                        this.postProgress(2, totalSteps, 'Running validators', line, 'running');
+                    } else if (line.includes('Running validator')) {
+                        this.postProgress(3, totalSteps, 'Validating', line, 'running');
+                    } else if (line.includes('Committed successfully')) {
+                        this.postProgress(totalSteps, totalSteps, 'Committed', line, 'done');
+                    }
                 }
             });
+
+            for (const v of result.validators) {
+                if (v.status === 'failed') {
+                    this.postTerminal(`[FAIL] ${v.label} (exit ${v.exitCode}): ${v.commandDisplay}\n${v.output}`, 'error');
+                } else if (v.status === 'passed') {
+                    this.postTerminal(`[PASS] ${v.label} (${(v.durationMs / 1000).toFixed(1)}s)`, 'success');
+                } else {
+                    this.postTerminal(`[SKIP] ${v.label}: ${v.reason || 'skipped'}`, 'warn');
+                }
+            }
 
             const validationSummary = result.validators
                 .map((v) => `${v.label}:${v.status}`)
@@ -552,16 +727,24 @@ export class AiChatHandler {
             });
 
             if (result.committed) {
+                this.postProgress(totalSteps, totalSteps, 'Committed', result.commitSha || 'HEAD', 'done');
+                this.postTerminal(`Committed successfully${result.commitSha ? ` (${result.commitSha})` : ''}.`, 'success');
                 vscode.window.showInformationMessage(
                     `Patch applied, validated, and committed${result.commitSha ? ` (${result.commitSha})` : ''}.`
                 );
             } else if (result.applied && result.allValidatorsPassed) {
+                this.postProgress(totalSteps, totalSteps, 'Validated', `${result.affectedFiles.length} file(s)`, 'done');
+                this.postTerminal(`Applied & validated ${result.affectedFiles.length} file(s) (uncommitted).`, 'success');
                 vscode.window.showInformationMessage(`Patch applied and validated (${result.affectedFiles.length} file(s), uncommitted).`);
             } else if (result.error) {
+                this.postProgress(result.applied ? 3 : 1, totalSteps, 'Validation failed', result.error, 'error');
+                this.postTerminal(result.error, 'error');
                 vscode.window.showWarningMessage(result.error);
             }
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
+            this.postProgress(1, 4, 'Patch failed', msg, 'error');
+            this.postTerminal(`Patch action failed: ${msg}`, 'error');
             this.panel.webview.postMessage({
                 command: 'aiChatPatchResult',
                 result: {
@@ -590,12 +773,14 @@ export class AiChatHandler {
             }
             const workspaceRoot = this.configService.getWorkspaceRootPath();
             const res = await this.patchService.revertLastPatch(workspaceRoot);
+            this.postTerminal(`Reverted last patch: restored ${res.restoredCount} file(s), removed ${res.removedNewCount} new file(s).`, 'warn');
             vscode.window.showInformationMessage(
                 `Reverted last AI Chat patch: restored ${res.restoredCount} file(s), removed ${res.removedNewCount} new file(s).`
             );
             this.panel.webview.postMessage({ command: 'aiChatPatchReverted', result: res });
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Revert failed: ${msg}`, 'error');
             vscode.window.showErrorMessage(`Revert failed: ${msg}`);
         }
     }
