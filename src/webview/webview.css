@@ -1,6 +1,29 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body { max-width: 100%; overflow-x: hidden; margin: 0; }
 body { height: 100vh; padding: 0px 10px 10px 10px; display: flex; flex-direction: column; gap: 0px; overflow: hidden; color: var(--vscode-foreground); background: var(--vscode-editor-background); }
+:root {
+    --vfe-input-bg: #ffffff;
+    --vfe-dropdown-bg: #ffffff;
+}
+body.vscode-dark,
+body.vscode-high-contrast {
+    --vfe-input-bg: var(--vscode-input-background);
+    --vfe-dropdown-bg: var(--vscode-dropdown-background, var(--vscode-input-background));
+}
+vscode-text-field,
+vscode-text-area {
+    --input-background: var(--vfe-input-bg);
+}
+vscode-dropdown {
+    --dropdown-background: var(--vfe-dropdown-bg);
+}
+vscode-text-field::part(root),
+vscode-text-area::part(control) {
+    background: var(--input-background, var(--vfe-input-bg));
+}
+vscode-dropdown::part(control) {
+    background: var(--dropdown-background, var(--vfe-dropdown-bg));
+}
 .grid-2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .full-width { width: 100%; min-width: 0; }
 .paths-list { background: var(--vscode-input-background); padding: 10px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; max-height: 150px; overflow-y: auto; font-family: var(--vscode-editor-font-family); font-size: 12px; color: var(--vscode-input-foreground, var(--vscode-foreground)); }
@@ -47,7 +70,7 @@ th { cursor: pointer; }
 
 .vertical-divider { width: 1px; height: 18px; background-color: var(--vscode-panel-border); margin: 0 3px; flex-shrink: 0; }
 
-.tree-spinner-input { width: 46px; height: 22px; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 2px; padding: 0 4px; font-family: var(--vscode-font-family); font-size: 11px; }
+.tree-spinner-input { width: 46px; height: 22px; background: var(--vfe-input-bg); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 2px; padding: 0 4px; font-family: var(--vscode-font-family); font-size: 11px; }
 
 .main-tabs-wrapper { position: relative; flex: 1; min-height: 0; width: 100%; max-width: 100%; overflow: auto; }
 #workspace-toggles-toolbar { display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
@@ -280,7 +303,7 @@ dialog.emoji-picker {
     padding: 10px 12px;
     font: inherit;
     color: var(--vscode-input-foreground, inherit);
-    background: var(--vscode-input-background, transparent);
+    background: var(--vfe-input-bg);
     border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
     border-radius: 6px;
 }
@@ -360,11 +383,11 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-toggle-btn:hover, .ai-chat-toggle-btn:focus-visible { opacity: 1; border-color: var(--vscode-focusBorder); outline: 1px solid var(--vscode-focusBorder); }
 .ai-chat-toggle-btn.active, .ai-chat-toggle-btn[aria-pressed="true"] { opacity: 1; font-weight: 600; background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.22)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground)); box-shadow: 0 0 0 1px var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
 .ai-chat-inline-label { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--vscode-descriptionForeground); }
-.ai-chat-select, .ai-chat-input { background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
+.ai-chat-select, .ai-chat-input { background: var(--vfe-input-bg); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
 .ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
 .ai-chat-target-select { min-width: 150px; }
 .ai-chat-model-select { min-width: 120px; max-width: 190px; }
-.ai-chat-timeout-wrap { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 26px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vscode-input-background); color: var(--vscode-descriptionForeground); font-size: 11px; }
+.ai-chat-timeout-wrap { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 26px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vfe-input-bg); color: var(--vscode-descriptionForeground); font-size: 11px; }
 .ai-chat-timeout-input { width: 52px; height: 22px; padding: 0 3px; border: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font-size: 12px; text-align: right; }
 .ai-chat-timeout-input:focus { outline: none; }
 .ai-chat-timeout-unit { font-size: 11px; color: var(--vscode-descriptionForeground); }
@@ -429,7 +452,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-block-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
 .ai-chat-block-controls { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1 1 auto; min-width: 0; flex-wrap: wrap; }
 .ai-chat-hint-inline { font-size: 11px; color: var(--vscode-descriptionForeground); }
-.ai-chat-textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
+.ai-chat-textarea { width: 100%; background: var(--vfe-input-bg); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 8px; font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1.45; resize: vertical; }
 .ai-chat-textarea-wrap { position: relative; display: flex; width: 100%; min-width: 0; flex-shrink: 0; }
 .ai-chat-textarea-wrap.is-grow { flex: 1; min-height: 120px; }
 .ai-chat-textarea-wrap.is-fill { flex: 1; height: 100%; min-height: 54px; }
@@ -478,7 +501,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-pane-right.is-std-response:not(.is-raw-view) .ai-chat-patch-wrapper > .ai-chat-textarea-wrap { display: none; }
 .ai-chat-response-html-wrap { position: relative; width: 100%; height: 100%; min-height: 120px; }
 .ai-chat-response-html-wrap[hidden] { display: none; }
-.ai-chat-response-html { width: 100%; min-height: 120px; height: 100%; overflow: auto; resize: vertical; background: var(--vscode-input-background); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 10px 72px 10px 12px; font-family: var(--vscode-font-family); font-size: 13px; line-height: 1.55; user-select: text; word-break: break-word; }
+.ai-chat-response-html { width: 100%; min-height: 120px; height: 100%; overflow: auto; resize: vertical; background: var(--vfe-input-bg); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 10px 72px 10px 12px; font-family: var(--vscode-font-family); font-size: 13px; line-height: 1.55; user-select: text; word-break: break-word; }
 .ai-chat-response-html:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
 .ai-chat-response-html:empty::before { content: attr(data-placeholder); color: var(--vscode-input-placeholderForeground, var(--vscode-descriptionForeground)); font-style: italic; }
 .ai-chat-response-html > :first-child { margin-top: 0; }
@@ -711,7 +734,7 @@ body.vscode-high-contrast .ai-chat-root {
 .ai-chat-root .ai-chat-timeout-wrap {
     border: 1px solid var(--ai-border-subtle);
     border-radius: var(--ai-radius-sm);
-    background: var(--ai-surface);
+    background: var(--vfe-input-bg);
     box-shadow: var(--ai-shadow-xs);
     transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
@@ -961,7 +984,7 @@ body.vscode-high-contrast .ai-chat-root {
 .ai-chat-root .ai-chat-textarea {
     border: 1px solid var(--ai-border-subtle);
     border-radius: var(--ai-radius-md);
-    background: var(--ai-surface);
+    background: var(--vfe-input-bg);
     box-shadow: var(--ai-shadow-xs);
 }
 .ai-chat-root .ai-chat-textarea-expected {
@@ -1253,7 +1276,7 @@ body.vscode-high-contrast .ai-chat-root {
     padding: 0 6px;
     border-radius: 4px;
     border: 1px solid var(--vscode-input-border, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
-    background: var(--vscode-input-background);
+    background: var(--vfe-input-bg);
     color: var(--vscode-input-foreground, var(--vscode-foreground));
     font-family: var(--vscode-font-family);
     font-size: 11.5px;
@@ -1376,16 +1399,15 @@ html[data-ui-theme="calm"] .ai-chat-root .ai-chat-tab-badge {
 }
 html[data-ui-theme="calm"] .ai-chat-root .ai-chat-textarea-context,
 html[data-ui-theme="calm"] .ai-chat-root .ai-chat-textarea-output {
-    background: var(--ai-tint-recessed);
-    border-color: var(--ai-border-hairline);
-    box-shadow: none;
+    background: var(--vfe-input-bg);
+    border-color: var(--ai-border-subtle);
+    box-shadow: var(--ai-shadow-xs);
 }
 html[data-ui-theme="calm"] .ai-chat-root .ai-chat-textarea-expected {
-    background: var(--ai-surface);
+    background: var(--ai-tint-sky-strong);
     color: var(--vscode-input-foreground, var(--vscode-foreground));
-    border: 1px solid var(--ai-border-brand);
-    border-left: 3px solid var(--ai-brand);
-    box-shadow: var(--ai-shadow-xs);
+    border: 1px solid var(--ai-border-sky);
+    box-shadow: var(--ai-shadow-sm);
 }
 html[data-ui-theme="calm"] .ai-chat-root .ai-chat-inject-skills {
     background: var(--ai-tint-stone-soft);
@@ -1647,9 +1669,9 @@ html[data-ui-theme="classic"] .ai-chat-root .ai-chat-pane-right {
     background: var(--vscode-editor-background);
 }
 html[data-ui-theme="classic"] .ai-chat-root .ai-chat-textarea-expected {
-    background: var(--vscode-input-background);
+    background: var(--ai-tint-sky-strong);
     color: var(--vscode-input-foreground, var(--vscode-foreground));
-    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border: 1px solid var(--ai-border-sky);
 }
 html[data-ui-theme="classic"] .ai-chat-root .ai-chat-history-panel {
     background: var(--vscode-sideBar-background);
@@ -1783,7 +1805,7 @@ html[data-ui-theme="calm"] .toolbar-theme-select,
 html[data-ui-theme="pastel"] .toolbar-theme-select {
     border-color: var(--vfe-border-subtle);
     border-radius: var(--vfe-radius-sm);
-    background: var(--vfe-surface);
+    background: var(--vfe-input-bg);
     box-shadow: var(--vfe-shadow-xs);
 }
 html[data-ui-theme="calm"] .toolbar-theme-select:hover,
@@ -1798,7 +1820,6 @@ html[data-ui-theme="pastel"] vscode-text-area::part(control),
 html[data-ui-theme="pastel"] vscode-dropdown::part(control) {
     border-color: var(--vfe-border-subtle);
     border-radius: var(--vfe-radius-sm);
-    background: var(--vfe-surface);
 }
 html[data-ui-theme="calm"] vscode-text-field:focus-within::part(root),
 html[data-ui-theme="calm"] vscode-text-area:focus-within::part(control),
@@ -1812,7 +1833,7 @@ html[data-ui-theme="calm"] .tree-spinner-input,
 html[data-ui-theme="pastel"] .tree-spinner-input {
     border-color: var(--vfe-border-subtle);
     border-radius: var(--vfe-radius-sm);
-    background: var(--vfe-surface);
+    background: var(--vfe-input-bg);
 }
 html[data-ui-theme="calm"] #global-cursor-tooltip,
 html[data-ui-theme="pastel"] #global-cursor-tooltip {
