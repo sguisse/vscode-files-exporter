@@ -10,6 +10,10 @@ export class AiChatTab {
         this.activeSession = null;
         this.activeHistoryId = '';
         this.activeSkillModalId = '';
+        this.activePresetModalKind = '';
+        this.activeLeftTab = 'prompt';
+        this.terminalUnreadCount = 0;
+        this.terminalLines = [];
         this.lastParsed = null;
         this.lastErrorContextForChat = '';
         this.lastMissingFiles = [];
@@ -28,11 +32,14 @@ export class AiChatTab {
         }
         this.initialized = true;
         this.bindToolbarEvents();
+        this.bindLeftTabsEvents();
         this.bindPromptEvents();
         this.bindResultEvents();
         this.bindHistoryEvents();
         this.bindSkillModalEvents();
+        this.bindPresetModalEvents();
         this.initSplitPane();
+        this.initResultVerticalSplit();
         this.refreshActionButtons();
         bridge.postMessage('aiChatLoadConfig');
     }
@@ -76,6 +83,22 @@ export class AiChatTab {
         });
     }
 
+    bindLeftTabsEvents() {
+        this.el('btn-ai-chat-left-tab-prompt')?.addEventListener('click', () => {
+            this.switchLeftTab('prompt');
+        });
+        this.el('btn-ai-chat-left-tab-terminal')?.addEventListener('click', () => {
+            this.switchLeftTab('terminal');
+        });
+        this.el('btn-ai-chat-terminal-copy')?.addEventListener('click', () => {
+            const text = this.terminalLines.join('\n');
+            bridge.postMessage('aiChatCopyText', { text, label: 'AI Chat terminal logs' });
+        });
+        this.el('btn-ai-chat-terminal-clear')?.addEventListener('click', () => {
+            this.clearTerminal();
+        });
+    }
+
     bindPromptEvents() {
         this.el('ai-chat-context-select')?.addEventListener('change', (e) => {
             this.applySelectedPreset('contexts', e.target.value);
@@ -83,11 +106,23 @@ export class AiChatTab {
         this.el('ai-chat-output-select')?.addEventListener('change', (e) => {
             this.applySelectedPreset('outputs', e.target.value);
         });
+        this.el('btn-ai-chat-add-context-preset')?.addEventListener('click', () => {
+            this.openPresetModal('contexts');
+        });
+        this.el('btn-ai-chat-add-output-preset')?.addEventListener('click', () => {
+            this.openPresetModal('outputs');
+        });
         this.el('btn-ai-chat-save-context-preset')?.addEventListener('click', () => {
             this.saveCurrentPreset('contexts');
         });
         this.el('btn-ai-chat-save-output-preset')?.addEventListener('click', () => {
             this.saveCurrentPreset('outputs');
+        });
+        this.el('btn-ai-chat-delete-context-preset')?.addEventListener('click', () => {
+            this.deleteCurrentPreset('contexts');
+        });
+        this.el('btn-ai-chat-delete-output-preset')?.addEventListener('click', () => {
+            this.deleteCurrentPreset('outputs');
         });
         this.el('btn-ai-chat-open-contexts-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenConfigFile', { kind: 'contexts' });
@@ -239,6 +274,168 @@ export class AiChatTab {
         });
     }
 
+    bindPresetModalEvents() {
+        const dialog = this.el('ai-chat-preset-modal');
+        const closeModal = () => {
+            if (dialog?.open) {
+                dialog.close();
+            }
+            this.activePresetModalKind = '';
+        };
+
+        this.el('btn-ai-chat-preset-close')?.addEventListener('click', closeModal);
+        this.el('btn-ai-chat-preset-cancel')?.addEventListener('click', closeModal);
+        dialog?.addEventListener('click', (e) => {
+            if (e.target === dialog) {
+                closeModal();
+            }
+        });
+        this.el('btn-ai-chat-preset-save')?.addEventListener('click', () => {
+            if (!this.activePresetModalKind) return;
+            const label = (this.el('ai-chat-preset-label')?.value || '').trim();
+            const id = (this.el('ai-chat-preset-id')?.value || '').trim();
+            const content = this.el('ai-chat-preset-content')?.value || '';
+            const setDefault = !!this.el('ai-chat-preset-default')?.checked;
+            if (!label) {
+                bridge.postMessage('showNotification', { type: 'warn', text: 'Preset label is required.' });
+                this.el('ai-chat-preset-label')?.focus();
+                return;
+            }
+            bridge.postMessage('aiChatAddPreset', {
+                kind: this.activePresetModalKind,
+                id,
+                label,
+                content,
+                setDefault
+            });
+            closeModal();
+        });
+    }
+
+    openPresetModal(kind) {
+        this.activePresetModalKind = kind === 'outputs' ? 'outputs' : 'contexts';
+        const isOutput = this.activePresetModalKind === 'outputs';
+        this.el('ai-chat-preset-modal-title').textContent = isOutput ? 'Add Output Preset' : 'Add Context Preset';
+        this.el('ai-chat-preset-modal-subtitle').textContent = isOutput ? 'Saved directly to outputs.yaml' : 'Saved directly to contexts.yaml';
+        this.el('ai-chat-preset-label').value = '';
+        this.el('ai-chat-preset-id').value = '';
+        this.el('ai-chat-preset-content').value = '';
+        this.el('ai-chat-preset-default').checked = false;
+        const dialog = this.el('ai-chat-preset-modal');
+        if (dialog && !dialog.open) {
+            dialog.showModal();
+            this.el('ai-chat-preset-label')?.focus();
+        }
+    }
+
+    deleteCurrentPreset(kind) {
+        const selectEl = this.el(kind === 'outputs' ? 'ai-chat-output-select' : 'ai-chat-context-select');
+        const id = selectEl?.value || '';
+        if (!id) return;
+        bridge.postMessage('aiChatDeletePreset', { kind, id });
+    }
+
+    refreshPresetDeleteButtons() {
+        const ctxCount = this.bundle?.contextsDoc?.items?.length || 0;
+        const outCount = this.bundle?.outputsDoc?.items?.length || 0;
+        const ctxBtn = this.el('btn-ai-chat-delete-context-preset');
+        const outBtn = this.el('btn-ai-chat-delete-output-preset');
+        if (ctxBtn) ctxBtn.disabled = ctxCount <= 1;
+        if (outBtn) outBtn.disabled = outCount <= 1;
+    }
+
+    switchLeftTab(tab) {
+        const target = tab === 'terminal' ? 'terminal' : 'prompt';
+        this.activeLeftTab = target;
+        const promptBtn = this.el('btn-ai-chat-left-tab-prompt');
+        const termBtn = this.el('btn-ai-chat-left-tab-terminal');
+        const promptPanel = this.el('ai-chat-left-panel-prompt');
+        const termPanel = this.el('ai-chat-left-panel-terminal');
+
+        if (promptBtn) {
+            promptBtn.classList.toggle('active', target === 'prompt');
+            promptBtn.setAttribute('aria-selected', target === 'prompt' ? 'true' : 'false');
+        }
+        if (termBtn) {
+            termBtn.classList.toggle('active', target === 'terminal');
+            termBtn.setAttribute('aria-selected', target === 'terminal' ? 'true' : 'false');
+        }
+        if (promptPanel) promptPanel.hidden = target !== 'prompt';
+        if (termPanel) termPanel.hidden = target !== 'terminal';
+
+        if (target === 'terminal') {
+            this.terminalUnreadCount = 0;
+            const badge = this.el('ai-chat-terminal-badge');
+            if (badge) {
+                badge.hidden = true;
+                badge.textContent = '0';
+            }
+            const out = this.el('ai-chat-terminal-output');
+            if (out) out.scrollTop = out.scrollHeight;
+        }
+    }
+
+    appendTerminalLog(text, level = 'info', timestamp = '') {
+        const out = this.el('ai-chat-terminal-output');
+        if (!out) return;
+        const lineText = timestamp ? `[${timestamp}] ${text}` : String(text || '');
+        this.terminalLines.push(lineText);
+        if (this.terminalLines.length > 1000) {
+            this.terminalLines.shift();
+            if (out.firstChild) out.removeChild(out.firstChild);
+        }
+        const row = document.createElement('div');
+        row.className = `ai-chat-log-line is-${level || 'info'}`;
+        row.textContent = lineText;
+        out.appendChild(row);
+        out.scrollTop = out.scrollHeight;
+
+        if (this.activeLeftTab !== 'terminal') {
+            this.terminalUnreadCount += 1;
+            const badge = this.el('ai-chat-terminal-badge');
+            if (badge) {
+                badge.hidden = false;
+                badge.textContent = this.terminalUnreadCount > 99 ? '99+' : String(this.terminalUnreadCount);
+            }
+        }
+    }
+
+    clearTerminal() {
+        this.terminalLines = [];
+        this.terminalUnreadCount = 0;
+        const out = this.el('ai-chat-terminal-output');
+        if (out) out.textContent = '';
+        const badge = this.el('ai-chat-terminal-badge');
+        if (badge) {
+            badge.hidden = true;
+            badge.textContent = '0';
+        }
+    }
+
+    updateProgress(progress) {
+        const wrap = this.el('ai-chat-progress-wrap');
+        const stepEl = this.el('ai-chat-progress-step');
+        const barEl = this.el('ai-chat-progress-bar');
+        const labelEl = this.el('ai-chat-progress-label');
+        if (!wrap || !stepEl || !barEl || !labelEl) return;
+
+        if (!progress || !progress.total) {
+            wrap.hidden = true;
+            return;
+        }
+        wrap.hidden = false;
+        const step = Math.max(0, Math.min(progress.total, Number(progress.step) || 0));
+        const total = Math.max(1, Number(progress.total) || 1);
+        const pct = Math.round((step / total) * 100);
+
+        stepEl.textContent = `${step}/${total}`;
+        barEl.style.width = `${pct}%`;
+        barEl.className = `ai-chat-progress-bar${progress.state === 'done' ? ' is-done' : (progress.state === 'error' ? ' is-error' : '')}`;
+        const desc = progress.detail ? `${progress.label} — ${progress.detail}` : (progress.label || '');
+        labelEl.textContent = desc;
+        labelEl.title = desc;
+    }
+
     initSplitPane() {
         const resizer = this.el('ai-chat-split-resizer');
         const left = this.el('ai-chat-split-left');
@@ -261,6 +458,38 @@ export class AiChatTab {
             const pct = ((e.clientX - rect.left) / rect.width) * 100;
             const clamped = Math.max(25, Math.min(75, pct));
             left.style.width = `${clamped.toFixed(1)}%`;
+        });
+        const stopDrag = () => {
+            dragging = false;
+        };
+        resizer.addEventListener('pointerup', stopDrag);
+        resizer.addEventListener('pointercancel', stopDrag);
+    }
+
+    initResultVerticalSplit() {
+        const resizer = this.el('ai-chat-result-resizer');
+        const footer = this.el('ai-chat-commit-footer');
+        const rightPane = this.el('ai-chat-split-right');
+        if (!resizer || !footer || !rightPane) {
+            return;
+        }
+
+        let dragging = false;
+        resizer.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            dragging = true;
+            resizer.setPointerCapture(e.pointerId);
+            e.preventDefault();
+        });
+        resizer.addEventListener('pointermove', (e) => {
+            if (!dragging) return;
+            const paneRect = rightPane.getBoundingClientRect();
+            if (paneRect.height <= 0) return;
+            const desiredFooterHeight = paneRect.bottom - e.clientY;
+            const minFooter = 92;
+            const maxFooter = Math.max(minFooter, paneRect.height - 200);
+            const clamped = Math.max(minFooter, Math.min(maxFooter, desiredFooterHeight));
+            footer.style.flex = `0 0 ${Math.round(clamped)}px`;
         });
         const stopDrag = () => {
             dragging = false;
@@ -362,6 +591,8 @@ export class AiChatTab {
             return;
         }
         this.hideErrorBanner();
+        this.switchLeftTab('terminal');
+        this.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
         this.setBusy(true, 'Launching Playwright prompt run...');
         bridge.postMessage('aiChatRunPrompt', { request });
     }
@@ -745,7 +976,24 @@ export class AiChatTab {
                 if (Array.isArray(message.history)) {
                     this.renderHistoryList(message.history);
                 }
+                this.refreshPresetDeleteButtons();
                 this.refreshActionButtons();
+                break;
+            }
+            case 'aiChatTerminalLog':
+                this.appendTerminalLog(message.text, message.level, message.timestamp);
+                break;
+            case 'aiChatProgress':
+                this.updateProgress(message.progress);
+                break;
+            case 'aiChatPresetSelected': {
+                const kind = message.kind === 'outputs' ? 'outputs' : 'contexts';
+                const selectEl = this.el(kind === 'outputs' ? 'ai-chat-output-select' : 'ai-chat-context-select');
+                if (selectEl && message.id) {
+                    selectEl.value = message.id;
+                    this.applySelectedPreset(kind, message.id);
+                }
+                this.refreshPresetDeleteButtons();
                 break;
             }
             case 'aiChatRunStatus':
@@ -768,6 +1016,7 @@ export class AiChatTab {
                 }
                 this.renderParsedOutput(message.result?.parsed);
                 this.renderValidators([]);
+                this.switchLeftTab('prompt');
                 if (!this.el('ai-chat-history-panel')?.hidden) {
                     this.searchHistory();
                 }
@@ -777,6 +1026,7 @@ export class AiChatTab {
                 this.pendingContinueAfterApply = false;
                 this.setBusy(false, 'Playwright run failed.');
                 this.updateDaemonStatus(message.daemonStatus);
+                this.switchLeftTab('terminal');
                 this.showErrorBanner(message.error || 'Playwright execution failed.');
                 break;
             case 'aiChatResponseParsed':
@@ -799,6 +1049,7 @@ export class AiChatTab {
 
                 if (res.error) {
                     this.pendingContinueAfterApply = false;
+                    this.switchLeftTab('terminal');
                     this.showErrorBanner(res.error);
                     this.lastErrorContextForChat = res.errorContextForChat || '';
                     const fixBtn = this.el('btn-ai-chat-fix-error');
