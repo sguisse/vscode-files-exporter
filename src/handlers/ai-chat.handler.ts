@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import {
     AiChatHistorySearchFilter,
@@ -70,6 +71,9 @@ export class AiChatHandler {
                 return true;
             case 'aiChatCopyText':
                 await this.handleCopyText(message);
+                return true;
+            case 'aiChatDownloadText':
+                await this.handleDownloadText(message);
                 return true;
             case 'aiChatOpenModelsConfig': {
                 const modelsPath = await this.aiConfigService.ensureWritableConfigFile('models');
@@ -354,6 +358,49 @@ export class AiChatHandler {
         }
         await vscode.env.clipboard.writeText(text);
         vscode.window.showInformationMessage(`${label} copied to clipboard.`);
+    }
+
+    private async handleDownloadText(message: any): Promise<void> {
+        try {
+            const text = String(message.text ?? '');
+            const label = String(message.label || 'File');
+            if (!text.trim()) {
+                vscode.window.showWarningMessage(`${label} is empty.`);
+                return;
+            }
+            const rawName = path.basename(String(message.filename || 'download.txt').trim())
+                .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-');
+            const safeName = rawName && rawName !== '.' && rawName !== '..' ? rawName : 'download.txt';
+            const downloadsDir = path.join(os.homedir(), 'Downloads');
+            await fs.promises.mkdir(downloadsDir, { recursive: true });
+
+            const parsed = path.parse(safeName);
+            let destPath = path.join(downloadsDir, safeName);
+            let suffix = 1;
+            while (fs.existsSync(destPath)) {
+                destPath = path.join(downloadsDir, `${parsed.name}-${suffix}${parsed.ext}`);
+                suffix++;
+            }
+
+            await fs.promises.writeFile(destPath, text, 'utf8');
+            this.postTerminal(`Downloaded ${label} to ${destPath}`, 'success');
+            void vscode.window.showInformationMessage(
+                `Saved ${label} to ${destPath}`,
+                'Open File',
+                'Reveal in Folder'
+            ).then(async (action) => {
+                if (action === 'Open File') {
+                    const doc = await vscode.workspace.openTextDocument(destPath);
+                    await vscode.window.showTextDocument(doc, { preview: false });
+                } else if (action === 'Reveal in Folder') {
+                    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(destPath));
+                }
+            });
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to download file: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to download file: ${msg}`);
+        }
     }
 
     private async handleSaveSkill(message: any): Promise<void> {

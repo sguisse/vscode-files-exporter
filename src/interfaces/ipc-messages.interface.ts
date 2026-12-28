@@ -57,6 +57,7 @@ export type WebviewInboundMessage =
   | { command: 'aiChatAddPreset'; kind: 'contexts' | 'outputs'; id?: string; label: string; content: string; setDefault?: boolean }
   | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'outputs'; id: string }
   | { command: 'aiChatCopyText'; text: string; label?: string }
+  | { command: 'aiChatDownloadText'; text: string; filename: string; label?: string }
   | { command: 'aiChatOpenModelsConfig' }
   | { command: 'aiChatFetchModelsFromTarget'; targetId?: string; headless?: boolean }
   | { command: 'aiChatSaveModelsYaml'; yamlContent: string }

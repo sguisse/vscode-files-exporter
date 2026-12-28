@@ -1,405 +1,515 @@
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+index 0000000..0000000
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -56,6 +56,7 @@
+   | { command: 'aiChatAddPreset'; kind: 'contexts' | 'outputs'; id?: string; label: string; content: string; setDefault?: boolean }
+   | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'outputs'; id: string }
+   | { command: 'aiChatCopyText'; text: string; label?: string }
++  | { command: 'aiChatDownloadText'; text: string; filename: string; label?: string }
+   | { command: 'aiChatOpenModelsConfig' }
+   | { command: 'aiChatFetchModelsFromTarget'; targetId?: string; headless?: boolean }
+   | { command: 'aiChatSaveModelsYaml'; yamlContent: string }
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -1,6 +1,7 @@
+ import * as vscode from 'vscode';
+ import * as fs from 'fs';
++import * as os from 'os';
+ import * as path from 'path';
+ import {
+     AiChatHistorySearchFilter,
+@@ -69,6 +70,9 @@
+             case 'aiChatCopyText':
+                 await this.handleCopyText(message);
+                 return true;
++            case 'aiChatDownloadText':
++                await this.handleDownloadText(message);
++                return true;
+             case 'aiChatOpenModelsConfig': {
+                 const modelsPath = await this.aiConfigService.ensureWritableConfigFile('models');
+                 const doc = await vscode.workspace.openTextDocument(modelsPath);
+@@ -335,6 +339,46 @@
+         await vscode.env.clipboard.writeText(text);
+         vscode.window.showInformationMessage(`${label} copied to clipboard.`);
+     }
++
++    private async handleDownloadText(message: any): Promise<void> {
++        try {
++            const text = String(message.text ?? '');
++            const label = String(message.label || 'File');
++            if (!text.trim()) {
++                vscode.window.showWarningMessage(`${label} is empty.`);
++                return;
++            }
++            const rawName = path.basename(String(message.filename || 'download.txt').trim())
++                .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-');
++            const safeName = rawName && rawName !== '.' && rawName !== '..' ? rawName : 'download.txt';
++            const downloadsDir = path.join(os.homedir(), 'Downloads');
++            await fs.promises.mkdir(downloadsDir, { recursive: true });
++
++            const parsed = path.parse(safeName);
++            let destPath = path.join(downloadsDir, safeName);
++            let suffix = 1;
++            while (fs.existsSync(destPath)) {
++                destPath = path.join(downloadsDir, `${parsed.name}-${suffix}${parsed.ext}`);
++                suffix++;
++            }
++
++            await fs.promises.writeFile(destPath, text, 'utf8');
++            this.postTerminal(`Downloaded ${label} to ${destPath}`, 'success');
++            void vscode.window.showInformationMessage(
++                `Saved ${label} to ${destPath}`,
++                'Open File',
++                'Reveal in Folder'
++            ).then(async (action) => {
++                if (action === 'Open File') {
++                    const doc = await vscode.workspace.openTextDocument(destPath);
++                    await vscode.window.showTextDocument(doc, { preview: false });
++                } else if (action === 'Reveal in Folder') {
++                    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(destPath));
++                }
++            });
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Failed to download file: ${msg}`, 'error');
++            vscode.window.showErrorMessage(`Failed to download file: ${msg}`);
++        }
++    }
+
+     private async handleSaveSkill(message: any): Promise<void> {
+diff --git a/src/services/ai-chat-playwright.service.ts b/src/services/ai-chat-playwright.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-playwright.service.ts
++++ b/src/services/ai-chat-playwright.service.ts
+@@ -152,6 +152,7 @@
+                     `.cdk-overlay-pane [role="menuitemradio"]:has-text("${safe}")`,
+                     `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
+                     `.cdk-overlay-pane .mat-mdc-menu-item:has-text("${safe}")`,
++                    `.cdk-overlay-pane [aria-haspopup="menu"]:has-text("${safe}")`,
+                     `.cdk-overlay-pane button:has-text("${safe}")`,
+                     `[role="menu"] [role="menuitem"]:has-text("${safe}")`,
+                     `[role="menu"] button:has-text("${safe}")`
+@@ -839,7 +840,7 @@
+             }
+             const result: string[][][] = [];
+             for (const pane of panes) {
+-                const candidates = Array.from((pane as any).querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], .mat-mdc-menu-item, button'))
++                const candidates = Array.from((pane as any).querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"], .mat-mdc-menu-item, mat-button-toggle, button'))
+                     .filter(isElVisible);
+                 const itemSet = new Set(candidates);
+                 const items: string[][] = [];
+@@ -887,6 +888,21 @@
+         return { level: trimmed, matchTexts: trimmed ? [trimmed] : [] };
+     }
+
++    private isKnownReflectionLevelText(rawLabel: string, existingOptions: AiChatModelOption[]): boolean {
++        const trimmed = String(rawLabel || '').trim();
++        if (!trimmed) {
++            return false;
++        }
++        const folded = trimmed.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
++        if (/^(bas|low|faible|moyen|medium|modere|eleve|high|haut)$/.test(folded)) {
++            return true;
++        }
++        return existingOptions.some((o) =>
++            o.level.trim().toLowerCase() === trimmed.toLowerCase()
++            || o.levelMatchTexts.some((t) => t.trim().toLowerCase() === trimmed.toLowerCase())
++        );
++    }
++
+     /**
+      * Opens the web chat model picker and reflection-level submenu to discover
+      * available models and reasoning levels for models.yaml preview and update.
+@@ -986,18 +1002,38 @@
+                     || /r[eé]flexion|thinking level|reasoning level/i.test(joined);
+             };
+
++            const existingOptions = existingModelsConfig?.options || [];
+             let hasAuto = false;
+             const scrapedModels: Array<{ model: string; matchTexts: string[] }> = [];
+             const seenModels = new Set<string>();
+             const mainItemKeys = new Set<string>();
++            const scrapedLevels: Array<{ level: string; matchTexts: string[] }> = [];
++            const seenLevels = new Set<string>();
++            const addScrapedLevel = (rawText: string): void => {
++                const normalized = this.normalizeReflectionLevel(rawText);
++                const key = normalized.level.toLowerCase();
++                if (!normalized.level || seenLevels.has(key)) {
++                    return;
++                }
++                seenLevels.add(key);
++                scrapedLevels.push(normalized);
++            };
+
+             for (const lines of mainItems) {
+                 mainItemKeys.add(lines.join('|').toLowerCase());
+                 if (isLevelMenuItem(lines)) {
+                     continue;
+                 }
++                if (this.isKnownReflectionLevelText(lines[0], existingOptions)) {
++                    addScrapedLevel(lines[0]);
++                    continue;
++                }
+                 if (lines.some((l) => /^auto$/i.test(l))) {
+                     hasAuto = true;
+                     continue;
+                 }
++                if (lines.some((l) => /choisissez votre mod[eè]le|choose your model|select a model/i.test(l))) {
++                    continue;
++                }
+                 const first = lines[0];
+                 const second = lines[1];
+                 const modelName = (second && second.length <= 24 && second.length < first.length) ? second : first;
+@@ -1005,7 +1041,7 @@
+                 if (!modelName || seenModels.has(key)) {
+                     continue;
+                 }
+                 seenModels.add(key);
+-                const existingForModel = (existingModelsConfig?.options || []).find((o) => o.model.toLowerCase() === key);
++                const existingForModel = existingOptions.find((o) => o.model.toLowerCase() === key);
+                 const matchTexts = Array.from(new Set([
+                     modelName,
+                     ...lines.slice(0, 2),
+@@ -1014,68 +1050,127 @@
+                 scrapedModels.push({ model: modelName, matchTexts });
+             }
+
+-            let levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
+-            if (!levelTrigger && scrapedModels.length > 0) {
+-                const firstModelItem = await this.findVisibleMenuItemByTexts(page, scrapedModels[0].matchTexts, 1000);
+-                if (firstModelItem) {
+-                    await firstModelItem.locator.click();
+-                    await page.waitForTimeout(300);
+-                    levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
+-                    if (!levelTrigger && (await openPicker())) {
+-                        levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 1200);
++            if (scrapedLevels.length === 0) {
++                let levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
++                if (!levelTrigger && scrapedModels.length > 0) {
++                    const preferredModel = scrapedModels.find((m) =>
++                        existingOptions.some((o) => o.model.toLowerCase() === m.model.toLowerCase() && o.level.trim().length > 0)
++                    ) || scrapedModels[0];
++                    const firstModelItem = await this.findVisibleMenuItemByTexts(page, preferredModel.matchTexts, 1000);
++                    if (firstModelItem) {
++                        await firstModelItem.locator.click();
++                        await page.waitForTimeout(350);
++                        levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
++                        if (!levelTrigger && (await openPicker())) {
++                            const reopenedPanes = await this.readVisibleOverlayPanes(page);
++                            for (const lines of reopenedPanes.flat()) {
++                                if (this.isKnownReflectionLevelText(lines[0], existingOptions)) {
++                                    addScrapedLevel(lines[0]);
++                                }
++                            }
++                            if (scrapedLevels.length === 0) {
++                                levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 1200);
++                            }
++                        }
+                     }
+                 }
+-            }
+
+-            const scrapedLevels: Array<{ level: string; matchTexts: string[] }> = [];
+-            const seenLevels = new Set<string>();
+-            if (levelTrigger) {
+-                await levelTrigger.locator.click();
+-                await page.waitForTimeout(350);
+-                const subPanes = await this.readVisibleOverlayPanes(page);
+-                const subItems = subPanes
+-                    .flat()
+-                    .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
+-                for (const lines of subItems) {
+-                    const normalized = this.normalizeReflectionLevel(lines[0]);
+-                    const key = normalized.level.toLowerCase();
+-                    if (!normalized.level || seenLevels.has(key)) {
+-                        continue;
++                if (levelTrigger && scrapedLevels.length === 0) {
++                    const hoverFn = (levelTrigger.locator as any).hover;
++                    if (typeof hoverFn === 'function') {
++                        await hoverFn.call(levelTrigger.locator).catch(() => {});
++                        await page.waitForTimeout(300);
+                     }
+-                    seenLevels.add(key);
+-                    scrapedLevels.push(normalized);
++                    let subPanes = await this.readVisibleOverlayPanes(page);
++                    let subItems = subPanes
++                        .flat()
++                        .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
++                    if (subItems.length === 0) {
++                        await levelTrigger.locator.click().catch(() => {});
++                        await page.waitForTimeout(350);
++                        subPanes = await this.readVisibleOverlayPanes(page);
++                        subItems = subPanes
++                            .flat()
++                            .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
++                    }
++                    for (const lines of subItems) {
++                        addScrapedLevel(lines[0]);
++                    }
+                 }
+             }
+
+             await page.keyboard.press('Escape').catch(() => {});
+             await page.waitForTimeout(150);
+             await page.keyboard.press('Escape').catch(() => {});
+
++            const existingByModel = new Map<string, AiChatModelOption[]>();
++            const globalExistingLevelsMap = new Map<string, { level: string; matchTexts: string[] }>();
++            for (const opt of existingOptions) {
++                const mKey = opt.model.trim().toLowerCase();
++                if (mKey) {
++                    const list = existingByModel.get(mKey) || [];
++                    list.push(opt);
++                    existingByModel.set(mKey, list);
++                }
++                const lvlTrim = opt.level.trim();
++                if (lvlTrim) {
++                    const lKey = lvlTrim.toLowerCase();
++                    const prev = globalExistingLevelsMap.get(lKey);
++                    const mergedMatches = Array.from(new Set([
++                        ...(prev?.matchTexts || []),
++                        ...opt.levelMatchTexts,
++                        lvlTrim
++                    ].map((s) => s.trim()).filter(Boolean)));
++                    globalExistingLevelsMap.set(lKey, { level: prev?.level || lvlTrim, matchTexts: mergedMatches });
++                }
++            }
++            const globalExistingLevels = Array.from(globalExistingLevelsMap.values());
++            if (scrapedLevels.length === 0 && globalExistingLevels.length > 0) {
++                options.onLog?.(
++                    `[3/3] Reflection level submenu not exposed in live menu; preserving existing reflection levels [${globalExistingLevels.map((l) => l.level).join(', ')}] from models.yaml.`,
++                    'warn'
++                );
++            }
++
+             const optionsList: AiChatModelOption[] = [];
+             if (hasAuto) {
++                const existingAuto = existingOptions.find((o) => o.id === 'auto' || o.model.trim().toLowerCase() === 'auto');
+                 optionsList.push({
+-                    id: 'auto',
+-                    label: 'Auto',
+-                    model: 'Auto',
++                    id: existingAuto?.id || 'auto',
++                    label: existingAuto?.label || 'Auto',
++                    model: existingAuto?.model || 'Auto',
+                     level: '',
+-                    modelMatchTexts: ['Auto'],
++                    modelMatchTexts: Array.from(new Set(['Auto', ...(existingAuto?.modelMatchTexts || [])])),
+                     levelMatchTexts: []
+                 });
+             }
+             for (const m of scrapedModels) {
++                const existingOpts = existingByModel.get(m.model.toLowerCase()) || [];
++                const existingLeveled = existingOpts.filter((o) => o.level.trim().length > 0);
++                let effectiveLevels: Array<{ level: string; matchTexts: string[] }> = [];
+                 if (scrapedLevels.length > 0) {
+-                    for (const lvl of scrapedLevels) {
++                    effectiveLevels = scrapedLevels.map((lvl) => {
++                        const existingLvl = existingLeveled.find((o) => o.level.trim().toLowerCase() === lvl.level.toLowerCase())
++                            || globalExistingLevelsMap.get(lvl.level.toLowerCase());
++                        const extraMatches = existingLvl
++                            ? ('levelMatchTexts' in existingLvl ? existingLvl.levelMatchTexts : existingLvl.matchTexts)
++                            : [];
++                        return {
++                            level: lvl.level,
++                            matchTexts: Array.from(new Set([...lvl.matchTexts, ...extraMatches].map((s) => s.trim()).filter(Boolean)))
++                        };
++                    });
++                } else if (existingLeveled.length > 0) {
++                    effectiveLevels = existingLeveled.map((o) => ({
++                        level: o.level.trim(),
++                        matchTexts: Array.from(new Set([...o.levelMatchTexts, o.level.trim()].map((s) => s.trim()).filter(Boolean)))
++                    }));
++                } else if (existingOpts.length === 0 && globalExistingLevels.length > 0) {
++                    effectiveLevels = globalExistingLevels;
++                }
++
++                if (effectiveLevels.length > 0) {
++                    for (const lvl of effectiveLevels) {
++                        const matchExisting = existingOpts.find((o) => o.level.trim().toLowerCase() === lvl.level.toLowerCase());
+                         optionsList.push({
+-                            id: `${this.slugifyModelPart(m.model)}-${this.slugifyModelPart(lvl.level)}`,
+-                            label: `${m.model} - ${lvl.level}`,
++                            id: matchExisting?.id || `${this.slugifyModelPart(m.model)}-${this.slugifyModelPart(lvl.level)}`,
++                            label: matchExisting?.label || `${m.model} - ${lvl.level}`,
+                             model: m.model,
+                             level: lvl.level,
+-                            modelMatchTexts: [...m.matchTexts],
+-                            levelMatchTexts: [...lvl.matchTexts]
++                            modelMatchTexts: Array.from(new Set([...m.matchTexts, ...(matchExisting?.modelMatchTexts || [])])),
++                            levelMatchTexts: Array.from(new Set([...lvl.matchTexts, ...(matchExisting?.levelMatchTexts || [])]))
+                         });
+                     }
+                 } else {
++                    const matchExisting = existingOpts.find((o) => !o.level.trim());
+                     optionsList.push({
+-                        id: this.slugifyModelPart(m.model),
+-                        label: m.model,
++                        id: matchExisting?.id || this.slugifyModelPart(m.model),
++                        label: matchExisting?.label || m.model,
+                         model: m.model,
+                         level: '',
+-                        modelMatchTexts: [...m.matchTexts],
++                        modelMatchTexts: Array.from(new Set([...m.matchTexts, ...(matchExisting?.modelMatchTexts || [])])),
+                         levelMatchTexts: []
+                     });
+                 }
+@@ -1091,7 +1186,7 @@
+                 ...(hasAuto ? ['Auto'] : []),
+                 ...scrapedModels.map((m) => m.model)
+             ];
+-            const detectedLevels = scrapedLevels.map((l) => l.level);
++            const detectedLevels = Array.from(new Set(optionsList.map((o) => o.level).filter(Boolean)));
+
+             options.onLog?.(
+                 `[3/3] Detected ${detectedModels.length} model(s) [${detectedModels.join(', ')}] and ${detectedLevels.length} reflection level(s) [${detectedLevels.join(', ') || 'none'}] -> ${optionsList.length} option(s).`,
 diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
 --- a/src/webview/components/webview/tabs/ai-chat-tab.html
 +++ b/src/webview/components/webview/tabs/ai-chat-tab.html
-@@ -23,11 +23,16 @@
-                     <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>missing-files-list-builder
-                 </vscode-button>
-             </div>
-+
-+            <div class="vertical-divider"></div>
-
-             <div class="ai-chat-toolbar-group">
-                 <label class="ai-chat-label" for="ai-chat-model-select">Model</label>
-                 <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
-+                <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
-+                    <span class="codicon codicon-cloud-download"></span>
-+                </vscode-button>
-                 <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
-                     <span class="codicon codicon-go-to-file"></span>
-                 </vscode-button>
-             </div>
-@@ -331,6 +336,53 @@
-             </vscode-button>
-         </div>
-     </dialog>
-+
-+    <!-- Sync Models from Web Chat Diff / Validation Modal -->
-+    <dialog id="ai-chat-models-modal" class="vfe-modal ai-chat-models-modal" aria-labelledby="ai-chat-models-modal-title">
-+        <div class="ai-chat-modal-header">
-+            <div>
-+                <div id="ai-chat-models-modal-title" class="ai-chat-modal-title">Sync Models from Web Chat</div>
-+                <div id="ai-chat-models-modal-subtitle" class="ai-chat-modal-subtitle">Review diff, edit proposed models.yaml if needed, and validate to save</div>
-+            </div>
-+            <vscode-button id="btn-ai-chat-models-close" appearance="icon" class="icon-btn" aria-label="Close models sync dialog">
-+                <span class="codicon codicon-close"></span>
-+            </vscode-button>
-+        </div>
-+        <div id="ai-chat-models-summary" class="ai-chat-models-summary"></div>
-+        <div id="ai-chat-models-error" class="ai-chat-banner ai-chat-banner-error" hidden></div>
-+        <div class="ai-chat-modal-body ai-chat-models-modal-body">
-+            <div class="ai-chat-models-diff-grid">
-+                <div class="ai-chat-models-pane">
-+                    <div class="ai-chat-models-pane-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> Diff vs current models.yaml</span>
-+                        <span id="ai-chat-models-diff-stats" class="ai-chat-pill ai-chat-pill-idle">No changes</span>
-+                    </div>
-+                    <div id="ai-chat-models-diff-view" class="ai-chat-models-diff-view" role="region" aria-label="models.yaml diff preview"></div>
-+                </div>
-+                <div class="ai-chat-models-pane">
-+                    <div class="ai-chat-models-pane-header">
-+                        <span class="ai-chat-block-title"><span class="codicon codicon-edit"></span> Proposed models.yaml (Editable)</span>
-+                        <span class="ai-chat-hint-inline">Diff updates live as you edit</span>
-+                    </div>
-+                    <div class="ai-chat-models-editor-wrap">
-+                        <textarea id="ai-chat-models-editor" class="ai-chat-textarea ai-chat-models-editor" spellcheck="false" aria-label="Proposed models.yaml content"></textarea>
-+                    </div>
-+                </div>
-+            </div>
-+        </div>
-+        <div class="ai-chat-modal-actions">
-+            <vscode-button id="btn-ai-chat-models-reset" appearance="secondary" data-tooltip="Reset editor back to the fetched web chat models">
-+                <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Reset
-+            </vscode-button>
-+            <vscode-button id="btn-ai-chat-models-open" appearance="secondary" data-tooltip="Open current models.yaml in VS Code">
-+                <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open Current YAML
-+            </vscode-button>
-+            <div class="ai-chat-toolbar-spacer"></div>
-+            <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary">Cancel</vscode-button>
-+            <vscode-button id="btn-ai-chat-models-save" appearance="primary">
-+                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Validate &amp; Update models.yaml
-+            </vscode-button>
-+        </div>
-+    </dialog>
-
-     <!-- Add Context / Output Preset Modal -->
-     <dialog id="ai-chat-preset-modal" class="vfe-modal ai-chat-preset-modal" aria-labelledby="ai-chat-preset-modal-title">
+@@ -355,14 +355,32 @@
+                 <div class="ai-chat-models-pane">
+                     <div class="ai-chat-models-pane-header">
+                         <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> Diff vs current models.yaml</span>
+-                        <span id="ai-chat-models-diff-stats" class="ai-chat-pill ai-chat-pill-idle">No changes</span>
++                        <div class="ai-chat-models-pane-actions">
++                            <span id="ai-chat-models-diff-stats" class="ai-chat-pill ai-chat-pill-idle">No changes</span>
++                            <vscode-button id="btn-ai-chat-models-copy-diff" appearance="icon" class="icon-btn" data-tooltip="Copy diff vs current models.yaml to clipboard">
++                                <span class="codicon codicon-copy"></span>
++                            </vscode-button>
++                            <vscode-button id="btn-ai-chat-models-download-diff" appearance="icon" class="icon-btn" data-tooltip="Download diff vs current models.yaml to Downloads folder">
++                                <span class="codicon codicon-desktop-download"></span>
++                            </vscode-button>
++                        </div>
+                     </div>
+                     <div id="ai-chat-models-diff-view" class="ai-chat-models-diff-view" role="region" aria-label="models.yaml diff preview"></div>
+                 </div>
+                 <div class="ai-chat-models-pane">
+                     <div class="ai-chat-models-pane-header">
+                         <span class="ai-chat-block-title"><span class="codicon codicon-edit"></span> Proposed models.yaml (Editable)</span>
+-                        <span class="ai-chat-hint-inline">Diff updates live as you edit</span>
++                        <div class="ai-chat-models-pane-actions">
++                            <span class="ai-chat-hint-inline">Diff updates live as you edit</span>
++                            <vscode-button id="btn-ai-chat-models-copy-yaml" appearance="icon" class="icon-btn" data-tooltip="Copy Proposed models.yaml to clipboard">
++                                <span class="codicon codicon-copy"></span>
++                            </vscode-button>
++                            <vscode-button id="btn-ai-chat-models-download-yaml" appearance="icon" class="icon-btn" data-tooltip="Download Proposed models.yaml to Downloads folder">
++                                <span class="codicon codicon-desktop-download"></span>
++                            </vscode-button>
++                        </div>
+                     </div>
+                     <div class="ai-chat-models-editor-wrap">
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -502,5 +502,22 @@
- .ai-chat-preset-modal { width: 620px; max-height: 82vh; display: none; flex-direction: column; gap: 10px; }
- .ai-chat-preset-modal[open] { display: flex; }
-+.ai-chat-models-modal { width: 1060px; max-width: 94vw; height: 84vh; max-height: 88vh; display: none; flex-direction: column; gap: 10px; }
-+.ai-chat-models-modal[open] { display: flex; }
-+.ai-chat-models-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--vscode-descriptionForeground); }
-+.ai-chat-models-modal-body { min-height: 0; overflow: hidden; }
-+.ai-chat-models-diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; height: 100%; }
-+.ai-chat-models-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
-+.ai-chat-models-pane-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
-+.ai-chat-models-diff-view { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 1.45; }
-+.ai-chat-diff-line { display: grid; grid-template-columns: 36px 36px 16px minmax(0, 1fr); gap: 4px; padding: 0 8px; white-space: pre; }
-+.ai-chat-diff-line.is-add { background: rgba(76, 175, 80, 0.16); color: var(--vscode-testing-iconPassed, #73c991); }
-+.ai-chat-diff-line.is-del { background: rgba(244, 67, 54, 0.16); color: var(--vscode-errorForeground, #f48771); }
-+.ai-chat-diff-line.is-ctx { color: var(--vscode-foreground); opacity: 0.85; }
-+.ai-chat-diff-ln { color: var(--vscode-descriptionForeground); text-align: right; user-select: none; opacity: 0.7; }
-+.ai-chat-diff-sign { text-align: center; font-weight: 700; user-select: none; }
-+.ai-chat-diff-code { white-space: pre; }
-+.ai-chat-models-editor-wrap { flex: 1; min-height: 0; display: flex; }
-+.ai-chat-models-editor { flex: 1; height: 100%; min-height: 220px; resize: none; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 1.45; white-space: pre; overflow: auto; }
- .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
- .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
+@@ -509,6 +509,7 @@
+ .ai-chat-models-diff-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1; min-height: 0; height: 100%; }
+ .ai-chat-models-pane { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+ .ai-chat-models-pane-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0; }
++.ai-chat-models-pane-actions { display: inline-flex; align-items: center; gap: 4px; }
+ .ai-chat-models-diff-view { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; line-height: 1.45; }
 diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab.js
-@@ -20,6 +20,7 @@
-         this.hasRevertSnapshot = false;
-         this.rawViewOverride = false;
-         this.isStreamingResponse = false;
-+        this.modelsModalState = null;
-         this.pendingContinueAfterApply = false;
-         this.isBusy = false;
-         this.initialized = false;
-@@ -41,6 +42,7 @@
-         this.bindHistoryEvents();
-         this.bindSkillModalEvents();
-         this.bindPresetModalEvents();
-+        this.bindModelsModalEvents();
-         this.initSplitPane();
-         this.initResultVerticalSplit();
-         this.initTextareaCopyButtons();
-@@ -52,6 +54,18 @@
-         this.el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
+@@ -416,6 +416,32 @@
+         this.el('btn-ai-chat-models-open')?.addEventListener('click', () => {
              bridge.postMessage('aiChatOpenModelsConfig');
          });
-+        this.el('btn-ai-chat-fetch-models')?.addEventListener('click', () => {
-+            if (this.isBusy) return;
-+            this.hideErrorBanner();
-+            this.switchLeftTab('terminal');
-+            this.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
-+            this.setBusy(true, 'Fetching models from web chat...');
-+            bridge.postMessage('aiChatFetchModelsFromTarget', {
-+                targetId: this.el('ai-chat-target-select')?.value || 'google-gemini',
-+                headless: !!this.el('ai-chat-headless')?.checked
++        this.el('btn-ai-chat-models-copy-diff')?.addEventListener('click', () => {
++            const text = this.modelsModalState?.diffText || '';
++            bridge.postMessage('aiChatCopyText', { text, label: 'Diff vs current models.yaml' });
++        });
++        this.el('btn-ai-chat-models-download-diff')?.addEventListener('click', () => {
++            const text = this.modelsModalState?.diffText || '';
++            bridge.postMessage('aiChatDownloadText', {
++                text,
++                filename: 'models.yaml.diff',
++                label: 'Diff vs current models.yaml'
 +            });
 +        });
-         this.el('ai-chat-target-select')?.addEventListener('change', (e) => {
-             this.populateModelsForTarget(e.target.value);
-         });
-@@ -369,6 +383,167 @@
-             closeModal();
-         });
-     }
-+
-+    bindModelsModalEvents() {
-+        const dialog = this.el('ai-chat-models-modal');
-+        const closeModal = () => {
-+            if (dialog?.open) {
-+                dialog.close();
-+            }
-+            this.modelsModalState = null;
-+        };
-+
-+        this.el('btn-ai-chat-models-close')?.addEventListener('click', closeModal);
-+        this.el('btn-ai-chat-models-cancel')?.addEventListener('click', closeModal);
-+        dialog?.addEventListener('click', (e) => {
-+            if (e.target === dialog) {
-+                closeModal();
-+            }
++        this.el('btn-ai-chat-models-copy-yaml')?.addEventListener('click', () => {
++            const text = this.el('ai-chat-models-editor')?.value || '';
++            bridge.postMessage('aiChatCopyText', { text, label: 'Proposed models.yaml' });
 +        });
-+        this.el('btn-ai-chat-models-reset')?.addEventListener('click', () => {
-+            if (!this.modelsModalState) return;
-+            const editor = this.el('ai-chat-models-editor');
-+            if (editor) {
-+                editor.value = this.modelsModalState.proposedYaml || '';
-+            }
-+            const errBanner = this.el('ai-chat-models-error');
-+            if (errBanner) {
-+                errBanner.textContent = '';
-+                errBanner.hidden = true;
-+            }
-+            this.renderModelsDiffPreview();
++        this.el('btn-ai-chat-models-download-yaml')?.addEventListener('click', () => {
++            const text = this.el('ai-chat-models-editor')?.value || '';
++            bridge.postMessage('aiChatDownloadText', {
++                text,
++                filename: 'proposed-models.yaml',
++                label: 'Proposed models.yaml'
++            });
 +        });
-+        this.el('btn-ai-chat-models-open')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatOpenModelsConfig');
-+        });
-+        this.el('ai-chat-models-editor')?.addEventListener('input', () => {
-+            const errBanner = this.el('ai-chat-models-error');
-+            if (errBanner && !errBanner.hidden) {
-+                errBanner.textContent = '';
-+                errBanner.hidden = true;
-+            }
-+            this.renderModelsDiffPreview();
-+        });
-+        this.el('btn-ai-chat-models-save')?.addEventListener('click', () => {
-+            const yamlContent = this.el('ai-chat-models-editor')?.value || '';
-+            if (!yamlContent.trim()) {
-+                const errBanner = this.el('ai-chat-models-error');
-+                if (errBanner) {
-+                    errBanner.textContent = 'models.yaml content cannot be empty.';
-+                    errBanner.hidden = false;
-+                }
-+                return;
-+            }
-+            const saveBtn = this.el('btn-ai-chat-models-save');
-+            if (saveBtn) saveBtn.disabled = true;
-+            bridge.postMessage('aiChatSaveModelsYaml', { yamlContent });
-+        });
-+    }
-+
-+    openModelsDiffModal(payload) {
-+        this.modelsModalState = {
-+            targetId: payload.targetId || '',
-+            targetName: payload.targetName || 'Web Chat',
-+            filePath: payload.filePath || 'models.yaml',
-+            currentYaml: String(payload.currentYaml || '').replace(/\r\n/g, '\n'),
-+            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n')
-+        };
-+
-+        const titleEl = this.el('ai-chat-models-modal-title');
-+        const subEl = this.el('ai-chat-models-modal-subtitle');
-+        const summaryEl = this.el('ai-chat-models-summary');
-+        const errBanner = this.el('ai-chat-models-error');
-+        const editor = this.el('ai-chat-models-editor');
-+        const saveBtn = this.el('btn-ai-chat-models-save');
-+
-+        if (titleEl) {
-+            titleEl.textContent = `Sync Models from ${this.modelsModalState.targetName}`;
-+        }
-+        if (subEl) {
-+            subEl.textContent = this.modelsModalState.filePath;
-+        }
-+        if (summaryEl) {
-+            const models = Array.isArray(payload.detectedModels) ? payload.detectedModels : [];
-+            const levels = Array.isArray(payload.detectedLevels) ? payload.detectedLevels : [];
-+            summaryEl.innerHTML = [
-+                `<span class="ai-chat-pill ai-chat-pill-muted">Models: ${escapeHtml(models.join(', ') || 'none')}</span>`,
-+                `<span class="ai-chat-pill ai-chat-pill-idle">Levels: ${escapeHtml(levels.join(', ') || 'none')}</span>`,
-+                `<span class="ai-chat-pill ai-chat-pill-warm">${Number(payload.optionCount) || 0} option(s)</span>`
-+            ].join('');
-+        }
-+        if (errBanner) {
-+            errBanner.textContent = '';
-+            errBanner.hidden = true;
-+        }
-+        if (editor) {
-+            editor.value = this.modelsModalState.proposedYaml;
-+        }
-+        if (saveBtn) {
-+            saveBtn.disabled = false;
-+        }
-+        this.renderModelsDiffPreview();
-+        const dialog = this.el('ai-chat-models-modal');
-+        if (dialog && !dialog.open) {
-+            dialog.showModal();
-+        }
-+    }
-+
-+    computeLineDiff(oldText, newText) {
-+        const a = String(oldText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-+        const b = String(newText || '').replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-+        const oldLines = (a.length === 1 && a[0] === '') ? [] : a;
-+        const newLines = (b.length === 1 && b[0] === '') ? [] : b;
-+        const m = oldLines.length;
-+        const n = newLines.length;
-+
-+        if (m * n > 400000) {
-+            return [
-+                ...oldLines.map((text, idx) => ({ type: 'del', oldLine: idx + 1, newLine: null, text })),
-+                ...newLines.map((text, idx) => ({ type: 'add', oldLine: null, newLine: idx + 1, text }))
-+            ];
-+        }
-+
-+        const dp = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-+        for (let i = m - 1; i >= 0; i--) {
-+            for (let j = n - 1; j >= 0; j--) {
-+                dp[i][j] = oldLines[i] === newLines[j]
-+                    ? dp[i + 1][j + 1] + 1
-+                    : Math.max(dp[i + 1][j], dp[i][j + 1]);
-+            }
-+        }
-+
-+        const diff = [];
-+        let i = 0;
-+        let j = 0;
-+        while (i < m && j < n) {
-+            if (oldLines[i] === newLines[j]) {
-+                diff.push({ type: 'ctx', oldLine: i + 1, newLine: j + 1, text: oldLines[i] });
-+                i++;
-+                j++;
-+            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-+                diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
-+                i++;
-+            } else {
-+                diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
-+                j++;
-+            }
-+        }
-+        while (i < m) {
-+            diff.push({ type: 'del', oldLine: i + 1, newLine: null, text: oldLines[i] });
-+            i++;
-+        }
-+        while (j < n) {
-+            diff.push({ type: 'add', oldLine: null, newLine: j + 1, text: newLines[j] });
-+            j++;
-+        }
-+        return diff;
-+    }
-+
-+    renderModelsDiffPreview() {
-+        const viewEl = this.el('ai-chat-models-diff-view');
-+        const statsEl = this.el('ai-chat-models-diff-stats');
-+        const saveBtn = this.el('btn-ai-chat-models-save');
-+        if (!viewEl || !this.modelsModalState) return;
-+
-+        const editedYaml = this.el('ai-chat-models-editor')?.value || '';
-+        const diffRows = this.computeLineDiff(this.modelsModalState.currentYaml, editedYaml);
-+        let added = 0;
-+        let removed = 0;
-+        const html = diffRows.map((row) => {
-+            if (row.type === 'add') added++;
-+            if (row.type === 'del') removed++;
-+            const sign = row.type === 'add' ? '+' : (row.type === 'del' ? '-' : ' ');
-+            const oldLn = row.oldLine === null ? '' : String(row.oldLine);
-+            const newLn = row.newLine === null ? '' : String(row.newLine);
-+            return `<div class="ai-chat-diff-line is-${row.type}"><span class="ai-chat-diff-ln">${oldLn}</span><span class="ai-chat-diff-ln">${newLn}</span><span class="ai-chat-diff-sign">${sign}</span><span class="ai-chat-diff-code">${escapeHtml(row.text)}</span></div>`;
-+        }).join('');
-+        viewEl.innerHTML = html || '<div class="ai-chat-empty-hint">Empty file</div>';
-+
-+        if (statsEl) {
-+            if (added === 0 && removed === 0) {
-+                statsEl.textContent = 'No changes';
-+                statsEl.className = 'ai-chat-pill ai-chat-pill-idle';
-+            } else {
-+                statsEl.textContent = `+${added} / -${removed} line(s)`;
-+                statsEl.className = 'ai-chat-pill ai-chat-pill-warm';
-+            }
-+        }
-+        if (saveBtn) {
-+            saveBtn.disabled = !editedYaml.trim();
-+        }
-+    }
-
-     openPresetModal(kind) {
-@@ -586,7 +761,8 @@
-             'ai-chat-skill-description': 'Skill description',
-             'ai-chat-skill-instructions': 'Skill instructions',
--            'ai-chat-preset-content': 'Preset content'
-+            'ai-chat-preset-content': 'Preset content',
-+            'ai-chat-models-editor': 'Proposed models.yaml'
+         this.el('ai-chat-models-editor')?.addEventListener('input', () => {
+             const errBanner = this.el('ai-chat-models-error');
+             if (errBanner && !errBanner.hidden) {
+@@ -446,7 +472,8 @@
+             targetName: payload.targetName || 'Web Chat',
+             filePath: payload.filePath || 'models.yaml',
+             currentYaml: String(payload.currentYaml || '').replace(/\r\n/g, '\n'),
+-            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n')
++            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n'),
++            diffText: ''
          };
 
-         root.querySelectorAll('textarea').forEach((textarea) => {
-@@ -600,7 +776,8 @@
-             if (
-                 textarea.classList.contains('ai-chat-textarea-patch') ||
--                textarea.classList.contains('ai-chat-textarea-commit')
-+                textarea.classList.contains('ai-chat-textarea-commit') ||
-+                textarea.classList.contains('ai-chat-models-editor')
-             ) {
-                 wrap.classList.add('is-fill');
-             }
-@@ -800,6 +977,7 @@
-         this.isBusy = busy;
-         const sendBtn = this.el('btn-ai-chat-run-playwright');
-         const stopBtn = this.el('btn-ai-chat-stop-run');
-+        const fetchModelsBtn = this.el('btn-ai-chat-fetch-models');
-         if (sendBtn) {
-             sendBtn.disabled = busy;
-             sendBtn.classList.toggle('loading', busy);
-@@ -808,6 +986,9 @@
-             stopBtn.hidden = !busy;
-             stopBtn.disabled = !busy;
-         }
-+        if (fetchModelsBtn) {
-+            fetchModelsBtn.disabled = busy;
+         const titleEl = this.el('ai-chat-models-modal-title');
+@@ -539,6 +566,46 @@
+         return diff;
+     }
+
++    formatUnifiedDiff(diffRows, fileName = 'models.yaml') {
++        const rows = Array.isArray(diffRows) ? diffRows : [];
++        const changeIndices = [];
++        rows.forEach((r, idx) => {
++            if (r.type !== 'ctx') changeIndices.push(idx);
++        });
++        if (changeIndices.length === 0) {
++            const body = rows.map((r) => ` ${r.text}`).join('\n');
++            return `# No changes vs current ${fileName}\n${body}${body ? '\n' : ''}`;
 +        }
-         if (statusText) {
-             this.setStatus(statusText);
-         }
-@@ -1434,6 +1615,35 @@
-                     this.el('ai-chat-skill-modal-path').textContent = `${message.skill.filePath} (synced from Gemini)`;
-                 }
-                 break;
-+            case 'aiChatModelsSyncPreview':
-+                this.setBusy(false, `Fetched ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`);
-+                this.updateDaemonStatus(message.daemonStatus);
-+                this.switchLeftTab('prompt');
-+                this.openModelsDiffModal(message);
-+                break;
-+            case 'aiChatModelsSaved': {
-+                const saveBtn = this.el('btn-ai-chat-models-save');
-+                if (saveBtn) saveBtn.disabled = false;
-+                const dialog = this.el('ai-chat-models-modal');
-+                if (dialog?.open) {
-+                    dialog.close();
-+                }
-+                this.modelsModalState = null;
-+                this.setStatus('Updated models.yaml.');
-+                break;
++
++        const context = 3;
++        const ranges = [];
++        for (const idx of changeIndices) {
++            const start = Math.max(0, idx - context);
++            const end = Math.min(rows.length - 1, idx + context);
++            if (ranges.length > 0 && start <= ranges[ranges.length - 1].end + 1) {
++                ranges[ranges.length - 1].end = Math.max(ranges[ranges.length - 1].end, end);
++            } else {
++                ranges.push({ start, end });
 +            }
-+            case 'aiChatModelsSaveError': {
-+                const saveBtn = this.el('btn-ai-chat-models-save');
-+                if (saveBtn) saveBtn.disabled = false;
-+                const errBanner = this.el('ai-chat-models-error');
-+                if (errBanner) {
-+                    errBanner.textContent = message.error || 'Failed to save models.yaml.';
-+                    errBanner.hidden = false;
-+                }
-+                break;
++        }
++
++        const lines = [`--- a/${fileName}`, `+++ b/${fileName}`];
++        for (const range of ranges) {
++            const slice = rows.slice(range.start, range.end + 1);
++            const oldCount = slice.filter((r) => r.type !== 'add').length;
++            const newCount = slice.filter((r) => r.type !== 'del').length;
++            const firstOld = slice.find((r) => r.oldLine !== null)?.oldLine ?? 1;
++            const firstNew = slice.find((r) => r.newLine !== null)?.newLine ?? 1;
++            const oldStart = oldCount === 0 ? 0 : firstOld;
++            const newStart = newCount === 0 ? 0 : firstNew;
++            lines.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
++            for (const r of slice) {
++                const sign = r.type === 'add' ? '+' : (r.type === 'del' ? '-' : ' ');
++                lines.push(`${sign}${r.text}`);
 +            }
-             case 'aiChatHistoryResults':
-                 this.renderHistoryList(message.entries || []);
-                 break;
++        }
++        return `${lines.join('\n')}\n`;
++    }
++
+     renderModelsDiffPreview() {
+         const viewEl = this.el('ai-chat-models-diff-view');
+         const statsEl = this.el('ai-chat-models-diff-stats');
+@@ -547,6 +614,7 @@
+
+         const editedYaml = this.el('ai-chat-models-editor')?.value || '';
+         const diffRows = this.computeLineDiff(this.modelsModalState.currentYaml, editedYaml);
++        this.modelsModalState.diffText = this.formatUnifiedDiff(diffRows, 'models.yaml');
+         let added = 0;
+         let removed = 0;
+         const html = diffRows.map((row) => {

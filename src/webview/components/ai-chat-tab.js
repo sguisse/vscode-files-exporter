@@ -428,6 +428,30 @@ export class AiChatTab {
         this.el('btn-ai-chat-models-open')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenModelsConfig');
         });
+        this.el('btn-ai-chat-models-copy-diff')?.addEventListener('click', () => {
+            const text = this.modelsModalState?.diffText || '';
+            bridge.postMessage('aiChatCopyText', { text, label: 'Diff vs current models.yaml' });
+        });
+        this.el('btn-ai-chat-models-download-diff')?.addEventListener('click', () => {
+            const text = this.modelsModalState?.diffText || '';
+            bridge.postMessage('aiChatDownloadText', {
+                text,
+                filename: 'models.yaml.diff',
+                label: 'Diff vs current models.yaml'
+            });
+        });
+        this.el('btn-ai-chat-models-copy-yaml')?.addEventListener('click', () => {
+            const text = this.el('ai-chat-models-editor')?.value || '';
+            bridge.postMessage('aiChatCopyText', { text, label: 'Proposed models.yaml' });
+        });
+        this.el('btn-ai-chat-models-download-yaml')?.addEventListener('click', () => {
+            const text = this.el('ai-chat-models-editor')?.value || '';
+            bridge.postMessage('aiChatDownloadText', {
+                text,
+                filename: 'proposed-models.yaml',
+                label: 'Proposed models.yaml'
+            });
+        });
         this.el('ai-chat-models-editor')?.addEventListener('input', () => {
             const errBanner = this.el('ai-chat-models-error');
             if (errBanner && !errBanner.hidden) {
@@ -458,7 +482,8 @@ export class AiChatTab {
             targetName: payload.targetName || 'Web Chat',
             filePath: payload.filePath || 'models.yaml',
             currentYaml: String(payload.currentYaml || '').replace(/\r\n/g, '\n'),
-            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n')
+            proposedYaml: String(payload.proposedYaml || '').replace(/\r\n/g, '\n'),
+            diffText: ''
         };
 
         const titleEl = this.el('ai-chat-models-modal-title');
@@ -551,6 +576,47 @@ export class AiChatTab {
         return diff;
     }
 
+    formatUnifiedDiff(diffRows, fileName = 'models.yaml') {
+        const rows = Array.isArray(diffRows) ? diffRows : [];
+        const changeIndices = [];
+        rows.forEach((r, idx) => {
+            if (r.type !== 'ctx') changeIndices.push(idx);
+        });
+        if (changeIndices.length === 0) {
+            const body = rows.map((r) => ` ${r.text}`).join('\n');
+            return `# No changes vs current ${fileName}\n${body}${body ? '\n' : ''}`;
+        }
+
+        const context = 3;
+        const ranges = [];
+        for (const idx of changeIndices) {
+            const start = Math.max(0, idx - context);
+            const end = Math.min(rows.length - 1, idx + context);
+            if (ranges.length > 0 && start <= ranges[ranges.length - 1].end + 1) {
+                ranges[ranges.length - 1].end = Math.max(ranges[ranges.length - 1].end, end);
+            } else {
+                ranges.push({ start, end });
+            }
+        }
+
+        const lines = [`--- a/${fileName}`, `+++ b/${fileName}`];
+        for (const range of ranges) {
+            const slice = rows.slice(range.start, range.end + 1);
+            const oldCount = slice.filter((r) => r.type !== 'add').length;
+            const newCount = slice.filter((r) => r.type !== 'del').length;
+            const firstOld = slice.find((r) => r.oldLine !== null)?.oldLine ?? 1;
+            const firstNew = slice.find((r) => r.newLine !== null)?.newLine ?? 1;
+            const oldStart = oldCount === 0 ? 0 : firstOld;
+            const newStart = newCount === 0 ? 0 : firstNew;
+            lines.push(`@@ -${oldStart},${oldCount} +${newStart},${newCount} @@`);
+            for (const r of slice) {
+                const sign = r.type === 'add' ? '+' : (r.type === 'del' ? '-' : ' ');
+                lines.push(`${sign}${r.text}`);
+            }
+        }
+        return `${lines.join('\n')}\n`;
+    }
+
     renderModelsDiffPreview() {
         const viewEl = this.el('ai-chat-models-diff-view');
         const statsEl = this.el('ai-chat-models-diff-stats');
@@ -559,6 +625,7 @@ export class AiChatTab {
 
         const editedYaml = this.el('ai-chat-models-editor')?.value || '';
         const diffRows = this.computeLineDiff(this.modelsModalState.currentYaml, editedYaml);
+        this.modelsModalState.diffText = this.formatUnifiedDiff(diffRows, 'models.yaml');
         let added = 0;
         let removed = 0;
         const html = diffRows.map((row) => {

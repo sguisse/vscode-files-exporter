@@ -163,6 +163,7 @@ export class AiChatPlaywrightService {
                     `.cdk-overlay-pane [role="menuitemradio"]:has-text("${safe}")`,
                     `.cdk-overlay-pane [role="option"]:has-text("${safe}")`,
                     `.cdk-overlay-pane .mat-mdc-menu-item:has-text("${safe}")`,
+                    `.cdk-overlay-pane [aria-haspopup="menu"]:has-text("${safe}")`,
                     `.cdk-overlay-pane button:has-text("${safe}")`,
                     `[role="menu"] [role="menuitem"]:has-text("${safe}")`,
                     `[role="menu"] button:has-text("${safe}")`
@@ -877,7 +878,7 @@ export class AiChatPlaywrightService {
             }
             const result: string[][][] = [];
             for (const pane of panes) {
-                const candidates = Array.from((pane as any).querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], .mat-mdc-menu-item, button'))
+                const candidates = Array.from((pane as any).querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="option"], [role="radio"], .mat-mdc-menu-item, mat-button-toggle, button'))
                     .filter(isElVisible);
                 const itemSet = new Set(candidates);
                 const items: string[][] = [];
@@ -926,6 +927,21 @@ export class AiChatPlaywrightService {
             return { level: 'High', matchTexts: Array.from(new Set([trimmed, 'Élevé', 'High'])) };
         }
         return { level: trimmed, matchTexts: trimmed ? [trimmed] : [] };
+    }
+
+    private isKnownReflectionLevelText(rawLabel: string, existingOptions: AiChatModelOption[]): boolean {
+        const trimmed = String(rawLabel || '').trim();
+        if (!trimmed) {
+            return false;
+        }
+        const folded = trimmed.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        if (/^(bas|low|faible|moyen|medium|modere|eleve|high|haut)$/.test(folded)) {
+            return true;
+        }
+        return existingOptions.some((o) =>
+            o.level.trim().toLowerCase() === trimmed.toLowerCase()
+            || o.levelMatchTexts.some((t) => t.trim().toLowerCase() === trimmed.toLowerCase())
+        );
     }
 
     /**
@@ -1028,18 +1044,37 @@ export class AiChatPlaywrightService {
                     || /r[eé]flexion|thinking level|reasoning level/i.test(joined);
             };
 
+            const existingOptions = existingModelsConfig?.options || [];
             let hasAuto = false;
             const scrapedModels: Array<{ model: string; matchTexts: string[] }> = [];
             const seenModels = new Set<string>();
             const mainItemKeys = new Set<string>();
+            const scrapedLevels: Array<{ level: string; matchTexts: string[] }> = [];
+            const seenLevels = new Set<string>();
+            const addScrapedLevel = (rawText: string): void => {
+                const normalized = this.normalizeReflectionLevel(rawText);
+                const key = normalized.level.toLowerCase();
+                if (!normalized.level || seenLevels.has(key)) {
+                    return;
+                }
+                seenLevels.add(key);
+                scrapedLevels.push(normalized);
+            };
 
             for (const lines of mainItems) {
                 mainItemKeys.add(lines.join('|').toLowerCase());
                 if (isLevelMenuItem(lines)) {
                     continue;
                 }
+                if (this.isKnownReflectionLevelText(lines[0], existingOptions)) {
+                    addScrapedLevel(lines[0]);
+                    continue;
+                }
                 if (lines.some((l) => /^auto$/i.test(l))) {
                     hasAuto = true;
+                    continue;
+                }
+                if (lines.some((l) => /choisissez votre mod[eè]le|choose your model|select a model/i.test(l))) {
                     continue;
                 }
                 const first = lines[0];
@@ -1050,7 +1085,7 @@ export class AiChatPlaywrightService {
                     continue;
                 }
                 seenModels.add(key);
-                const existingForModel = (existingModelsConfig?.options || []).find((o) => o.model.toLowerCase() === key);
+                const existingForModel = existingOptions.find((o) => o.model.toLowerCase() === key);
                 const matchTexts = Array.from(new Set([
                     modelName,
                     ...lines.slice(0, 2),
@@ -1059,36 +1094,52 @@ export class AiChatPlaywrightService {
                 scrapedModels.push({ model: modelName, matchTexts });
             }
 
-            let levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
-            if (!levelTrigger && scrapedModels.length > 0) {
-                const firstModelItem = await this.findVisibleMenuItemByTexts(page, scrapedModels[0].matchTexts, 1000);
-                if (firstModelItem) {
-                    await firstModelItem.locator.click();
-                    await page.waitForTimeout(300);
-                    levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
-                    if (!levelTrigger && (await openPicker())) {
-                        levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 1200);
+            if (scrapedLevels.length === 0) {
+                let levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
+                if (!levelTrigger && scrapedModels.length > 0) {
+                    const preferredModel = scrapedModels.find((m) =>
+                        existingOptions.some((o) => o.model.toLowerCase() === m.model.toLowerCase() && o.level.trim().length > 0)
+                    ) || scrapedModels[0];
+                    const firstModelItem = await this.findVisibleMenuItemByTexts(page, preferredModel.matchTexts, 1000);
+                    if (firstModelItem) {
+                        await firstModelItem.locator.click();
+                        await page.waitForTimeout(350);
+                        levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
+                        if (!levelTrigger && (await openPicker())) {
+                            const reopenedPanes = await this.readVisibleOverlayPanes(page);
+                            for (const lines of reopenedPanes.flat()) {
+                                if (this.isKnownReflectionLevelText(lines[0], existingOptions)) {
+                                    addScrapedLevel(lines[0]);
+                                }
+                            }
+                            if (scrapedLevels.length === 0) {
+                                levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 1200);
+                            }
+                        }
                     }
                 }
-            }
 
-            const scrapedLevels: Array<{ level: string; matchTexts: string[] }> = [];
-            const seenLevels = new Set<string>();
-            if (levelTrigger) {
-                await levelTrigger.locator.click();
-                await page.waitForTimeout(350);
-                const subPanes = await this.readVisibleOverlayPanes(page);
-                const subItems = subPanes
-                    .flat()
-                    .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
-                for (const lines of subItems) {
-                    const normalized = this.normalizeReflectionLevel(lines[0]);
-                    const key = normalized.level.toLowerCase();
-                    if (!normalized.level || seenLevels.has(key)) {
-                        continue;
+                if (levelTrigger && scrapedLevels.length === 0) {
+                    const hoverFn = (levelTrigger.locator as any).hover;
+                    if (typeof hoverFn === 'function') {
+                        await hoverFn.call(levelTrigger.locator).catch(() => {});
+                        await page.waitForTimeout(300);
                     }
-                    seenLevels.add(key);
-                    scrapedLevels.push(normalized);
+                    let subPanes = await this.readVisibleOverlayPanes(page);
+                    let subItems = subPanes
+                        .flat()
+                        .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
+                    if (subItems.length === 0) {
+                        await levelTrigger.locator.click().catch(() => {});
+                        await page.waitForTimeout(350);
+                        subPanes = await this.readVisibleOverlayPanes(page);
+                        subItems = subPanes
+                            .flat()
+                            .filter((lines) => !mainItemKeys.has(lines.join('|').toLowerCase()) && !isLevelMenuItem(lines));
+                    }
+                    for (const lines of subItems) {
+                        addScrapedLevel(lines[0]);
+                    }
                 }
             }
 
@@ -1096,36 +1147,92 @@ export class AiChatPlaywrightService {
             await page.waitForTimeout(150);
             await page.keyboard.press('Escape').catch(() => {});
 
+            const existingByModel = new Map<string, AiChatModelOption[]>();
+            const globalExistingLevelsMap = new Map<string, { level: string; matchTexts: string[] }>();
+            for (const opt of existingOptions) {
+                const mKey = opt.model.trim().toLowerCase();
+                if (mKey) {
+                    const list = existingByModel.get(mKey) || [];
+                    list.push(opt);
+                    existingByModel.set(mKey, list);
+                }
+                const lvlTrim = opt.level.trim();
+                if (lvlTrim) {
+                    const lKey = lvlTrim.toLowerCase();
+                    const prev = globalExistingLevelsMap.get(lKey);
+                    const mergedMatches = Array.from(new Set([
+                        ...(prev?.matchTexts || []),
+                        ...opt.levelMatchTexts,
+                        lvlTrim
+                    ].map((s) => s.trim()).filter(Boolean)));
+                    globalExistingLevelsMap.set(lKey, { level: prev?.level || lvlTrim, matchTexts: mergedMatches });
+                }
+            }
+            const globalExistingLevels = Array.from(globalExistingLevelsMap.values());
+            if (scrapedLevels.length === 0 && globalExistingLevels.length > 0) {
+                options.onLog?.(
+                    `[3/3] Reflection level submenu not exposed in live menu; preserving existing reflection levels [${globalExistingLevels.map((l) => l.level).join(', ')}] from models.yaml.`,
+                    'warn'
+                );
+            }
+
             const optionsList: AiChatModelOption[] = [];
             if (hasAuto) {
+                const existingAuto = existingOptions.find((o) => o.id === 'auto' || o.model.trim().toLowerCase() === 'auto');
                 optionsList.push({
-                    id: 'auto',
-                    label: 'Auto',
-                    model: 'Auto',
+                    id: existingAuto?.id || 'auto',
+                    label: existingAuto?.label || 'Auto',
+                    model: existingAuto?.model || 'Auto',
                     level: '',
-                    modelMatchTexts: ['Auto'],
+                    modelMatchTexts: Array.from(new Set(['Auto', ...(existingAuto?.modelMatchTexts || [])])),
                     levelMatchTexts: []
                 });
             }
             for (const m of scrapedModels) {
+                const existingOpts = existingByModel.get(m.model.toLowerCase()) || [];
+                const existingLeveled = existingOpts.filter((o) => o.level.trim().length > 0);
+                let effectiveLevels: Array<{ level: string; matchTexts: string[] }> = [];
                 if (scrapedLevels.length > 0) {
-                    for (const lvl of scrapedLevels) {
+                    effectiveLevels = scrapedLevels.map((lvl) => {
+                        const existingLvl = existingLeveled.find((o) => o.level.trim().toLowerCase() === lvl.level.toLowerCase())
+                            || globalExistingLevelsMap.get(lvl.level.toLowerCase());
+                        const extraMatches = existingLvl
+                            ? ('levelMatchTexts' in existingLvl ? existingLvl.levelMatchTexts : existingLvl.matchTexts)
+                            : [];
+                        return {
+                            level: lvl.level,
+                            matchTexts: Array.from(new Set([...lvl.matchTexts, ...extraMatches].map((s) => s.trim()).filter(Boolean)))
+                        };
+                    });
+                } else if (existingLeveled.length > 0) {
+                    effectiveLevels = existingLeveled.map((o) => ({
+                        level: o.level.trim(),
+                        matchTexts: Array.from(new Set([...o.levelMatchTexts, o.level.trim()].map((s) => s.trim()).filter(Boolean)))
+                    }));
+                } else if (existingOpts.length === 0 && globalExistingLevels.length > 0) {
+                    effectiveLevels = globalExistingLevels;
+                }
+
+                if (effectiveLevels.length > 0) {
+                    for (const lvl of effectiveLevels) {
+                        const matchExisting = existingOpts.find((o) => o.level.trim().toLowerCase() === lvl.level.toLowerCase());
                         optionsList.push({
-                            id: `${this.slugifyModelPart(m.model)}-${this.slugifyModelPart(lvl.level)}`,
-                            label: `${m.model} - ${lvl.level}`,
+                            id: matchExisting?.id || `${this.slugifyModelPart(m.model)}-${this.slugifyModelPart(lvl.level)}`,
+                            label: matchExisting?.label || `${m.model} - ${lvl.level}`,
                             model: m.model,
                             level: lvl.level,
-                            modelMatchTexts: [...m.matchTexts],
-                            levelMatchTexts: [...lvl.matchTexts]
+                            modelMatchTexts: Array.from(new Set([...m.matchTexts, ...(matchExisting?.modelMatchTexts || [])])),
+                            levelMatchTexts: Array.from(new Set([...lvl.matchTexts, ...(matchExisting?.levelMatchTexts || [])]))
                         });
                     }
                 } else {
+                    const matchExisting = existingOpts.find((o) => !o.level.trim());
                     optionsList.push({
-                        id: this.slugifyModelPart(m.model),
-                        label: m.model,
+                        id: matchExisting?.id || this.slugifyModelPart(m.model),
+                        label: matchExisting?.label || m.model,
                         model: m.model,
                         level: '',
-                        modelMatchTexts: [...m.matchTexts],
+                        modelMatchTexts: Array.from(new Set([...m.matchTexts, ...(matchExisting?.modelMatchTexts || [])])),
                         levelMatchTexts: []
                     });
                 }
@@ -1143,7 +1250,7 @@ export class AiChatPlaywrightService {
                 ...(hasAuto ? ['Auto'] : []),
                 ...scrapedModels.map((m) => m.model)
             ];
-            const detectedLevels = scrapedLevels.map((l) => l.level);
+            const detectedLevels = Array.from(new Set(optionsList.map((o) => o.level).filter(Boolean)));
 
             options.onLog?.(
                 `[3/3] Detected ${detectedModels.length} model(s) [${detectedModels.join(', ')}] and ${detectedLevels.length} reflection level(s) [${detectedLevels.join(', ') || 'none'}] -> ${optionsList.length} option(s).`,
