@@ -32,6 +32,10 @@ export class AiChatTab {
         this.externalFiles = [];
         this.externalFilesCardCollapsed = false;
         this.isRefreshingExport = false;
+        this.selectedExtraSkillIds = [];
+        this.extraSkillSearchQuery = '';
+        this.extraSkillsCardCollapsed = true;
+        this.selectedReferenceKitId = '';
         this.pendingContinueAfterApply = false;
         this.isBusy = false;
         this.initialized = false;
@@ -145,6 +149,16 @@ export class AiChatTab {
         });
         this.el('ai-chat-output-select')?.addEventListener('change', (e) => {
             this.applySelectedPreset('outputs', e.target.value);
+        });
+        this.el('ai-chat-inject-skill-patch')?.addEventListener('change', () => {
+            this.renderExtraSkillsList();
+            this.renderContextBudgetBar();
+        });
+        this.el('ai-chat-context-text')?.addEventListener('input', () => this.renderContextBudgetBar());
+        this.el('ai-chat-expected-text')?.addEventListener('input', () => this.renderContextBudgetBar());
+        this.el('ai-chat-output-text')?.addEventListener('input', () => {
+            this.renderExtraSkillsList();
+            this.renderContextBudgetBar();
         });
         this.el('btn-ai-chat-add-context-preset')?.addEventListener('click', () => {
             this.openPresetModal('contexts');
@@ -681,6 +695,70 @@ export class AiChatTab {
                 }
             });
         }
+        this.el('ai-chat-ref-kit-select')?.addEventListener('change', (e) => {
+            this.selectedReferenceKitId = String(e.target?.value || '');
+            this.refreshReferenceKitButtons();
+        });
+        this.el('btn-ai-chat-ref-kit-apply')?.addEventListener('click', () => {
+            if (!this.selectedReferenceKitId) return;
+            this.applyReferenceKit(this.selectedReferenceKitId);
+        });
+        this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
+            const currentKits = this.bundle?.referenceKitsDoc?.items || [];
+            const existing = currentKits.find((k) => k.id === this.selectedReferenceKitId);
+            const defaultLabel = existing?.label || '';
+            const label = window.prompt('Reference Kit label (saved to reference-kits.yaml):', defaultLabel);
+            if (!label || !label.trim()) return;
+            bridge.postMessage('aiChatSaveReferenceKit', {
+                id: existing && existing.label === label.trim() ? existing.id : undefined,
+                label: label.trim(),
+                selection: this.collectReferencesSelection(),
+                setDefault: false
+            });
+        });
+        this.el('btn-ai-chat-ref-kit-delete')?.addEventListener('click', () => {
+            if (!this.selectedReferenceKitId) return;
+            bridge.postMessage('aiChatDeleteReferenceKit', { id: this.selectedReferenceKitId });
+        });
+        this.el('btn-ai-chat-ref-kit-open-yaml')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenReferenceKitsConfig');
+        });
+        this.el('btn-ai-chat-ref-skills-toggle')?.addEventListener('click', () => {
+            this.extraSkillsCardCollapsed = !this.extraSkillsCardCollapsed;
+            const card = this.el('ai-chat-ref-skills-card');
+            const body = this.el('ai-chat-ref-skills-body');
+            const btn = this.el('btn-ai-chat-ref-skills-toggle');
+            const chev = this.el('ai-chat-ref-skills-chevron');
+            if (card) card.classList.toggle('is-collapsed', this.extraSkillsCardCollapsed);
+            if (body) body.hidden = this.extraSkillsCardCollapsed;
+            if (btn) btn.setAttribute('aria-expanded', this.extraSkillsCardCollapsed ? 'false' : 'true');
+            if (chev) chev.className = this.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
+        });
+        this.el('btn-ai-chat-ref-skills-new')?.addEventListener('click', () => {
+            const name = window.prompt('New Extra Skill name (creates <id>.yaml in skills directory):', '');
+            if (!name || !name.trim()) return;
+            const description = window.prompt('Short description (optional):', '') || '';
+            bridge.postMessage('aiChatCreateExtraSkill', {
+                name: name.trim(),
+                description: description.trim(),
+                instructions: ''
+            });
+        });
+        this.el('btn-ai-chat-ref-skills-open-dir')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatOpenSkillsDir');
+        });
+        this.el('btn-ai-chat-ref-skills-clear')?.addEventListener('click', () => {
+            if (this.selectedExtraSkillIds.length === 0) return;
+            this.selectedExtraSkillIds = [];
+            this.savePersistedReferencesForRepo();
+            this.renderExtraSkillsList();
+            this.renderActiveRefsBar();
+            this.renderContextBudgetBar();
+        });
+        this.el('ai-chat-ref-skills-search')?.addEventListener('input', (e) => {
+            this.extraSkillSearchQuery = String(e.target?.value || '');
+            this.renderExtraSkillsList();
+        });
     }
 
     normalizeNotebookKey(text) {
@@ -783,6 +861,7 @@ export class AiChatTab {
                 this.selectedNotebookIds = [];
                 this.includeLatestExport = false;
                 this.externalFiles = [];
+                this.selectedExtraSkillIds = [];
                 return;
             }
             const parsed = JSON.parse(raw);
@@ -809,10 +888,14 @@ export class AiChatTab {
                     })
                     .filter(Boolean)
                 : [];
+            this.selectedExtraSkillIds = Array.isArray(parsed?.extraSkillIds)
+                ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
+                : [];
         } catch {
             this.selectedNotebookIds = [];
             this.includeLatestExport = false;
             this.externalFiles = [];
+            this.selectedExtraSkillIds = [];
         }
     }
 
@@ -825,7 +908,8 @@ export class AiChatTab {
                     path: f.path,
                     label: f.label,
                     source: f.source || 'disk'
-                }))
+                })),
+                extraSkillIds: [...this.selectedExtraSkillIds]
             }));
         } catch {
             // ignore storage errors in restricted webviews
@@ -854,7 +938,7 @@ export class AiChatTab {
                 ...(f.label ? { label: f.label } : {}),
                 source: f.source || 'disk'
             })),
-            extraSkillIds: [],
+            extraSkillIds: [...this.selectedExtraSkillIds],
             attachPolicy: 'new-session-or-changed'
         };
     }
@@ -1273,10 +1357,254 @@ export class AiChatTab {
         });
     }
 
+    estimateTokens(text) {
+        const len = String(text || '').length;
+        return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
+    }
+
+    getExtraSkills() {
+        const list = Array.isArray(this.bundle?.extraSkills) ? this.bundle.extraSkills : [];
+        return [...list].sort((a, b) =>
+            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
+        );
+    }
+
+    findExtraSkillById(skillId) {
+        return this.getExtraSkills().find((s) => s.id === skillId) || null;
+    }
+
+    hasExtraSkillPatchConflict(skill) {
+        if (!skill) return false;
+        const patchInjected = Boolean(this.el('ai-chat-inject-skill-patch')?.checked);
+        const outputText = String(this.el('ai-chat-output-text')?.value || '');
+        const outputIsPatch = patchInjected || /unified\s+git\s+diff|git\s+apply|```diff/i.test(outputText);
+        if (!outputIsPatch) return false;
+        const body = `${skill.description || ''}\n${skill.instructions || ''}`;
+        return /no\s+diff|plain\s+prose|free-?form|markdown\s+report\s+only|do\s+not\s+output\s+a?\s*patch/i.test(body);
+    }
+
+    toggleExtraSkillSelection(skillId) {
+        const id = String(skillId || '').trim();
+        if (!id) return;
+        if (this.selectedExtraSkillIds.includes(id)) {
+            this.selectedExtraSkillIds = this.selectedExtraSkillIds.filter((item) => item !== id);
+        } else {
+            this.selectedExtraSkillIds = [...this.selectedExtraSkillIds, id];
+        }
+        this.savePersistedReferencesForRepo();
+        this.renderExtraSkillsList();
+        this.renderActiveRefsBar();
+        this.renderContextBudgetBar();
+    }
+
+    renderExtraSkillsList() {
+        const listEl = this.el('ai-chat-ref-skills-list');
+        const countEl = this.el('ai-chat-ref-skills-count');
+        const metaEl = this.el('ai-chat-ref-skills-meta');
+        const clearBtn = this.el('btn-ai-chat-ref-skills-clear');
+        if (!listEl) return;
+
+        const allSkills = this.getExtraSkills();
+        const byId = new Map(allSkills.map((s) => [s.id, s]));
+        const selectedSet = new Set(this.selectedExtraSkillIds);
+        const queryNorm = this.normalizeNotebookKey(this.extraSkillSearchQuery);
+        const matchesQuery = (s) => {
+            if (!queryNorm) return true;
+            return this.normalizeNotebookKey(`${s.name || ''} ${s.id || ''} ${s.description || ''}`).includes(queryNorm);
+        };
+
+        const selectedPresent = allSkills.filter((s) => selectedSet.has(s.id));
+        const missingSelected = this.selectedExtraSkillIds
+            .filter((id) => !byId.has(id))
+            .map((id) => ({ id, name: id, description: '', instructions: '', missingSkill: true }));
+        const selectedItems = [...selectedPresent, ...missingSelected];
+        const unselectedItems = allSkills.filter((s) => !selectedSet.has(s.id) && matchesQuery(s));
+
+        if (countEl) {
+            countEl.textContent = `${selectedItems.length} selected`;
+            countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
+        }
+        if (metaEl) {
+            metaEl.textContent = `${allSkills.length} available • A→Z`;
+        }
+        if (clearBtn) {
+            clearBtn.disabled = selectedItems.length === 0;
+        }
+
+        if (allSkills.length === 0 && selectedItems.length === 0) {
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills stay in the top toolbar).</div>';
+            return;
+        }
+
+        const renderRow = (skill, isSelected) => {
+            const isMissing = Boolean(skill.missingSkill);
+            const tokens = isMissing ? 0 : this.estimateTokens(`${skill.name}\n${skill.description}\n${skill.instructions}`);
+            const hasConflict = !isMissing && isSelected && this.hasExtraSkillPatchConflict(skill);
+            const unmatched = isSelected && Boolean(queryNorm) && !matchesQuery(skill);
+            const rowClasses = [
+                'ai-chat-ref-row',
+                isSelected ? 'is-selected' : '',
+                unmatched ? 'is-unmatched-selected' : '',
+                isMissing ? 'is-missing' : ''
+            ].filter(Boolean).join(' ');
+            const badges = [];
+            if (!isMissing) {
+                badges.push(`<span class="ai-chat-ref-mini-pill is-token" data-tooltip="Estimated prompt token cost">~${tokens} tok</span>`);
+            }
+            if (hasConflict) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="Potential output format conflict with active Git Patch mode">Patch conflict</span>');
+            }
+            if (isMissing) {
+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
+            }
+            return `
+                <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-extra-skill-id="${escapeAttr(skill.id)}">
+                    <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(skill.name || skill.id)}" />
+                    <div class="ai-chat-ref-row-main">
+                        <div class="ai-chat-ref-row-top">
+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(skill.name || skill.id)}">${escapeHtml(skill.name || skill.id)}</span>
+                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
+                        </div>
+                        <div class="ai-chat-ref-row-meta">
+                            <span>${escapeHtml(skill.description || skill.id)}</span>
+                        </div>
+                    </div>
+                    ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
+                </div>
+            `;
+        };
+
+        const htmlParts = [];
+        if (selectedItems.length > 0) {
+            htmlParts.push(...selectedItems.map((s) => renderRow(s, true)));
+            htmlParts.push(`<div class="ai-chat-ref-divider">Selected (${selectedItems.length}) above</div>`);
+        }
+        if (unselectedItems.length > 0) {
+            htmlParts.push(...unselectedItems.map((s) => renderRow(s, false)));
+        } else if (queryNorm) {
+            htmlParts.push('<div class="ai-chat-empty-hint">No other extra skills match your filter.</div>');
+        }
+        listEl.innerHTML = htmlParts.join('');
+        listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
+            row.addEventListener('click', (e) => {
+                if (e.target.closest('[data-peek-skill-id]')) return;
+                this.toggleExtraSkillSelection(row.dataset.extraSkillId);
+            });
+        });
+        listEl.querySelectorAll('[data-peek-skill-id]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.openSkillModal(btn.dataset.peekSkillId);
+            });
+        });
+    }
+
+    renderReferenceKitsSelect() {
+        const selectEl = this.el('ai-chat-ref-kit-select');
+        if (!selectEl) return;
+        const kits = this.bundle?.referenceKitsDoc?.items || [];
+        const current = this.selectedReferenceKitId;
+        selectEl.innerHTML = '<option value="">— Select Reference Kit —</option>';
+        kits.forEach((kit) => {
+            const opt = document.createElement('option');
+            opt.value = kit.id;
+            opt.textContent = kit.label;
+            if (kit.id === current) opt.selected = true;
+            selectEl.appendChild(opt);
+        });
+        if (!kits.some((k) => k.id === current)) {
+            this.selectedReferenceKitId = '';
+        }
+        this.refreshReferenceKitButtons();
+    }
+
+    refreshReferenceKitButtons() {
+        const hasSelection = Boolean(this.selectedReferenceKitId);
+        const applyBtn = this.el('btn-ai-chat-ref-kit-apply');
+        const delBtn = this.el('btn-ai-chat-ref-kit-delete');
+        if (applyBtn) applyBtn.disabled = !hasSelection;
+        if (delBtn) delBtn.disabled = !hasSelection;
+    }
+
+    applyReferenceKit(kitId) {
+        const kit = (this.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === kitId);
+        if (!kit) return;
+        this.selectedNotebookIds = Array.isArray(kit.notebookIds) ? [...kit.notebookIds] : [];
+        this.includeLatestExport = Boolean(kit.includeLatestExport);
+        this.externalFiles = Array.isArray(kit.externalFiles)
+            ? kit.externalFiles.map((f) => ({
+                path: f.path,
+                label: f.label || String(f.path || '').split(/[\\/]/).pop() || f.path,
+                displayPath: f.path,
+                source: f.source || 'disk',
+                exists: true,
+                isFile: true,
+                sizeBytes: 0,
+                isEmpty: false,
+                pendingInspection: true
+            }))
+            : [];
+        this.selectedExtraSkillIds = Array.isArray(kit.extraSkillIds) ? [...kit.extraSkillIds] : [];
+        this.savePersistedReferencesForRepo();
+        this.renderNotebooksReferenceList();
+        this.renderExternalFilesList();
+        this.renderExtraSkillsList();
+        this.renderActiveRefsBar();
+        this.renderContextBudgetBar();
+        this.refreshReferencesHealthOnFocus();
+        this.setStatus(`Applied Reference Kit "${kit.label}".`);
+    }
+
+    renderContextBudgetBar() {
+        const statusEl = this.el('ai-chat-ref-budget-status');
+        const fillEl = this.el('ai-chat-ref-budget-fill');
+        const textEl = this.el('ai-chat-ref-budget-text');
+        if (!statusEl || !fillEl || !textEl) return;
+
+        const promptText = [
+            this.el('ai-chat-context-text')?.value || '',
+            this.el('ai-chat-expected-text')?.value || '',
+            this.el('ai-chat-output-text')?.value || ''
+        ].join('\n');
+        const promptTokens = this.estimateTokens(promptText);
+        const skillMap = new Map(this.getExtraSkills().map((s) => [s.id, s]));
+        const extraSkillTokens = this.selectedExtraSkillIds.reduce((sum, id) => {
+            const sk = skillMap.get(id);
+            return sum + (sk ? this.estimateTokens(`${sk.name}\n${sk.description}\n${sk.instructions}`) : 0);
+        }, 0);
+        const totalTokens = promptTokens + extraSkillTokens;
+        const fileBytes = this.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
+            + (this.includeLatestExport ? (Number(this.latestExportInfo?.totalSizeBytes) || 0) : 0);
+        const missingCount = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
+            + (this.includeLatestExport && !(this.latestExportInfo?.files?.length) ? 1 : 0);
+        const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
+
+        fillEl.style.width = `${pct}%`;
+        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= 24000 ? ' is-error' : (totalTokens >= 12000 ? ' is-warn' : '')}`;
+        if (missingCount > 0) {
+            statusEl.textContent = `${missingCount} Missing`;
+            statusEl.className = 'ai-chat-pill ai-chat-pill-error';
+        } else if (totalTokens >= 24000) {
+            statusEl.textContent = 'High Budget';
+            statusEl.className = 'ai-chat-pill ai-chat-pill-error';
+        } else if (totalTokens >= 12000) {
+            statusEl.textContent = 'Moderate';
+            statusEl.className = 'ai-chat-pill ai-chat-pill-warn';
+        } else {
+            statusEl.textContent = 'Healthy';
+            statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
+        }
+        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${this.formatFileSize(fileBytes)}`;
+    }
+
     renderActiveRefsBar() {
         const chipsEl = this.el('ai-chat-active-refs-chips');
         const tabBadge = this.el('ai-chat-references-badge');
-        const totalCount = this.selectedNotebookIds.length + (this.includeLatestExport ? 1 : 0) + this.externalFiles.length;
+        const totalCount = this.selectedNotebookIds.length
+            + (this.includeLatestExport ? 1 : 0)
+            + this.externalFiles.length
+            + this.selectedExtraSkillIds.length;
 
         if (tabBadge) {
             tabBadge.hidden = totalCount === 0;
@@ -1332,6 +1660,22 @@ export class AiChatTab {
                 </span>
             `);
         });
+        const extraSkillMap = new Map(this.getExtraSkills().map((s) => [s.id, s]));
+        this.selectedExtraSkillIds.forEach((id) => {
+            const sk = extraSkillMap.get(id);
+            const label = sk?.name || id;
+            const isMissing = !sk;
+            const tip = isMissing ? `${id} (missing YAML in skills dir)` : `${label} — ${sk.description || 'Extra Skill'}`;
+            chips.push(`
+                <span class="ai-chat-ref-chip is-skill${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
+                    <span class="codicon codicon-sparkle"></span>
+                    <span class="ai-chat-ref-chip-text">${escapeHtml(label)}</span>
+                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-extra-skill-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(label)}">
+                        <span class="codicon codicon-close"></span>
+                    </button>
+                </span>
+            `);
+        });
 
         if (chips.length === 0) {
             chips.push('<span class="ai-chat-hint-inline">No active references</span>');
@@ -1361,6 +1705,13 @@ export class AiChatTab {
                 e.preventDefault();
                 e.stopPropagation();
                 this.removeExternalFile(btn.dataset.removeFilePath);
+            });
+        });
+        chipsEl.querySelectorAll('[data-remove-extra-skill-id]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.toggleExtraSkillSelection(btn.dataset.removeExtraSkillId);
             });
         });
         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
@@ -1659,7 +2010,7 @@ export class AiChatTab {
     }
 
     openSkillModal(skillId) {
-        const skill = this.bundle?.skills?.[skillId];
+        const skill = this.bundle?.skills?.[skillId] || this.findExtraSkillById(skillId);
         if (!skill) {
             bridge.postMessage('aiChatLoadConfig');
             return;
@@ -2427,10 +2778,15 @@ export class AiChatTab {
                     })
                     .filter(Boolean);
             }
+            if (Array.isArray(entry.references.extraSkillIds)) {
+                this.selectedExtraSkillIds = [...entry.references.extraSkillIds];
+            }
             this.savePersistedReferencesForRepo();
             this.renderNotebooksReferenceList();
             this.renderExternalFilesList();
+            this.renderExtraSkillsList();
             this.renderActiveRefsBar();
+            this.renderContextBudgetBar();
             this.refreshReferencesHealthOnFocus();
         }
         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
@@ -2492,7 +2848,10 @@ export class AiChatTab {
                 }
                 this.renderNotebooksReferenceList();
                 this.renderExternalFilesList();
+                this.renderExtraSkillsList();
+                this.renderReferenceKitsSelect();
                 this.renderActiveRefsBar();
+                this.renderContextBudgetBar();
                 if (repoChanged && this.externalFiles.length > 0) {
                     this.inspectExternalFilesHealth();
                 }
@@ -2726,6 +3085,30 @@ export class AiChatTab {
                 }
                 break;
             }
+            case 'aiChatReferenceKitSaved':
+                if (message.kit?.id) {
+                    this.selectedReferenceKitId = message.kit.id;
+                    this.renderReferenceKitsSelect();
+                }
+                break;
+            case 'aiChatReferenceKitDeleted':
+                if (this.selectedReferenceKitId === message.id) {
+                    this.selectedReferenceKitId = '';
+                }
+                this.renderReferenceKitsSelect();
+                break;
+            case 'aiChatExtraSkillCreated':
+                if (message.skill?.id) {
+                    if (!this.selectedExtraSkillIds.includes(message.skill.id)) {
+                        this.selectedExtraSkillIds = [...this.selectedExtraSkillIds, message.skill.id];
+                        this.savePersistedReferencesForRepo();
+                    }
+                    this.renderExtraSkillsList();
+                    this.renderActiveRefsBar();
+                    this.renderContextBudgetBar();
+                    this.openSkillModal(message.skill.id);
+                }
+                break;
             case 'aiChatMissingFilesAdded':
                 if (message.autoRunExport) {
                     const panels = document.getElementById('main-mode-panels');

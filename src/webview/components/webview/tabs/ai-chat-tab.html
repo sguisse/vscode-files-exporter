@@ -238,6 +238,26 @@
                 </div>
 
                 <div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
+                    <div id="ai-chat-ref-kits-bar" class="ai-chat-ref-kits-bar">
+                        <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
+                            <span class="codicon codicon-package"></span> Kit
+                        </label>
+                        <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset">
+                            <option value="">— Select Reference Kit —</option>
+                        </select>
+                        <vscode-button id="btn-ai-chat-ref-kit-apply" appearance="secondary" data-tooltip="Apply selected Reference Kit (Notebooks, External Files, Extra Skills)" disabled>
+                            <span class="codicon codicon-play" style="margin-right: 4px;"></span>Apply
+                        </vscode-button>
+                        <vscode-button id="btn-ai-chat-ref-kit-save" appearance="icon" class="icon-btn" data-tooltip="Save current References selection as a Reference Kit in reference-kits.yaml">
+                            <span class="codicon codicon-save"></span>
+                        </vscode-button>
+                        <vscode-button id="btn-ai-chat-ref-kit-delete" appearance="icon" class="icon-btn" data-tooltip="Delete selected Reference Kit from reference-kits.yaml" disabled>
+                            <span class="codicon codicon-trash"></span>
+                        </vscode-button>
+                        <vscode-button id="btn-ai-chat-ref-kit-open-yaml" appearance="icon" class="icon-btn" data-tooltip="Open reference-kits.yaml in VS Code">
+                            <span class="codicon codicon-go-to-file"></span>
+                        </vscode-button>
+                    </div>
                     <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
                         <div class="ai-chat-ref-card-header">
                             <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
@@ -317,6 +337,44 @@
                                 <span>Drop files here (VS Code Explorer / Finder) or use shortcuts above</span>
                             </div>
                         </div>
+                    </div>
+                    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-collapsed">
+                        <div class="ai-chat-ref-card-header">
+                            <button id="btn-ai-chat-ref-skills-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-skills-body">
+                                <span id="ai-chat-ref-skills-chevron" class="codicon codicon-chevron-right"></span>
+                                <span class="codicon codicon-sparkle"></span>
+                                <span class="ai-chat-ref-card-title">Extra Skills</span>
+                                <span id="ai-chat-ref-skills-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
+                            </button>
+                            <div class="ai-chat-ref-card-actions">
+                                <vscode-button id="btn-ai-chat-ref-skills-new" appearance="icon" class="icon-btn" data-tooltip="Create a new Extra Skill YAML file in skills directory">
+                                    <span class="codicon codicon-add"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-ai-chat-ref-skills-open-dir" appearance="icon" class="icon-btn" data-tooltip="Reveal AI Chat skills directory in OS">
+                                    <span class="codicon codicon-folder-opened"></span>
+                                </vscode-button>
+                                <vscode-button id="btn-ai-chat-ref-skills-clear" appearance="icon" class="icon-btn" data-tooltip="Clear selected Extra Skills" disabled>
+                                    <span class="codicon codicon-clear-all"></span>
+                                </vscode-button>
+                            </div>
+                        </div>
+                        <div id="ai-chat-ref-skills-body" class="ai-chat-ref-card-body" hidden>
+                            <div class="ai-chat-ref-search-row">
+                                <input id="ai-chat-ref-skills-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Filter extra skills (excludes patch &amp; missing-files)..." aria-label="Filter Extra Skills" />
+                                <span id="ai-chat-ref-skills-meta" class="ai-chat-hint-inline">0 available • A→Z</span>
+                            </div>
+                            <div id="ai-chat-ref-skills-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Extra Skills"></div>
+                        </div>
+                    </div>
+                    <div id="ai-chat-ref-budget-bar" class="ai-chat-ref-budget-bar">
+                        <div class="ai-chat-ref-budget-header">
+                            <span class="ai-chat-block-title"><span class="codicon codicon-dashboard"></span> Pre-flight Context Budget</span>
+                            <span id="ai-chat-ref-budget-status" class="ai-chat-pill ai-chat-pill-warm">Healthy</span>
+                        </div>
+                        <div class="ai-chat-ref-budget-track">
+                            <div id="ai-chat-ref-budget-fill" class="ai-chat-ref-budget-fill"></div>
+                        </div>
+                        <div id="ai-chat-ref-budget-text" class="ai-chat-hint-inline">Prompt: ~0 tok • Extra Skills: ~0 tok • Files: 0 B</div>
                     </div>
                 </div>
 

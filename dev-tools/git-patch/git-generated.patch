@@ -1,287 +1,607 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
+diff --git a/src/webview/components/webview/tabs/ai-chat-tab.html b/src/webview/components/webview/tabs/ai-chat-tab.html
 index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -47,6 +47,7 @@
-     name: string;
-     description: string;
-     instructions: string;
-+    isExtra?: boolean;
- }
+--- a/src/webview/components/webview/tabs/ai-chat-tab.html
++++ b/src/webview/components/webview/tabs/ai-chat-tab.html
+@@ -235,6 +235,28 @@
+                 </div>
 
- export interface AiChatValidatorRule {
-@@ -162,6 +163,7 @@
-     contextsDoc: AiChatPresetsDocument;
-     outputsDoc: AiChatPresetsDocument;
-     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
-+    extraSkills: AiChatSkillDefinition[];
-     validatorsDoc: AiChatValidatorsDocument;
-     paths: {
-         targetsConfigPath: string;
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+                 <div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
++                    <div id="ai-chat-ref-kits-bar" class="ai-chat-ref-kits-bar">
++                        <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
++                            <span class="codicon codicon-package"></span> Kit
++                        </label>
++                        <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset">
++                            <option value="">— Select Reference Kit —</option>
++                        </select>
++                        <vscode-button id="btn-ai-chat-ref-kit-apply" appearance="secondary" data-tooltip="Apply selected Reference Kit (Notebooks, External Files, Extra Skills)" disabled>
++                            <span class="codicon codicon-play" style="margin-right: 4px;"></span>Apply
++                        </vscode-button>
++                        <vscode-button id="btn-ai-chat-ref-kit-save" appearance="icon" class="icon-btn" data-tooltip="Save current References selection as a Reference Kit in reference-kits.yaml">
++                            <span class="codicon codicon-save"></span>
++                        </vscode-button>
++                        <vscode-button id="btn-ai-chat-ref-kit-delete" appearance="icon" class="icon-btn" data-tooltip="Delete selected Reference Kit from reference-kits.yaml" disabled>
++                            <span class="codicon codicon-trash"></span>
++                        </vscode-button>
++                        <vscode-button id="btn-ai-chat-ref-kit-open-yaml" appearance="icon" class="icon-btn" data-tooltip="Open reference-kits.yaml in VS Code">
++                            <span class="codicon codicon-go-to-file"></span>
++                        </vscode-button>
++                    </div>
+                     <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card">
+                         <div class="ai-chat-ref-card-header">
+                             <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="true" aria-controls="ai-chat-ref-notebooks-body">
+@@ -315,6 +337,43 @@
+                             </div>
+                         </div>
+                     </div>
++                    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-collapsed">
++                        <div class="ai-chat-ref-card-header">
++                            <button id="btn-ai-chat-ref-skills-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-skills-body">
++                                <span id="ai-chat-ref-skills-chevron" class="codicon codicon-chevron-right"></span>
++                                <span class="codicon codicon-sparkle"></span>
++                                <span class="ai-chat-ref-card-title">Extra Skills</span>
++                                <span id="ai-chat-ref-skills-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
++                            </button>
++                            <div class="ai-chat-ref-card-actions">
++                                <vscode-button id="btn-ai-chat-ref-skills-new" appearance="icon" class="icon-btn" data-tooltip="Create a new Extra Skill YAML file in skills directory">
++                                    <span class="codicon codicon-add"></span>
++                                </vscode-button>
++                                <vscode-button id="btn-ai-chat-ref-skills-open-dir" appearance="icon" class="icon-btn" data-tooltip="Reveal AI Chat skills directory in OS">
++                                    <span class="codicon codicon-folder-opened"></span>
++                                </vscode-button>
++                                <vscode-button id="btn-ai-chat-ref-skills-clear" appearance="icon" class="icon-btn" data-tooltip="Clear selected Extra Skills" disabled>
++                                    <span class="codicon codicon-clear-all"></span>
++                                </vscode-button>
++                            </div>
++                        </div>
++                        <div id="ai-chat-ref-skills-body" class="ai-chat-ref-card-body" hidden>
++                            <div class="ai-chat-ref-search-row">
++                                <input id="ai-chat-ref-skills-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Filter extra skills (excludes patch &amp; missing-files)..." aria-label="Filter Extra Skills" />
++                                <span id="ai-chat-ref-skills-meta" class="ai-chat-hint-inline">0 available • A→Z</span>
++                            </div>
++                            <div id="ai-chat-ref-skills-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Extra Skills"></div>
++                        </div>
++                    </div>
++                    <div id="ai-chat-ref-budget-bar" class="ai-chat-ref-budget-bar">
++                        <div class="ai-chat-ref-budget-header">
++                            <span class="ai-chat-block-title"><span class="codicon codicon-dashboard"></span> Pre-flight Context Budget</span>
++                            <span id="ai-chat-ref-budget-status" class="ai-chat-pill ai-chat-pill-warm">Healthy</span>
++                        </div>
++                        <div class="ai-chat-ref-budget-track">
++                            <div id="ai-chat-ref-budget-fill" class="ai-chat-ref-budget-fill"></div>
++                        </div>
++                        <div id="ai-chat-ref-budget-text" class="ai-chat-hint-inline">Prompt: ~0 tok • Extra Skills: ~0 tok • Files: 0 B</div>
++                    </div>
+                 </div>
+
+                 <div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
+diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -84,6 +84,10 @@
-   | { command: 'aiChatInspectExternalFiles'; files: Array<{ path: string; label?: string; source?: string }> }
-   | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
-   | { command: 'aiChatOpenExternalFile'; path: string }
-+  | { command: 'aiChatSaveReferenceKit'; id?: string; label: string; selection: Record<string, unknown>; setDefault?: boolean }
-+  | { command: 'aiChatDeleteReferenceKit'; id: string }
-+  | { command: 'aiChatCreateExtraSkill'; id?: string; name: string; description?: string; instructions?: string }
-+  | { command: 'aiChatOpenSkillsDir' }
-   | { command: 'aiChatSaveSkill'; skillId: string; name: string; description: string; instructions: string }
-   | { command: 'aiChatCopySkill'; skillId: string }
-   | { command: 'aiChatSyncSkillFromTarget'; targetId?: string; skillId: string; headless?: boolean }
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -573,6 +573,16 @@
+ .ai-chat-ref-dropzone.is-dragover { border-color: var(--vscode-focusBorder, #3794ff); background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.14)); color: var(--vscode-textLink-foreground, #3794ff); }
+ .ai-chat-ref-chip.is-export { border-color: var(--vscode-textLink-foreground, #3794ff); }
+ .ai-chat-ref-chip.is-stale { border-color: var(--vscode-editorWarning-foreground, #cca700); color: var(--vscode-editorWarning-foreground, #cca700); }
++.ai-chat-ref-chip.is-skill { border-color: var(--vscode-symbolIcon-eventForeground, #b180d7); }
++.ai-chat-ref-kits-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
++.ai-chat-ref-kit-select { flex: 1 1 160px; min-width: 140px; }
++.ai-chat-ref-mini-pill.is-token { background: rgba(128, 128, 128, 0.14); color: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family, monospace); }
++.ai-chat-ref-budget-bar { display: flex; flex-direction: column; gap: 5px; padding: 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
++.ai-chat-ref-budget-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
++.ai-chat-ref-budget-track { width: 100%; height: 6px; border-radius: 3px; overflow: hidden; background: var(--vscode-editorWidget-border, rgba(128, 128, 128, 0.3)); }
++.ai-chat-ref-budget-fill { height: 100%; width: 0; background: var(--vscode-testing-iconPassed, #73c991); transition: width 0.2s ease, background-color 0.2s ease; }
++.ai-chat-ref-budget-fill.is-warn { background: var(--vscode-editorWarning-foreground, #cca700); }
++.ai-chat-ref-budget-fill.is-error { background: var(--vscode-errorForeground, #f48771); }
+ .ai-chat-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px; }
+ .ai-chat-modal-title { font-size: 15px; font-weight: 600; color: var(--vscode-textLink-foreground, #3794ff); }
+ .ai-chat-modal-subtitle { font-size: 11px; color: var(--vscode-descriptionForeground); margin-top: 2px; word-break: break-all; }
+diff --git a/src/webview/components/ai-chat-tab.js b/src/webview/components/ai-chat-tab.js
 index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -116,7 +116,7 @@
-         return loc.writablePath;
+--- a/src/webview/components/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab.js
+@@ -31,6 +31,10 @@
+         this.externalFiles = [];
+         this.externalFilesCardCollapsed = false;
+         this.isRefreshingExport = false;
++        this.selectedExtraSkillIds = [];
++        this.extraSkillSearchQuery = '';
++        this.extraSkillsCardCollapsed = true;
++        this.selectedReferenceKitId = '';
+         this.pendingContinueAfterApply = false;
+         this.isBusy = false;
+         this.initialized = false;
+@@ -152,6 +156,14 @@
+         this.el('ai-chat-output-select')?.addEventListener('change', (e) => {
+             this.applySelectedPreset('outputs', e.target.value);
+         });
++        this.el('ai-chat-inject-skill-patch')?.addEventListener('change', () => {
++            this.renderExtraSkillsList();
++            this.renderContextBudgetBar();
++        });
++        this.el('ai-chat-context-text')?.addEventListener('input', () => this.renderContextBudgetBar());
++        this.el('ai-chat-expected-text')?.addEventListener('input', () => this.renderContextBudgetBar());
++        this.el('ai-chat-output-text')?.addEventListener('input', () => {
++            this.renderExtraSkillsList();
++            this.renderContextBudgetBar();
++        });
+         this.el('btn-ai-chat-add-context-preset')?.addEventListener('click', () => {
+             this.openPresetModal('contexts');
+         });
+@@ -663,6 +675,78 @@
+                 }
+             });
+         }
++        this.el('ai-chat-ref-kit-select')?.addEventListener('change', (e) => {
++            this.selectedReferenceKitId = String(e.target?.value || '');
++            this.refreshReferenceKitButtons();
++        });
++        this.el('btn-ai-chat-ref-kit-apply')?.addEventListener('click', () => {
++            if (!this.selectedReferenceKitId) return;
++            this.applyReferenceKit(this.selectedReferenceKitId);
++        });
++        this.el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
++            const currentKits = this.bundle?.referenceKitsDoc?.items || [];
++            const existing = currentKits.find((k) => k.id === this.selectedReferenceKitId);
++            const defaultLabel = existing?.label || '';
++            const label = window.prompt('Reference Kit label (saved to reference-kits.yaml):', defaultLabel);
++            if (!label || !label.trim()) return;
++            bridge.postMessage('aiChatSaveReferenceKit', {
++                id: existing && existing.label === label.trim() ? existing.id : undefined,
++                label: label.trim(),
++                selection: this.collectReferencesSelection(),
++                setDefault: false
++            });
++        });
++        this.el('btn-ai-chat-ref-kit-delete')?.addEventListener('click', () => {
++            if (!this.selectedReferenceKitId) return;
++            bridge.postMessage('aiChatDeleteReferenceKit', { id: this.selectedReferenceKitId });
++        });
++        this.el('btn-ai-chat-ref-kit-open-yaml')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenReferenceKitsConfig');
++        });
++        this.el('btn-ai-chat-ref-skills-toggle')?.addEventListener('click', () => {
++            this.extraSkillsCardCollapsed = !this.extraSkillsCardCollapsed;
++            const card = this.el('ai-chat-ref-skills-card');
++            const body = this.el('ai-chat-ref-skills-body');
++            const btn = this.el('btn-ai-chat-ref-skills-toggle');
++            const chev = this.el('ai-chat-ref-skills-chevron');
++            if (card) card.classList.toggle('is-collapsed', this.extraSkillsCardCollapsed);
++            if (body) body.hidden = this.extraSkillsCardCollapsed;
++            if (btn) btn.setAttribute('aria-expanded', this.extraSkillsCardCollapsed ? 'false' : 'true');
++            if (chev) chev.className = this.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
++        });
++        this.el('btn-ai-chat-ref-skills-new')?.addEventListener('click', () => {
++            const name = window.prompt('New Extra Skill name (creates <id>.yaml in skills directory):', '');
++            if (!name || !name.trim()) return;
++            const description = window.prompt('Short description (optional):', '') || '';
++            bridge.postMessage('aiChatCreateExtraSkill', {
++                name: name.trim(),
++                description: description.trim(),
++                instructions: ''
++            });
++        });
++        this.el('btn-ai-chat-ref-skills-open-dir')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenSkillsDir');
++        });
++        this.el('btn-ai-chat-ref-skills-clear')?.addEventListener('click', () => {
++            if (this.selectedExtraSkillIds.length === 0) return;
++            this.selectedExtraSkillIds = [];
++            this.savePersistedReferencesForRepo();
++            this.renderExtraSkillsList();
++            this.renderActiveRefsBar();
++            this.renderContextBudgetBar();
++        });
++        this.el('ai-chat-ref-skills-search')?.addEventListener('input', (e) => {
++            this.extraSkillSearchQuery = String(e.target?.value || '');
++            this.renderExtraSkillsList();
++        });
      }
 
--    public async ensureWritableSkillFile(skillId: AiChatSkillId): Promise<string> {
-+    public async ensureWritableSkillFile(skillId: string): Promise<string> {
-         const loc = this.resolveSkillsDirLocations();
-         const fileName = `${skillId}.yaml`;
-         const writablePath = path.join(loc.writableDir, fileName);
-@@ -200,7 +200,7 @@
-         return targetPath;
+     normalizeNotebookKey(text) {
+@@ -750,6 +834,7 @@
+                 this.selectedNotebookIds = [];
+                 this.includeLatestExport = false;
+                 this.externalFiles = [];
++                this.selectedExtraSkillIds = [];
+                 return;
+             }
+             const parsed = JSON.parse(raw);
+@@ -775,10 +860,14 @@
+                         };
+                     })
+                     .filter(Boolean)
+                 : [];
++            this.selectedExtraSkillIds = Array.isArray(parsed?.extraSkillIds)
++                ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
++                : [];
+         } catch {
+             this.selectedNotebookIds = [];
+             this.includeLatestExport = false;
+             this.externalFiles = [];
++            this.selectedExtraSkillIds = [];
+         }
      }
 
--    public loadSkill(skillId: AiChatSkillId): AiChatSkillDefinition {
-+    public loadSkill(skillId: string): AiChatSkillDefinition {
-         const loc = this.resolveSkillsDirLocations();
-         const fileName = `${skillId}.yaml`;
-         const writablePath = path.join(loc.writableDir, fileName);
-@@ -211,8 +211,9 @@
-             instructions?: string;
-         }>(writablePath, bundledPath);
-
-         return {
--            id: skillId,
-+            id: skillId as AiChatSkillId,
-             filePath: activePath,
-             isOverridden,
-+            isExtra: !AI_CHAT_SKILL_IDS.includes(skillId as AiChatSkillId),
-             name: String(data.name || skillId),
-             description: String(data.description || ''),
-             instructions: String(data.instructions || '')
-@@ -220,7 +221,7 @@
+@@ -791,7 +880,8 @@
+                 externalFiles: this.externalFiles.map((f) => ({
+                     path: f.path,
+                     label: f.label,
+                     source: f.source || 'disk'
+-                }))
++                })),
++                extraSkillIds: [...this.selectedExtraSkillIds]
+             }));
+         } catch {
+             // ignore storage errors in restricted webviews
+@@ -815,7 +905,7 @@
+                 ...(f.label ? { label: f.label } : {}),
+                 source: f.source || 'disk'
+             })),
+-            extraSkillIds: [],
++            extraSkillIds: [...this.selectedExtraSkillIds],
+             attachPolicy: 'new-session-or-changed'
+         };
      }
-
-     public async saveSkill(
--        skillId: AiChatSkillId,
-+        skillId: string,
-         payload: { name: string; description: string; instructions: string }
-     ): Promise<AiChatSkillDefinition> {
-         const targetPath = await this.ensureWritableSkillFile(skillId);
-@@ -232,6 +233,31 @@
-         return this.loadSkill(skillId);
-     }
-
-+    public listExtraSkills(): AiChatSkillDefinition[] {
-+        const loc = this.resolveSkillsDirLocations();
-+        const builtInSet = new Set<string>(AI_CHAT_SKILL_IDS);
-+        const discoveredIds = new Set<string>();
-+
-+        for (const dir of [loc.bundledDir, loc.writableDir]) {
-+            if (!fs.existsSync(dir)) {
-+                continue;
-+            }
-+            try {
-+                const entries = fs.readdirSync(dir, { withFileTypes: true });
-+                for (const entry of entries) {
-+                    if (!entry.isFile()) continue;
-+                    if (!/\.ya?ml$/i.test(entry.name)) continue;
-+                    const skillId = entry.name.replace(/\.ya?ml$/i, '').trim();
-+                    if (!skillId || builtInSet.has(skillId)) continue;
-+                    discoveredIds.add(skillId);
-+                }
-+            } catch {
-+                // ignore unreadable skill directories
-+            }
-+        }
-+
-+        return Array.from(discoveredIds)
-+            .map((id) => this.loadSkill(id))
-+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-+    }
-+
-     public loadValidators(): { doc: AiChatValidatorsDocument; activePath: string } {
-         const loc = this.resolveFileLocations('validatorsConfigPath', 'validators.yaml');
-@@ -625,6 +651,7 @@
-             contextsDoc: contexts.doc,
-             outputsDoc: outputs.doc,
-             skills,
-+            extraSkills: this.listExtraSkills(),
-             validatorsDoc: validators.doc,
-             paths: {
-                 targetsConfigPath: targets.activePath,
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -171,6 +171,18 @@
-             case 'aiChatOpenExternalFile':
-                 await this.handleOpenExternalFile(message);
-                 return true;
-+            case 'aiChatSaveReferenceKit':
-+                await this.handleSaveReferenceKit(message);
-+                return true;
-+            case 'aiChatDeleteReferenceKit':
-+                await this.handleDeleteReferenceKit(message);
-+                return true;
-+            case 'aiChatCreateExtraSkill':
-+                await this.handleCreateExtraSkill(message);
-+                return true;
-+            case 'aiChatOpenSkillsDir':
-+                await this.handleOpenSkillsDir();
-+                return true;
-             case 'aiChatSaveSkill':
-                 await this.handleSaveSkill(message);
-                 return true;
-@@ -249,17 +261,25 @@
+@@ -1178,10 +1268,266 @@
          });
      }
 
--    private resolveSkillId(raw: unknown): AiChatSkillId {
--        const candidate = String(raw || '').trim() as AiChatSkillId;
--        if (AI_CHAT_SKILL_IDS.includes(candidate)) {
--            return candidate;
-+    private resolveSkillId(raw: unknown): string {
-+        const candidate = String(raw || '').trim();
-+        if (!candidate) {
-+            throw new Error('AI Chat skill id cannot be empty.');
++    estimateTokens(text) {
++        const len = String(text || '').length;
++        return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
++    }
++
++    getExtraSkills() {
++        const list = Array.isArray(this.bundle?.extraSkills) ? this.bundle.extraSkills : [];
++        return [...list].sort((a, b) =>
++            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
++        );
++    }
++
++    findExtraSkillById(skillId) {
++        return this.getExtraSkills().find((s) => s.id === skillId) || null;
++    }
++
++    hasExtraSkillPatchConflict(skill) {
++        if (!skill) return false;
++        const patchInjected = Boolean(this.el('ai-chat-inject-skill-patch')?.checked);
++        const outputText = String(this.el('ai-chat-output-text')?.value || '');
++        const outputIsPatch = patchInjected || /unified\s+git\s+diff|git\s+apply|```diff/i.test(outputText);
++        if (!outputIsPatch) return false;
++        const body = `${skill.description || ''}\n${skill.instructions || ''}`;
++        return /no\s+diff|plain\s+prose|free-?form|markdown\s+report\s+only|do\s+not\s+output\s+a?\s*patch/i.test(body);
++    }
++
++    toggleExtraSkillSelection(skillId) {
++        const id = String(skillId || '').trim();
++        if (!id) return;
++        if (this.selectedExtraSkillIds.includes(id)) {
++            this.selectedExtraSkillIds = this.selectedExtraSkillIds.filter((item) => item !== id);
++        } else {
++            this.selectedExtraSkillIds = [...this.selectedExtraSkillIds, id];
 +        }
-+        if (candidate.includes('..') || /[\\/]/.test(candidate)) {
-+            throw new Error(`Invalid AI Chat skill id: ${candidate}`);
++        this.savePersistedReferencesForRepo();
++        this.renderExtraSkillsList();
++        this.renderActiveRefsBar();
++        this.renderContextBudgetBar();
++    }
++
++    renderExtraSkillsList() {
++        const listEl = this.el('ai-chat-ref-skills-list');
++        const countEl = this.el('ai-chat-ref-skills-count');
++        const metaEl = this.el('ai-chat-ref-skills-meta');
++        const clearBtn = this.el('btn-ai-chat-ref-skills-clear');
++        if (!listEl) return;
++
++        const allSkills = this.getExtraSkills();
++        const byId = new Map(allSkills.map((s) => [s.id, s]));
++        const selectedSet = new Set(this.selectedExtraSkillIds);
++        const queryNorm = this.normalizeNotebookKey(this.extraSkillSearchQuery);
++        const matchesQuery = (s) => {
++            if (!queryNorm) return true;
++            return this.normalizeNotebookKey(`${s.name || ''} ${s.id || ''} ${s.description || ''}`).includes(queryNorm);
++        };
++
++        const selectedPresent = allSkills.filter((s) => selectedSet.has(s.id));
++        const missingSelected = this.selectedExtraSkillIds
++            .filter((id) => !byId.has(id))
++            .map((id) => ({ id, name: id, description: '', instructions: '', missingSkill: true }));
++        const selectedItems = [...selectedPresent, ...missingSelected];
++        const unselectedItems = allSkills.filter((s) => !selectedSet.has(s.id) && matchesQuery(s));
++
++        if (countEl) {
++            countEl.textContent = `${selectedItems.length} selected`;
++            countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
++        }
++        if (metaEl) {
++            metaEl.textContent = `${allSkills.length} available • A→Z`;
++        }
++        if (clearBtn) {
++            clearBtn.disabled = selectedItems.length === 0;
++        }
++
++        if (allSkills.length === 0 && selectedItems.length === 0) {
++            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills stay in the top toolbar).</div>';
++            return;
++        }
++
++        const renderRow = (skill, isSelected) => {
++            const isMissing = Boolean(skill.missingSkill);
++            const tokens = isMissing ? 0 : this.estimateTokens(`${skill.name}\n${skill.description}\n${skill.instructions}`);
++            const hasConflict = !isMissing && isSelected && this.hasExtraSkillPatchConflict(skill);
++            const unmatched = isSelected && Boolean(queryNorm) && !matchesQuery(skill);
++            const rowClasses = [
++                'ai-chat-ref-row',
++                isSelected ? 'is-selected' : '',
++                unmatched ? 'is-unmatched-selected' : '',
++                isMissing ? 'is-missing' : ''
++            ].filter(Boolean).join(' ');
++            const badges = [];
++            if (!isMissing) {
++                badges.push(`<span class="ai-chat-ref-mini-pill is-token" data-tooltip="Estimated prompt token cost">~${tokens} tok</span>`);
++            }
++            if (hasConflict) {
++                badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="Potential output format conflict with active Git Patch mode">Patch conflict</span>');
++            }
++            if (isMissing) {
++                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
++            }
++            return `
++                <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-extra-skill-id="${escapeAttr(skill.id)}">
++                    <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(skill.name || skill.id)}" />
++                    <div class="ai-chat-ref-row-main">
++                        <div class="ai-chat-ref-row-top">
++                            <span class="ai-chat-ref-row-title" title="${escapeAttr(skill.name || skill.id)}">${escapeHtml(skill.name || skill.id)}</span>
++                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
++                        </div>
++                        <div class="ai-chat-ref-row-meta">
++                            <span>${escapeHtml(skill.description || skill.id)}</span>
++                        </div>
++                    </div>
++                    ${!isMissing ? `<div class="ai-chat-ref-row-actions"><button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button></div>` : ''}
++                </div>
++            `;
++        };
++
++        const htmlParts = [];
++        if (selectedItems.length > 0) {
++            htmlParts.push(...selectedItems.map((s) => renderRow(s, true)));
++            htmlParts.push(`<div class="ai-chat-ref-divider">Selected (${selectedItems.length}) above</div>`);
++        }
++        if (unselectedItems.length > 0) {
++            htmlParts.push(...unselectedItems.map((s) => renderRow(s, false)));
++        } else if (queryNorm) {
++            htmlParts.push('<div class="ai-chat-empty-hint">No other extra skills match your filter.</div>');
++        }
++        listEl.innerHTML = htmlParts.join('');
++        listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
++            row.addEventListener('click', (e) => {
++                if (e.target.closest('[data-peek-skill-id]')) return;
++                this.toggleExtraSkillSelection(row.dataset.extraSkillId);
++            });
++        });
++        listEl.querySelectorAll('[data-peek-skill-id]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                this.openSkillModal(btn.dataset.peekSkillId);
++            });
++        });
++    }
++
++    renderReferenceKitsSelect() {
++        const selectEl = this.el('ai-chat-ref-kit-select');
++        if (!selectEl) return;
++        const kits = this.bundle?.referenceKitsDoc?.items || [];
++        const current = this.selectedReferenceKitId;
++        selectEl.innerHTML = '<option value="">— Select Reference Kit —</option>';
++        kits.forEach((kit) => {
++            const opt = document.createElement('option');
++            opt.value = kit.id;
++            opt.textContent = kit.label;
++            if (kit.id === current) opt.selected = true;
++            selectEl.appendChild(opt);
++        });
++        if (!kits.some((k) => k.id === current)) {
++            this.selectedReferenceKitId = '';
++        }
++        this.refreshReferenceKitButtons();
++    }
++
++    refreshReferenceKitButtons() {
++        const hasSelection = Boolean(this.selectedReferenceKitId);
++        const applyBtn = this.el('btn-ai-chat-ref-kit-apply');
++        const delBtn = this.el('btn-ai-chat-ref-kit-delete');
++        if (applyBtn) applyBtn.disabled = !hasSelection;
++        if (delBtn) delBtn.disabled = !hasSelection;
++    }
++
++    applyReferenceKit(kitId) {
++        const kit = (this.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === kitId);
++        if (!kit) return;
++        this.selectedNotebookIds = Array.isArray(kit.notebookIds) ? [...kit.notebookIds] : [];
++        this.includeLatestExport = Boolean(kit.includeLatestExport);
++        this.externalFiles = Array.isArray(kit.externalFiles)
++            ? kit.externalFiles.map((f) => ({
++                path: f.path,
++                label: f.label || String(f.path || '').split(/[\\/]/).pop() || f.path,
++                displayPath: f.path,
++                source: f.source || 'disk',
++                exists: true,
++                isFile: true,
++                sizeBytes: 0,
++                isEmpty: false,
++                pendingInspection: true
++            }))
++            : [];
++        this.selectedExtraSkillIds = Array.isArray(kit.extraSkillIds) ? [...kit.extraSkillIds] : [];
++        this.savePersistedReferencesForRepo();
++        this.renderNotebooksReferenceList();
++        this.renderExternalFilesList();
++        this.renderExtraSkillsList();
++        this.renderActiveRefsBar();
++        this.renderContextBudgetBar();
++        this.refreshReferencesHealthOnFocus();
++        this.setStatus(`Applied Reference Kit "${kit.label}".`);
++    }
++
++    renderContextBudgetBar() {
++        const statusEl = this.el('ai-chat-ref-budget-status');
++        const fillEl = this.el('ai-chat-ref-budget-fill');
++        const textEl = this.el('ai-chat-ref-budget-text');
++        if (!statusEl || !fillEl || !textEl) return;
++
++        const promptText = [
++            this.el('ai-chat-context-text')?.value || '',
++            this.el('ai-chat-expected-text')?.value || '',
++            this.el('ai-chat-output-text')?.value || ''
++        ].join('\n');
++        const promptTokens = this.estimateTokens(promptText);
++        const skillMap = new Map(this.getExtraSkills().map((s) => [s.id, s]));
++        const extraSkillTokens = this.selectedExtraSkillIds.reduce((sum, id) => {
++            const sk = skillMap.get(id);
++            return sum + (sk ? this.estimateTokens(`${sk.name}\n${sk.description}\n${sk.instructions}`) : 0);
++        }, 0);
++        const totalTokens = promptTokens + extraSkillTokens;
++        const fileBytes = this.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
++            + (this.includeLatestExport ? (Number(this.latestExportInfo?.totalSizeBytes) || 0) : 0);
++        const missingCount = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
++            + (this.includeLatestExport && !(this.latestExportInfo?.files?.length) ? 1 : 0);
++        const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
++
++        fillEl.style.width = `${pct}%`;
++        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= 24000 ? ' is-error' : (totalTokens >= 12000 ? ' is-warn' : '')}`;
++        if (missingCount > 0) {
++            statusEl.textContent = `${missingCount} Missing`;
++            statusEl.className = 'ai-chat-pill ai-chat-pill-error';
++        } else if (totalTokens >= 24000) {
++            statusEl.textContent = 'High Budget';
++            statusEl.className = 'ai-chat-pill ai-chat-pill-error';
++        } else if (totalTokens >= 12000) {
++            statusEl.textContent = 'Moderate';
++            statusEl.className = 'ai-chat-pill ai-chat-pill-warn';
++        } else {
++            statusEl.textContent = 'Healthy';
++            statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
++        }
++        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${this.formatFileSize(fileBytes)}`;
++    }
++
+     renderActiveRefsBar() {
+         const chipsEl = this.el('ai-chat-active-refs-chips');
+         const tabBadge = this.el('ai-chat-references-badge');
+-        const totalCount = this.selectedNotebookIds.length + (this.includeLatestExport ? 1 : 0) + this.externalFiles.length;
++        const totalCount = this.selectedNotebookIds.length
++            + (this.includeLatestExport ? 1 : 0)
++            + this.externalFiles.length
++            + this.selectedExtraSkillIds.length;
+
+         if (tabBadge) {
+             tabBadge.hidden = totalCount === 0;
+             tabBadge.textContent = totalCount > 99 ? '99+' : String(totalCount);
          }
--        throw new Error(`Unsupported AI Chat skill id: ${String(raw)}`);
-+        return candidate;
+         if (!chipsEl) return;
+@@ -1225,6 +1571,21 @@
+                 </span>
+             `);
+         });
++        const extraSkillMap = new Map(this.getExtraSkills().map((s) => [s.id, s]));
++        this.selectedExtraSkillIds.forEach((id) => {
++            const sk = extraSkillMap.get(id);
++            const label = sk?.name || id;
++            const isMissing = !sk;
++            const tip = isMissing ? `${id} (missing YAML in skills dir)` : `${label} — ${sk.description || 'Extra Skill'}`;
++            chips.push(`
++                <span class="ai-chat-ref-chip is-skill${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
++                    <span class="codicon codicon-sparkle"></span>
++                    <span class="ai-chat-ref-chip-text">${escapeHtml(label)}</span>
++                    <button type="button" class="ai-chat-ref-chip-remove" data-remove-extra-skill-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(label)}">
++                        <span class="codicon codicon-close"></span>
++                    </button>
++                </span>
++            `);
++        });
+
+         if (chips.length === 0) {
+             chips.push('<span class="ai-chat-hint-inline">No active references</span>');
+@@ -1253,6 +1614,13 @@
+                 this.removeExternalFile(btn.dataset.removeFilePath);
+             });
+         });
++        chipsEl.querySelectorAll('[data-remove-extra-skill-id]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                this.toggleExtraSkillSelection(btn.dataset.removeExtraSkillId);
++            });
++        });
+         this.el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
+             this.switchLeftTab('references');
+             this.el('ai-chat-ref-notebooks-search')?.focus();
+@@ -1434,7 +1802,7 @@
      }
 
-     private buildAssembledPrompt(request: AiChatPromptRequest): string {
--        const injected = Array.isArray(request.injectSkills)
--            ? request.injectSkills
--                .filter((id): id is AiChatSkillId => AI_CHAT_SKILL_IDS.includes(id))
--                .map((id) => this.aiConfigService.loadSkill(id))
--            : [];
-+        const requestedIds = new Set<string>();
-+        if (Array.isArray(request.injectSkills)) {
-+            request.injectSkills.forEach((id) => {
-+                const clean = String(id || '').trim();
-+                if (clean) requestedIds.add(clean);
-+            });
-+        }
-+        if (Array.isArray(request.references?.extraSkillIds)) {
-+            request.references.extraSkillIds.forEach((id) => {
-+                const clean = String(id || '').trim();
-+                if (clean) requestedIds.add(clean);
-+            });
-+        }
-+        const injected = Array.from(requestedIds).map((id) => this.aiConfigService.loadSkill(id));
-         return assembleAiChatPrompt({
-             contextText: request.contextText || '',
-             expectedText: request.expectedText || '',
-@@ -1525,6 +1545,96 @@
+     openSkillModal(skillId) {
+-        const skill = this.bundle?.skills?.[skillId];
++        const skill = this.bundle?.skills?.[skillId] || this.findExtraSkillById(skillId);
+         if (!skill) {
+             bridge.postMessage('aiChatLoadConfig');
+             return;
+@@ -2073,11 +2441,16 @@
+                     })
+                     .filter(Boolean);
+             }
++            if (Array.isArray(entry.references.extraSkillIds)) {
++                this.selectedExtraSkillIds = [...entry.references.extraSkillIds];
++            }
+             this.savePersistedReferencesForRepo();
+             this.renderNotebooksReferenceList();
+             this.renderExternalFilesList();
++            this.renderExtraSkillsList();
+             this.renderActiveRefsBar();
++            this.renderContextBudgetBar();
+             this.refreshReferencesHealthOnFocus();
          }
-     }
-
-+    private async handleSaveReferenceKit(message: any): Promise<void> {
-+        try {
-+            const label = String(message?.label || '').trim();
-+            if (!label) {
-+                vscode.window.showWarningMessage('Reference kit label is required.');
-+                return;
-+            }
-+            const id = this.slugifyPresetId(String(message?.id || label), 'kit');
-+            const sel = (message?.selection || {}) as Record<string, any>;
-+            const { doc } = this.aiConfigService.loadReferenceKits();
-+            const existingIdx = doc.items.findIndex((item) => item.id === id);
-+            const kit = {
-+                id,
-+                label,
-+                notebookIds: Array.isArray(sel.notebookIds) ? sel.notebookIds.map(String) : [],
-+                includeLatestExport: Boolean(sel.includeLatestExport),
-+                externalFiles: Array.isArray(sel.externalFiles)
-+                    ? sel.externalFiles.map((f: any) => ({
-+                        path: String(f?.path || '').trim(),
-+                        ...(f?.label ? { label: String(f.label).trim() } : {}),
-+                        source: this.normalizeExternalSource(f?.source, 'disk')
-+                    })).filter((f) => f.path.length > 0)
-+                    : [],
-+                extraSkillIds: Array.isArray(sel.extraSkillIds) ? sel.extraSkillIds.map(String) : [],
-+                attachPolicy: sel.attachPolicy === 'always' ? 'always' as const : 'new-session-or-changed' as const
-+            };
-+            const items = existingIdx >= 0
-+                ? doc.items.map((item, idx) => (idx === existingIdx ? kit : item))
-+                : [...doc.items, kit];
-+            const defaultId = message?.setDefault ? id : (doc.defaultId || '');
-+            await this.aiConfigService.saveReferenceKits({ defaultId, items });
-+            await this.handleLoadConfig(false);
-+            this.panel.webview.postMessage({ command: 'aiChatReferenceKitSaved', kit });
-+            vscode.window.showInformationMessage(`Saved Reference Kit "${kit.label}" to reference-kits.yaml.`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to save Reference Kit: ${msg}`);
-+        }
-+    }
-+
-+    private async handleDeleteReferenceKit(message: any): Promise<void> {
-+        try {
-+            const id = String(message?.id || '').trim();
-+            const { doc } = this.aiConfigService.loadReferenceKits();
-+            const target = doc.items.find((item) => item.id === id);
-+            if (!target) {
-+                return;
-+            }
-+            const confirm = await vscode.window.showWarningMessage(
-+                `Delete Reference Kit "${target.label}" from reference-kits.yaml?`,
-+                { modal: true },
-+                'Delete'
-+            );
-+            if (confirm !== 'Delete') {
-+                return;
-+            }
-+            const items = doc.items.filter((item) => item.id !== id);
-+            const defaultId = doc.defaultId === id ? '' : doc.defaultId;
-+            await this.aiConfigService.saveReferenceKits({ defaultId, items });
-+            await this.handleLoadConfig(false);
-+            this.panel.webview.postMessage({ command: 'aiChatReferenceKitDeleted', id });
-+            vscode.window.showInformationMessage(`Deleted Reference Kit "${target.label}".`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to delete Reference Kit: ${msg}`);
-+        }
-+    }
-+
-+    private async handleCreateExtraSkill(message: any): Promise<void> {
-+        try {
-+            const name = String(message?.name || '').trim();
-+            if (!name) {
-+                vscode.window.showWarningMessage('Skill name is required.');
-+                return;
-+            }
-+            const id = this.slugifyPresetId(String(message?.id || name), 'skill');
-+            const saved = await this.aiConfigService.saveSkill(id, {
-+                name,
-+                description: String(message?.description || '').trim(),
-+                instructions: String(message?.instructions || '')
-+            });
-+            await this.handleLoadConfig(false);
-+            this.panel.webview.postMessage({ command: 'aiChatExtraSkillCreated', skill: saved });
-+            vscode.window.showInformationMessage(`Created Extra Skill "${saved.name}" (${path.basename(saved.filePath)}).`);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to create Extra Skill: ${msg}`);
-+        }
-+    }
-+
-+    private async handleOpenSkillsDir(): Promise<void> {
-+        const bundle = this.aiConfigService.loadBundle();
-+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(bundle.paths.skillsConfigDir));
-+    }
-+
-     private async handleAddMissingFilesToExport(message: any): Promise<void> {
+         this.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
+@@ -2135,7 +2508,10 @@
+                 }
+                 this.renderNotebooksReferenceList();
+                 this.renderExternalFilesList();
++                this.renderExtraSkillsList();
++                this.renderReferenceKitsSelect();
+                 this.renderActiveRefsBar();
++                this.renderContextBudgetBar();
+                 if (repoChanged && this.externalFiles.length > 0) {
+                     this.inspectExternalFilesHealth();
+                 }
+@@ -2377,6 +2753,27 @@
+                 }
+                 break;
+             }
++            case 'aiChatReferenceKitSaved':
++                if (message.kit?.id) {
++                    this.selectedReferenceKitId = message.kit.id;
++                    this.renderReferenceKitsSelect();
++                }
++                break;
++            case 'aiChatReferenceKitDeleted':
++                if (this.selectedReferenceKitId === message.id) {
++                    this.selectedReferenceKitId = '';
++                }
++                this.renderReferenceKitsSelect();
++                break;
++            case 'aiChatExtraSkillCreated':
++                if (message.skill?.id) {
++                    if (!this.selectedExtraSkillIds.includes(message.skill.id)) {
++                        this.selectedExtraSkillIds = [...this.selectedExtraSkillIds, message.skill.id];
++                        this.savePersistedReferencesForRepo();
++                    }
++                    this.renderExtraSkillsList();
++                    this.renderActiveRefsBar();
++                    this.renderContextBudgetBar();
++                    this.openSkillModal(message.skill.id);
++                }
++                break;
+             case 'aiChatMissingFilesAdded':
+                 if (message.autoRunExport) {
+                     const panels = document.getElementById('main-mode-panels');
