@@ -94,7 +94,17 @@ assert.strictEqual(mod.computePreFlightBudget({{ promptText: 'abc', extraSkillTe
         models_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "models.yaml")
         with open(models_path, "r", encoding="utf-8") as fh:
             models_raw = fh.read()
-        for token in ('model: "Helium"', '"Aide au quotidien"', '"Bas"', '"Moyen"', '"Élevé"'):
+        for token in (
+            'model: "Helium"',
+            '"Aide au quotidien"',
+            'model: "Neon"',
+            '"Analyse plus approfondie"',
+            'model: "Carbon"',
+            '"Code et tâches complexes"',
+            '"Bas"',
+            '"Moyen"',
+            '"Élevé"',
+        ):
             self.assertIn(token, models_raw)
 
         targets_path = os.path.join(ROOT_DIR, "assets", "ai-chat", "targets.yaml")

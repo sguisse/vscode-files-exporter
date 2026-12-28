@@ -1681,8 +1681,11 @@ export class AiChatTab {
         const totalTokens = promptTokens + extraSkillTokens;
         const fileBytes = this.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
             + (this.includeLatestExport ? (Number(this.latestExportInfo?.totalSizeBytes) || 0) : 0);
+        const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
+        const missingNotebookCount = this.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length;
         const missingCount = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
-            + (this.includeLatestExport && !(this.latestExportInfo?.files?.length) ? 1 : 0);
+            + (this.includeLatestExport && !(this.latestExportInfo?.files?.length) ? 1 : 0)
+            + missingNotebookCount;
         const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
 
         fillEl.style.width = `${pct}%`;
@@ -1708,7 +1711,7 @@ export class AiChatTab {
                 sendHealthPill.hidden = false;
                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
                 sendHealthPill.textContent = `${missingCount} missing ref`;
-                sendHealthPill.setAttribute('data-tooltip', 'Missing external file(s) detected — click to review in References');
+                sendHealthPill.setAttribute('data-tooltip', 'Missing reference(s) detected — click to review in References');
             } else if (totalTokens >= 24000) {
                 sendHealthPill.hidden = false;
                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
@@ -1851,6 +1854,7 @@ export class AiChatTab {
             this.switchLeftTab('references');
             this.el('ai-chat-ref-notebooks-search')?.focus();
         });
+        this.renderContextBudgetBar();
     }
 
     openPresetModal(kind) {
@@ -2196,6 +2200,10 @@ export class AiChatTab {
         if (found) {
             textarea.value = found.content || '';
         }
+        if (kind === 'outputs') {
+            this.renderExtraSkillsList();
+        }
+        this.renderContextBudgetBar();
     }
 
     saveCurrentPreset(kind) {
@@ -2256,12 +2264,14 @@ export class AiChatTab {
         }
         const missingExt = this.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
         const exportMissing = this.includeLatestExport && !(this.latestExportInfo?.files?.length);
-        if (missingExt.length > 0 || exportMissing) {
+        const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
+        const missingNotebooks = this.selectedNotebookIds.filter((id) => !availableNbIds.has(id));
+        if (missingExt.length > 0 || exportMissing || missingNotebooks.length > 0) {
             this.switchLeftTab('references');
-            const totalBroken = missingExt.length + (exportMissing ? 1 : 0);
+            const totalBroken = missingExt.length + (exportMissing ? 1 : 0) + missingNotebooks.length;
             bridge.postMessage('showNotification', {
                 type: 'warn',
-                text: `Pre-flight check blocked send: ${totalBroken} missing file reference(s). Remove, replace, or refresh export in References first.`
+                text: `Pre-flight check blocked send: ${totalBroken} missing reference(s). Remove, replace, or refresh them in References first.`
             });
             return;
         }
@@ -3071,15 +3081,15 @@ export class AiChatTab {
                 this.activeHistoryId = message.historyEntry?.id || '';
                 this.updateDaemonStatus(message.daemonStatus);
                 this.updateActiveSession(message.activeSession);
+                if (this.el('ai-chat-new-session')) {
+                    this.el('ai-chat-new-session').checked = false;
+                }
                 if (message.sessionLedger) {
                     this.sessionLedger = message.sessionLedger;
                 }
                 this.renderNotebooksReferenceList();
                 this.renderExternalFilesList();
                 this.renderActiveRefsBar();
-                if (this.el('ai-chat-new-session')) {
-                    this.el('ai-chat-new-session').checked = false;
-                }
                 this.renderParsedOutput(message.result?.parsed);
                 this.renderValidators([]);
                 this.switchLeftTab('prompt');
@@ -3233,11 +3243,17 @@ export class AiChatTab {
                 break;
             case 'aiChatMissingFilesAttachedToRefs': {
                 const incoming = Array.isArray(message.files) ? message.files : [];
-                this.mergeExternalFiles(incoming);
                 const existing = incoming.filter((f) => f.exists && f.isFile);
+                this.mergeExternalFiles(message.autoResend ? existing : incoming);
                 if (message.autoResend && existing.length > 0 && !this.isBusy) {
                     const newSessionEl = this.el('ai-chat-new-session');
                     if (newSessionEl) newSessionEl.checked = false;
+                    if (existing.length < incoming.length) {
+                        bridge.postMessage('showNotification', {
+                            type: 'warn',
+                            text: `Skipped ${incoming.length - existing.length} non-existent requested path(s); attaching ${existing.length} existing file(s).`
+                        });
+                    }
                     const pathsList = existing.map((f) => `- ${f.displayPath || f.label}`).join('\n');
                     const followUp = `I attached the requested missing file(s) to References:\n${pathsList}\nPlease continue from the previous turn.`;
                     const expectedEl = this.el('ai-chat-expected-text');

@@ -807,7 +807,25 @@ export class AiChatPlaywrightService {
                 throw new Error('Playwright filechooser / setInputFiles API is not available on this page adapter.');
             }
         }
-        await page.waitForTimeout(800);
+        const expectedNames = filePaths.map((fp) => path.basename(fp).toLowerCase()).filter(Boolean);
+        const uploadDeadline = Date.now() + 4000;
+        await page.waitForTimeout(300);
+        while (Date.now() < uploadDeadline) {
+            const settled = await page.locator('body').evaluate((body: any): { text: string; busy: boolean } => {
+                const composer = body?.querySelector?.('input-area-v2, .input-area-container, form') || body;
+                const text = String(composer?.innerText || '').toLowerCase();
+                const busy = Boolean(composer?.querySelector?.('[role="progressbar"], mat-progress-spinner, mat-spinner'));
+                return { text, busy };
+            }).catch(() => ({ text: '', busy: false }));
+            const anyNameVisible = expectedNames.some((name) => settled.text.includes(name));
+            if (!settled.busy && anyNameVisible) {
+                break;
+            }
+            if (!settled.busy && Date.now() > uploadDeadline - 2500) {
+                break;
+            }
+            await page.waitForTimeout(200);
+        }
         options.onLog?.(`[3/5] Uploaded ${filePaths.length} external file(s) to composer.`, 'success');
     }
 
