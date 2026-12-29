@@ -271,6 +271,13 @@ export class ExternalFilesCardComponent {
             const fullListTip = exportFiles.length > 0
                 ? exportFiles.map((f) => `${f.displayPath} (${formatFileSize(f.sizeBytes)})`).join('\n')
                 : (exportInfo?.destDir || 'Export directory');
+            const refreshConfigName = String(exportInfo?.refreshConfigName || '').trim();
+            const refreshTooltip = refreshConfigName
+                ? `Re-run Export configuration:<br/><strong>${refreshConfigName}</strong><br/>and update Latest Export`
+                : 'Re-run the last Export configuration and update Latest Export';
+            const refreshAriaLabel = refreshConfigName
+                ? `Refresh Export using configuration ${refreshConfigName}`
+                : 'Refresh Export using the last Export configuration';
             htmlParts.push(`
                 <div class="ai-chat-ref-row is-latest-export${exportMissing ? ' is-error' : ''}" data-latest-export-row="1">
                     <input type="checkbox" class="ai-chat-ref-row-check" checked tabindex="-1" aria-label="Include Latest Export (auto)" />
@@ -285,7 +292,7 @@ export class ExternalFilesCardComponent {
                         </div>
                     </div>
                     <div class="ai-chat-ref-row-actions">
-                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} data-tooltip="Re-run the last Export configuration and update Latest Export">
+                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} aria-label="${escapeAttr(refreshAriaLabel)}" data-tooltip="${escapeAttr(refreshTooltip)}">
                             <span class="codicon codicon-sync${this.state.isRefreshingExport ? ' spin-anim' : ''}"></span>
                             <span>${this.state.isRefreshingExport ? 'Exporting…' : 'Refresh Export'}</span>
                         </button>

@@ -646,6 +646,9 @@ export class AiChatTab {
             case 'aiChatSettingsChanged':
                 bridge.postMessage('aiChatLoadConfig');
                 break;
+            case 'aiChatExportConfigUpdated':
+                bridge.postMessage('aiChatResolveLatestExport', {});
+                break;
             case 'aiChatConfigLoaded': {
                 const firstLoad = !this.state.bundle;
                 this.state.bundle = message.bundle;

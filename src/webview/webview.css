@@ -368,9 +368,10 @@ vscode-panel-tab[aria-selected="true"] {
     pointer-events: none;
     display: none;
     width: max-content;
-    max-width: 240px;
+    max-width: min(420px, calc(100vw - 16px));
     white-space: normal;
     word-wrap: break-word;
+    overflow-wrap: anywhere;
     height: auto;
 }
 

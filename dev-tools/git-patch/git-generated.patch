@@ -1,154 +1,52 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
 index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -216,4 +216,6 @@
-     modifiedWorkspaceFilesCount: number;
-     hasNewerCommit: boolean;
-+    refreshConfigId?: string;
-+    refreshConfigName?: string;
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -455,6 +455,9 @@
+     handleMessage(message) {
+         switch (message.command) {
+             case 'aiChatSettingsChanged':
+                 bridge.postMessage('aiChatLoadConfig');
+                 break;
++            case 'aiChatExportConfigUpdated':
++                bridge.postMessage('aiChatResolveLatestExport', {});
++                break;
+             case 'aiChatConfigLoaded': {
+diff --git a/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
++++ b/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
+@@ -240,4 +240,11 @@
+             const fullListTip = exportFiles.length > 0
+                 ? exportFiles.map((f) => `${f.displayPath} (${formatFileSize(f.sizeBytes)})`).join('\n')
+                 : (exportInfo?.destDir || 'Export directory');
++            const refreshConfigName = String(exportInfo?.refreshConfigName || '').trim();
++            const refreshTooltip = refreshConfigName
++                ? `Re-run Export configuration:<br/><strong>${refreshConfigName}</strong><br/>and update Latest Export`
++                : 'Re-run the last Export configuration and update Latest Export';
++            const refreshAriaLabel = refreshConfigName
++                ? `Refresh Export using configuration ${refreshConfigName}`
++                : 'Refresh Export using the last Export configuration';
+             htmlParts.push(`
+@@ -256,5 +263,5 @@
+                     <div class="ai-chat-ref-row-actions">
+-                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} data-tooltip="Re-run the last Export configuration and update Latest Export">
++                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} aria-label="${escapeAttr(refreshAriaLabel)}" data-tooltip="${escapeAttr(refreshTooltip)}">
+                             <span class="codicon codicon-sync${this.state.isRefreshingExport ? ' spin-anim' : ''}"></span>
+                             <span>${this.state.isRefreshingExport ? 'Exporting…' : 'Refresh Export'}</span>
+                         </button>
+diff --git a/src/webview/webview.css b/src/webview/webview.css
+index 0000000..0000000
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -279,8 +279,9 @@
+     pointer-events: none;
+     display: none;
+     width: max-content;
+-    max-width: 240px;
++    max-width: min(420px, calc(100vw - 16px));
+     white-space: normal;
+     word-wrap: break-word;
++    overflow-wrap: anywhere;
+     height: auto;
  }
-
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -75,3 +75,4 @@
-         private readonly browserDaemon: BrowserDaemonService,
--        private readonly onRefreshExport?: () => Promise<string | void>
-+        private readonly onRefreshExport?: () => Promise<string | void>,
-+        private readonly onResolveRefreshExportConfig?: () => Promise<{ configId: string; configName: string }>
-     ) {
-@@ -477,3 +478,3 @@
-             const repoGitInfo = this.getRepoGitFreshnessInfo();
--            const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
-+            const latestExport = await this.resolveLatestExportInfoWithConfig(undefined, repoGitInfo.headTimestampMs);
-             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
-@@ -1886,29 +1887,52 @@
-         };
-     }
-
-+    private async resolveLatestExportInfoWithConfig(
-+        overrideDestDir?: string,
-+        headTimestampMs?: number | null
-+    ): Promise<AiChatLatestExportInfo> {
-+        const info = this.resolveLatestExportInfo(overrideDestDir, headTimestampMs);
-+        if (!this.onResolveRefreshExportConfig) {
-+            return info;
-+        }
-+        try {
-+            const cfgInfo = await this.onResolveRefreshExportConfig();
-+            if (cfgInfo?.configName) {
-+                return {
-+                    ...info,
-+                    refreshConfigId: cfgInfo.configId,
-+                    refreshConfigName: cfgInfo.configName
-+                };
-+            }
-+        } catch {
-+            // Keep base export info when config lookup fails
-+        }
-+        return info;
-+    }
-+
-     private async handleResolveLatestExport(message: any): Promise<void> {
--        const info = this.resolveLatestExportInfo(typeof message?.destDir === 'string' ? message.destDir : undefined);
-+        const info = await this.resolveLatestExportInfoWithConfig(typeof message?.destDir === 'string' ? message.destDir : undefined);
-         this.panel.webview.postMessage({
-             command: 'aiChatLatestExportResolved',
-             latestExport: info
-         });
-     }
-
-     private async handleRefreshLatestExport(message: any): Promise<void> {
-         if (!this.onRefreshExport) {
-             vscode.window.showWarningMessage('Export refresh handler is not available.');
-             return;
-         }
-         try {
-             this.postTerminal('--- Refresh Latest Export ---', 'info');
-             this.postStatus('Refreshing Latest Export...');
-             const destDir = await this.onRefreshExport();
-             const effectiveDest = typeof destDir === 'string' && destDir.trim()
-                 ? destDir
-                 : (typeof message?.destDir === 'string' ? message.destDir : undefined);
--            const info = this.resolveLatestExportInfo(effectiveDest);
-+            const info = await this.resolveLatestExportInfoWithConfig(effectiveDest);
-             this.panel.webview.postMessage({
-                 command: 'aiChatLatestExportResolved',
-                 latestExport: info,
-                 refreshed: true
-             });
-diff --git a/src/handlers/export.handler.ts b/src/handlers/export.handler.ts
-index 0000000..0000000
---- a/src/handlers/export.handler.ts
-+++ b/src/handlers/export.handler.ts
-@@ -13,6 +13,7 @@
-     public async handleRunExport(message: any, signal?: AbortSignal) {
-         const repoRun = this.configService.getRepoName();
-         const result = await this.historyService.saveHistory(message.data, message.currentHistoryId, repoRun);
-         this.panel.webview.postMessage({ command: 'updateHistory', history: result.history, selectedId: result.selectedId, skipFieldSync: true });
-+        this.panel.webview.postMessage({ command: 'aiChatExportConfigUpdated' });
-         if (signal?.aborted) throw new Error('Stopped by user.');
-         return this.orchestrator.run(message.data);
-diff --git a/src/webview/webview.panel.ts b/src/webview/webview.panel.ts
-index 0000000..0000000
---- a/src/webview/webview.panel.ts
-+++ b/src/webview/webview.panel.ts
-@@ -269,8 +269,9 @@
-         const aiChatHandler = new AiChatHandler(
-             this.context,
-             this._panel,
-             this.configService,
-             this.state,
-             this.browserDaemon,
--            () => this.refreshLatestExportForAiChat(orchestrator)
-+            () => this.refreshLatestExportForAiChat(orchestrator),
-+            () => this.resolveRefreshExportConfigInfo()
-         );
-@@ -308,13 +309,37 @@
-     }
-
-+    private async resolveRefreshExportConfigContext(): Promise<{
-+        configId: string;
-+        configName: string;
-+        cfg: any;
-+    }> {
-+        const currentRepo = this.configService.getRepoName();
-+        const wrapper = await this.historyService.getFullWrapper(currentRepo);
-+        const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
-+        const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
-+        const foundEntry = lastRunId !== 'default'
-+            ? wrapper.history.find((h: any) => h.id === lastRunId)
-+            : undefined;
-+        if (foundEntry) {
-+            return {
-+                configId: String(foundEntry.id || lastRunId),
-+                configName: String(foundEntry.display || foundEntry.id || '< Default Configuration >'),
-+                cfg: foundEntry.config
-+            };
-+        }
-+        return {
-+            configId: 'default',
-+            configName: '< Default Configuration >',
-+            cfg: undefined
-+        };
-+    }
-+
-+    private async resolveRefreshExportConfigInfo(): Promise<{ configId: string; configName: string }> {
-+        const { configId, configName } = await this.resolveRefreshExportConfigContext();
-+        return { configId, configName };
-+    }
-+
-     private async refreshLatestExportForAiChat(orchestrator: ExportOrchestratorService): Promise<string> {
--        const currentRepo = this.configService.getRepoName();
--        const wrapper = await this.historyService.getFullWrapper(currentRepo);
--        const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
--        const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
--        const foundEntry = lastRunId !== 'default'
--            ? wrapper.history.find((h: any) => h.id === lastRunId)
--            : undefined;
--        const cfg = foundEntry?.config;
-+        const { cfg } = await this.resolveRefreshExportConfigContext();
-         const extensionConfig = this.configService.getConfiguration();
-         const workspacePath = this.configService.getWorkspaceRootPath();
