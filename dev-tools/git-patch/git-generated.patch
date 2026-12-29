@@ -1,11 +1,108 @@
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
+@@ -5,4 +5,5 @@ export class OutputSkillsBarComponent {
+         this.onOpenSkillModal = onOpenSkillModal;
+         this.onPatchSkillToggled = onPatchSkillToggled;
+         this.onMissingSkillToggled = onMissingSkillToggled;
++        this.toggleLabelEl = null;
+     }
+@@ -22,11 +23,86 @@ export class OutputSkillsBarComponent {
+         el('btn-ai-chat-skill-missing')?.addEventListener('click', () => {
+             this.onOpenSkillModal?.('missing-files-list-builder');
+         });
++        this.toggleLabelEl = this.getToggleLabelElement();
++        if (this.toggleLabelEl) {
++            this.toggleLabelEl.classList.add('ai-chat-output-skills-toggle');
++            this.toggleLabelEl.setAttribute('role', 'button');
++            this.toggleLabelEl.setAttribute('tabindex', '0');
++            this.toggleLabelEl.addEventListener('click', (e) => {
++                e.preventDefault();
++                this.toggleAllSkills();
++            });
++            this.toggleLabelEl.addEventListener('keydown', (e) => {
++                if (e.key === 'Enter' || e.key === ' ') {
++                    e.preventDefault();
++                    this.toggleAllSkills();
++                }
++            });
++        }
++        this.syncPills();
+     }
+
++    getToggleLabelElement() {
++        const container = el('ai-chat-inject-skill-patch')?.closest('.ai-chat-inject-skills')
++            || el('ai-chat-inject-skill-missing')?.closest('.ai-chat-inject-skills')
++            || document.querySelector('.ai-chat-inject-skills');
++        if (!container) return null;
++        const children = Array.from(container.children);
++        return children.find((child) => child.classList.contains('ai-chat-inline-label'))
++            || children.find(
++                (child) => !child.classList.contains('ai-chat-output-skill-pill')
++                    && !child.matches('input, button')
++                    && /output\s+skills/i.test(child.textContent || '')
++            )
++            || null;
++    }
++
++    toggleAllSkills() {
++        const patchInput = el('ai-chat-inject-skill-patch');
++        const missingInput = el('ai-chat-inject-skill-missing');
++        const activePatch = patchInput && !patchInput.disabled ? patchInput : null;
++        const activeMissing = missingInput && !missingInput.disabled ? missingInput : null;
++        const inputs = [activePatch, activeMissing].filter(Boolean);
++        if (inputs.length === 0) return;
++
++        const nextChecked = !inputs.every((input) => input.checked);
++        const patchChanged = Boolean(activePatch && activePatch.checked !== nextChecked);
++        const missingChanged = Boolean(activeMissing && activeMissing.checked !== nextChecked);
++
++        inputs.forEach((input) => {
++            input.checked = nextChecked;
++        });
++
++        this.syncPills();
++        if (patchChanged) {
++            this.onPatchSkillToggled?.();
++        }
++        if (missingChanged) {
++            this.onMissingSkillToggled?.();
++        }
++    }
++
++    syncToggleLabel() {
++        const toggleLabel = this.toggleLabelEl || this.getToggleLabelElement();
++        if (!toggleLabel) return;
++        const patchChecked = this.isPatchSkillChecked();
++        const missingChecked = this.isMissingSkillChecked();
++        const pressed = patchChecked && missingChecked
++            ? 'true'
++            : (patchChecked || missingChecked ? 'mixed' : 'false');
++        toggleLabel.setAttribute('aria-pressed', pressed);
++        toggleLabel.setAttribute(
++            'data-tooltip',
++            pressed === 'true'
++                ? 'Deselect both output skills'
++                : 'Select both output skills'
++        );
++    }
++
+     syncPills() {
+         ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
+             const input = el(id);
+             input?.closest('.ai-chat-output-skill-pill')?.classList.toggle('is-selected', Boolean(input?.checked));
+         });
++        this.syncToggleLabel();
+     }
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -352,5 +352,5 @@
- .ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
- .ai-chat-target-select { min-width: 150px; }
--.ai-chat-model-select { min-width: 120px; max-width: 190px; }
-+.ai-chat-model-select { min-width: 240px; max-width: 380px; }
- .ai-chat-timeout-wrap { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 26px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vfe-input-bg); color: var(--vscode-descriptionForeground); font-size: 11px; }
- .ai-chat-timeout-input { width: 52px; height: 22px; padding: 0 3px; border: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font-size: 12px; text-align: right; }
+@@ -430,3 +430,6 @@
+ .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
+ .ai-chat-inject-skills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
++.ai-chat-output-skills-toggle { cursor: pointer; user-select: none; padding: 2px 5px; border-radius: 4px; transition: background-color 0.12s ease, color 0.12s ease; }
++.ai-chat-output-skills-toggle:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
++.ai-chat-output-skills-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; color: var(--vscode-foreground); }
+ .ai-chat-output-skill-pill { display: inline-flex; align-items: stretch; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease; }

@@ -561,6 +561,9 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-textarea-expected::placeholder { color: #64748b; }
 .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
 .ai-chat-inject-skills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
+.ai-chat-output-skills-toggle { cursor: pointer; user-select: none; padding: 2px 5px; border-radius: 4px; transition: background-color 0.12s ease, color 0.12s ease; }
+.ai-chat-output-skills-toggle:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
+.ai-chat-output-skills-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; color: var(--vscode-foreground); }
 .ai-chat-output-skill-pill { display: inline-flex; align-items: stretch; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
 .ai-chat-output-skill-pill:hover { border-color: var(--vscode-focusBorder); }
 .ai-chat-output-skill-pill.is-selected, .ai-chat-output-skill-pill:has(input:checked) { background: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.18)); border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); box-shadow: 0 0 0 1px var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)); }
