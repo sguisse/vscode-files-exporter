@@ -12,6 +12,7 @@ export class LlmResultPane {
         onCollectPromptRequest,
         onApplyPatch,
         onSendErrorBackToChat,
+        onFixThreadError,
         onRateEntry,
         onForkEntry,
         onSelectEntry
@@ -20,6 +21,7 @@ export class LlmResultPane {
         this.onCollectPromptRequest = onCollectPromptRequest;
         this.onApplyPatch = onApplyPatch;
         this.onSendErrorBackToChat = onSendErrorBackToChat;
+        this.onFixThreadError = onFixThreadError;
         this.onRateEntry = onRateEntry;
         this.onForkEntry = onForkEntry;
         this.onSelectEntry = onSelectEntry;
@@ -28,10 +30,25 @@ export class LlmResultPane {
 
         this.header = new ResultHeaderComponent({
             onSwitchViewMode: (mode) => this.setViewMode(mode),
-            onToggleCollapseOlder: () => {
-                this.collapseOlderTurns = !this.collapseOlderTurns;
-                this.thread.setCollapseOlder(this.collapseOlderTurns);
-                this.renderThread(this.state.sessionEntries, this.getSelectedEntryId());
+            onCollapseAll: () => {
+                this.collapseOlderTurns = true;
+                this.thread.setCollapseOlder(true);
+                this.thread.collapseAllExceptLast(this.state.sessionEntries);
+                this.syncHeaderThreadControls();
+            },
+            onExpandAll: () => {
+                this.collapseOlderTurns = false;
+                this.thread.setCollapseOlder(false);
+                this.thread.expandAll();
+                this.syncHeaderThreadControls();
+            },
+            onJumpToError: () => {
+                const stats = this.thread.getCollapseStats(this.state.sessionEntries);
+                if (stats.latestKoId) {
+                    this.setViewMode('thread');
+                    this.thread.jumpToEntry(stats.latestKoId);
+                    this.syncHeaderThreadControls();
+                }
             },
             onToggleRaw: () => {
                 if (this.state.resultMode !== 'text') return;
@@ -96,6 +113,15 @@ export class LlmResultPane {
             onOpenPasteDock: () => {
                 this.setViewMode('raw');
                 this.viewer.focusRaw();
+            },
+            onFixError: (entry, errInfo) => {
+                if (this.onFixThreadError) {
+                    this.onFixThreadError(entry, errInfo);
+                } else {
+                    this.onSendErrorBackToChat?.();
+                }
+            },
+            onCollapseStateChanged: () => this.syncHeaderThreadControls()
             }
         });
         this.commitFooter = new CommitFooterComponent({
@@ -144,8 +170,7 @@ export class LlmResultPane {
             rightPane.classList.toggle('is-thread-view', viewMode === 'thread');
             rightPane.classList.toggle('is-raw-dock', viewMode === 'raw');
         }
-        const hasMultipleTurns = Array.isArray(this.state.sessionEntries) && this.state.sessionEntries.length > 1;
-        this.header.updateViewMode(viewMode, { collapseOlder: this.collapseOlderTurns, hasMultipleTurns });
+        this.header.updateViewMode(viewMode, this.thread.getCollapseStats(this.state.sessionEntries));
         this.header.updateMode({
             isStdResponse: this.state.resultMode === 'text',
             showRaw: this.state.resultMode === 'text' && this.state.rawViewOverride,
@@ -163,22 +188,32 @@ export class LlmResultPane {
         this.refreshActionButtons();
     }
 
-    renderThread(entries, selectedId) {
+    syncHeaderThreadControls() {
+        this.header.updateViewMode(
+            this.state.resultViewMode || 'thread',
+            this.thread.getCollapseStats(this.state.sessionEntries)
+        );
+    }
+
+    applySessionCollapsePolicy(entries, sessionKey) {
+        this.thread.applyAutoCollapseIfLong(entries, sessionKey);
+    }
+
+    renderThread(entries, selectedId, options = {}) {
         const list = Array.isArray(entries) ? entries : [];
         this.thread.render(list, selectedId ?? this.getSelectedEntryId(), {
             streamingEntryId: this.streamingEntryId,
             streamingText: this.streamingEntryId ? this.viewer.getValue() : '',
-            collapseOlder: this.collapseOlderTurns
-        });
-        this.header.updateViewMode(this.state.resultViewMode || 'thread', {
             collapseOlder: this.collapseOlderTurns,
-            hasMultipleTurns: list.length > 1
+            ...options
         });
+        this.header.updateViewMode(this.state.resultViewMode || 'thread', this.thread.getCollapseStats(list));
     }
 
     setStreamingEntry(entry) {
         if (!entry || !entry.id) return;
         this.streamingEntryId = entry.id;
+        this.thread.collapsedExchangeIds.delete(entry.id);
         this.state.activeSelectedHistoryId = entry.id;
         this.state.isStreamingResponse = true;
         this.setViewMode('thread');

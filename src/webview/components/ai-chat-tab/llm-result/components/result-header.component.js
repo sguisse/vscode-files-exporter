@@ -1,9 +1,11 @@
 import { el } from '../../ai-chat-state.js';
 
 export class ResultHeaderComponent {
-    constructor({ onSwitchViewMode, onToggleCollapseOlder, onToggleRaw, onParse, onPreviewDiff, onRevert, onFixError } = {}) {
+    constructor({ onSwitchViewMode, onCollapseAll, onExpandAll, onJumpToError, onToggleRaw, onParse, onPreviewDiff, onRevert, onFixError } = {}) {
         this.onSwitchViewMode = onSwitchViewMode;
-        this.onToggleCollapseOlder = onToggleCollapseOlder;
+        this.onCollapseAll = onCollapseAll;
+        this.onExpandAll = onExpandAll;
+        this.onJumpToError = onJumpToError;
         this.onToggleRaw = onToggleRaw;
         this.onParse = onParse;
         this.onPreviewDiff = onPreviewDiff;
@@ -14,7 +16,9 @@ export class ResultHeaderComponent {
     init() {
         el('btn-ai-chat-view-thread')?.addEventListener('click', () => this.onSwitchViewMode?.('thread'));
         el('btn-ai-chat-view-raw')?.addEventListener('click', () => this.onSwitchViewMode?.('raw'));
-        el('btn-ai-chat-collapse-older')?.addEventListener('click', () => this.onToggleCollapseOlder?.());
+        el('btn-ai-chat-collapse-all')?.addEventListener('click', () => this.onCollapseAll?.());
+        el('btn-ai-chat-expand-all')?.addEventListener('click', () => this.onExpandAll?.());
+        el('btn-ai-chat-jump-ko')?.addEventListener('click', () => this.onJumpToError?.());
         el('btn-ai-chat-toggle-raw')?.addEventListener('click', () => this.onToggleRaw?.());
         el('btn-ai-chat-parse-result')?.addEventListener('click', () => this.onParse?.());
         el('btn-ai-chat-preview-diff')?.addEventListener('click', () => this.onPreviewDiff?.());
@@ -22,11 +26,15 @@ export class ResultHeaderComponent {
         el('btn-ai-chat-fix-error')?.addEventListener('click', () => this.onFixError?.());
     }
 
-    updateViewMode(viewMode, { collapseOlder = true, hasMultipleTurns = false } = {}) {
+    updateViewMode(viewMode, { totalTurns = 0, collapsedCount = 0, canCollapseMore = false, canExpandMore = false, koCount = 0 } = {}) {
         const isThread = viewMode !== 'raw';
         const threadBtn = el('btn-ai-chat-view-thread');
         const rawBtn = el('btn-ai-chat-view-raw');
-        const collapseBtn = el('btn-ai-chat-collapse-older');
+        const controlsEl = el('ai-chat-thread-controls');
+        const collapseAllBtn = el('btn-ai-chat-collapse-all');
+        const expandAllBtn = el('btn-ai-chat-expand-all');
+        const jumpKoBtn = el('btn-ai-chat-jump-ko');
+        const jumpKoLabel = el('ai-chat-jump-ko-label');
         if (threadBtn) {
             threadBtn.classList.toggle('is-active', isThread);
             threadBtn.setAttribute('aria-pressed', isThread ? 'true' : 'false');
@@ -35,16 +43,20 @@ export class ResultHeaderComponent {
             rawBtn.classList.toggle('is-active', !isThread);
             rawBtn.setAttribute('aria-pressed', !isThread ? 'true' : 'false');
         }
-        if (collapseBtn) {
-            collapseBtn.hidden = !isThread || !hasMultipleTurns;
-            const icon = collapseBtn.querySelector('.codicon');
-            if (icon) {
-                icon.className = collapseOlder ? 'codicon codicon-expand-all' : 'codicon codicon-collapse-all';
-            }
-            collapseBtn.setAttribute(
-                'data-tooltip',
-                collapseOlder ? 'Expand diffs in older turns' : 'Collapse diffs in older turns'
-            );
+        if (controlsEl) {
+            controlsEl.hidden = !isThread || (totalTurns <= 1 && collapsedCount === 0 && koCount === 0);
+        }
+        if (collapseAllBtn) {
+            collapseAllBtn.disabled = totalTurns <= 1 || !canCollapseMore;
+        }
+        if (expandAllBtn) {
+            expandAllBtn.disabled = totalTurns === 0 || !canExpandMore;
+        }
+        if (jumpKoBtn) {
+            jumpKoBtn.hidden = !isThread || koCount <= 0;
+        }
+        if (jumpKoLabel) {
+            jumpKoLabel.textContent = `${koCount} KO`;
         }
     }
 

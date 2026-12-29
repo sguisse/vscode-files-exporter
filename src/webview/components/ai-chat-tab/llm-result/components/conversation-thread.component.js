@@ -16,6 +16,7 @@ const STATUS_ICONS = {
     received: 'codicon-check',
     copied: 'codicon-copy',
     sent: 'codicon-loading codicon-modifier-spin',
+    cancelled: 'codicon-circle-slash',
     error: 'codicon-error'
 };
 
@@ -117,8 +118,57 @@ function getResponseTokensDisplay(entry, fallbackText = '') {
     };
 }
 
+function resolveEntryError(entry) {
+    if (entry?.error?.id && entry?.error?.message) {
+        return entry.error;
+    }
+    if (Array.isArray(entry?.errors) && entry.errors.length > 0) {
+        const latest = entry.errors[entry.errors.length - 1];
+        if (latest && (latest.id || latest.message)) {
+            return latest;
+        }
+    }
+    if (entry?.errorMessage?.trim()) {
+        const isCancel = entry?.status === 'cancelled' || /\bstopped by user\b|\baborted by user\b|\bcancelled\b|\bcanceled\b/i.test(entry.errorMessage);
+        return {
+            id: isCancel ? 'ERR_CANCELLED' : 'ERR_UNKNOWN',
+            category: isCancel ? 'provider-cancelled' : 'unknown',
+            message: entry.errorMessage.trim()
+        };
+    }
+    return null;
+}
+
+function isEntryCancelled(entry) {
+    if (!entry) return false;
+    if (entry.status === 'cancelled') return true;
+    const err = resolveEntryError(entry);
+    return Boolean(err && (err.category === 'provider-cancelled' || err.id === 'ERR_CANCELLED'));
+}
+
+function isEntryError(entry) {
+    if (!entry || isEntryCancelled(entry)) return false;
+    if (entry.status === 'error') return true;
+    return Boolean(entry.error?.message || entry.errorMessage?.trim());
+}
+
+function buildErrorCopyPayload(err) {
+    const id = String(err?.id || 'ERR_UNKNOWN');
+    const message = String(err?.message || '').trim();
+    const lines = [
+        '<error>',
+        `  <id>${id}</id>`,
+        `  <message>${message}</message>`,
+        '</error>'
+    ];
+    if (err?.detail && err.detail.trim() && err.detail.trim() !== message) {
+        lines.push('', err.detail.trim());
+    }
+    return lines.join('\n');
+}
+
 export class ConversationThreadComponent {
-    constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock } = {}) {
+    constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged } = {}) {
         this.state = state;
         this.renderMarkdown = renderMarkdown || ((md) => `<pre>${escapeHtml(md)}</pre>`);
         this.onSelectEntry = onSelectEntry;
@@ -126,7 +176,12 @@ export class ConversationThreadComponent {
         this.onForkEntry = onForkEntry;
         this.onOpenInDock = onOpenInDock;
         this.onOpenPasteDock = onOpenPasteDock;
+        this.onFixError = onFixError;
+        this.onCollapseStateChanged = onCollapseStateChanged;
         this.rawBubbleIds = new Set();
+        this.collapsedExchangeIds = new Set();
+        this.collapsedBySession = new Map();
+        this.activeSessionKey = '';
         this.collapseOlder = true;
         this.lastEntries = [];
         this.streamingEntryId = '';
@@ -160,6 +215,27 @@ export class ConversationThreadComponent {
                     const text = String(entry.rawResponse || entry.patchText || '').replace(/\r\n/g, '\n').trim();
                     bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
                     this.flashCopyButton(actionBtn, entry.id);
+                } else if (action === 'copy-error') {
+                    const err = resolveEntryError(entry);
+                    if (err) {
+                        bridge.postMessage('aiChatCopyText', { text: buildErrorCopyPayload(err), label: 'Error Details' });
+                        this.flashCopyButton(actionBtn, `err:${entry.id}`);
+                    }
+                } else if (action === 'fix-error') {
+                    this.onFixError?.(entry, resolveEntryError(entry));
+                } else if (action === 'toggle-collapse') {
+                    if (this.collapsedExchangeIds.has(entry.id)) {
+                        this.collapsedExchangeIds.delete(entry.id);
+                    } else {
+                        this.collapsedExchangeIds.add(entry.id);
+                    }
+                    this.persistCollapsedSet();
+                    this.render(this.lastEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
+                        streamingEntryId: this.streamingEntryId,
+                        collapseOlder: this.collapseOlder,
+                        preserveScroll: true
+                    });
+                    this.onCollapseStateChanged?.();
                 } else if (action === 'toggle-raw') {
                     if (this.rawBubbleIds.has(entry.id)) {
                         this.rawBubbleIds.delete(entry.id);
@@ -168,7 +244,8 @@ export class ConversationThreadComponent {
                     }
                     this.render(this.lastEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
                         streamingEntryId: this.streamingEntryId,
-                        collapseOlder: this.collapseOlder
+                        collapseOlder: this.collapseOlder,
+                        preserveScroll: true
                     });
                 } else if (action === 'open-dock') {
                     this.onOpenInDock?.(entry);
@@ -206,6 +283,97 @@ export class ConversationThreadComponent {
         this.collapseOlder = Boolean(collapsed);
     }
 
+    persistCollapsedSet() {
+        if (this.activeSessionKey) {
+            this.collapsedBySession.set(this.activeSessionKey, new Set(this.collapsedExchangeIds));
+        }
+    }
+
+    syncSessionKey(sessionKey) {
+        const nextKey = String(sessionKey || '__default__');
+        if (this.activeSessionKey === nextKey) return;
+        this.persistCollapsedSet();
+        this.activeSessionKey = nextKey;
+        const saved = this.collapsedBySession.get(nextKey);
+        this.collapsedExchangeIds = saved ? new Set(saved) : new Set();
+    }
+
+    applyAutoCollapseIfLong(entries, sessionKey) {
+        this.syncSessionKey(sessionKey);
+        const list = Array.isArray(entries) ? entries : [];
+        if (this.collapsedBySession.has(this.activeSessionKey)) {
+            return;
+        }
+        if (list.length >= 4) {
+            this.collapsedExchangeIds.clear();
+            for (let i = 0; i < list.length - 1; i += 1) {
+                const id = list[i]?.id;
+                if (id && id !== this.streamingEntryId) {
+                    this.collapsedExchangeIds.add(id);
+                }
+            }
+            this.persistCollapsedSet();
+        }
+    }
+
+    collapseAllExceptLast(entries = this.lastEntries) {
+        const list = Array.isArray(entries) ? entries : [];
+        this.collapsedExchangeIds.clear();
+        for (let i = 0; i < list.length - 1; i += 1) {
+            const id = list[i]?.id;
+            if (id && id !== this.streamingEntryId) {
+                this.collapsedExchangeIds.add(id);
+            }
+        }
+        this.persistCollapsedSet();
+        this.render(list, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
+            streamingEntryId: this.streamingEntryId,
+            collapseOlder: this.collapseOlder
+        });
+    }
+
+    expandAll() {
+        this.collapsedExchangeIds.clear();
+        this.persistCollapsedSet();
+        this.render(this.lastEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
+            streamingEntryId: this.streamingEntryId,
+            collapseOlder: this.collapseOlder,
+            preserveScroll: true
+        });
+    }
+
+    getCollapseStats(entries = this.lastEntries) {
+        const list = Array.isArray(entries) ? entries : [];
+        const totalTurns = list.length;
+        const collapsedCount = list.filter((e) => e?.id && this.collapsedExchangeIds.has(e.id)).length;
+        const canCollapseMore = list.slice(0, Math.max(0, totalTurns - 1)).some(
+            (e) => e?.id && e.id !== this.streamingEntryId && !this.collapsedExchangeIds.has(e.id)
+        );
+        const canExpandMore = collapsedCount > 0;
+        const koEntries = list.filter((e) => isEntryError(e));
+        return {
+            totalTurns,
+            collapsedCount,
+            canCollapseMore,
+            canExpandMore,
+            koCount: koEntries.length,
+            latestKoId: koEntries[koEntries.length - 1]?.id || ''
+        };
+    }
+
+    jumpToEntry(entryId) {
+        if (!entryId) return;
+        if (this.collapsedExchangeIds.has(entryId)) {
+            this.collapsedExchangeIds.delete(entryId);
+            this.persistCollapsedSet();
+        }
+        this.render(this.lastEntries, entryId, {
+            streamingEntryId: this.streamingEntryId,
+            collapseOlder: this.collapseOlder,
+            scrollToEntryId: entryId
+        });
+    }
+
     setSelectedId(selectedId) {
         const listEl = el('ai-chat-thread-list');
         if (!listEl) return;
@@ -238,7 +406,7 @@ export class ConversationThreadComponent {
         return parts.join('');
     }
 
-    renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected }) {
+    renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected, isKo = false, isCancelled = false, primaryErr = null }) {
         if (isStreaming) {
             const text = String(streamingText || '');
             const isDiff = isDiffContent(text) || text.includes(`${BACKTICKS_3}diff`) || text.includes(`${BACKTICKS_3}patch`);
@@ -252,8 +420,22 @@ export class ConversationThreadComponent {
         const raw = String(entry?.rawResponse || '');
         const patch = String(entry?.patchText || '').trim();
         const hasReply = Boolean(raw.trim() || patch);
-        if (entry?.status === 'error' && !hasReply) {
-            return `<div class="ai-chat-bubble-error"><span class="codicon codicon-error" aria-hidden="true"></span><span>${escapeHtml(entry.errorMessage || 'Execution failed.')}</span></div>`;
+        let errorCardHtml = '';
+        if (primaryErr) {
+            const incidentPart = primaryErr.incidentId ? `<span class="ai-chat-err-incident">${escapeHtml(primaryErr.incidentId)}</span>` : '';
+            const stagePart = primaryErr.stage ? `<span class="ai-chat-err-stage">stage: ${escapeHtml(primaryErr.stage)}</span>` : '';
+            const prevErrCount = Array.isArray(entry?.errors) && entry.errors.length > 1 ? entry.errors.length - 1 : 0;
+            const prevPart = prevErrCount > 0 ? `<span class="ai-chat-err-prev" data-tooltip="${prevErrCount} earlier error(s) recorded on this turn">+${prevErrCount} prev</span>` : '';
+            const detailHtml = primaryErr.detail && primaryErr.detail.trim() && primaryErr.detail.trim() !== String(primaryErr.message || '').trim()
+                ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${escapeHtml(primaryErr.detail)}</pre></details>`
+                : '';
+            const actionsHtml = isKo
+                ? `<div class="ai-chat-err-actions"><button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button></div>`
+                : '';
+            errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${escapeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
+        }
+        if (errorCardHtml && !hasReply) {
+            return errorCardHtml;
         }
         if (!hasReply) {
             const hint = entry?.executionMode === 'clipboard'
@@ -262,7 +444,7 @@ export class ConversationThreadComponent {
             return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;
         }
         if (this.rawBubbleIds.has(entry.id)) {
-            return `<pre class="ai-chat-bubble-raw"><code>${escapeHtml(raw || patch)}</code></pre>`;
+            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${escapeHtml(raw || patch)}</code></pre>`;
         }
         const isPatch = Boolean(patch) || isDiffContent(raw);
         if (isPatch) {
@@ -278,9 +460,9 @@ export class ConversationThreadComponent {
             const valNote = entry?.validationSummary
                 ? `<div class="ai-chat-bubble-validation">${escapeHtml(entry.validationSummary)}</div>`
                 : '';
-            return `${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
+            return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
         }
-        return `<div class="ai-chat-bubble-md">${this.renderMarkdown(raw)}</div>`;
+        return `${errorCardHtml}<div class="ai-chat-bubble-md">${this.renderMarkdown(raw)}</div>`;
     }
 
     renderExchangeHtml(entry, idx, total, selectedId, { streamingEntryId, streamingText }) {
@@ -295,16 +477,51 @@ export class ConversationThreadComponent {
         const dateStr = formatEntryDateTime(entry);
         const modelLabel = [entry?.targetName || entry?.targetId || '', entry?.modelLabel || entry?.modelId || ''].filter(Boolean).join(' / ');
         const promptTok = getPromptTokensDisplay(entry);
-        const status = String(entry?.status || 'sent').toLowerCase();
+        const isCancelled = !isStreaming && isEntryCancelled(entry);
+        const isKo = !isStreaming && isEntryError(entry);
+        const primaryErr = (!isStreaming && (isKo || isCancelled)) ? resolveEntryError(entry) : null;
+        const isCollapsed = !isStreaming && this.collapsedExchangeIds.has(entry.id);
+        const status = isCancelled ? 'cancelled' : String(entry?.status || 'sent').toLowerCase();
         const statusIcon = STATUS_ICONS[status] || 'codicon-circle-outline';
         const hasPatch = Boolean((entry?.patchText || '').trim()) || isDiffContent(entry?.rawResponse || '');
         const hasReply = Boolean((entry?.rawResponse || '').trim() || (entry?.patchText || '').trim());
-        const kindLabel = isStreaming ? 'Streaming' : (hasPatch ? 'Patch' : (status === 'error' && !hasReply ? 'Error' : 'Text'));
+        const kindLabel = isStreaming ? 'Streaming' : (hasPatch ? 'Patch' : (isCancelled ? 'Cancelled' : (isKo && !hasReply ? 'Error' : 'Text')));
         const elapsed = formatDurationMs(entry?.durationMs);
         const respTok = isStreaming ? { label: '', tooltip: '' } : getResponseTokensDisplay(entry);
         const isRaw = this.rawBubbleIds.has(entry.id);
         const liked = entry?.rating === 'like';
         const disliked = entry?.rating === 'dislike';
+        const exchangeStateCls = isKo ? ' is-error' : (isCancelled ? ' is-cancelled' : '');
+        if (isCollapsed) {
+            const reqPreviewRaw = String(entry?.expectedText || entry?.contextText || entry?.commitMessage || '(empty prompt)').replace(/\s+/g, ' ').trim();
+            const reqPreview = reqPreviewRaw.length > 88 ? `${reqPreviewRaw.slice(0, 85).trimEnd()}...` : reqPreviewRaw;
+            const errChip = primaryErr
+                ? `<span class="ai-chat-collapsed-err-chip${isCancelled ? ' is-cancelled' : ''}">${escapeHtml(primaryErr.id || 'ERR')}</span>`
+                : '';
+            const errMsgSnippet = primaryErr?.message
+                ? `<span class="ai-chat-collapsed-err-msg" title="${escapeAttr(primaryErr.message)}">${escapeHtml(primaryErr.message.slice(0, 64))}</span>`
+                : '';
+            const ratingIcon = liked
+                ? '<span class="codicon codicon-thumbsup ai-chat-collapsed-rating is-like" title="Liked" aria-label="Liked"></span>'
+                : (disliked ? '<span class="codicon codicon-thumbsdown ai-chat-collapsed-rating is-dislike" title="Disliked" aria-label="Disliked"></span>' : '');
+            return `
+                <article class="ai-chat-exchange is-collapsed${exchangeStateCls}" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
+                    <button type="button" class="ai-chat-exchange-summary${exchangeStateCls}" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="false" aria-label="Expand exchange ${turnNum} of ${total}">
+                        <span class="codicon codicon-chevron-right ai-chat-collapse-chev" aria-hidden="true"></span>
+                        <span class="ai-chat-collapsed-turn">T${turnNum}</span>
+                        <span class="ai-chat-collapsed-prompt" title="${escapeAttr(reqPreviewRaw)}">${escapeHtml(reqPreview)}</span>
+                        ${errChip}
+                        ${errMsgSnippet}
+                        <span class="ai-chat-collapsed-right">
+                            ${modelLabel ? `<span class="ai-chat-collapsed-model">${escapeHtml(entry?.targetName || entry?.modelLabel || '')}</span>` : ''}
+                            <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
+                            ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
+                            ${ratingIcon}
+                        </span>
+                    </button>
+                </article>
+            `;
+        }
 
         const userBadges = [
             `<span class="ai-chat-msg-badge" data-tooltip="${escapeAttr(getUserFileTooltip(entry, fileCount))}"><span class="codicon codicon-file" aria-hidden="true"></span>${fileCount}</span>`,
@@ -329,31 +546,38 @@ export class ConversationThreadComponent {
         const llmHeaderActions = hasReply && !isStreaming
             ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="toggle-raw" data-entry-id="${escapeAttr(entry.id)}" aria-label="${isRaw ? 'Show rendered view' : 'Show raw text'}" data-tooltip="${isRaw ? 'Show rendered view' : 'Show raw text'}"><span class="codicon ${isRaw ? 'codicon-preview' : 'codicon-code'}" aria-hidden="true"></span></button>${hasPatch ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="open-dock" data-entry-id="${escapeAttr(entry.id)}" aria-label="Edit patch in Raw dock" data-tooltip="Load patch into Raw / Paste editor"><span class="codicon codicon-edit" aria-hidden="true"></span></button>` : ''}`
             : '';
+        const errHeaderBadge = primaryErr
+            ? `<span class="ai-chat-msg-badge ${isCancelled ? 'is-cancelled-badge' : 'is-err-badge'}">${escapeHtml(primaryErr.id || 'ERR')}</span>`
+            : '';
+        const collapseHeaderBtn = !isStreaming
+            ? `<button type="button" class="ai-chat-bubble-hdr-btn is-collapse" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="true" aria-label="Collapse exchange ${turnNum}" data-tooltip="Collapse exchange ${turnNum}"><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>`
+            : '';
 
         return `
-            <article class="ai-chat-exchange" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
+            <article class="ai-chat-exchange${exchangeStateCls}" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
                 <div class="ai-chat-msg-row is-user">
                     <div class="ai-chat-bubble ai-chat-bubble-user">
                         <div class="ai-chat-bubble-header">
                             <span class="ai-chat-bubble-role"><span class="codicon codicon-account" aria-hidden="true"></span><span>You</span></span>
-                            <div class="ai-chat-bubble-badges">${userBadges}<span class="ai-chat-msg-exchange-idx">Exchange ${turnNum} / ${total}</span></div>
+                            <div class="ai-chat-bubble-badges">${userBadges}<span class="ai-chat-msg-exchange-idx">Exchange ${turnNum} / ${total}</span>${collapseHeaderBtn}</div>
                         </div>
                         <div class="ai-chat-bubble-body">${this.renderUserPromptSections(entry)}</div>
                     </div>
                     <div class="ai-chat-msg-meta is-user">${userFooterParts}</div>
                 </div>
                 <div class="ai-chat-msg-row is-llm">
-                    <div class="ai-chat-bubble ai-chat-bubble-llm${hasPatch ? ' is-patch' : ''}${isSelected ? ' is-selected' : ''}${isStreaming ? ' is-streaming' : ''}" data-entry-id="${escapeAttr(entry.id)}">
+                    <div class="ai-chat-bubble ai-chat-bubble-llm${hasPatch ? ' is-patch' : ''}${isSelected ? ' is-selected' : ''}${isStreaming ? ' is-streaming' : ''}${exchangeStateCls}" data-entry-id="${escapeAttr(entry.id)}">
                         <div class="ai-chat-bubble-header">
                             <span class="ai-chat-bubble-role"><span class="codicon codicon-sparkle" aria-hidden="true"></span><span>${escapeHtml(modelLabel || entry?.targetName || 'LLM')}</span></span>
                             <div class="ai-chat-bubble-badges">
                                 <span class="ai-chat-msg-badge">${escapeHtml(kindLabel)}</span>
+                                ${errHeaderBadge}
                                 <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
                                 ${entry?.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : ''}
                                 ${llmHeaderActions}
                             </div>
                         </div>
-                        <div class="ai-chat-bubble-body" data-bubble-body-for="${escapeAttr(entry.id)}">${this.renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected })}</div>
+                        <div class="ai-chat-bubble-body" data-bubble-body-for="${escapeAttr(entry.id)}">${this.renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected, isKo, isCancelled, primaryErr })}</div>
                     </div>
                     <div class="ai-chat-msg-meta is-llm">
                         <div class="ai-chat-msg-meta-stats">${llmMetaParts}</div>
@@ -377,6 +601,7 @@ export class ConversationThreadComponent {
         if (typeof options.collapseOlder === 'boolean') {
             this.collapseOlder = options.collapseOlder;
         }
+        const prevScrollTop = listEl.scrollTop;
         const wasNearBottom = (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) < 80;
         if (this.lastEntries.length === 0) {
             listEl.innerHTML = '<div class="ai-chat-thread-empty"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span><div class="ai-chat-thread-empty-title">Conversation Thread</div><p>Send a prompt from <strong>&lt;context&gt;</strong> + <strong>&lt;expected&gt;</strong> + <strong>&lt;output&gt;</strong>, or switch to <strong>Raw / Paste</strong> to parse a manual reply.</p></div>';
@@ -390,7 +615,16 @@ export class ConversationThreadComponent {
                 streamingText: options.streamingText || ''
             }))
             .join('');
-        if (wasNearBottom || this.streamingEntryId) {
+        if (options.scrollToEntryId) {
+            const targetEl = listEl.querySelector(`[data-history-id="${CSS.escape(options.scrollToEntryId)}"]`);
+            if (targetEl) {
+                targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                targetEl.classList.add('is-jump-highlight');
+                window.setTimeout(() => targetEl.classList.remove('is-jump-highlight'), 1600);
+            }
+        } else if (options.preserveScroll) {
+            listEl.scrollTop = prevScrollTop;
+        } else if (wasNearBottom || this.streamingEntryId) {
             listEl.scrollTop = listEl.scrollHeight;
         }
     }
@@ -435,7 +669,8 @@ export class ConversationThreadComponent {
         }
         this.render(this.lastEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
             streamingEntryId: this.streamingEntryId,
-            collapseOlder: this.collapseOlder
+            collapseOlder: this.collapseOlder,
+            preserveScroll: true
         });
     }
 }

@@ -190,7 +190,8 @@ export class AiChatTab {
                     if (!entryId) return;
                     this.state.activeSelectedHistoryId = entryId;
                     this.state.activeHistoryId = entryId;
-                }
+                },
+                onFixThreadError: (entry, errInfo) => this.fixThreadErrorInChat(entry, errInfo)
         });
 
         this.historyDrawer = new HistoryDrawerComponent(this.state, {
@@ -394,6 +395,20 @@ export class AiChatTab {
         this.runPrompt(this.state.lastErrorContextForChat);
     }
 
+        fixThreadErrorInChat(entry, errInfo) {
+            if (this.state.isBusy || !entry) return;
+            const err = errInfo || entry.error;
+            const code = err?.id || 'ERR_UNKNOWN';
+            const msg = String(err?.message || entry.errorMessage || 'Unknown error.').trim();
+            const detail = err?.detail && err.detail.trim() && err.detail.trim() !== msg ? `\n${err.detail.trim()}` : '';
+            const contextPrompt = `The previous turn failed with <error><id>${code}</id><message>${msg}</message></error>.${detail}\nPlease diagnose and provide a corrected response/patch.`;
+            this.state.lastErrorContextForChat = contextPrompt;
+            this.sessionBar.setNewSession(false);
+            this.contextPromptTab.setExpectedText(contextPrompt);
+            this.leftTabsNav.switchTo('prompt');
+            this.runPrompt(contextPrompt);
+        }
+
         upsertSessionEntry(entry) {
             if (!entry || !entry.id) return;
             const list = Array.isArray(this.state.sessionEntries) ? [...this.state.sessionEntries] : [];
@@ -516,6 +531,7 @@ export class AiChatTab {
                 }
                     if (Array.isArray(message.activeSessionEntries)) {
                         this.state.sessionEntries = message.activeSessionEntries;
+                        this.llmResultPane.applySessionCollapsePolicy?.(this.state.sessionEntries, message.activeSession?.sessionKey || message.activeSession?.sessionUrl || '');
                         this.llmResultPane.renderThread?.(this.state.sessionEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId);
                     }
                 if (Array.isArray(message.history)) {
@@ -634,13 +650,15 @@ export class AiChatTab {
                         this.upsertSessionEntry(message.historyEntry);
                         this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
                     }
-                this.setBusy(false, 'AI Chat run failed.');
+                    this.setBusy(false, message.cancelled ? 'AI Chat run cancelled.' : 'AI Chat run failed.');
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
                 if (message.runtimeStatus) {
                     this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
                 }
-                this.leftTabsNav.switchTo('terminal');
-                this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
+                    if (!message.cancelled) {
+                        this.leftTabsNav.switchTo('terminal');
+                        this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
+                    }
                 break;
             case 'aiChatResponseParsed':
                 if (message.historyEntry?.id) {
@@ -766,6 +784,7 @@ export class AiChatTab {
                         this.referencesTab.restoreFromHistory(entry.references);
                     }
                 }
+                    this.llmResultPane.applySessionCollapsePolicy?.(this.state.sessionEntries, session?.sessionKey || session?.sessionUrl || '');
                     this.llmResultPane.renderThread?.(this.state.sessionEntries, entry?.id);
                 this.sessionBar.setNewSession(false);
                 this.sessionBar.updateActiveSession(session);
@@ -803,6 +822,7 @@ export class AiChatTab {
                             this.referencesTab.restoreFromHistory(entry.references);
                         }
                     }
+                    this.llmResultPane.applySessionCollapsePolicy?.(this.state.sessionEntries, session?.sessionKey || session?.sessionUrl || '');
                     this.llmResultPane.renderThread?.(this.state.sessionEntries, entry?.id);
                     this.sessionBar.setNewSession(false);
                     this.sessionBar.updateActiveSession(session);

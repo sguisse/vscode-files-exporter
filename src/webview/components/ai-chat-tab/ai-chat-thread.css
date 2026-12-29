@@ -449,6 +449,263 @@ html[data-ui-theme="classic"] .ai-chat-root {
     --ai-bubble-llm-border: var(--vscode-panel-border);
 }
 
+/* Toolbar Collapse / Expand All & KO Jump Pill */
+.ai-chat-thread-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.ai-chat-thread-controls[hidden],
+.ai-chat-ko-jump-pill[hidden] {
+    display: none !important;
+}
+
+.ai-chat-thread-ctrl-btn,
+.ai-chat-ko-jump-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--ai-surface, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ai-chat-thread-ctrl-btn:hover:not(:disabled) {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+    border-color: var(--ai-border-strong, var(--vscode-focusBorder));
+}
+
+.ai-chat-thread-ctrl-btn:disabled {
+    opacity: 0.48;
+    cursor: default;
+}
+
+.ai-chat-ko-jump-pill {
+    border-radius: 999px;
+    border-color: color-mix(in srgb, #ef4444 40%, transparent);
+    background: color-mix(in srgb, #ef4444 12%, var(--ai-surface, var(--vscode-editor-background)));
+    color: color-mix(in srgb, #b91c1c 88%, var(--vscode-foreground));
+}
+
+.ai-chat-ko-jump-pill:hover {
+    background: color-mix(in srgb, #ef4444 20%, var(--ai-surface, var(--vscode-editor-background)));
+}
+
+/* Collapsed Exchange Summary Bar */
+.ai-chat-exchange.is-collapsed {
+    gap: 0;
+}
+
+.ai-chat-exchange-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
+    border-left: 3px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--ai-tint-stone-soft, color-mix(in srgb, #64748b 5%, var(--vscode-editor-background)));
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: 11.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.ai-chat-exchange-summary:hover,
+.ai-chat-exchange-summary:focus-visible {
+    background: var(--ai-tint-sky, var(--vscode-list-hoverBackground));
+    border-color: var(--vscode-focusBorder);
+    outline: none;
+}
+
+.ai-chat-exchange-summary.is-error {
+    border-left-color: #ef4444;
+    border-color: color-mix(in srgb, #ef4444 32%, transparent);
+    background: color-mix(in srgb, #ef4444 9%, var(--ai-surface, var(--vscode-editor-background)));
+}
+
+.ai-chat-exchange-summary.is-cancelled {
+    border-left-color: #f59e0b;
+    border-color: color-mix(in srgb, #f59e0b 34%, transparent);
+    background: color-mix(in srgb, #f59e0b 9%, var(--ai-surface, var(--vscode-editor-background)));
+}
+
+.ai-chat-collapse-chev { flex-shrink: 0; opacity: 0.72; }
+.ai-chat-collapsed-turn { font-weight: 700; font-size: 10.5px; color: var(--vscode-descriptionForeground); flex-shrink: 0; }
+.ai-chat-collapsed-prompt { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.ai-chat-collapsed-right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ai-chat-collapsed-model, .ai-chat-collapsed-time { font-size: 10.5px; color: var(--vscode-descriptionForeground); }
+.ai-chat-collapsed-rating.is-like { color: var(--vscode-testing-iconPassed, #059669); }
+.ai-chat-collapsed-rating.is-dislike { color: var(--vscode-errorForeground, #dc2626); }
+
+.ai-chat-collapsed-err-chip {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 9.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    background: color-mix(in srgb, #ef4444 16%, transparent);
+    border: 1px solid color-mix(in srgb, #ef4444 36%, transparent);
+    color: #991b1b;
+}
+
+.ai-chat-collapsed-err-chip.is-cancelled {
+    background: color-mix(in srgb, #f59e0b 16%, transparent);
+    border-color: color-mix(in srgb, #f59e0b 38%, transparent);
+    color: #92400e;
+}
+
+.ai-chat-collapsed-err-msg {
+    max-width: 220px;
+    font-size: 10.5px;
+    color: var(--vscode-descriptionForeground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* KO Red Pastel & Cancelled Neutral Amber Bubbles (auto-tints CSS speech tail) */
+.ai-chat-bubble-llm.is-error {
+    --ai-bubble-llm-bg: color-mix(in srgb, #ef4444 9%, var(--ai-surface, var(--vscode-editor-background)));
+    --ai-bubble-llm-border: color-mix(in srgb, #ef4444 38%, transparent);
+}
+
+.ai-chat-bubble-llm.is-cancelled {
+    --ai-bubble-llm-bg: color-mix(in srgb, #f59e0b 9%, var(--ai-surface, var(--vscode-editor-background)));
+    --ai-bubble-llm-border: color-mix(in srgb, #f59e0b 38%, transparent);
+}
+
+.ai-chat-msg-badge.is-err-badge {
+    font-family: var(--vscode-editor-font-family, monospace);
+    background: color-mix(in srgb, #ef4444 14%, transparent);
+    border-color: color-mix(in srgb, #ef4444 38%, transparent);
+    color: #991b1b;
+}
+
+.ai-chat-msg-badge.is-cancelled-badge {
+    font-family: var(--vscode-editor-font-family, monospace);
+    background: color-mix(in srgb, #f59e0b 14%, transparent);
+    border-color: color-mix(in srgb, #f59e0b 38%, transparent);
+    color: #92400e;
+}
+
+.ai-chat-root .ai-chat-hist-status-pill.is-cancelled {
+    background: color-mix(in srgb, #f59e0b 14%, var(--vscode-editor-background));
+    border-color: color-mix(in srgb, #f59e0b 34%, transparent);
+    color: color-mix(in srgb, #b45309 84%, var(--vscode-foreground));
+}
+
+/* Structured <error> Card Inside LLM Bubble */
+.ai-chat-bubble-error-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, #ef4444 34%, transparent);
+    background: color-mix(in srgb, #ef4444 10%, var(--vscode-editor-background));
+}
+
+.ai-chat-bubble-error-card.is-cancelled {
+    border-color: color-mix(in srgb, #f59e0b 34%, transparent);
+    background: color-mix(in srgb, #f59e0b 10%, var(--vscode-editor-background));
+}
+
+.ai-chat-err-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #b91c1c;
+}
+
+.ai-chat-bubble-error-card.is-cancelled .ai-chat-err-head {
+    color: #b45309;
+}
+
+.ai-chat-err-id {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 10.5px;
+}
+
+.ai-chat-err-incident,
+.ai-chat-err-stage,
+.ai-chat-err-prev {
+    padding: 0 5px;
+    border-radius: 4px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 9.5px;
+    font-weight: 600;
+    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
+    background: var(--ai-surface, var(--vscode-editor-background));
+    color: var(--vscode-descriptionForeground);
+}
+
+.ai-chat-err-msg {
+    font-size: 11.5px;
+    color: var(--vscode-foreground);
+    word-break: break-word;
+}
+
+.ai-chat-err-details {
+    border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
+    padding-top: 4px;
+    font-size: 10.5px;
+}
+
+.ai-chat-err-details > summary { cursor: pointer; font-weight: 600; color: var(--vscode-descriptionForeground); }
+.ai-chat-err-detail-pre {
+    margin: 4px 0 0;
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: var(--vscode-editor-background);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 10.5px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.ai-chat-err-actions { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; }
+.ai-chat-bubble-inline-btn.is-fix { border-color: color-mix(in srgb, #ef4444 40%, transparent); font-weight: 600; }
+
+@keyframes aiChatJumpPulse {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, #ef4444 45%, transparent); }
+    100% { box-shadow: 0 0 0 8px transparent; }
+}
+
+.ai-chat-exchange.is-jump-highlight .ai-chat-bubble-llm,
+.ai-chat-exchange.is-jump-highlight .ai-chat-exchange-summary {
+    animation: aiChatJumpPulse 0.9s ease-out 2;
+}
+
+body.vscode-dark .ai-chat-ko-jump-pill,
+body.vscode-dark .ai-chat-collapsed-err-chip,
+body.vscode-dark .ai-chat-msg-badge.is-err-badge,
+body.vscode-dark .ai-chat-err-head { color: #fca5a5; }
+body.vscode-dark .ai-chat-collapsed-err-chip.is-cancelled,
+body.vscode-dark .ai-chat-msg-badge.is-cancelled-badge,
+body.vscode-dark .ai-chat-root .ai-chat-hist-status-pill.is-cancelled,
+body.vscode-dark .ai-chat-bubble-error-card.is-cancelled .ai-chat-err-head { color: #fcd34d; }
+body.vscode-dark .ai-chat-bubble-llm.is-error,
+body.vscode-dark .ai-chat-exchange-summary.is-error { --ai-bubble-llm-bg: color-mix(in srgb, #ef4444 15%, var(--vscode-editor-background)); --ai-bubble-llm-border: color-mix(in srgb, #f87171 44%, transparent); }
+body.vscode-dark .ai-chat-bubble-llm.is-cancelled,
+body.vscode-dark .ai-chat-exchange-summary.is-cancelled { --ai-bubble-llm-bg: color-mix(in srgb, #f59e0b 14%, var(--vscode-editor-background)); --ai-bubble-llm-border: color-mix(in srgb, #fbbf24 44%, transparent); }
 body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-ctx { color: #a5b4fc; }
 body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-fork { color: #c4b5fd; }
 body.vscode-high-contrast .ai-chat-root .ai-chat-bubble { border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)); }

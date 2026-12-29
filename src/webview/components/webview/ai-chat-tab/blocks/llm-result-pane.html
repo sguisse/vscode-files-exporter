@@ -11,9 +11,17 @@
                     <span class="codicon codicon-edit" aria-hidden="true"></span><span>Raw / Paste</span>
                 </button>
             </div>
-            <vscode-button id="btn-ai-chat-collapse-older" appearance="icon" class="icon-btn" hidden aria-label="Toggle older diffs" data-tooltip="Expand diffs in older turns">
-                <span class="codicon codicon-expand-all"></span>
-            </vscode-button>
+            <div id="ai-chat-thread-controls" class="ai-chat-thread-controls" role="group" aria-label="Conversation collapse controls" hidden>
+                <button id="btn-ai-chat-collapse-all" type="button" class="ai-chat-thread-ctrl-btn" aria-label="Collapse all exchanges except the last" data-tooltip="Collapse all exchanges (keeps the last exchange expanded)">
+                    <span class="codicon codicon-collapse-all" aria-hidden="true"></span><span>Collapse All</span>
+                </button>
+                <button id="btn-ai-chat-expand-all" type="button" class="ai-chat-thread-ctrl-btn" aria-label="Expand all exchanges" data-tooltip="Expand all exchanges">
+                    <span class="codicon codicon-expand-all" aria-hidden="true"></span><span>Expand All</span>
+                </button>
+                <button id="btn-ai-chat-jump-ko" type="button" class="ai-chat-ko-jump-pill" hidden aria-label="Jump to latest failed exchange" data-tooltip="Jump to and expand latest KO exchange">
+                    <span class="codicon codicon-error" aria-hidden="true"></span><span id="ai-chat-jump-ko-label">0 KO</span>
+                </button>
+            </div>
             <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
                 <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
             </vscode-button>
