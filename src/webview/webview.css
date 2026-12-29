@@ -480,7 +480,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-select, .ai-chat-input { background: var(--vfe-input-bg); color: var(--vscode-input-foreground, var(--vscode-foreground)); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; padding: 4px 8px; font-family: var(--vscode-font-family); font-size: 12px; }
 .ai-chat-select:focus, .ai-chat-input:focus, .ai-chat-textarea:focus { outline: 1px solid var(--vscode-focusBorder); border-color: var(--vscode-focusBorder); }
 .ai-chat-target-select { min-width: 150px; }
-.ai-chat-model-select { min-width: 120px; max-width: 190px; }
+.ai-chat-model-select { min-width: 240px; max-width: 380px; }
 .ai-chat-timeout-wrap { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 26px; border-radius: 3px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); background: var(--vfe-input-bg); color: var(--vscode-descriptionForeground); font-size: 11px; }
 .ai-chat-timeout-input { width: 52px; height: 22px; padding: 0 3px; border: none; background: transparent; color: var(--vscode-input-foreground, var(--vscode-foreground)); font-size: 12px; text-align: right; }
 .ai-chat-timeout-input:focus { outline: none; }
