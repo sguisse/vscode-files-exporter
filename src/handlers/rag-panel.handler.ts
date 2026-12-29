@@ -1,0 +1,159 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { checkFreshness, type SourceFreshness } from '../services/rag/freshness.service';
+import { blastRadius } from '../services/rag/impact/impact.service';
+import { clean, loadSources, search, symbolSnippet } from '../services/rag/query.repository';
+import {
+    addSource, connectionProfile, copyMcpConfig, createController, describeError, initialize, isNotIndexed,
+    lifecycle, notifyRagChanged, profilePath, removeIndexedSource, setting, sync, withReader
+} from './rag.handler';
+
+type Message = Record<string, unknown>;
+
+const ACTIONS: Readonly<Record<string, () => Promise<unknown>>> = {
+    initialize,
+    start: () => lifecycle('start'),
+    stop: () => lifecycle('stop'),
+    restart: () => lifecycle('restart'),
+    sync,
+    addSource,
+    copyMcpConfig,
+    browseDataDir,
+    testConnection
+};
+
+async function browseDataDir(): Promise<string | undefined> {
+    // The running server keeps the socket, so one started from another folder could not use it
+    if ((await createController().status()).running) {
+        return 'Stop the instance before changing the data folder.';
+    }
+    const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Use as RAG data directory'
+    });
+    if (!picked?.[0]) {
+        return undefined;
+    }
+    await vscode.workspace.getConfiguration('filesExporter.rag')
+        .update('dataDir', picked[0].fsPath, vscode.ConfigurationTarget.Global);
+    return `Data directory set to ${picked[0].fsPath}.`;
+}
+
+async function testConnection(): Promise<string> {
+    const started = Date.now();
+    return withReader(async (pool) => {
+        const version = await pool.query<{ version: string }>('SELECT version()');
+        const extensions = await pool.query<{ extname: string }>(
+            "SELECT extname FROM pg_extension WHERE extname IN ('vector', 'pg_trgm') ORDER BY 1");
+        return `Connected in ${Date.now() - started} ms · ${version.rows[0].version.split(' on ')[0]} · `
+            + `extensions: ${extensions.rows.map((row) => row.extname).join(', ') || 'none'}`;
+    });
+}
+
+async function instanceState(): Promise<object> {
+    const dataDir = setting('dataDir', '~/.vfe-rag/pg19/data');
+    const initialized = fs.existsSync(path.join(dataDir, '.vfe-rag-dedicated.json'));
+    try {
+        return { ...await createController().status(), dataDir, initialized };
+    } catch (error) {
+        return { error: describeError(error), dataDir, initialized, running: false, ready: false };
+    }
+}
+
+async function indexState(): Promise<{ database?: string; sources?: SourceFreshness[]; error?: string; mcpReady: boolean }> {
+    try {
+        const profile = await connectionProfile();
+        const mcpReady = fs.existsSync(profilePath(profile));
+        try {
+            const sources = await withReader((pool) => checkFreshness(pool));
+            return { database: profile.databaseName, sources, mcpReady };
+        } catch (error) {
+            return isNotIndexed(error)
+                ? { database: profile.databaseName, sources: [], mcpReady: false }
+                : { database: profile.databaseName, error: describeError(error), mcpReady };
+        }
+    } catch (error) {
+        return { error: describeError(error), mcpReady: false };
+    }
+}
+
+async function dashboardState(): Promise<object> {
+    const instance = await instanceState() as { ready?: boolean };
+    const index = instance.ready ? await indexState() : { mcpReady: false };
+    return { command: 'ragState', instance, index };
+}
+
+async function openSource(message: Message): Promise<void> {
+    const sources = await withReader((pool) => loadSources(pool, [String(message.sourceId)]));
+    const root = sources[0]?.root_path;
+    const file = root ? path.resolve(root, String(message.relPath)) : '';
+    // The webview names a file of an indexed source, nothing else
+    if (!root || !file.startsWith(`${root}${path.sep}`)) {
+        throw new Error('That file is not part of an indexed source.');
+    }
+    const line = Math.max(0, Number(message.line) - 1 || 0);
+    await vscode.window.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(line, 0, line, 0) });
+}
+
+const QUERIES: Readonly<Record<string, (message: Message) => Promise<object>>> = {
+    ragSearch: async (message) => {
+        const started = Date.now();
+        const hits = await withReader((pool) => search(pool, { query: String(message.query ?? ''), limit: 20 }));
+        return { command: 'ragSearchResults', hits, ms: Date.now() - started };
+    },
+    ragSnippet: async (message) => {
+        const snippet = await withReader(
+            (pool) => symbolSnippet(pool, String(message.sourceId), String(message.symbolId)));
+        return { command: 'ragSnippetResult', symbolId: message.symbolId, snippet };
+    },
+    ragImpact: async (message) => {
+        const radius = await withReader((pool) => blastRadius(pool, { symbolId: String(message.symbolId) }));
+        const hits = radius.hits.map((hit) => ({ ...hit, viaKey: clean(hit.viaKey) }));
+        return { command: 'ragImpactResult', symbolId: message.symbolId, hits, truncatedBy: radius.truncatedBy };
+    }
+};
+
+/** Thin adapter between the RAG tab and the same functions the commands use. */
+export class RagPanelHandler {
+    public constructor(private readonly post: (message: object) => void) {}
+
+    public async handleMessage(message: Message): Promise<void> {
+        const command = String(message.command);
+        try {
+            if (command === 'ragRefresh') {
+                this.post(await dashboardState());
+            } else if (command === 'ragAction') {
+                await this.runAction(message);
+            } else if (command === 'ragOpen') {
+                await openSource(message);
+            } else if (Object.hasOwn(QUERIES, command)) {
+                this.post(await QUERIES[command](message));
+            }
+        } catch (error) {
+            this.post({ command: 'ragNotice', ok: false, message: describeError(error) });
+        }
+    }
+
+    private async runAction(message: Message): Promise<void> {
+        const action = String(message.action);
+        try {
+            if (action === 'removeSource') {
+                const sources = await withReader((pool) => loadSources(pool, [String(message.sourceId)]));
+                if (sources[0]) {
+                    await removeIndexedSource(sources[0]);
+                }
+            } else if (Object.hasOwn(ACTIONS, action)) {
+                const result = await ACTIONS[action]();
+                if (typeof result === 'string') {
+                    this.post({ command: 'ragNotice', ok: true, message: result });
+                }
+            }
+        } catch (error) {
+            this.post({ command: 'ragNotice', ok: false, message: describeError(error) });
+        } finally {
+            notifyRagChanged();
+            this.post(await dashboardState());
+            this.post({ command: 'ragActionDone', action });
+        }
+    }
+}

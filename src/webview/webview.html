@@ -21,6 +21,7 @@
     <link href="components/ai-chat-tab/ai-chat-providers.css" rel="stylesheet">
     <link href="components/ai-chat-tab/ai-chat-history.css" rel="stylesheet">
     <link href="components/ai-chat-tab/ai-chat-thread.css" rel="stylesheet">
+    <link href="components/rag-tab/rag-tab.css" rel="stylesheet">
     <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
     <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
 </head>
@@ -61,6 +62,9 @@
             </vscode-panel-tab>
             <vscode-panel-tab id="tab-main-import">
                 <span class="codicon codicon-cloud-download main-tab-icon" aria-hidden="true"></span><span>Import</span>
+            </vscode-panel-tab>
+            <vscode-panel-tab id="tab-main-rag">
+                <span class="codicon codicon-database main-tab-icon" aria-hidden="true"></span><span>RAG</span>
             </vscode-panel-tab>
             <vscode-panel-tab id="tab-main-config">
                 <span class="codicon codicon-settings-gear main-tab-icon" aria-hidden="true"></span><span>Config</span>
@@ -1512,6 +1516,74 @@
                 </div>
             </vscode-panel-view>
             <!-- END: components/webview/import-tab/import-tab.html -->
+
+            <!-- BEGIN: components/webview/rag-tab/rag-tab.html -->
+            <vscode-panel-view id="view-main-rag">
+                <div class="rag-root">
+                    <div id="rag-notice" class="rag-notice" role="status" aria-live="polite" hidden></div>
+
+                    <div class="options-groups-grid">
+                        <section class="options-group-card" aria-labelledby="rag-instance-title">
+                            <div class="options-group-title rag-card-title">
+                                <span id="rag-instance-title"><span class="codicon codicon-database" aria-hidden="true"></span> Instance</span>
+                                <vscode-button id="btn-rag-refresh" appearance="icon" class="icon-btn" aria-label="Refresh the dashboard" data-tooltip="Refresh the dashboard">
+                                    <span class="codicon codicon-refresh"></span>
+                                </vscode-button>
+                            </div>
+                            <dl id="rag-instance-facts" class="rag-facts"></dl>
+                            <div class="rag-actions">
+                                <vscode-button data-rag-action="start">Start</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
+                            </div>
+                        </section>
+
+                        <section class="options-group-card" aria-labelledby="rag-tower-title">
+                            <div class="options-group-title" id="rag-tower-title">
+                                <span class="codicon codicon-layers" aria-hidden="true"></span> Installation tower
+                            </div>
+                            <ol id="rag-tower" class="rag-tower"></ol>
+                        </section>
+                    </div>
+
+                    <section class="options-group-card" aria-labelledby="rag-sources-title">
+                        <div class="options-group-title" id="rag-sources-title">
+                            <span class="codicon codicon-repo" aria-hidden="true"></span> Sources
+                        </div>
+                        <div id="rag-sources" class="rag-sources"></div>
+                        <div class="rag-actions">
+                            <vscode-button data-rag-action="sync">Sync</vscode-button>
+                            <vscode-button appearance="secondary" data-rag-action="addSource">Add external source…</vscode-button>
+                            <vscode-button appearance="secondary" data-rag-action="copyMcpConfig">Copy MCP configuration</vscode-button>
+                        </div>
+                    </section>
+
+                    <section class="options-group-card" aria-labelledby="rag-console-title">
+                        <div class="options-group-title" id="rag-console-title">
+                            <span class="codicon codicon-search" aria-hidden="true"></span> Query console
+                        </div>
+                        <form id="rag-search-form" class="rag-search">
+                            <vscode-text-field id="rag-query" placeholder="Symbol, file or words from the code" aria-label="Search the index"></vscode-text-field>
+                            <vscode-button id="btn-rag-search">Search</vscode-button>
+                            <span id="rag-search-meta" class="rag-muted" aria-live="polite"></span>
+                        </form>
+                        <div class="rag-split">
+                            <div id="rag-split-left" class="rag-split-pane">
+                                <ul id="rag-results" class="rag-list" aria-label="Search results"></ul>
+                            </div>
+                            <div id="rag-split-resizer" class="import-split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+                            <div id="rag-split-right" class="rag-split-pane">
+                                <div id="rag-detail" class="rag-detail">
+                                    <p class="rag-muted">Select a result to read its redacted source.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </vscode-panel-view>
+            <!-- END: components/webview/rag-tab/rag-tab.html -->
 
             <!-- BEGIN: components/webview/config-tab/config-tab.html -->
             <vscode-panel-view id="view-main-config">

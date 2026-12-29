@@ -11,19 +11,45 @@ import { readProposals } from '../services/rag/proposals.util';
 import { createReadOnlyPool, loadSources } from '../services/rag/query.repository';
 import { PgCtlServerController } from '../services/rag/server/pg-ctl-server.controller';
 import { resolveSources } from '../services/rag/source.service';
-import { suggestFiles } from '../services/rag/suggest.service';
 import { removeSource } from '../services/rag/sync.service';
 import { runSyncWorker } from '../services/rag/worker.util';
+import { findSuggestions } from '../services/rag/retriever/retriever.service';
+import type { ModelEndpoint } from '../services/rag/retriever/model.service';
+import { createRagStatusBar } from '../views/rag-status-bar';
 
 let extensionContext: vscode.ExtensionContext | undefined;
 const mcpDefinitionsChanged = new vscode.EventEmitter<void>();
+const ragStateListeners = new Set<() => void>();
 
-function setting(name: string, fallback: string): string {
+/** Instance state for the status bar and dashboard. */
+export function onRagStateChanged(listener: () => void): { dispose(): void } {
+    ragStateListeners.add(listener);
+    return { dispose: () => ragStateListeners.delete(listener) };
+}
+
+export function notifyRagChanged(): void {
+    ragStateListeners.forEach((listener) => listener());
+}
+
+/** PostgreSQL "invalid_catalog_name": the workspace database is only created by the first sync. */
+export function isNotIndexed(error: unknown): boolean {
+    return (error as { code?: unknown } | null)?.code === '3D000';
+}
+
+export function describeError(error: unknown): string {
+    if (isNotIndexed(error)) {
+        return 'Nothing is indexed for this workspace yet. Run Sync first.';
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    return message.includes('.s.PGSQL') ? `${message} Is the instance running? Start it first.` : message;
+}
+
+export function setting(name: string, fallback: string): string {
     const value = vscode.workspace.getConfiguration('filesExporter.rag').get<string>(name, '').trim() || fallback;
     return value.replace(/^~(?=$|\/)/, os.homedir());
 }
 
-function createController(): PgCtlServerController {
+export function createController(): PgCtlServerController {
     const dataDir = setting('dataDir', '~/.vfe-rag/pg19/data');
     return new PgCtlServerController({
         dataDir,
@@ -34,7 +60,7 @@ function createController(): PgCtlServerController {
 }
 
 /** One database per repository: worktrees of a repository share it. */
-async function connectionProfile(): Promise<ConnectionProfile> {
+export async function connectionProfile(): Promise<ConnectionProfile> {
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!folder) {
         throw new Error('Open a workspace folder first.');
@@ -45,7 +71,7 @@ async function connectionProfile(): Promise<ConnectionProfile> {
     return { socketDir: setting('socketDir', '~/.vfe-rag/s'), databaseName: `rag_${scopedId(label, identity)}` };
 }
 
-async function withReader<T>(work: (pool: ReturnType<typeof createReadOnlyPool>) => Promise<T>): Promise<T> {
+export async function withReader<T>(work: (pool: ReturnType<typeof createReadOnlyPool>) => Promise<T>): Promise<T> {
     const pool = createReadOnlyPool(await connectionProfile());
     try {
         return await work(pool);
@@ -54,13 +80,23 @@ async function withReader<T>(work: (pool: ReturnType<typeof createReadOnlyPool>)
     }
 }
 
-/** AI Chat step 1: lexical matches plus one hop, without any LLM. */
-export async function findRagReferences(prompt: string): Promise<Array<{ path: string; label: string }>> {
-    const suggestions = await withReader((pool) => suggestFiles(pool, prompt));
-    return suggestions.map((item) => ({
+export interface RagReferences {
+    readonly files: Array<{ path: string; label: string }>;
+    /** Why the local model was not used, when it was asked to. */
+    readonly note?: string;
+}
+
+/**
+ * AI Chat references: the deterministic search (step 1), with the picks of a local model first when one
+ * is configured (step 2).
+ */
+export async function findRagReferences(prompt: string, endpoint?: ModelEndpoint): Promise<RagReferences> {
+    const { suggestions, note } = await withReader((pool) => findSuggestions(pool, prompt, endpoint));
+    const files = suggestions.map((item) => ({
         path: path.join(item.rootPath, item.relPath),
         label: `${item.sourceId.replace(/_[0-9a-f]{8}$/, '')}: ${item.reason}`
     }));
+    return { files, note };
 }
 
 export async function buildRagContext(paths: readonly string[]): Promise<AttachedContext> {
@@ -112,7 +148,7 @@ async function reviewProposals(profile: ConnectionProfile): Promise<void> {
     }
 }
 
-function profilePath(profile: ConnectionProfile): string {
+export function profilePath(profile: ConnectionProfile): string {
     return path.join(extensionContext?.globalStorageUri.fsPath ?? '', 'rag', `${profile.databaseName}.json`);
 }
 
@@ -154,7 +190,7 @@ async function refreshProfile(): Promise<void> {
     }
 }
 
-async function sync(): Promise<void> {
+export async function sync(): Promise<void> {
     const profile = await connectionProfile();
     await reviewProposals(profile);
     const job = { ...profile, assetsDir: extensionFile('dist', 'rag'), sources: syncSources(profile) };
@@ -169,7 +205,7 @@ async function sync(): Promise<void> {
     );
 }
 
-async function addSource(): Promise<void> {
+export async function addSource(): Promise<void> {
     const profile = await connectionProfile();
     const picked = await vscode.window.showOpenDialog({
         canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: 'Add RAG source'
@@ -179,39 +215,43 @@ async function addSource(): Promise<void> {
     }
 }
 
-async function removeExternalSource(): Promise<void> {
+/** Drops the index of one source after confirmation. Files on disk are never touched. */
+export async function removeIndexedSource(source: { root_path: string; schema_name: string }): Promise<void> {
     const profile = await connectionProfile();
-    const indexed = await withReader((pool) => loadSources(pool));
-    const picked = await vscode.window.showQuickPick(
-        indexed.map((source) => ({ label: source.root_path, description: source.kind, source })),
-        { placeHolder: 'Source to remove from the RAG index (files on disk are not touched)' }
-    );
-    if (!picked) {
-        return;
-    }
     const choice = await vscode.window.showWarningMessage(
-        `Drop the index of "${picked.label}"? No file is deleted.`, { modal: true }, 'Drop Index'
+        `Drop the index of "${source.root_path}"? No file is deleted.`, { modal: true }, 'Drop Index'
     );
     if (choice !== 'Drop Index') {
         return;
     }
     const writer = new Pool({ host: profile.socketDir, database: profile.databaseName, max: 1 });
     try {
-        await removeSource(writer, picked.source.schema_name);
+        await removeSource(writer, source.schema_name);
     } finally {
         await writer.end();
     }
     await extensionContext?.globalState.update(
-        approvedKey(profile), approvedSources(profile).filter((root) => root !== picked.source.root_path)
+        approvedKey(profile), approvedSources(profile).filter((root) => root !== source.root_path)
     );
     await refreshProfile();
+}
+
+async function removeExternalSource(): Promise<void> {
+    const indexed = await withReader((pool) => loadSources(pool));
+    const picked = await vscode.window.showQuickPick(
+        indexed.map((source) => ({ label: source.root_path, description: source.kind, source })),
+        { placeHolder: 'Source to remove from the RAG index (files on disk are not touched)' }
+    );
+    if (picked) {
+        await removeIndexedSource(picked.source);
+    }
 }
 
 function mcpArguments(profile: ConnectionProfile): string[] {
     return [path.join(extensionContext?.extensionPath ?? '', 'dist', 'rag-mcp-stdio.js'), profilePath(profile)];
 }
 
-async function copyMcpConfig(): Promise<void> {
+export async function copyMcpConfig(): Promise<void> {
     const profile = await connectionProfile();
     const config = { mcpServers: { 'files-exporter-rag': { command: 'node', args: mcpArguments(profile) } } };
     await vscode.env.clipboard.writeText(JSON.stringify(config, null, 2));
@@ -227,14 +267,14 @@ async function showStatus(): Promise<void> {
     );
 }
 
-async function initialize(): Promise<void> {
+export async function initialize(): Promise<void> {
     const controller = createController();
     await controller.initialize();
     await controller.start();
     vscode.window.showInformationMessage('RAG instance initialized and started. Run "RAG: Sync" to index the workspace.');
 }
 
-async function lifecycle(action: 'start' | 'stop' | 'restart'): Promise<void> {
+export async function lifecycle(action: 'start' | 'stop' | 'restart'): Promise<void> {
     await createController()[action]();
     vscode.window.showInformationMessage(`RAG instance: ${action} done.`);
 }
@@ -266,16 +306,18 @@ function registerMcpProvider(): vscode.Disposable | undefined {
     });
 }
 
-export function registerRag(context: vscode.ExtensionContext): void {
+export function registerRag(context: vscode.ExtensionContext, openDashboard: () => void): void {
     extensionContext = context;
+    context.subscriptions.push(createRagStatusBar(onRagStateChanged));
+    context.subscriptions.push(vscode.commands.registerCommand('files-exporter.rag.openDashboard', openDashboard));
     for (const [name, run] of Object.entries(COMMANDS)) {
         context.subscriptions.push(vscode.commands.registerCommand(`files-exporter.rag.${name}`, async () => {
             try {
                 await run();
             } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                const hint = message.includes('.s.PGSQL') ? ' Is the instance running? Run "RAG: Start Instance".' : '';
-                vscode.window.showErrorMessage(`RAG: ${message}${hint}`);
+                vscode.window.showErrorMessage(`RAG: ${describeError(error)}`);
+            } finally {
+                notifyRagChanged();
             }
         }));
     }

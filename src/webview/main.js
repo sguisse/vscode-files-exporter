@@ -7,6 +7,7 @@ import { HelpTab } from './components/help-tab.js';
 import { ImportTab } from './components/import-tab.js';
 import { ConfigTab } from './components/config-tab.js';
 import { AiChatTab } from './components/ai-chat-tab.js';
+import { RagTab } from './components/rag-tab.js';
 import { SplitPane } from './js/components/split-pane.js';
 import { EmojiPicker } from './js/components/emoji-picker.js';
 
@@ -18,10 +19,15 @@ const tabs = {
     helpTab: new HelpTab(),
     importTab: new ImportTab(),
     configTab: new ConfigTab(),
-    aiChatTab: new AiChatTab()
+    aiChatTab: new AiChatTab(),
+    ragTab: new RagTab()
 };
 
 window.addEventListener('message', (event) => {
+    if (String(event.data?.command || '').startsWith('rag')) {
+        tabs.ragTab.handle(event.data);
+        return;
+    }
     InitializationManager.handleMessage(event.data, tabs);
 });
 
@@ -65,9 +71,11 @@ const initUiThemeSelector = () => {
 const initApp = () => {
     initUiThemeSelector();
     EmojiPicker.init();
+    tabs.ragTab.init();
     InitializationManager.init(tabs);
     SplitPane.init('split-resizer', 'split-left-table', 'split-right-tree');
     SplitPane.init('import-split-resizer', 'import-split-left', 'import-report-detail');
+    SplitPane.init('rag-split-resizer', 'rag-split-left', 'rag-split-right');
 };
 
 if (document.readyState === 'loading') {

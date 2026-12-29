@@ -41,7 +41,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     registerCommands(context, webviewPanelManager, state, configService, processRunner);
-    registerRag(context);
+    registerRag(context, () => webviewPanelManager.showRagTab());
 
     const kitsTreeProvider = new WorkspaceKitsTreeProvider(
         context.extensionPath,

@@ -4,7 +4,7 @@
 - **File Path:** `docs/plans/rag-integration-master-plan-v5.1.md`
 - **Date:** 2026-12-29
 - **Supersedes:** [v5](./rag-integration-master-plan-v5.md) (`BMAD-RAG-PG-007`). Earlier: [v4](./rag-integration-master-plan-v4.md), [v3](./rag-integration-master-plan-v3.md), [v2](./rag-integration-master-plan-v2.md), [v1](./rag-integration-master-plan.md), [audit](./rag-integration-master-plan-revised.md).
-- **Status:** Proposed baseline for Epic 0. Freeze it after Epic 0 passes.
+- **Status:** Epics 0, 1, 3 and 4 implemented. Epic 2 partly (T2 deferred). Epic 5 implemented, not yet checked in a real VS Code window. Epics 6–8 not started. Details in [Implementation status](#-implementation-status-2026-12-29).
 - **Scope:** Local developer workstation (macOS / Linux; no Windows in V1). Dedicated local PostgreSQL 19 + `pgvector` instance. No Neo4j, no Docker, no CI server, no shared database.
 
 **Evidence tags:** `[TESTED]` executed for this plan series · `[CODE]` read in this repository · `[DOC]` registry or official source · `[DESIGN]` not yet executed · `[VERIFY]` believed true, not checked.
@@ -700,6 +700,29 @@ Score is likelihood times impact: P0 16–25, P1 9–15, P2 4–8. Owners and du
 | **8 Future Graph Canvas** | Interactive **Cytoscape.js** Graph RAG canvas (bundled offline, zero CDN, concern color legend, ≤ 250-node cap, click-to-expand, lasso-to-AI-Chat) | Activated upon confirmed user demand. |
 
 **Latency Targets `[DESIGN]`:** Search p95 < 400 ms · Depth-4 impact p95 < 500 ms · Incremental T1 sync (50 files) < 8 s · Extension Host event-loop block = 0 ms.
+
+### ✅ Implementation status (2026-12-29)
+
+`npm test` passes (302 Python tests, 45 PostgreSQL specs) and `npm run lint` reports no errors.
+
+| Epic | Status | Exit gate and open points |
+| :--- | :--- | :--- |
+| **0 Prove** | ✅ Done, committed (`539de01`, `598ee57`, `4f4f53c`) | Met by automated specs on a temporary cluster. |
+| **1 First Value** | ✅ Done, committed (`4f4f53c`) | Seeded-secret and two-source tests pass. |
+| **2 Languages** | 🟡 Partial, committed (`a879ee6`) | Java, Python and monorepo modules done. **T2 SCIP deferred:** the staging-folder deletion exception (§9) is not approved. The precision/recall floors are not defined; the Golden Corpus is checked for exact matches instead. |
+| **3 Impact** | 🟡 Done except two items, committed (`9d75c8d`) | Front, back, shared-library and root-config scenarios pass. **Open:** Mermaid `.mmd` files are inventoried but not linked (no rule is defined); p95 latency is not measured by a test. |
+| **4 Hardening** | ✅ Done, committed (`b375348`) | Negative and fuzz tests pass. Rename detection matches exact content only. |
+| **5 Control Plane** | 🟡 Implemented, not committed | RAG tab, Status Bar and local retriever done. Checked against the built extension with a stubbed `vscode` API in a browser: Initialize, Start, Stop, Restart, Sources, Query Console, three themes. **Open:** check in a real Extension Development Host, including the Data-Dir folder picker. |
+| **6 Semantics** | ⬜ Not started | |
+| **7 Parked** | ⬜ Parked | |
+| **8 Graph Canvas** | ⬜ Not started | Waits for confirmed demand. |
+
+**Latency, one run on this repository (354 files), not a p95:** full sync 3 s in a worker thread; search 68 ms; depth-limited impact 6 ms; freshness check 129 ms with at most 3.5 ms event-loop delay, measured outside VS Code.
+
+**Deviations from this plan:**
+* §7 step 2: the local model calls the same read-only query functions in process, not through the MCP server. Its picks are put ahead of the step 1 results and never replace them, because a 14B model stopped at 2 files where the search found 9.
+* `.env` files are never read, including their key names.
+* No operation drops a database, so T7's typed confirmation has nothing to guard.
 
 ---
 

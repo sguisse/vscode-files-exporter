@@ -80,6 +80,11 @@
                 "title": "Files - 12 - -------------------------------------"
             },
             {
+                "command": "files-exporter.rag.openDashboard",
+                "title": "RAG: Open Dashboard",
+                "category": "Files Exporter"
+            },
+            {
                 "command": "files-exporter.rag.initialize",
                 "title": "RAG: Initialize Instance",
                 "category": "Files Exporter"
@@ -201,6 +206,18 @@
                     "default": false,
                     "scope": "machine",
                     "markdownDescription": "Let MCP agents run `rag_trigger_sync` to re-index sources already in the index. Restart the MCP server after changing it."
+                },
+                "filesExporter.rag.retrieverModel": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "markdownDescription": "Local model, e.g. `qwen3:14b`, whose picks **AI Chat → + RAG** puts ahead of the plain search results. Empty: plain search only."
+                },
+                "filesExporter.rag.retrieverTarget": {
+                    "type": "string",
+                    "default": "ollama-local",
+                    "scope": "machine",
+                    "description": "AI Chat target that serves the retriever model. Its URL must be http://localhost."
                 },
                 "filesExporter.rag.pgBinDir": {
                     "type": "string",

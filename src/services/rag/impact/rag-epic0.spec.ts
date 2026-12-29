@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -213,8 +213,11 @@ void test('Epic 0 creates and verifies a dedicated PG 19 Unix-socket cluster', a
     await controller.stop();
     serverStarted = false;
     assert.equal((await controller.status()).running, false);
+    // A removed socket directory (cleaned temp folder) is recreated, private
+    await rm(socketDir, { recursive: true });
     await controller.start();
     serverStarted = true;
+    assert.equal((await stat(socketDir)).mode & 0o777, 0o700);
 });
 
 void test('Epic 0 provisions validated database and source schemas and loads the v5.1 DDL', async () => {

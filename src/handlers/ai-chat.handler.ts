@@ -34,7 +34,8 @@ import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
 import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/providers/ai-chat-provider.interface';
 import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
 import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
-import { buildRagContext, findRagReferences } from './rag.handler';
+import { buildRagContext, describeError, findRagReferences } from './rag.handler';
+import type { ModelEndpoint } from '../services/rag/retriever/model.service';
 import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
 import { ProviderSecretsService } from '../services/ai-chat/providers/provider-secrets.service';
 import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
@@ -2885,20 +2886,38 @@ export class AiChatHandler {
         });
     }
 
+    /** The local retriever's endpoint, or undefined when no model is configured. */
+    private ragModelEndpoint(): ModelEndpoint | undefined {
+        const config = vscode.workspace.getConfiguration('filesExporter.rag');
+        const model = config.get<string>('retrieverModel', '').trim();
+        if (!model) {
+            return undefined;
+        }
+        const target = this.aiConfigService.getTargetById(config.get<string>('retrieverTarget', 'ollama-local'));
+        if (target?.transport !== 'ollama' && target?.transport !== 'openai-compatible') {
+            this.postTerminal('RAG: filesExporter.rag.retrieverTarget is not a local model target.', 'warn');
+            return undefined;
+        }
+        return { transport: target.transport, baseUrl: target.baseUrl, model };
+    }
+
     private async addRagExternalFiles(prompt: string): Promise<void> {
         try {
-            const found = await findRagReferences(prompt);
-            if (found.length === 0) {
+            const { files, note } = await findRagReferences(prompt, this.ragModelEndpoint());
+            if (note) {
+                this.postTerminal(`RAG: ${note}`, 'warn');
+            }
+            if (files.length === 0) {
                 vscode.window.showInformationMessage('RAG found no file for this prompt. Name a symbol or file, and run "RAG: Sync".');
                 return;
             }
             this.panel.webview.postMessage({
                 command: 'aiChatExternalFilesAdded',
-                files: found.map((item) => this.inspectExternalFile(item.path, 'rag-mcp', item.label)),
+                files: files.map((item) => this.inspectExternalFile(item.path, 'rag-mcp', item.label)),
                 source: 'rag-mcp'
             });
         } catch (err: unknown) {
-            vscode.window.showWarningMessage(`RAG search failed: ${err instanceof Error ? err.message : String(err)}`);
+            vscode.window.showWarningMessage(`RAG search failed: ${describeError(err)}`);
         }
     }
 

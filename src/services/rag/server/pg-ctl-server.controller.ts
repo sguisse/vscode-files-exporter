@@ -65,7 +65,7 @@ export class PgCtlServerController implements IRagServerController {
 
     public async start(): Promise<void> {
         const pg = await this.assertDedicatedCluster();
-        this.assertSocketPath();
+        await this.prepareSocketDir();
         await this.execute(join(pg.binDir, 'pg_ctl'), [
             '-D', this.options.dataDir, '-l', this.options.logFile, '-w', 'start'
         ]);
@@ -80,7 +80,7 @@ export class PgCtlServerController implements IRagServerController {
 
     public async restart(): Promise<void> {
         const pg = await this.assertDedicatedCluster();
-        this.assertSocketPath();
+        await this.prepareSocketDir();
         await this.execute(join(pg.binDir, 'pg_ctl'), [
             '-D', this.options.dataDir, '-m', 'fast', '-l', this.options.logFile, '-w', 'restart'
         ]);
@@ -211,10 +211,12 @@ export class PgCtlServerController implements IRagServerController {
         return pg;
     }
 
-    private assertSocketPath(): void {
+    /** The socket directory may be gone by now (a cleaned temp folder): recreate it, private. */
+    private async prepareSocketDir(): Promise<void> {
         if (Buffer.byteLength(this.options.socketDir) >= 90) {
             throw new Error('PostgreSQL Unix socket directory must be shorter than 90 bytes.');
         }
+        await mkdir(this.options.socketDir, { recursive: true, mode: 0o700 });
     }
 
     private async execute(file: string, args: readonly string[]): Promise<{ stdout: string; stderr: string }> {

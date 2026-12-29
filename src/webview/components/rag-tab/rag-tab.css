@@ -1,0 +1,51 @@
+/* RAG tab. Only theme tokens, so that Calm, Pastel, Classic and high contrast follow the editor. */
+.rag-root { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; padding-top: 8px; }
+.rag-root .codicon { vertical-align: middle; }
+.rag-muted { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.rag-card-title { display: flex; justify-content: space-between; align-items: center; }
+.rag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.rag-notice { padding: 6px 10px; border-radius: 4px; font-size: 12px; border: 1px solid var(--vscode-inputValidation-infoBorder); background: var(--vscode-inputValidation-infoBackground); overflow-wrap: anywhere; }
+.rag-notice.is-error { border-color: var(--vscode-inputValidation-errorBorder); background: var(--vscode-inputValidation-errorBackground); }
+
+.rag-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
+.rag-facts dt { color: var(--vscode-descriptionForeground); }
+.rag-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.rag-tower { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
+.rag-floor { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; font-size: 12px; }
+.rag-floor > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rag-floor.is-done > .codicon { color: var(--vscode-testing-iconPassed, #28a745); }
+.rag-floor.is-todo > .codicon { color: var(--vscode-editorWarning-foreground, #cca700); }
+
+.rag-sources { overflow-x: auto; }
+.rag-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.rag-table th, .rag-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); vertical-align: top; }
+.rag-table th { color: var(--vscode-descriptionForeground); font-weight: 600; }
+.rag-table td:first-child { overflow-wrap: anywhere; }
+
+.rag-search { display: flex; align-items: center; gap: 8px; margin: 0; }
+.rag-search vscode-text-field { flex: 1; min-width: 0; }
+
+.rag-split { display: flex; height: 420px; min-width: 0; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); }
+.rag-split-pane { overflow: auto; min-width: 0; }
+#rag-split-left { flex: 0 0 38%; }
+#rag-split-right { flex: 1; }
+
+.rag-list { list-style: none; margin: 0; padding: 0; }
+.rag-result { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--vscode-panel-border); background: transparent; color: var(--vscode-foreground); font: inherit; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.rag-result:hover { background: var(--vscode-list-hoverBackground); }
+.rag-result[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+.rag-result:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.rag-result small { display: block; opacity: 0.75; }
+
+.rag-detail { padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 8px; }
+.rag-detail p { margin: 0; }
+.rag-detail code { overflow-wrap: anywhere; }
+.rag-code { margin: 0; padding: 8px; overflow: auto; max-height: 240px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-textCodeBlock-background, var(--vscode-input-background)); font-family: var(--vscode-editor-font-family); font-size: 12px; white-space: pre; }
+
+@media (max-width: 700px) {
+    .rag-split { flex-direction: column; height: auto; }
+    #rag-split-left { flex: none; max-height: 220px; }
+    #rag-split-resizer { display: none; }
+}

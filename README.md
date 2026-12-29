@@ -115,11 +115,15 @@ rules:
 
 Agents cannot change the index unless you enable `filesExporter.rag.allowWriteTriggers`, which adds `rag_trigger_sync`.
 
-1. Command Palette → **RAG: Initialize Instance**, then **RAG: Sync** (run it again after changes).
-2. Optional: **RAG: Add External Source**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.
+The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents.
+
+1. In the RAG tab, **Initialize** then **Sync** (run it again after changes). The same actions are in the Command Palette: **RAG: Initialize Instance**, **RAG: Sync**.
+2. Optional: **Add external source…**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.
 3. Use it:
    * **AI Chat → References → External Files → + RAG** (or the ✨ search icon on that card) attaches files matching the prompt, as redacted text.
    * Agents in VS Code get the `rag_*` MCP tools, including `rag_blast_radius`, `rag_trace_call_path` and `rag_affected_tests`. For other agents, run **RAG: Copy MCP Server Configuration**.
+
+Optionally, set `filesExporter.rag.retrieverModel` to a local model (e.g. `qwen3:14b`) served by the AI Chat target in `filesExporter.rag.retrieverTarget` (default `ollama-local`). **+ RAG** then puts the model's picks, with a reason, ahead of the search results; it never removes a result. Only `http://localhost` is contacted, Ollama cloud models are refused, and a model loaded for this is unloaded afterwards.
 
 Secrets are redacted by known formats and secret-named assignments; other shapes are not detected. The instance keeps running until **RAG: Stop Instance**. To retire it, stop it and delete its data directory yourself.
 

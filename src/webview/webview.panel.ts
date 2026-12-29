@@ -13,6 +13,7 @@ import { NotebookService } from '../services/notebook.service';
 import { postTerminalLog } from '../services/output-log.service';
 import { BrowserDaemonService } from '../services/browser-daemon.service';
 import { AiChatHandler } from '../handlers/ai-chat.handler';
+import { RagPanelHandler } from '../handlers/rag-panel.handler';
 
 const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
 
@@ -20,6 +21,7 @@ export class ExporterWebviewPanel {
     private _panel: vscode.WebviewPanel | undefined;
     private _currentLaunchType: 'open' | 'add' = 'open';
     private _configListener: vscode.Disposable | undefined;
+    private _ragTabRequested = false;
 
     constructor(
         private readonly context: vscode.ExtensionContext,
@@ -307,6 +309,10 @@ export class ExporterWebviewPanel {
             aiChatHandler
         );
 
+        const ragPanel = new RagPanelHandler((message) => {
+            void panel.webview.postMessage(message);
+        });
+
         this._panel.webview.onDidReceiveMessage(async (msg) => {
             if (msg.command === 'webviewReady') {
                 if (this._panel && this.rebuildWebviewHtmlIfDev()) {
@@ -315,10 +321,27 @@ export class ExporterWebviewPanel {
                 }
                 await this.initWebviewData(this._currentLaunchType);
                 if (this._currentLaunchType === 'add') this.updatePaths();
+                if (this._ragTabRequested) {
+                    this._ragTabRequested = false;
+                    this._panel?.webview.postMessage({ command: 'ragShowTab' });
+                }
+            } else if (typeof msg.command === 'string' && msg.command.startsWith('rag')) {
+                await ragPanel.handleMessage(msg);
             } else {
                 router.handleMessage(msg);
             }
         });
+    }
+
+    /** Opens the tool on the RAG tab. */
+    public showRagTab(): void {
+        if (this._panel) {
+            this._panel.reveal(vscode.ViewColumn.One);
+            this._panel.webview.postMessage({ command: 'ragShowTab' });
+            return;
+        }
+        this._ragTabRequested = true;
+        this.show('open');
     }
 
     private getHtmlContent(): string {
