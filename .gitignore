@@ -12,3 +12,11 @@ zz*
 tests_workspace
 __pycache__
 .exported-files/
+_bmad
+_specs
+.agents
+/.claude
+/.github/agents
+/.github/ai-augmented-sdlc.json
+
+/skills-lock.json

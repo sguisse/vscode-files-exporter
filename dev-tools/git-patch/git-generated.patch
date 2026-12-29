@@ -1,210 +1,377 @@
-diff --git a/rag-integration-master-plan.md b/rag-integration-master-plan.md
+diff --git a/docs/plans/rag-integration-master-plan-v2.md b/docs/plans/rag-integration-master-plan-v2.md
 index 0000000..0000000
---- a/rag-integration-master-plan.md
-+++ b/rag-integration-master-plan.md
-@@ -10,5 +10,5 @@
+--- a/docs/plans/rag-integration-master-plan-v2.md
++++ b/docs/plans/rag-integration-master-plan-v2.md
+@@ -1,17 +1,17 @@
+-# 🧠 Enterprise Evolutive RAG Integration Plan (v2) — `vscode-file-exporter`
++# 🧠 Local-First Evolutive RAG Integration Plan (v2.1) — `vscode-file-exporter`
+
+ - **Document ID:** `BMAD-RAG-PG-004`
+-- **Version:** `v2.0` (Supersedes `BMAD-RAG-PG-002`; incorporates & transcends `BMAD-RAG-PG-003` audit)
++- **Version:** `v2.1` (Local-First Profile — supersedes `v2.0` Enterprise draft & `BMAD-RAG-PG-002`; retains `BMAD-RAG-PG-003` core remediations)
+ - **File Path:** `docs/plans/rag-integration-master-plan-v2.md`
+ - **Date:** 2026-12-29
+-- **Status:** Architecture Spine, Hardened Contracts & Executable Roadmap (Ready for Epic 0 Gate)
+-- **Database Core:** Content-Addressed PostgreSQL Multi-Model (`PGlite` Isolated Child Process ↔ Local Docker PG ↔ Managed Enterprise PG with RLS)
+-- **Compliance Constraints:** Zero Neo4j, Zero Unconsented Code Execution, Zero Secret Egress, Tool-Agnostic Ontology, Official MCP SDK v2
++- **Status:** Local-First Architecture Spine, Hardened Contracts & Executable Roadmap (Decisions Locked — Ready for Epic 0)
++- **Database Core:** Local Content-Addressed PostgreSQL Multi-Model (`PGlite` Isolated Child Process; optional local Docker PG 17/18)
++- **Compliance Constraints:** Zero Neo4j, Zero CI Dependency, Zero Multi-Tenant/Cloud Overhead, Zero Unconsented Code Execution, Zero Secret Egress, Official MCP SDK v2 (`stdio`)
+
+ ---
+
  ## 📋 0. Executive Summary
 
--This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
-+This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard & Database Lifecycle Controls, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
+-This v2 master plan defines the hardened enterprise architecture, canonical PostgreSQL database model, polyglot extraction strategy, security boundaries, engineering standards, and phased implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into `vscode-file-exporter`. Incorporating every empirically validated finding from the `BMAD-RAG-PG-003` audit and advancing beyond it with ten systems-level innovations, the platform isolates `PGlite` inside a single-writer, OS-locked Index Service child process so the VS Code Extension Host never blocks and concurrent writes can never silently corrupt state. Its content-addressed relational core (`pgvector`, `pg_trgm`, composite tenant/repo/snapshot foreign keys, real Row-Level Security, and an $O(V+E)$ state-aware PL/pgSQL frontier BFS blast-radius engine) eliminates branch duplication and rename churn while supporting five-tier polyglot coverage (T0 Inventory → T1 Tree-sitter → T2 SCIP → T3 Framework/Protocol Contracts → T4 Test Coverage Evidence) gated by a golden precision/recall corpus. All content passes through a length-preserving redaction boundary into a canonical `rag_chunks` store before embedding, summarization, or exposure via an official MCP SDK v2 server (`stdio` + Streamable HTTP) with prompt-injection quarantine and live staleness envelopes. Developers control the system through a machine-scoped VS Code Hybrid Control Plane—featuring safe Database Lifecycle Controls (`Start`/`Restart`/`Stop`/data-location/credentials), Diagnostics/Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a zero-coupling `IRagGraphProjectionAdapter` ready for interactive Cytoscape.js Graph RAG visualization.
++This v2.1 local-first master plan defines the streamlined architecture, canonical `PGlite`/PostgreSQL database model, polyglot extraction strategy, local security boundaries, engineering standards, and phased implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform directly into `vscode-file-exporter` for **100% local developer usage** (scoped per developer branch with zero CI pipelines, zero managed cloud PostgreSQL, and zero multi-tenant RLS overhead). Retaining every local-critical remediation from `BMAD-RAG-PG-003`, the platform isolates `PGlite` inside a single-writer, OS-locked Index Service child process so the VS Code Extension Host never blocks and concurrent writes can never silently corrupt state. Its content-addressed relational core (`pgvector`, `pg_trgm`, composite repo/snapshot foreign keys, and an $O(V+E)$ state-aware PL/pgSQL frontier BFS blast-radius engine) eliminates branch duplication and rename churn while supporting five-tier polyglot coverage (T0 Inventory → T1 Tree-sitter → optional `redhat.java` LSP / local opt-in T2 SCIP → T3 Framework/Protocol Contracts → T4 local Test Coverage Evidence). All content passes through a length-preserving redaction boundary into a canonical `rag_chunks` store before embedding, summarization, or exposure via an official MCP SDK v2 `stdio` server with prompt-injection quarantine and live staleness envelopes. **Critically, the RAG platform integrates directly into the AI Chat tab:** a bounded **local LLM** (e.g., Ollama / OpenAI-compatible provider) queries the **local RAG MCP server** to autonomously locate, freshness-check, and attach the needed workspace files (with rationale tooltips and pre-flight token budgets) into `AI Chat → References → External Files` before sending the main prompt. Developers manage the system through a machine-scoped VS Code Hybrid Control Plane—featuring safe Database Lifecycle Controls (`Start`/`Restart`/`Stop`/data-location), Diagnostics/Installation Tower, Query Console, Status Bar, a single Lean VSIX sidecar installer, and a zero-coupling `IRagGraphProjectionAdapter` ready for interactive Cytoscape.js Graph RAG visualization.
 
  ---
-@@ -26,4 +26,4 @@
- | **Amelia (Dev)** | **"Single-process PGlite cannot be opened simultaneously by both the VS Code Extension Host and an external MCP stdio process—and monoliths kill AI-assisted maintenance."** Two OS processes opening the same PGlite `PGDATA` folder will lock it, and >500-LOC god services cause context drift across LLM sessions. | 1. Run a single owning **RAG Bridge / Streamable HTTP MCP endpoint** (`127.0.0.1`) for `PGlite` while `stdio` shims proxy over localhost.<br>2. Enforce strict **Separation of Concerns (SoC)**, **zero `vscode` imports in the core RAG/Storage/MCP packages**, and **mechanical ESLint LOC/complexity/parameter caps** on every file, class, and function. |
--| **Sally (UX)** | **"PostgreSQL unlocks features SQLite could never give the user cleanly."** Shared team indexes, instant branch partitioning (`branch_name` + `commit_sha`), SQL-native JQAssistant fitness queries, and zero-copy transition from personal laptop to team server. | Surface the active storage tier (`Embedded PGlite` / `Local Docker PG` / `Enterprise PG`) clearly in the **Installation Tower (Floor 1)** with a 1-click **"Migrate Local → Enterprise PG"** exporter. |
-+| **Sally (UX)** | **"PostgreSQL unlocks features SQLite could never give the user cleanly."** Shared team indexes, instant branch partitioning (`branch_name` + `commit_sha`), SQL-native JQAssistant fitness queries, and zero-copy transition from personal laptop to team server. | Surface the active storage tier (`Embedded PGlite` / `Local Docker PG` / `Enterprise PG`) with full **Database Management controls** (`Start`, `Restart`, `Stop`, data location picker, host/port/DB/user/SecretStorage password, connection test) directly in both the **RAG Dashboard** and **Installation Tower (Floor 1)**, plus a 1-click **"Migrate Local → Enterprise PG"** exporter. |
+@@ -28,5 +28,5 @@
+ | **B7 & B8** | Snippets read verbatim disk files and external indexers bypassed redaction; no content store existed. | Canonical **`rag_chunks`** table storing redacted text; all snippets, embeddings, logs, and LLM prompts read exclusively from `rag_chunks`; external analyzers run on redacted/filtered shadow copies. |
+-| **M1–M7** | Global rule PK, unscoped cross-repo edges, mixed-model HNSW indexes, branch duplication, missing RLS policies, shared watermark collisions, missing `repo_id` on MCP tools. | Composite `(tenant_id, repo_id, ...)` PKs/FKs everywhere; real `ENABLE ROW LEVEL SECURITY` policies; per-model partial HNSW indexes; content-addressed snapshots; personal dirty overlays; explicit `repo_id` + `snapshot_id` on every MCP tool. |
+-| **Repo Reality** | Flat `eslint.config.mjs` (no `.eslintrc.json`), no `npm run lint` / `*.spec.ts` runner, `.vscodeignore` excludes `node_modules`, 27 MB PGlite vs. 6.4 MB VSIX, `OllamaProvider.disconnect()` evicts all models, `engines.vscode ^1.80.0` too old for Node 20+. | Epic 0 configures flat `eslint.config.mjs` + `npm run lint` + Node/Vitest TS test runner, raises `engines.vscode` floor (owner-confirmed), adopts **Lazy Verified Runtime Sidecar** (lean VSIX), and adds model-scoped Ollama unload. |
++| **M1–M7** | Global rule PK, unscoped cross-repo edges, mixed-model HNSW indexes, branch duplication, watermark collisions, missing `repo_id` on MCP tools. | Composite `(tenant_id, repo_id, ...)` PKs/FKs across local repos (`tenant_id = 'local'`, RLS omitted in local single-user profile); per-model partial HNSW indexes; content-addressed branch snapshots + dirty overlays; explicit `repo_id` + `snapshot_id` on every MCP tool. |
++| **Repo Reality** | Flat `eslint.config.mjs` (no `.eslintrc.json`), no `npm run lint` / `*.spec.ts` runner, `.vscodeignore` excludes `node_modules`, 27 MB PGlite vs. 6.4 MB VSIX, `OllamaProvider.disconnect()` evicts all models, `engines.vscode ^1.80.0` too old for Node 20+. | Epic 0 configures flat `eslint.config.mjs` + `npm run lint` + Node/Vitest TS test runner, raises `engines.vscode` to `^1.151.0` (verified local: Volta 2.0.2, Node v24.18.0, NPM 11.16.0, Maven 3.10.3, Java 23.0.1), adopts a **single Lean VSIX sidecar**, and adds model-scoped Ollama unload. |
 
- ### 1.2 BMAD 11-Axis Stress-Test (PostgreSQL & Maintainability Risks)
-@@ -51,3 +51,3 @@
+ ### 1.2 Ten Systems-Level Innovations Beyond `BMAD-RAG-PG-003`
+@@ -39,8 +39,8 @@
+ 5. **Zero-Trust Freshness Envelope & Sub-200ms Single-File Micro-Sync:** Every MCP response checks live workspace `(mtime, size)` fingerprints against the queried snapshot, injecting `stale_files` warnings—or running a sub-200ms T1 micro-sync in `strict` mode—so agents never patch stale lines.
+-6. **Dual VSIX Packaging (Lean Lazy Runtime Sidecar vs. Air-Gapped Bundle):** Keeps the Marketplace VSIX under 8 MB by downloading SHA-256 verified PGlite + Tree-sitter grammar packs into `globalStorageUri/rag-runtime/<version>/` on first activation, with an offline enterprise VSIX build target.
++6. **Single Local Lean VSIX (Lazy Verified Runtime Sidecar):** Keeps the VSIX under 8 MB by downloading SHA-256 verified `PGlite` + `web-tree-sitter` grammar packs into `globalStorageUri/rag-runtime/<version>/` on first activation (no air-gapped CI bundle required).
+ 7. **Deterministic Graph Community Detection (`rag_communities`) & Snapshot Diffing:** Runs pure-TS Leiden/Louvain clustering (< 100 ms, 0 LLM tokens) to compute bounded contexts, god-nodes, bridge chokepoints, and architectural drift (`rag_compare_snapshots`).
+ 8. **Model-Scoped Ollama Lease, Cross-Platform Resource Governor & Zero-Ollama ONNX Mode:** Unloads only RAG-owned Ollama models (`keep_alive: 0`), replaces broken Windows `os.loadavg()` with cross-platform `os.cpus()` tick-delta sampling, and supports bundled ONNX int8 embeddings for 8 GB laptops without Ollama.
+-9. **Structural Prompt-Injection Quarantine, Dual CI Eval Harness & OpenTelemetry:** Strips Unicode smuggling characters, wraps MCP code/doc outputs in randomized per-response boundary nonces (`<rag_untrusted_source nonce="...">`), pairs the Extractor Precision/Recall corpus with a Retrieval/Token-Savings benchmark (MRR@5, nDCG@10), and emits non-content OTel spans.
+-10. **Machine-Scoped Hardened Database Lifecycle Controls + Cytoscape.js Projection Contract:** Delivers safe `Start`/`Restart`/`Stop`/data-location/credentials controls in both Dashboard and Diagnostics/Tower without violating Workspace Trust or putting Docker Compose files inside user repos, while keeping `IRagGraphProjectionAdapter` ready for Epic 8 Cytoscape.js Graph RAG.
++9. **Structural Prompt-Injection Quarantine & Local Eval Benchmark:** Strips Unicode smuggling characters, wraps MCP code/doc outputs in randomized per-response boundary nonces (`<rag_untrusted_source nonce="...">`), pairs a local Extractor Precision/Recall corpus with a local Retrieval/Token-Savings benchmark (`npm run rag:eval` — MRR@5, nDCG@10), and logs non-content metrics locally.
++10. **AI Chat Local-LLM ↔ Local MCP Auto-Context Retriever + Cytoscape.js Projection Contract:** Connects the AI Chat tab to a configured **local LLM** (Ollama / OpenAI-compatible API) that invokes local RAG MCP tools to discover, verify, and attach needed workspace files directly into `AI Chat → References → External Files`, paired with safe local DB lifecycle controls (`Start`/`Restart`/`Stop`/data-location) and `IRagGraphProjectionAdapter` for Epic 8 Cytoscape.js Graph RAG.
+
+ ---
+@@ -52,12 +52,12 @@
      subgraph Presentation["Layer 1: Presentation (VS Code Webview — Zero Node/SQL)"]
--        UI["RAG Main Tab<br/>(Dashboard | Install Tower | Query Console)"]
-+        UI["RAG Main Tab<br/>(Dashboard & DB Controls | Install Tower | Query Console)"]
-         AIChat["AI Chat Tab<br/>(References -> RAG Subgraph Card)"]
-@@ -67,4 +67,5 @@
-         QueryFacade["RagQueryFacadeService"]
-         TowerSvc["RagInstallationTowerService"]
-+        DbLifecycleSvc["RagDatabaseLifecycleService<br/>(Start / Restart / Stop / Config)"]
-         RulesSvc["RagArchRulesService"]
-         McpDispatch["RagMcpToolDispatcher"]
-@@ -112,15 +113,16 @@
-     Domain --> Persistence
-     Persistence --> Infrastructure
-+    DbLifecycleSvc --> Infrastructure
+         UI["RAG Main Tab<br/>(Dashboard & DB Controls | Tower/Diagnostics | Query Console)"]
+-        AIChat["AI Chat Tab<br/>(References -> RAG Subgraph Card)"]
++        AIChat["AI Chat Tab<br/>(Auto-Retrieve Needed Files via Local LLM + MCP)"]
+         ExportBridge["Export Tab<br/>(Shared Filters & Redaction Rules)"]
+         CytoscapeUI["[Future Epic 8] Cytoscape.js Graph RAG Canvas<br/>(Interactive Blast Radius & Community Explorer)"]
+     end
 
-     classDef presentation fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
-     classDef adapters fill:#F3E8FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764
-     classDef application fill:#CCFBF1,stroke:#0F766E,stroke-width:2px,color:#134E4A
-     classDef domain fill:#FEF3C7,stroke:#B45309,stroke-width:2px,color:#78350F
-     classDef persistence fill:#E0E7FF,stroke:#4338CA,stroke-width:2px,color:#312E81
-     classDef infrastructure fill:#DCFCE7,stroke:#15803D,stroke-width:2px,color:#14532D
-     classDef futureGraph fill:#FCE7F3,stroke:#BE185D,stroke-width:2px,stroke-dasharray:5 5,color:#831843
+     subgraph Adapters["Layer 2: Thin Process-Boundary Adapters"]
+         HostAdapter["VS Code Extension Host Adapter<br/>(RagHandler, StatusBar, SecretStorage — Zero SQL)"]
+-        McpAdapter["Official MCP SDK v2 Adapter<br/>(stdio + Streamable HTTP 127.0.0.1 + Nonce Quarantine)"]
+-        CliAdapter["Headless CI / CLI Adapter<br/>(rag-cli sync | eval | arch-check)"]
++        McpAdapter["Official MCP SDK v2 Adapter<br/>(Local stdio + Nonce Quarantine)"]
++        CliAdapter["AI Chat Local-LLM Retriever<br/>(Ollama / Local API <-> Local MCP Tool Loop)"]
+     end
+@@ -72,5 +72,5 @@
+     subgraph Domain["Layer 4: Pluggable Analyzers, Redaction & Enrichment (Zero vscode)"]
+         Redaction["RagRedactionGateService<br/>(Length-Preserving + Shared Rules + Entropy)"]
+-        TierAnalyzers["T0 Inventory | T1 Tree-sitter | T2 SCIP (Opt-in)<br/>T3 Protocol/Framework | T4 Coverage Evidence"]
++        TierAnalyzers["T0 Inventory | T1 Tree-sitter | redhat.java LSP (Opt-in)<br/>T2 SCIP (Local Opt-in) | T3 Protocol | T4 Local Coverage"]
+         Community["Pure-TS Leiden Community & Drift Engine"]
+         EnrichWorker["Deferred Semantic Worker (Epic 6)<br/>(Model-Scoped Ollama Lease / ONNX Embeddings)"]
+@@ -83,6 +83,5 @@
 
-     class UI,AIChat,ExportBridge,L1 presentation
-     class StatusBar,Handler,McpStdio,McpHttp,L2 adapters
--    class SyncOrch,QueryFacade,TowerSvc,RulesSvc,McpDispatch,L3 application
-+    class SyncOrch,QueryFacade,TowerSvc,DbLifecycleSvc,RulesSvc,McpDispatch,L3 application
-     class GitDelta,AnonGate,Registry,ExtAdapters,EmbedSvc,SemWorker,L4 domain
-@@ -775,8 +777,16 @@
- /** Storage configuration resolved from VS Code settings and SecretStorage. */
- export interface RagStorageConfig {
-   readonly tier: RagStorageTier;
-   readonly pgliteDataDir: string;
-+  readonly localPgDataDir?: string;
-+  readonly host?: string;
-+  readonly port?: number;
-+  readonly databaseName?: string;
-+  readonly username?: string;
-+  readonly passwordSecretRef?: string;
-   readonly connectionStringSecretRef?: string;
-+  readonly dockerContainerName?: string;
-+  readonly dockerImage?: string;
+     subgraph Storage["Layer 6: Portable PostgreSQL Drivers (IRagStorageDriver)"]
+         PGlite["Tier 0: Embedded PGlite (PG 19 WASM)<br/>(globalStorageUri — Single Process Owner)"]
+         DockerPG["Tier 1: Opt-In Local Docker PG 17/18<br/>(Compose in globalStorageUri — Never in Repo)"]
+-        EntPG["Tier 2: Enterprise Managed PG (AWS RDS / Aiven)<br/>(RLS Policies + CI Baselines + FedID/SSO)"]
+     end
+@@ -122,3 +121,3 @@
+     class Repos,Utils,L5 persistence
+-    class PGlite,DockerPG,EntPG,L6 storage
++    class PGlite,DockerPG,L6 storage
+     class CytoscapeUI,L7 futureGraph
+@@ -137,9 +136,9 @@
+ | Color Swatch | Architectural Concern | Non-Negotiable Boundary |
+ | :--- | :--- | :--- |
+ | 🟦 `#DBEAFE` / `#1D4ED8` | **Presentation (Webview UI)** | Zero Node.js APIs, zero SQL, zero plaintext secrets. |
+-| 🟪 `#F3E8FF` / `#7E22CE` | **Host, MCP & CLI Adapters** | Thin protocol translation only; Extension Host never executes SQL or WASM. |
++| 🟪 `#F3E8FF` / `#7E22CE` | **Host, MCP & Local Retriever Adapters** | Thin protocol translation + bounded local-LLM MCP tool loop; Extension Host never executes SQL or WASM. |
+ | 🟩 `#CCFBF1` / `#0F766E` | **Isolated Index Service Process** | Single writer holding exclusive OS lock on PGlite; serves IPC clients over local socket/loopback. |
+ | 🟨 `#FEF3C7` / `#B45309` | **Analyzers, Redaction & Enrichment** | Mandatory redaction gate, tiered analyzers (T0–T4), Leiden clustering, deferred Ollama worker. |
+ | 🟦 `#E0E7FF` / `#4338CA` | **Repositories & Pure Utils** | Single-aggregate parameterized SQL + stateless pure functions (`DualAnchorId`, `CytoscapeBuilder`). |
+-| 🟢 `#DCFCE7` / `#15803D` | **PostgreSQL Storage Drivers** | Portable PG contract (PGlite PG 19 / Local PG 17–18 / Managed Enterprise PG with RLS). |
++| 🟢 `#DCFCE7` / `#15803D` | **PostgreSQL Storage Drivers** | Local-first PG contract (`PGlite` PG 19 primary; optional local Docker PG 17/18). |
+ | 🩷 `#FCE7F3` / `#BE185D` *(dashed)* | **Future Graph RAG (Cytoscape.js)** | Zero-coupling visualization projection activated in Epic 8 upon user demand. |
+@@ -200,7 +199,7 @@
+ | **T0 Inventory** | File tree, language, SHA-256, category | All | All | All | All | JSON, YAML, XML, TOML, SQL, MD, `.mmd`, K8s, TF | Every sync (ms) |
+ | **T1 Syntax** *(mandatory)* | Definitions, scopes, imports, call sites, spans | `web-tree-sitter` + official `tree-sitter-java` | + `tree-sitter-typescript` (`.ts`, `.tsx`) | + `tree-sitter-javascript` | + `tree-sitter-python` | Structured parsers + Mermaid/MD AST | Per changed file (incremental) |
+-| **T2 Resolved** *(opt-in)* | Exact overloads, interface dispatch, FQNs | `scip-java` *(Workspace Trust + explicit consent or CI-only)* | `scip-typescript` *(runs on staging copy)* | `scip-typescript` | `scip-python` *(paired with T1 scopes)* | Schema validators (OpenAPI/AsyncAPI/Proto) | Whole project (background or CI); stale badge shown until refreshed |
++| **T2 Resolved** *(local opt-in)* | Exact overloads, interface dispatch, FQNs | `scip-java` *(manual command behind Workspace Trust + consent modal, avoid `clean` by default)* + optional `redhat.java` LSP adapter *(caveat: JDK 23.0.1 is non-LTS; `scip-java` targets 3 recent LTS releases — prefer LSP or LTS JDK if compiler API fails)* | `scip-typescript` *(runs on staging copy)* | `scip-typescript` | `scip-python` *(paired with T1 scopes)* | Schema validators (OpenAPI/AsyncAPI/Proto) | Whole project on manual demand (local background); stale badge shown until refreshed |
+ | **T3 Protocol & Framework** | Cross-language & cross-service edges | Spring (`@GetMapping`, `@KafkaListener`, `KafkaTemplate`, `@Value`, `@FeignClient`, JPA) | JSX, hooks, `fetch`/`axios`, Express, Nest, Next routes | `require`, `module.exports`, Express | FastAPI, Flask, Django, Celery, Kafka, SQLAlchemy | OpenAPI ↔ Client, Kafka Topic ↔ Producer/Consumer, Config Key ↔ Env/Value, SQL ↔ ORM | Per file + snapshot batch linker |
+-| **T4 Test Evidence** | Actual runtime test-to-code coverage | JaCoCo XML (per-test contexts when available) | LCOV | LCOV | `coverage.py` JSON | CI test artifacts | Imported from CI or local test runs |
++| **T4 Test Evidence** | Actual runtime test-to-code coverage | JaCoCo XML (per-test contexts when available) | LCOV | LCOV | `coverage.py` JSON | Local test report artifacts | Imported from local test runs when files exist on disk |
+
+ ### 3.1 Dual-Anchor Symbol Reconciliation & Merge Precedence
+@@ -267,11 +266,10 @@
+ ## 🗄️ 5. Hardened PostgreSQL Canonical Schema v2 (Content-Addressed, Zero-Duplication, Real RLS)
+
+ File: `src/services/rag/storage/migrations/001_init_canonical_rag_v2.sql`
+
+ ```sql
+ -- ============================================================================
+--- Enterprise Evolutive RAG v2 — Content-Addressed Canonical PostgreSQL DDL
+--- Tested target compatibility: PGlite (PG 19 WASM), Docker PG 17/18,
+--- AWS RDS, Aurora, Aiven, Google Cloud SQL, Azure Flexible Server.
++-- Local-First Evolutive RAG v2.1 — Content-Addressed Canonical PostgreSQL DDL
++-- Primary target: Embedded PGlite (PG 19 WASM); optional local Docker PG 17/18.
+ -- Required Extensions: pgvector, pg_trgm (zero Neo4j, zero Apache AGE)
+ -- ============================================================================
+@@ -403,6 +401,6 @@
+     branch_name        TEXT NOT NULL,
+     commit_sha         TEXT NOT NULL,
+-    owner_id           TEXT NOT NULL DEFAULT 'ci',    -- 'ci' for shared baselines; user_id for local/dirty overlays
++    owner_id           TEXT NOT NULL DEFAULT 'local', -- local developer branch/dirty-overlay scope
+     is_dirty_overlay   BOOLEAN NOT NULL DEFAULT FALSE,
+     is_pinned          BOOLEAN NOT NULL DEFAULT FALSE,
+     parent_snapshot_id TEXT,
+@@ -540,22 +538,10 @@
+ -- ----------------------------------------------------------------------------
+--- 10. Real Row-Level Security Policies (M5, AD-12 — Team & Enterprise Tier)
++-- 10. Local Single-User Isolation Note (v2.1 Local-First Profile)
++--     Multi-tenant RLS policies are intentionally omitted for local-only
++--     developer usage. `tenant_id` (default 'local') and composite
++--     (tenant_id, repo_id) PKs/FKs remain in place to keep local repositories
++--     strictly isolated from one another without future schema rewrites.
+ -- ----------------------------------------------------------------------------
+-DO $$
+-DECLARE
+-    tbl TEXT;
+-BEGIN
+-    FOREACH tbl IN ARRAY ARRAY[
+-        'rag_repositories', 'rag_chunks', 'rag_file_versions', 'rag_file_symbols',
+-        'rag_snapshots', 'rag_snapshot_files', 'rag_symbol_aliases',
+-        'rag_snapshot_edges', 'rag_communities', 'rag_semantic_contexts',
+-        'rag_embeddings', 'rag_arch_rules', 'rag_arch_violations'
+-    ] LOOP
+-        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+-        EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON %I', tbl);
+-        EXECUTE format(
+-            'CREATE POLICY tenant_isolation ON %I USING (tenant_id = coalesce(current_setting(''app.tenant_id'', true), ''local''))',
+-            tbl
+-        );
+-    END LOOP;
+-END $$;
+
+ -- ----------------------------------------------------------------------------
+@@ -668,4 +654,4 @@
+
+-export type RagStorageTier = 'pglite' | 'postgres-local' | 'postgres-enterprise';
++export type RagStorageTier = 'pglite' | 'postgres-local';
+ export type RagAnalyzerTier = 0 | 1 | 2 | 3 | 4;
+ export type RagDatabaseRuntimeState = 'unconfigured' | 'stopped' | 'starting' | 'running' | 'restarting' | 'stopping' | 'error';
+@@ -714,7 +700,6 @@
+   readonly databaseName?: string;
+   readonly username?: string;
+   readonly password?: string;                     // Write-only -> VS Code SecretStorage (never settings.json)
+-  readonly authMode?: 'secret-password' | 'fedid-oidc' | 'iam-token';
+-  readonly sslMode?: 'disable' | 'require' | 'verify-full';
++  readonly authMode?: 'secret-password';
    readonly tenantId: string;
-   readonly sslMode?: 'disable' | 'require' | 'verify-full';
- }
-@@ -829,5 +839,61 @@
-   withTransaction<TResult>(
-     work: (transaction: IRagQueryExecutor) => Promise<TResult>
-   ): Promise<TResult>;
+   readonly dockerImage?: string;
+@@ -754,4 +739,36 @@
+     };
+   }>;
  }
 +
-+/** Runtime lifecycle state exposed to Dashboard & Installation Tower controls. */
-+export type RagDatabaseRuntimeState =
-+  | 'unconfigured' | 'stopped' | 'starting' | 'running' | 'restarting' | 'stopping' | 'error';
-+
-+/** Supported database control actions invoked from Dashboard or Installation Tower Floor 1. */
-+export type RagDatabaseLifecycleAction = 'start' | 'restart' | 'stop' | 'test-connection' | 'apply-config';
-+
-+/** Sanitized runtime snapshot safe to send to Webview UI (never contains plaintext passwords). */
-+export interface RagDatabaseStatusSnapshot {
-+  readonly tier: RagStorageTier;
-+  readonly state: RagDatabaseRuntimeState;
-+  readonly dataLocation: string;
-+  readonly host?: string;
-+  readonly port?: number;
-+  readonly databaseName?: string;
-+  readonly username?: string;
-+  readonly hasStoredPassword: boolean;
-+  readonly pgVersion?: string;
-+  readonly hasPgvector: boolean;
-+  readonly hasTrgm: boolean;
-+  readonly diskUsageBytes?: number;
-+  readonly uptimeSeconds?: number;
-+  readonly latencyMs?: number;
-+  readonly lastError?: string;
++/** AI Chat Local-LLM <-> Local RAG MCP Auto-Context Retrieval Contracts. */
++export interface RagRetrievedFileCandidate {
++  readonly relPath: string;
++  readonly absPath: string;
++  readonly reason: string;
++  readonly matchedSymbols: readonly string[];
++  readonly lineRanges?: readonly { readonly startLine: number; readonly endLine: number }[];
++  readonly estimatedTokens: number;
++  readonly confidence: 'high' | 'medium' | 'low';
++  readonly isStale: boolean;
 +}
 +
-+/**
-+ * Configuration update DTO submitted from Dashboard or Installation Tower Floor 1.
-+ * `password` is write-only: persisted immediately to VS Code SecretStorage and never written to settings.json.
-+ */
-+export interface RagDatabaseConfigUpdateRequest {
-+  readonly tier: RagStorageTier;
-+  readonly dataLocation: string;
-+  readonly host?: string;
-+  readonly port?: number;
-+  readonly databaseName?: string;
-+  readonly username?: string;
-+  readonly password?: string;
-+  readonly sslMode?: 'disable' | 'require' | 'verify-full';
-+  readonly tenantId: string;
-+  readonly dockerImage?: string;
-+  readonly dockerContainerName?: string;
-+  readonly dataMigrationMode?: 'keep' | 'initialize-fresh' | 'copy-existing';
-+  readonly shouldRestartAfterSave?: boolean;
++export interface RagAiChatContextRetrievalRequest {
++  readonly scope: RagRequestScope;
++  readonly expectedPrompt: string;
++  readonly contextHint?: string;
++  readonly localTargetId: string;                 // Existing targets.yaml local provider (ollama / openai-compatible)
++  readonly localModelId?: string;
++  readonly maxIterations?: number;                // Hard cap <= 5 MCP tool turns
++  readonly maxWallClockMs?: number;               // Hard cap <= 25000 ms
++  readonly maxFiles?: number;                     // Hard cap <= 25 files
++  readonly tokenBudget?: number;
 +}
 +
-+/** Tier-aware database lifecycle and configuration manager (zero vscode imports; secrets injected). */
-+export interface IRagDatabaseLifecycleService {
-+  getStatus(): Promise<RagDatabaseStatusSnapshot>;
-+  start(): Promise<RagDatabaseStatusSnapshot>;
-+  restart(): Promise<RagDatabaseStatusSnapshot>;
-+  stop(): Promise<RagDatabaseStatusSnapshot>;
-+  testConnection(candidate?: RagDatabaseConfigUpdateRequest): Promise<RagStorageHealth>;
-+  updateConfiguration(request: RagDatabaseConfigUpdateRequest): Promise<RagDatabaseStatusSnapshot>;
++export interface RagAiChatContextRetrievalResult {
++  readonly files: readonly RagRetrievedFileCandidate[];
++  readonly toolCallsExecuted: readonly { readonly toolName: string; readonly durationMs: number }[];
++  readonly freshness: RagFreshnessEnvelope;
++  readonly unresolvedGaps: readonly string[];
++  readonly durationMs: number;
 +}
  ```
-@@ -1331,6 +1397,11 @@
- │   │   ├── drivers/                                 # Layer 7: Connection & Transaction Transport Only
- │   │   │   ├── pglite.driver.ts                     # Tier 0 embedded PGlite + pgvector
- │   │   │   ├── postgres-pool.driver.ts              # Tier 1/2 node-postgres Pool + TLS
- │   │   │   ├── rag-storage.factory.ts               # Driver selection factory
- │   │   │   └── rag-migration.runner.ts              # Transactional idempotent SQL migration runner
-+│   │   ├── lifecycle/                               # Layer 4/7: Tier-Aware DB Lifecycle & Config Controllers
-+│   │   │   ├── rag-database-lifecycle.service.ts    # Facade: Start / Restart / Stop / Test / Config update
-+│   │   │   ├── pglite-lifecycle.controller.ts       # Tier 0 PGlite open/close/restart & data dir migration
-+│   │   │   ├── docker-postgres-lifecycle.controller.ts # Tier 1 Docker PG up/restart/stop & bind volume/creds
-+│   │   │   └── enterprise-postgres-lifecycle.controller.ts # Tier 2 Pool connect/drain/reconnect & TLS probe
- │   │   ├── mappers/
-@@ -1399,6 +1470,7 @@
-     ├── components/rag-tab/
-     │   ├── rag-tab.controller.js                    # Sub-tab navigation & IPC binding
--    │   ├── rag-dashboard.component.js               # KPIs, Commit Delta Preview, Sync controls
-+    │   ├── rag-dashboard.component.js               # KPIs, DB Lifecycle Control Strip, Commit Delta, Sync
-     │   ├── rag-tower.component.js                   # 5-Floor Installation Tower view
-+    │   ├── rag-db-manager.component.js              # Shared DB Manager widget (Start/Restart/Stop/Data Dir/Creds)
-     │   ├── rag-console.component.js                 # Split-pane Hybrid/Blast/Rules/MCP Console
-     │   ├── rag-graph-canvas.component.js            # [FUTURE Epic 6] Interactive Cytoscape.js Graph RAG canvas
-@@ -1439,5 +1511,5 @@
-   1. Configure ESLint overrides from Section 3.4 so every subsequent story is automatically checked against LOC/param/complexity/layering rules.
--  2. Create the five modular interface/error files from Section 5 with TSDoc comments and `readonly` DTO fields.
-+  2. Create the five modular interface/error files from Section 5 with TSDoc comments and `readonly` DTO fields, including `IRagDatabaseLifecycleService`, `RagDatabaseStatusSnapshot`, and `RagDatabaseConfigUpdateRequest`.
-   3. Centralize all defaults (HNSW params, RRF `k = 60`, timeouts, default Ollama models, resource limits) in `rag-defaults.constants.ts` using `as const`.
--  4. Add `filesExporter.rag.*` settings to `package.json` and typed getters to `ConfigService` (remote PG connection strings resolved exclusively via SecretStorage reference key).
-+  4. Add `filesExporter.rag.*` settings to `package.json` (storage tier, PGlite/Docker data locations, host, port, database name, username, SSL mode, Docker container/image, enrichment & MCP settings) and typed getters to `ConfigService` (passwords and connection strings resolved exclusively via `ProviderSecretsService` / VS Code `SecretStorage`, never plaintext in `settings.json`).
- - **Verification:** `npm run compile && npm run lint` passes with 0 errors and 0 warnings.
-@@ -1478,4 +1550,19 @@
-   4. `RagBlastRadiusRepository.computeBlastRadius(request)`: invokes `rag_compute_blast_radius(...)`, computes risk badges, separates affected tests, and builds Mermaid output via `rag-mermaid-builder.util.ts`.
- - **Verification:** `rag-repositories.spec.ts` validates 3-hop cross-language blast radius, cycle immunity (`A→B→A`), rename preservation, and token-budgeted RRF ranking against live PGlite.
+@@ -762,10 +779,10 @@
+ ## 🔌 7. Hardened Official MCP SDK v2 Contract
+
+ - **SDK Mandate (AD-13):** Build exclusively on `@modelcontextprotocol/server` (v2) — **never hand-roll JSON-RPC framing**.
+-- **Protocol Matrix:** Target `2026-07-28` (`server/discover`, `Mcp-Method`/`Mcp-Name`, `resultType`, `tools/list` cache hints) with a tested compatibility suite against `2025-11-25` clients (Copilot, Claude Code, Cursor, Gemini CLI).
++- **Protocol Matrix:** Target `2026-07-28` (`server/discover`, `Mcp-Method`/`Mcp-Name`, `resultType`, `tools/list` cache hints) with a compatibility test against `2025-11-25` local clients (Copilot, Claude Code, Cursor, Gemini CLI, and AI Chat's built-in local LLM retriever).
+ - **Zero-Trust Security Envelope:**
+   1. Every tool accepts optional `repo_id` and `snapshot_id` (AD-12); ambiguous multi-repo workspaces fail closed rather than guessing.
+   2. Every snippet returned by `rag_get_code_snippet` is served **exclusively from redacted `rag_chunks`**, stripped of zero-width Unicode smuggling, and wrapped in a randomized per-response boundary nonce (`<rag_untrusted_source nonce="...">...</rag_untrusted_source>`).
+   3. Every response attaches `RagFreshnessEnvelope` (`stale_files` + per-language tier coverage).
+-  4. Loopback HTTP binds strictly to `127.0.0.1`, validates `Origin` (`403 Forbidden`), and authenticates with a per-service ephemeral token held in memory/user-only runtime file (never committed into workspace).
++  4. **Local `stdio` transport is the default** (zero open TCP ports). Optional loopback Streamable HTTP (`127.0.0.1` + `Origin` validation + ephemeral token) is deferred unless a local tool requires HTTP.
+   5. Read-only by default (`rag_trigger_incremental_sync` gated behind opt-in setting).
+@@ -783,4 +800,42 @@
+ | 8 | `rag_query_arch_rules` | `repo_id?`, `snapshot_id?`, `severity_min?` | Declarative JQAssistant-parity fitness checks (compiled parameterized read-only SQL). |
+ | 9 | `rag_trigger_incremental_sync` | `repo_id?`, `include_dirty_overlay?` | Opt-in write trigger (`allowWriteTriggers: false` default) running Git watermark sync. |
+
++### 7.1 AI Chat Auto-Context Retrieval Flow (Local LLM ↔ Local MCP Server)
 +
-+#### Story 1.4: Tier-Aware Database Lifecycle & Configuration Management Service
-+- **Dedicated Files to Create:**
-+  - `src/services/rag/storage/lifecycle/pglite-lifecycle.controller.ts` (1 class, ≤ 180 LOC)
-+  - `src/services/rag/storage/lifecycle/docker-postgres-lifecycle.controller.ts` (1 class, ≤ 200 LOC)
-+  - `src/services/rag/storage/lifecycle/enterprise-postgres-lifecycle.controller.ts` (1 class, ≤ 150 LOC)
-+  - `src/services/rag/storage/lifecycle/rag-database-lifecycle.service.ts` (1 facade class, ≤ 180 LOC)
-+  - `src/services/rag/storage/lifecycle/rag-database-lifecycle.spec.ts`
-+- **Tasks:**
-+  1. Implement `RagDatabaseLifecycleService` coordinating safe **Start / Restart / Stop** transitions across all three tiers while gracefully pausing `RagSemanticWorkerService` and draining MCP requests before Stop/Restart.
-+  2. **Tier 0 (`PGliteLifecycleController`):** Open/close/reopen PGlite cleanly, validate or migrate `pgliteDataDir` (`keep` | `initialize-fresh` | `copy-existing` only when stopped), and report real disk usage.
-+  3. **Tier 1 (`DockerPostgresLifecycleController`):** Generate/update `.rag/docker-compose.rag.yml` mounting user-defined `localPgDataDir`, configure `POSTGRES_DB`, `POSTGRES_USER`, port mapping (`127.0.0.1:<port>:5432`), and run `docker compose up -d` / `restart` / `stop` with readiness polling. Pass `POSTGRES_PASSWORD` via ephemeral `0600` secret env file (auto-added to `.gitignore`, never logged or saved in `settings.json`).
-+  4. **Tier 2 (`EnterprisePostgresLifecycleController`):** Manage `pg.Pool` connect/reconnect/drain with TLS verification and permission probes (`SELECT`, `CREATE TEMP`, `pgvector`); `Stop` safely drains local connections without ever attempting to stop a shared enterprise server.
-+  5. Inject secret storage (`ISecretStoreAdapter`) and settings persistence callbacks so `storage/lifecycle/**` remains 100% free of `vscode` imports.
-+- **Verification:** Unit tests validate PGlite Start → Stop → Data-Location change → Restart cycle, mocked Docker CLI command generation + password redaction in logs, and Enterprise pool drain/reconnect.
++To eliminate manual file hunting before sending a prompt in the **AI Chat** tab, AI Chat exposes a **`Find Needed Files (RAG)`** action (and optional pre-send check) powered by a **local LLM** (reusing existing `OllamaProvider` / `OpenAiCompatibleProvider` targets in `targets.yaml`) acting as an MCP client against the local `stdio` RAG MCP server:
++
++```mermaid
++sequenceDiagram
++    actor Dev as Developer
++    participant ChatUI as AI Chat Tab (References)
++    participant Host as AiChatHandler (Host)
++    participant LocalLLM as Local LLM (Ollama / Local API)
++    participant McpSrv as Local RAG MCP Server (stdio)
++    participant IndexSvc as PGlite Index Service
++
++    Dev->>ChatUI: Write <expected> & click "Find Needed Files (RAG)"
++    ChatUI->>Host: aiChatRetrieveRagFiles { expectedPrompt, localTargetId, tokenBudget }
++    Host->>McpSrv: Connect local stdio MCP client (read-only tools allowlist)
++    loop Bounded loop (<= 5 turns, <= 25s)
++        Host->>LocalLLM: Task prompt + tool schemas (rag_hybrid_search, rag_blast_radius, rag_affected_tests, rag_get_code_snippet, rag_check_freshness)
++        LocalLLM-->>Host: Tool call(s)
++        Host->>McpSrv: Execute read-only tool (repo_id, branch snapshot)
++        McpSrv->>IndexSvc: IPC query (redacted rag_chunks + freshness envelope)
++        IndexSvc-->>McpSrv: Results + stale_files + nonce quarantine
++        McpSrv-->>Host: Tool response
++    end
++    LocalLLM-->>Host: Structured JSON file manifest { relPath, reason, symbols, confidence }
++    Host->>Host: Validate every path via PathResolverService (workspace boundary, exists, no secret/ignored files)
++    Host-->>ChatUI: RagAiChatContextRetrievalResult (attach chips with source='rag-mcp')
++    Dev->>ChatUI: Review / toggle chips & click Send (Gemini / Copilot / Claude / Local LLM)
++```
++
++**Guardrails for the AI Chat ↔ Local MCP loop:**
++- **Read-only tool allowlist:** Retriever only sees read-only tools (`rag_check_freshness`, `rag_hybrid_search`, `rag_blast_radius`, `rag_trace_call_path`, `rag_get_code_snippet`, `rag_affected_tests`). `rag_trigger_incremental_sync` is never exposed to the retriever loop.
++- **Zero silent overwrite / human review first:** Candidate files are attached to `AI Chat → References → External Files` with `source: 'rag-mcp'`, rationale tooltip (`reason` + matched symbols + staleness badge), and live Pre-flight Context Budget check — the user can uncheck any file before sending.
++- **Model-scoped Ollama lease:** Unloading the retriever model (`keep_alive: 0`) targets only the retriever model ID so it never evicts a different model loaded for the main AI Chat conversation.
++- **Hard budgets & graceful fallback:** `maxIterations <= 5`, `maxWallClockMs <= 25000`, `maxFiles <= 25`; if the local LLM or RAG index is unavailable, AI Chat reports the exact missing prerequisite cleanly without falling back to synthetic paths.
++- **Existing codebase reuse:** Attaches directly through the existing `AiChatExternalFileRef` pipeline (`source: 'rag-mcp'` added alongside `'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files' | 'latest-export'`).
++
+ ---
+
+@@ -789,10 +844,10 @@
+ | Threat | Priority | Concrete Control in v2 | Verification Gate |
+ | :--- | :---: | :--- | :--- |
+-| Build-executing analyzer (`scip-java`) runs hostile repo code | **P0** | Requires VS Code `workspace.isTrusted === true` + explicit user consent (or CI-only mode). | Untrusted workspace negative test |
++| Build-executing analyzer (`scip-java`) runs hostile repo code | **P0** | Manual local opt-in only; requires VS Code `workspace.isTrusted === true` + explicit consent modal showing exact command (no `clean` by default). | Untrusted workspace negative test |
+ | Secret leaks via snippet, summary, log, or external analyzer | **P0** | Shared `rag-redaction-rules.json` + Shannon entropy detector; length-preserving redaction into `rag_chunks`; redacted shadow worktree; fail-closed on redactor error. | Seeded-secret corpus across every exit |
+ | Repo `.rag/arch-rules.yaml` injects arbitrary SQL | **P1** | Zero raw SQL accepted; declarative YAML DSL compiled to allow-listed parameterized queries under read-only DB role + `statement_timeout = 3000ms`. | Hostile rule fuzz test |
+ | Untrusted workspace redirects DB host / container image | **P1** | All DB connection/lifecycle settings restricted to `ConfigurationTarget.Global` (machine scope); Docker Compose generated only in `globalStorageUri/rag-docker/`. | Workspace settings override rejection test |
+ | Prompt injection via repo comments over MCP | **P1** | Read-only default + Unicode smuggling strip + per-response randomized `<rag_untrusted_source nonce="...">` quarantine fence. | Prompt-injection fixture test |
+ | PGlite silent write corruption / Extension Host freeze | **P0** | Isolated Index Service child process + exclusive OS lock + stale-PID recovery; zero SQL on Host thread. | Dual-process lock test + 10ms event-loop lag test |
+-| Cross-tenant read on Enterprise PostgreSQL | **P1** | Composite `(tenant_id, repo_id)` FKs + mandatory `ENABLE ROW LEVEL SECURITY` policies on all 13 tables. | Two-tenant RLS isolation integration test |
++| Local LLM retriever returns traversal / secret / non-existent file | **P1** | Validate every returned `relPath` via `PathResolverService` (inside workspace root, regular file, respects `.gitignore`/`.aiexclude`/`.copilotignore`), cap `<= 25` files. | Adversarial retriever output test |
+ | Tampered analyzer binary / runtime download | **P1** | Pinned versions + SHA-256 checksum verification; zero runtime `npx --yes` or unpinned `uvx`. | Checksum-mismatch abort test |
+@@ -800,4 +855,4 @@
+-### 8.2 Packaging & Runtime Strategy (Solving the 27 MB PGlite VSIX Footprint)
+-- **Marketplace Lean VSIX (< 8 MB):** Keeps `.vscodeignore` strict. On first RAG enablement in the Diagnostics/Tower panel, downloads pinned, SHA-256 verified runtime sidecar (`@electric-sql/pglite` + `web-tree-sitter` official grammars) into `context.globalStorageUri/rag-runtime/<version>/`.
+-- **Enterprise Air-Gapped VSIX:** Dedicated `npm run package:rag-offline` webpack multi-entry build (`dist/extension.js`, `dist/rag-index-service.js`, `dist/rag-mcp-stdio.js` + copied WASM/grammar assets) for internal corporate marketplaces without internet access.
++### 8.2 Packaging & Runtime Strategy (Single Local Lean VSIX)
++- **Single Local Lean VSIX (< 8 MB):** Keeps `.vscodeignore` strict (air-gapped enterprise CI bundle dropped per Decision 10.1.4). On first RAG enablement in the Diagnostics/Tower panel, downloads pinned, SHA-256 verified runtime sidecar (`@electric-sql/pglite` + `web-tree-sitter` official grammars) into `context.globalStorageUri/rag-runtime/<version>/`.
++- **Multi-Entry Webpack Output:** Builds `dist/extension.js`, `dist/rag-index-service.js`, and `dist/rag-mcp-stdio.js` cleanly within the single VSIX.
+ - **Snapshot GC & Compaction:** Retains last `N = 5` commit snapshots per branch + active dirty overlay + pinned releases; sweeps orphaned `rag_file_versions`/`rag_chunks`; triggers HNSW reindex/compaction when dead vector ratio exceeds `25%`.
+@@ -806,15 +861,16 @@
+-### 8.3 Service Level Objectives & Observability
++### 8.3 Service Level Objectives & Local Diagnostics
+
+ | Metric (100k-node repo) | Target | Telemetry Surface |
+ | :--- | :---: | :--- |
+-| Extension Host event-loop block from RAG | **0 ms** *(strictly < 50 ms IPC)* | Local Diagnostics + OTel span |
+-| Hybrid search p95 latency | **< 400 ms** | `rag.mcp.tool` OTel span (non-content) |
+-| Blast radius (depth 4, max 500 nodes) p95 | **< 500 ms** | `rag.bfs.duration_ms` |
+-| Incremental T1 syntax sync (50 files) | **< 8 s** | `rag.sync.duration_ms` |
++| Extension Host event-loop block from RAG | **0 ms** *(strictly < 50 ms IPC)* | Local Diagnostics panel / Output channel |
++| Hybrid search p95 latency | **< 400 ms** | Local Diagnostics metrics |
++| Blast radius (depth 4, max 500 nodes) p95 | **< 500 ms** | Local Diagnostics metrics |
++| Incremental T1 syntax sync (50 files) | **< 8 s** | Local Diagnostics metrics |
+ | Single-file strict micro-sync | **< 200 ms** | Freshness envelope metrics |
+-| Extractor Precision / Recall (Golden Corpus) | **T2 ≥ 0.95 / 0.95 • T1 ≥ 0.90 / 0.65** | Automated CI quality gate |
+-| Retrieval Eval (MRR@5 & Token Reduction) | **MRR@5 ≥ 0.80 • ≥ 50% token reduction vs. grep** | `rag-cli eval` CI job |
++| AI Chat auto-retrieval (local LLM + MCP) | **≤ 5 turns • ≤ 25 s • ≤ 25 files** | AI Chat Terminal log + status bar |
++| Extractor Precision / Recall (Golden Corpus) | **T2 ≥ 0.95 / 0.95 • T1 ≥ 0.90 / 0.65** | Local `npm test` suite |
++| Retrieval Eval (MRR@5 & Token Reduction) | **MRR@5 ≥ 0.80 • ≥ 50% token reduction vs. grep** | Local `npm run rag:eval` script |
 
  ---
-@@ -1586,6 +1673,7 @@
- - **Tasks:**
-   1. Implement the 5-Floor probes (`Storage PG`, `Extractors`, `Local LLM Ollama`, `MCP & Agents`, `Hooks & Security`) and 1-click remediations (init PGlite / generate `docker-compose.rag.yml`, install `codebase-memory-mcp`, `ollama pull`, Diff-previewed agent wiring, resource-guarded Git hooks).
--  2. Wire `RagStatusBarManager` showing live commit drift (`$(database) RAG: Synced` / `+3 commits behind`).
--- **Verification:** Extension activates cleanly, all `rag*` IPC commands pass handler unit tests, ESLint caps pass.
-+  2. Wire thin `RagHandler` IPC routes for database management (`ragDbGetStatus`, `ragDbStart`, `ragDbRestart`, `ragDbStop`, `ragDbTestConnection`, `ragDbSaveConfig`, `ragDbBrowseDataDir`, `ragDbClearSecret`) delegating directly to `RagDatabaseLifecycleService` and `ProviderSecretsService`.
-+  3. Wire `RagStatusBarManager` showing live database runtime state and commit drift (`$(database) RAG: Running • Synced` / `RAG: Stopped` / `+3 commits behind`).
-+- **Verification:** Extension activates cleanly, all `rag*` and `ragDb*` IPC commands pass handler unit tests, ESLint caps pass.
 
- #### Story 5.2: Modular RAG Main Tab UI (Dashboard, Installation Tower & Query Console)
-@@ -1596,13 +1684,15 @@
-   - `src/webview/components/rag-tab/rag-tab.controller.js`
-   - `src/webview/components/rag-tab/rag-dashboard.component.js`
-   - `src/webview/components/rag-tab/rag-tower.component.js`
-+  - `src/webview/components/rag-tab/rag-db-manager.component.js`
-   - `src/webview/components/rag-tab/rag-console.component.js`
-   - `src/webview/js/core/initialization.manager.js` (register `ragTabController`)
- - **Tasks:**
-   1. Keep each Webview component strictly isolated (≤ 300 LOC/file, ≤ 45 LOC/method) using existing VS Code CSS tokens (`Calm`, `Pastel`, `Classic` theme parity).
--  2. Implement Dashboard KPIs + Commit Delta Preview + Sync/Pause/Arch-Rules actions.
--  3. Implement 5-Floor Installation Tower vertical stack with expandable checks and 1-click remediation buttons.
--  4. Implement Split-Pane Query Console (`Hybrid Search` | `Blast Radius` | `Arch Rules` | `MCP Tool Tester`), clickable `file:line` editor jumps, Ollama Semantic Card, Mermaid preview, and `+ Attach Subgraph to AI Chat`.
--- **Verification:** Extension Development Host renders all 3 sub-tabs across light/dark/Pastel themes with zero console errors.
-+  2. Implement reusable `rag-db-manager.component.js` supporting: live runtime state pill (`Running` / `Stopped` / `Starting` / `Error`), `[▶ Start]` `[↻ Restart]` `[⏹ Stop]` lifecycle actions, Storage Tier switcher (`PGlite` | `Local Docker PG` | `Enterprise PG`), Data Location input + native VS Code Folder Browse button (with `Keep` | `Initialize Fresh` | `Copy Existing` selector), Host, Port, Database Name, Username, masked Password input (with `Stored in SecretStorage` badge + Clear button), SSL Mode, `[Test Connection]`, and `[Save & Apply]`.
-+  3. Implement **Dashboard & Sync sub-tab**: 5 KPI cards, embedded compact **Database Runtime Control Strip** (`Start` / `Restart` / `Stop` / `Configure DB` drawer), Commit Delta Preview, and Sync/Pause/Arch-Rules actions.
-+  4. Implement **5-Floor Installation Tower sub-tab**: vertical status stack embedding the full **Database Management & Configuration Panel** in Floor 1 (`Storage — PostgreSQL`), plus expandable checks and 1-click remediation buttons for Floors 2–5.
-+  5. Implement **Split-Pane Query Console**: (`Hybrid Search` | `Blast Radius` | `Arch Rules` | `MCP Tool Tester`), clickable `file:line` editor jumps, Ollama Semantic Card, Mermaid preview, and `+ Attach Subgraph to AI Chat`.
-+- **Verification:** Extension Development Host renders all 3 sub-tabs across light/dark/Pastel themes with zero console errors, and allows starting, restarting, stopping, relocating data, and securely updating DB credentials from both Dashboard and Installation Tower Floor 1.
+ ## 🚀 9. Re-Sequenced Executable Roadmap (Prove → Walking Skeleton → Scale)
+@@ -823,11 +879,11 @@
+ | Epic | Scope & Key Deliverables | Hard Exit Gate (Must Pass Before Next Epic) |
+ | :--- | :--- | :--- |
+-| **Epic 0: Prove & Harness** | 1. Isolated Index Service child process + exclusive OS lock + IPC socket.<br>2. Execute `001_init_canonical_rag_v2.sql` + `rag_bfs_blast_radius()` on PGlite PG 19 & Docker PG 17/18.<br>3. Configure flat `eslint.config.mjs`, `npm run lint`, Vitest/Node `*.spec.ts` runner, webpack multi-entry, and Lean vs. Offline VSIX packaging.<br>4. Build **Golden Corpus v0** (Java/TS/TSX/JS/Python + seeded secrets + Kafka/REST cross-service case) & formal threat model.<br>5. Confirm Owner Decisions (Section 10.1) & record Build-vs-Wrap ADR. | Second writer refused cleanly; Host 10 ms timer has 0 missed ticks during heavy query; `rag_bfs_blast_radius` runs in < 20 ms at depth 5; packaged VSIX boots PGlite on macOS/Linux/Win; CI runs lint + TS tests + Golden Corpus. |
++| **Epic 0: Prove & Harness** | 1. Raise `engines.vscode` to `^1.151.0` (Node 20+; verified local Node v24.18.0, Volta 2.0.2, NPM 11.16.0).<br>2. Isolated Index Service child process + exclusive OS lock + IPC socket.<br>3. Execute local `001_init_canonical_rag_v2.sql` + `rag_bfs_blast_radius()` on `PGlite` (PG 19 WASM).<br>4. Configure flat `eslint.config.mjs`, `npm run lint`, Vitest/Node `*.spec.ts` runner, webpack multi-entry, and single Lean VSIX sidecar config.<br>5. Build local **Golden Corpus v0** (Java/TS/TSX/JS/Python + seeded secrets + Kafka/REST cross-service case). | Second writer refused cleanly; Host 10 ms timer has 0 missed ticks during heavy query; `rag_bfs_blast_radius` runs in < 20 ms at depth 5; Lean VSIX boots `PGlite` locally; `npm run lint` + `npm test` green. |
+ | **Epic 1: Walking Skeleton (TS/TSX/JS + MCP)** | T0 Inventory + T1 `web-tree-sitter` (TS/TSX/JS) + Content-Addressed Snapshots + Shared Length-Preserving Redaction (`rag_chunks`) + Official MCP SDK v2 (`rag_check_freshness`, `rag_hybrid_search` lexical+graph, `rag_get_code_snippet` with nonce quarantine & freshness envelope). | Coding agent receives redacted, cited, freshness-verified answers on `vscode-file-exporter` itself with zero secret leakage. |
+-| **Epic 2: Polyglot Coverage & Dual-Anchor T2 SCIP** | T1 Java & Python; opt-in T2 SCIP (`scip-typescript` on staging copy, `scip-python` + T1 scopes, `scip-java` behind Workspace Trust/CI); Dual-Anchor `rag_symbol_aliases` merge; Leiden `rag_communities`. | Golden Corpus Precision/Recall floors pass across all 5 languages; zero overload crashes; T1→T2 merge creates 0 duplicate nodes. |
+-| **Epic 3: Cross-Language Blast Radius & Test Evidence** | T3 Protocol & Framework extractors (Spring, Express/FastAPI, OpenAPI, Kafka, Config `@Value`/`process.env`, SQL, Mermaid `.mmd`); `EXPOSES` edge; T4 JaCoCo/LCOV/`coverage.py` import; `rag_blast_radius`, `rag_trace_call_path`, `rag_affected_tests`, `rag_get_architecture_map`. | End-to-end YAML Kafka topic → Java producer → Python consumer → test case AND Java handler → `EXPOSES` → TS `fetch` pass < 500 ms with zero sibling bounce. |
+-| **Epic 4: Hardened MCP, Git Watermark Sync & Arch Rules** | Commit-to-commit `git diff --name-status -M -C -z` + Merkle fallback + sub-200ms micro-sync; Snapshot GC & compaction; Declarative `.rag/arch-rules.yaml` DSL compiler (`rag_query_arch_rules`); full MCP `2026-07-28` + `2025-11-25` matrix tests. | Hostile arch-rule fuzz test, secret exit corpus, scope isolation, and `Origin` 403 security suites pass 100%. |
+-| **Epic 5: VS Code Hybrid Control Plane & Safe DB Lifecycle** | Machine-scoped `RagDatabaseLifecycleService` (`Start`/`Restart`/`Stop`/data-location/SecretStorage credentials for PGlite, out-of-repo Docker PG, Enterprise pool); RAG Main Tab (**Dashboard & DB Controls** + **Diagnostics/Installation Tower** + **Split-Pane Query Console**); Status Bar; `AI Chat → References` Subgraph bridge & Export Anonymizer sync. | Extension Development Host verifies full DB lifecycle, theme parity (`Calm`/`Pastel`/`Classic`), zero Host blocking, and working AI Chat context injection. |
+-| **Epic 6: Local Semantics, Per-Model Vectors & Eval Harness** | Per-model partial HNSW indexes (`nomic-embed-code`, `qwen3-embedding`); Zero-Ollama ONNX int8 embedding option + Model-Scoped Ollama lease (`keep_alive: 0` only for RAG models); cross-platform CPU/RAM resource governor; bottom-up AST-hash-deduped summaries; `rag-cli eval` retrieval benchmark. | Hybrid (Vector + BM25 + Graph) measurably beats lexical+graph alone on `rag-cli eval` (MRR@5 ≥ 0.80) without evicting AI Chat Ollama models. |
+-| **Epic 7: Enterprise Team PostgreSQL, RLS & CI Baselines** | Managed PostgreSQL (AWS RDS / Aiven), CI-published shared snapshots + local developer dirty overlays, verified RLS multi-tenant policies, FedID/OIDC authentication, Datadog/OTel SLO dashboards. | Two-tenant RLS negative tests pass; concurrent developers never overwrite each other's watermarks. |
++| **Epic 2: Polyglot Coverage, LSP & Local Opt-In T2 SCIP** | T1 Java & Python; optional `redhat.java` LSP symbol/reference adapter; local opt-in T2 SCIP (`scip-typescript` on staging copy, `scip-python` + T1 scopes, manual `scip-java` behind Workspace Trust + consent modal, JDK 23 LTS note); Dual-Anchor `rag_symbol_aliases` merge; Leiden `rag_communities`. | Golden Corpus Precision/Recall floors pass across all 5 languages; zero overload crashes; T1→T2 merge creates 0 duplicate nodes. |
++| **Epic 3: Cross-Language Blast Radius & Local Test Evidence** | T3 Protocol & Framework extractors (Spring, Express/FastAPI, OpenAPI, Kafka, Config `@Value`/`process.env`, SQL, Mermaid `.mmd`); `EXPOSES` edge; local T4 JaCoCo/LCOV/`coverage.py` import; `rag_blast_radius`, `rag_trace_call_path`, `rag_affected_tests`, `rag_get_architecture_map`. | End-to-end YAML Kafka topic → Java producer → Python consumer → test case AND Java handler → `EXPOSES` → TS `fetch` pass < 500 ms with zero sibling bounce. |
++| **Epic 4: Hardened Local MCP, Git Watermark Sync & Arch Rules** | Commit-to-commit `git diff --name-status -M -C -z` + Merkle fallback + sub-200ms micro-sync; Snapshot GC & compaction; Declarative `.rag/arch-rules.yaml` DSL compiler (`rag_query_arch_rules`); MCP `2026-07-28` + `2025-11-25` `stdio` compatibility tests. | Hostile arch-rule fuzz test, secret exit corpus, repo scope isolation, and `PathResolverService` validation suites pass 100%. |
++| **Epic 5: VS Code Control Plane, DB Lifecycle & AI Chat MCP Retriever** | Machine-scoped `RagDatabaseLifecycleService` (`Start`/`Restart`/`Stop`/data-location for `PGlite` + optional local Docker PG); RAG Main Tab (**Dashboard & DB Controls** + **Diagnostics/Installation Tower** + **Split-Pane Query Console**); Status Bar; **AI Chat `Find Needed Files (RAG)`** calling a local LLM (Ollama / OpenAI-compatible) ↔ local `stdio` MCP server to populate `AI Chat → References → External Files` (`source: 'rag-mcp'`, rationale tooltips, freshness badges, pre-flight token budget); Export Anonymizer sync. | Extension Development Host verifies full DB lifecycle, theme parity (`Calm`/`Pastel`/`Classic`), zero Host blocking, and end-to-end AI Chat auto-retrieval returning validated workspace files. |
++| **Epic 6: Local Semantics, Per-Model Vectors & Local Eval** | Per-model partial HNSW indexes (`nomic-embed-code`, `qwen3-embedding`); Zero-Ollama ONNX int8 embedding option + Model-Scoped Ollama lease (`keep_alive: 0` only for RAG models); cross-platform CPU/RAM resource governor; bottom-up AST-hash-deduped summaries; local `npm run rag:eval` retrieval benchmark. | Hybrid (Vector + BM25 + Graph) measurably beats lexical+graph alone on `npm run rag:eval` (MRR@5 ≥ 0.80) without evicting AI Chat Ollama models. |
++| **Epic 7: *(Parked / Out of Scope in v2.1)*** | *Enterprise managed PostgreSQL (AWS RDS / Aiven), multi-tenant RLS, FedID/OIDC, shared CI baselines, Datadog/OTel dashboards — removed per Decision 10.1.1 (local-only developer usage).* | *Not applicable unless team sharing is requested later.* |
+ | **Epic 8 (Future): Interactive Graph RAG with Cytoscape.js** | `rag-cytoscape-builder.util.ts` (`IRagGraphProjectionAdapter`, ≤ 250 node cap) + bundled offline Cytoscape.js Webview canvas with concern color legend, double-click neighbor expansion, semantic inspector, and lasso-to-AI-Chat bridge. | Activated upon confirmed user demand; renders 150-node blast radius at 60 FPS with zero CSP violations. |
+@@ -838,9 +894,13 @@
+ ## 🏁 10. Owner Decisions & Epic 0 Launch Readiness
 
- #### Story 5.3: Cross-Tab Synergy (`AI Chat → References` & `Export` Anonymizer Bridge)
-@@ -1680,4 +1770,4 @@
- 4. Update `package.json`:
-    - Add dependencies `@electric-sql/pglite`, `@electric-sql/pglite-pgvector`, `pg` and devDependency `@types/pg`.
--   - Add `contributes.configuration.properties` for `filesExporter.rag.*` (`storageTier`, `pgliteDataDir`, `tenantId`, `ollamaTargetId`, `ollamaModel`, `embeddingModel`, `embeddingDimensions`, `mcpHttpPort`, `mcpAllowWriteTriggers`, `maxCpuLoadRatio`, `minFreeRamMb`, `autoUnloadOllamaOnDrain`).
-+   - Add `contributes.configuration.properties` for `filesExporter.rag.*` (`storageTier`, `pgliteDataDir`, `localPgDataDir`, `host`, `port`, `databaseName`, `username`, `sslMode`, `dockerContainerName`, `dockerImage`, `tenantId`, `ollamaTargetId`, `ollamaModel`, `embeddingModel`, `embeddingDimensions`, `mcpHttpPort`, `mcpAllowWriteTriggers`, `maxCpuLoadRatio`, `minFreeRamMb`, `autoUnloadOllamaOnDrain`). Passwords and connection strings must be stored exclusively via VS Code SecretStorage, never in `settings.json`.
- 5. Update `src/services/config.service.ts` to expose clean, <= 30 LOC typed getters `getRagStorageConfig()` and `getRagEnrichmentConfig()` resolving `${workspaceFolder}` and `~` via existing path helpers.
+-### 10.1 Four Owner Decisions to Lock Before Writing Production Code `[ASSUMPTION]`
+-1. **Team Sharing Horizon:** Is shared Enterprise PostgreSQL (Epic 7) targeted within 12 months? *(Confirms PostgreSQL + PGlite canonical path vs. pure local SQLite.)*
+-2. **Minimum VS Code / Node Floor:** Confirm raising `engines.vscode` from `^1.80.0` to a Node 20+ baseline (e.g., `^1.96.0`) required by MCP SDK v2 and modern tooling.
+-3. **Java T2 SCIP Policy:** Allow local `scip-java` execution behind Workspace Trust + explicit consent prompt, or keep `scip-java` strictly CI-only (importing pre-built `.scip` artifacts locally)?
+-4. **VSIX Distribution Mode:** Ship Marketplace Lean VSIX (lazy checksum-verified sidecar download) as default, plus a separate CI target for Air-Gapped Enterprise VSIX?
++### 10.1 Locked Local-First Decisions & Verified Toolchain (2026-12-29)
++1. **Local Database Core (`PGlite` Kept):** **Confirmed local-only** (scoped per developer branch/workspace — zero shared Enterprise PostgreSQL, zero CI baselines, zero multi-tenant RLS). **`PGlite` (PG 19 WASM)** is retained as primary engine so Section 5's PostgreSQL DDL (`pgvector`, `pg_trgm`, `tsvector`, `rag_bfs_blast_radius()`) runs directly on disk with optional local Docker PG 17/18.
++2. **Minimum VS Code / Node Floor:** Raise `engines.vscode` to **`^1.151.0`** (latest stable VS Code as of December 2026) and Node 20+ baseline. Verified local developer toolchain:
++   - **OS:** macOS `26.7.3` (`aarch64`, `Europe/Paris`)
++   - **Node / Tooling:** Volta `2.0.2`, Node `v24.18.0`, NPM `11.16.0`
++   - **Java / Maven:** Eclipse Adoptium JDK `23.0.1` (`23.0.1-tem`), Apache Maven `3.10.3`
++3. **Java T2 SCIP Policy:** **Local opt-in only** (manual command behind `workspace.isTrusted === true` + explicit consent modal, avoiding `clean` by default), paired with T1 `web-tree-sitter` and an optional **`redhat.java` LSP adapter**. *(Note: JDK 23.0.1 is non-LTS; `scip-java` targets the 3 most recent Java LTS releases, so prefer the LSP adapter or an LTS JDK if `scip-java` hits compiler API incompatibilities.)*
++4. **VSIX Distribution Mode:** **Single Local Lean VSIX** (lazy SHA-256 verified sidecar download into `globalStorageUri/rag-runtime/<version>/`), dropping the air-gapped CI build target.
++5. **AI Chat RAG Integration (Mandatory):** Expose the local `stdio` RAG MCP server to a **local LLM** (Ollama / OpenAI-compatible target) invoked from AI Chat to autonomously find, verify, and attach needed files (`source: 'rag-mcp'`) into `AI Chat → References → External Files` before sending prompts.
+
+ ### 10.2 Ready-to-Paste Kickoff Prompt for Epic 0 (Spike, Test Harness & Proven Core)
+@@ -849,12 +909,13 @@
+ ```text
+ <context>
+-Repository: vscode-file-exporter (flat eslint.config.mjs, webpack.config.js, .vscodeignore, TypeScript strict).
+-Master Plan: docs/plans/rag-integration-master-plan-v2.md (BMAD-RAG-PG-004 — Sections 2, 4, 5, 8, 9).
++Repository: vscode-file-exporter (flat eslint.config.mjs, webpack.config.js, .vscodeignore, TypeScript strict; VS Code ^1.151.0, Node 20+ [local v24.18.0], Volta 2.0.2, NPM 11.16.0).
++Master Plan: docs/plans/rag-integration-master-plan-v2.md (BMAD-RAG-PG-004 v2.1 Local-First — Sections 2, 4, 5, 6, 7.1, 8, 9).
+
+ MANDATORY INVARIANTS (NON-NEGOTIABLE):
+-- Single-writer isolated child process for PGlite with OS exclusive file lock (zero SQL on Extension Host thread).
++- Local-only single-writer isolated child process for PGlite with OS exclusive file lock (zero SQL on Extension Host thread; zero CI/multi-tenant RLS overhead).
+ - Zero `vscode` imports inside `src/interfaces/rag/**`, `src/services/rag/**`, `src/rag-service/**`, or `src/mcp/**`.
+ - Flat `eslint.config.mjs` (never create `.eslintrc.json`).
++- Single Lean VSIX packaging (no air-gapped offline CI target).
+ - Real verification only: never substitute synthetic/mocked data when an analyzer or query fails.
+ </context>
+@@ -862,10 +923,10 @@
+ <expected>
+ Execute Epic 0 — Foundation Proof & Engineering Harness:
+ 1. Inspect `package.json`, `eslint.config.mjs`, `webpack.config.js`, and `.vscodeignore`.
+-2. Add `npm run lint` (wired to flat `eslint.config.mjs` with Section 4.2 `ragEnterpriseRules`) and a TypeScript `*.spec.ts` test runner (`vitest` or Node native test runner) integrated into `npm test`.
+-3. Create `src/services/rag/storage/migrations/001_init_canonical_rag_v2.sql` (Section 5 DDL including content-addressed tables, composite FKs, RLS policies, and `rag_bfs_blast_radius()`).
++2. Update `engines.vscode` to `^1.151.0`, add `npm run lint` (wired to flat `eslint.config.mjs` with Section 4.2 `ragEnterpriseRules`), and add a TypeScript `*.spec.ts` test runner (`vitest` or Node native test runner) integrated into `npm test`.
++3. Create `src/services/rag/storage/migrations/001_init_canonical_rag_v2.sql` (Section 5 local-first DDL including content-addressed tables, composite FKs, and `rag_bfs_blast_radius()` — no multi-tenant RLS policy loop).
+ 4. Build the minimal isolated `src/rag-service/index-service.entry.ts` proof-of-concept child process that:
+    - Acquires an exclusive OS lockfile with stale-PID recovery before opening PGlite.
+    - Runs `001_init_canonical_rag_v2.sql` idempotently.
+-   - Exposes an authenticated local IPC/loopback health + query endpoint.
++   - Exposes a local IPC health + query endpoint (ready for Epic 1 stdio MCP & Epic 5 AI Chat local-LLM file retrieval).
+ 5. Write and run automated Epic 0 verification tests proving:
