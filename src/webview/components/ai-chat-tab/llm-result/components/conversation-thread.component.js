@@ -203,7 +203,7 @@ function buildOpenLinkAnchor(rawTarget, displayText, explicitLine = 0) {
     return `<a href="#" class="ai-chat-exchange-link" data-open-link="${escapeAttr(target)}"${lineAttr} title="${escapeAttr(`Open in VS Code editor tab: ${rawTarget}`)}">${escapeHtml(displayText)}</a>`;
 }
 
-const LINKIFY_TOKEN_RE = /((?:Debug\s+)?[Ss]creenshot:\s*)((?:\/|~\/|[A-Za-z]:[\\/])[^\r\n<>"')\]]+?\.[A-Za-z][A-Za-z0-9]{0,9})|(https?:\/\/[^\s<>"')\]`]+)|(file:\/\/\/[^\s<>"')\]`]+)|((?:\/|~\/|[A-Za-z]:[\\/])(?:[^\s<>"')\]`]| (?:Support|Files|x86|\(x86\)))+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)|((?:\.\.?\/)?(?:[A-Za-z0-9_.@-]+\/)+[A-Za-z0-9_.@-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)/g;
+const LINKIFY_TOKEN_RE = /((?:Debug\s+)?[Ss]creenshot:\s*)((?:\/|~\/|[A-Za-z]:[\\/])[^\r\n<>"')\]`]+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?=$|[\s<>"')\]`,;!?]|\.(?:$|\s)|:(?!\d)))|(https?:\/\/[^\s<>"')\]`]+)|(file:\/\/\/[^\s<>"')\]`]+)|((?:\/|~\/|[A-Za-z]:[\\/])(?:[^\s<>"')\]`]| (?:Support|Files|x86|\(x86\)))+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?=$|[\s<>"')\]`,;!?]|\.(?:$|\s)|:(?!\d)))|((?:\.\.?\/)?(?:[A-Za-z0-9_.@-]+\/)+[A-Za-z0-9_.@-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?=$|[\s<>"')\]`,;!?]|\.(?:$|\s)|:(?!\d)))/g;
 
 function linkifyPlainTextToSafeHtml(rawText) {
     const text = String(rawText || '');
