@@ -1,9 +1,109 @@
-diff --git a/src/services/ai-chat/providers/local/ollama.provider.ts b/src/services/ai-chat/providers/local/ollama.provider.ts
+diff --git a/src/services/ai-chat/providers/provider-secrets.service.ts b/src/services/ai-chat/providers/provider-secrets.service.ts
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/services/ai-chat/providers/local/ollama.provider.ts
-@@ -0,0 +1,439 @@
++++ b/src/services/ai-chat/providers/provider-secrets.service.ts
+@@ -0,0 +1,91 @@
++import * as vscode from 'vscode';
++
++const SECRET_KEY_PREFIX = 'filesExporter.aiChat.secret.';
++
++export class ProviderSecretsService {
++    constructor(private readonly secrets: vscode.SecretStorage) {}
++
++    public normalizeRef(secretRef?: string): string {
++        const raw = String(secretRef || '').trim();
++        if (!raw) return '';
++        return raw.replace(/[^a-zA-Z0-9._:-]+/g, '-');
++    }
++
++    private toStorageKey(secretRef: string): string {
++        return `${SECRET_KEY_PREFIX}${this.normalizeRef(secretRef)}`;
++    }
++
++    public async getSecret(secretRef?: string): Promise<string | undefined> {
++        const clean = String(secretRef || '').trim();
++        if (!clean) return undefined;
++        if (clean.startsWith('env:')) {
++            const envName = clean.slice(4).trim();
++            const envVal = envName ? process.env[envName] : undefined;
++            return envVal && envVal.trim() ? envVal.trim() : undefined;
++        }
++        const stored = await this.secrets.get(this.toStorageKey(clean));
++        return stored && stored.trim() ? stored.trim() : undefined;
++    }
++
++    public async hasSecret(secretRef?: string): Promise<boolean> {
++        const val = await this.getSecret(secretRef);
++        return Boolean(val);
++    }
++
++    public async setSecret(secretRef: string, value: string): Promise<void> {
++        const cleanRef = this.normalizeRef(secretRef);
++        if (!cleanRef) {
++            throw new Error('Cannot store secret: secretRef cannot be empty.');
++        }
++        await this.secrets.store(this.toStorageKey(cleanRef), value.trim());
++    }
++
++    public async deleteSecret(secretRef: string): Promise<void> {
++        const cleanRef = this.normalizeRef(secretRef);
++        if (!cleanRef) return;
++        await this.secrets.delete(this.toStorageKey(cleanRef));
++    }
++
++    public async promptConfigureSecret(
++        secretRef: string,
++        targetName: string
++    ): Promise<'saved' | 'deleted' | 'cancelled'> {
++        const clean = String(secretRef || '').trim();
++        if (!clean) {
++            return 'cancelled';
++        }
++        if (clean.startsWith('env:')) {
++            const envName = clean.slice(4).trim();
++            const present = Boolean(envName && process.env[envName]?.trim());
++            vscode.window.showInformationMessage(
++                `${targetName} reads its token from environment variable "${envName}" (${present ? 'currently set' : 'not set'}). Switch secretRef to a plain alias in targets.yaml to store it in VS Code SecretStorage.`
++            );
++            return 'cancelled';
++        }
++
++        const exists = await this.hasSecret(clean);
++        if (exists) {
++            const action = await vscode.window.showQuickPick(
++                [
++                    { label: '$(key) Update stored API key', action: 'set' as const },
++                    { label: '$(trash) Clear stored API key', action: 'delete' as const }
++                ],
++                { title: `Provider Secret: ${targetName} (${clean})` }
++            );
++            if (!action) return 'cancelled';
++            if (action.action === 'delete') {
++                await this.deleteSecret(clean);
++                return 'deleted';
++            }
++        }
++
++        const value = await vscode.window.showInputBox({
++            title: `Set API Key for ${targetName}`,
++            prompt: `Stored encrypted in VS Code SecretStorage under alias "${clean}" (never written to targets.yaml)`,
++            password: true,
++            ignoreFocusOut: true
++        });
++        if (!value || !value.trim()) {
++            return 'cancelled';
++        }
++        await this.setSecret(clean, value);
++        return 'saved';
++    }
++}
+diff --git a/src/services/ai-chat/providers/local/openai-compatible.provider.ts b/src/services/ai-chat/providers/local/openai-compatible.provider.ts
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/services/ai-chat/providers/local/openai-compatible.provider.ts
+@@ -0,0 +1,419 @@
 +import * as http from 'http';
 +import * as https from 'https';
 +import {
@@ -22,86 +122,77 @@ index 0000000..0000000
 +    AiChatProviderContext,
 +    IAiChatProvider
 +} from '../ai-chat-provider.interface';
++import { ProviderSecretsService } from '../provider-secrets.service';
 +
-+interface OllamaTagModel {
-+    name: string;
++interface OpenAiModelItem {
++    id: string;
++    owned_by?: string;
++    context_length?: number;
++    max_context_length?: number;
++    max_model_len?: number;
++}
++
++interface OpenAiStreamChunk {
 +    model?: string;
-+    size?: number;
-+    details?: {
-+        family?: string;
-+        parameter_size?: string;
-+        quantization_level?: string;
++    choices?: Array<{
++        delta?: {
++            content?: string | null;
++            reasoning_content?: string | null;
++            reasoning?: string | null;
++        };
++        message?: {
++            content?: string | null;
++        };
++        finish_reason?: string | null;
++    }>;
++    usage?: {
++        prompt_tokens?: number;
++        completion_tokens?: number;
++        total_tokens?: number;
++    };
++    error?: {
++        message?: string;
 +    };
 +}
 +
-+interface OllamaPsModel {
-+    name: string;
-+    model?: string;
-+    size_vram?: number;
-+}
-+
-+interface OllamaShowResponse {
-+    capabilities?: string[];
-+    details?: {
-+        family?: string;
-+        parameter_size?: string;
-+    };
-+    model_info?: Record<string, unknown>;
-+}
-+
-+interface OllamaChatChunk {
-+    model?: string;
-+    message?: {
-+        role?: string;
-+        content?: string;
-+        thinking?: string;
-+    };
-+    done?: boolean;
-+    error?: string;
-+    prompt_eval_count?: number;
-+    eval_count?: number;
-+}
-+
-+export class OllamaProvider implements IAiChatProvider {
-+    public readonly transport = 'ollama' as const;
++export class OpenAiCompatibleProvider implements IAiChatProvider {
++    public readonly transport = 'openai-compatible' as const;
 +    public readonly category = 'local' as const;
 +    private activeAbort?: () => void;
 +
-+    private getBaseUrl(target: AiChatTargetConfig): string {
-+        const raw = String(target.baseUrl || 'http://localhost:11434').trim();
-+        return raw.replace(/\/+$/, '') || 'http://localhost:11434';
-+    }
++    constructor(private readonly secretsService?: ProviderSecretsService) {}
 +
-+    private formatBytesCompact(bytes?: number): string {
-+        const n = Number(bytes) || 0;
-+        if (n <= 0) return '';
-+        if (n >= 1024 * 1024 * 1024) {
-+            return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
++    private getApiBaseUrl(target: AiChatTargetConfig): string {
++        const raw = String(target.baseUrl || 'http://localhost:1234/v1').trim().replace(/\/+$/, '');
++        if (!raw) return 'http://localhost:1234/v1';
++        if (/\/v\d+(?:[a-z0-9_-]*)?$/i.test(raw)) {
++            return raw;
 +        }
-+        return `${Math.round(n / (1024 * 1024))} MB`;
++        return `${raw}/v1`;
 +    }
 +
-+    private extractContextLength(show: OllamaShowResponse | null): number | undefined {
-+        const info = show?.model_info;
-+        if (!info || typeof info !== 'object') return undefined;
-+        for (const [key, value] of Object.entries(info)) {
-+            if (key.endsWith('.context_length') || key === 'context_length') {
-+                const parsed = Number(value);
-+                if (Number.isFinite(parsed) && parsed > 0) {
-+                    return Math.floor(parsed);
-+                }
++    private async buildHeaders(target: AiChatTargetConfig, extra?: Record<string, string>): Promise<Record<string, string>> {
++        const headers: Record<string, string> = {
++            Accept: 'application/json',
++            ...(extra || {})
++        };
++        if (target.secretRef && this.secretsService) {
++            const token = await this.secretsService.getSecret(target.secretRef);
++            if (token) {
++                headers.Authorization = `Bearer ${token}`;
 +            }
 +        }
-+        return undefined;
++        return headers;
 +    }
 +
 +    private requestJson<T>(
 +        fullUrl: string,
 +        method: 'GET' | 'POST',
++        headers: Record<string, string>,
 +        payload?: unknown,
 +        timeoutMs = 3000
-+    ): Promise<T> {
-+        return new Promise<T>((resolve, reject) => {
++    ): Promise<{ status: number; data: T }> {
++        return new Promise((resolve, reject) => {
 +            let parsedUrl: URL;
 +            try {
 +                parsedUrl = new URL(fullUrl);
@@ -120,7 +211,7 @@ index 0000000..0000000
 +                path: `${parsedUrl.pathname}${parsedUrl.search}`,
 +                method,
 +                headers: {
-+                    Accept: 'application/json',
++                    ...headers,
 +                    ...(bodyStr !== undefined ? {
 +                        'Content-Type': 'application/json',
 +                        'Content-Length': Buffer.byteLength(bodyStr, 'utf8')
@@ -133,19 +224,23 @@ index 0000000..0000000
 +                    const raw = Buffer.concat(chunks).toString('utf8');
 +                    const status = res.statusCode || 0;
 +                    if (status < 200 || status >= 300) {
-+                        reject(new Error(`Ollama HTTP ${status}: ${raw.slice(0, 240) || res.statusMessage || 'request failed'}`));
++                        const err = new Error(
++                            `OpenAI-compatible HTTP ${status}: ${raw.slice(0, 240) || res.statusMessage || 'request failed'}`
++                        ) as Error & { statusCode?: number };
++                        err.statusCode = status;
++                        reject(err);
 +                        return;
 +                    }
 +                    try {
-+                        resolve(raw.trim() ? JSON.parse(raw) as T : ({} as T));
++                        resolve({ status, data: raw.trim() ? JSON.parse(raw) as T : ({} as T) });
 +                    } catch (err) {
-+                        reject(new Error(`Invalid JSON from Ollama (${fullUrl}): ${err instanceof Error ? err.message : String(err)}`));
++                        reject(new Error(`Invalid JSON from ${fullUrl}: ${err instanceof Error ? err.message : String(err)}`));
 +                    }
 +                });
 +            });
 +
 +            req.setTimeout(timeoutMs, () => {
-+                req.destroy(new Error(`Ollama request timed out after ${Math.round(timeoutMs / 1000)}s (${fullUrl})`));
++                req.destroy(new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s (${fullUrl})`));
 +            });
 +            req.on('error', (err) => reject(err));
 +            if (bodyStr !== undefined) {
@@ -155,10 +250,12 @@ index 0000000..0000000
 +        });
 +    }
 +
-+    public getCapabilities(_target: AiChatTargetConfig): AiChatProviderCapabilities {
++    public getCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
++        const rawName = String(target.name || 'Local API').trim();
++        const shortName = rawName.length <= 16 ? rawName : 'Local API';
 +        return {
-+            category: 'local',
-+            transport: 'ollama',
++            category: target.category || 'local',
++            transport: 'openai-compatible',
 +            referenceInjection: 'inline-envelope',
 +            sessionMemory: 'client-replay',
 +            supportsNotebooks: false,
@@ -167,49 +264,50 @@ index 0000000..0000000
 +            supportsSessionUrl: false,
 +            supportsSkillSync: false,
 +            supportsModelDiscovery: true,
-+            supportsRuntimeDisconnect: true,
++            supportsRuntimeDisconnect: false,
 +            supportsContextWindowControl: true,
-+            supportsThinkingToggle: true,
-+            sendButtonLabel: 'Send (Ollama)',
-+            disconnectTooltip: 'Unload active Ollama models from memory (keep_alive: 0)'
++            supportsThinkingToggle: false,
++            sendButtonLabel: `Send (${shortName})`
 +        };
 +    }
 +
 +    public async getRuntimeStatus(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
-+        const baseUrl = this.getBaseUrl(target);
++        const apiBase = this.getApiBaseUrl(target);
++        const hasKey = target.secretRef && this.secretsService
++            ? await this.secretsService.hasSecret(target.secretRef)
++            : false;
 +        try {
-+            const [tagsRes, psRes] = await Promise.all([
-+                this.requestJson<{ models?: OllamaTagModel[] }>(`${baseUrl}/api/tags`, 'GET', undefined, 1500),
-+                this.requestJson<{ models?: OllamaPsModel[] }>(`${baseUrl}/api/ps`, 'GET', undefined, 1500).catch(() => ({ models: [] }))
-+            ]);
-+            const installed = Array.isArray(tagsRes?.models) ? tagsRes.models : [];
-+            const running = Array.isArray(psRes?.models) ? psRes.models : [];
-+            if (running.length > 0) {
-+                const names = running.map((m) => m.name || m.model || '').filter(Boolean).join(', ');
++            const headers = await this.buildHeaders(target);
++            const { data } = await this.requestJson<{ data?: OpenAiModelItem[] }>(`${apiBase}/models`, 'GET', headers, undefined, 1800);
++            const models = Array.isArray(data?.data) ? data.data : [];
++            return {
++                targetId: target.id,
++                transport: this.transport,
++                state: 'ready',
++                label: `${target.name}: Ready (${models.length})`,
++                detail: `${apiBase} • ${models.length} model(s)${target.secretRef ? (hasKey ? ' • API key set' : ' • No API key stored') : ''}`,
++                canDisconnect: false
++            };
++        } catch (err: unknown) {
++            const statusCode = (err as { statusCode?: number } | null)?.statusCode;
++            if (statusCode === 401 || statusCode === 403) {
 +                return {
 +                    targetId: target.id,
 +                    transport: this.transport,
-+                    state: 'warm',
-+                    label: `Ollama: ${running.length} loaded`,
-+                    detail: `${baseUrl} • Loaded: ${names} • ${installed.length} installed`,
-+                    canDisconnect: true
++                    state: 'error',
++                    label: `${target.name}: Auth Required`,
++                    detail: target.secretRef
++                        ? `HTTP ${statusCode} from ${apiBase}. Click the key button to configure secret "${target.secretRef}".`
++                        : `HTTP ${statusCode} from ${apiBase}. Add a "secretRef" in targets.yaml and store your API key.`,
++                    canDisconnect: false
 +                };
 +            }
 +            return {
 +                targetId: target.id,
 +                transport: this.transport,
-+                state: 'ready',
-+                label: `Ollama: Ready (${installed.length})`,
-+                detail: `${baseUrl} • ${installed.length} installed model(s)`,
-+                canDisconnect: false
-+            };
-+        } catch {
-+            return {
-+                targetId: target.id,
-+                transport: this.transport,
 +                state: 'offline',
-+                label: 'Ollama: Offline',
-+                detail: `Cannot reach Ollama at ${baseUrl}. Start Ollama ("ollama serve") or update baseUrl in targets.yaml.`,
++                label: `${target.name}: Offline`,
++                detail: `Cannot reach OpenAI-compatible server at ${apiBase}. Start LM Studio / vLLM / llama.cpp or update baseUrl in targets.yaml.`,
 +                canDisconnect: false
 +            };
 +        }
@@ -220,78 +318,46 @@ index 0000000..0000000
 +        existingModels: AiChatTargetModelsConfig | undefined,
 +        ctx: AiChatProviderContext
 +    ): Promise<AiChatModelDiscoveryResult> {
-+        const baseUrl = this.getBaseUrl(target);
-+        ctx.onProgress?.({ step: 1, total: 3, label: 'Connect to Ollama', detail: baseUrl, state: 'running' });
-+        ctx.onLog?.(`[1/3] Querying installed Ollama models at ${baseUrl}/api/tags...`, 'info');
++        const apiBase = this.getApiBaseUrl(target);
++        ctx.onProgress?.({ step: 1, total: 3, label: 'Connect API', detail: apiBase, state: 'running' });
++        ctx.onLog?.(`[1/3] Querying OpenAI-compatible models at ${apiBase}/models...`, 'info');
 +
-+        const tagsRes = await this.requestJson<{ models?: OllamaTagModel[] }>(`${baseUrl}/api/tags`, 'GET', undefined, 5000);
-+        const rawModels = Array.isArray(tagsRes?.models) ? tagsRes.models : [];
++        const headers = await this.buildHeaders(target);
++        const { data } = await this.requestJson<{ data?: OpenAiModelItem[] }>(`${apiBase}/models`, 'GET', headers, undefined, 6000);
++        const rawModels = Array.isArray(data?.data) ? data.data : [];
 +        if (rawModels.length === 0) {
-+            throw new Error(`No models installed in Ollama at ${baseUrl}. Pull one first (e.g., "ollama pull qwen2.5-coder").`);
++            throw new Error(`No models returned by ${apiBase}/models. Load a model in your local server and retry.`);
 +        }
 +
-+        ctx.onProgress?.({ step: 2, total: 3, label: 'Inspect metadata', detail: `${rawModels.length} model(s)`, state: 'running' });
-+        const sorted = [...rawModels].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' }));
++        ctx.onProgress?.({ step: 2, total: 3, label: 'Normalize models', detail: `${rawModels.length} model(s)`, state: 'running' });
++        const sorted = [...rawModels].sort((a, b) =>
++            String(a.id || '').localeCompare(String(b.id || ''), undefined, { numeric: true, sensitivity: 'base' })
++        );
 +        const existingById = new Map((existingModels?.options || []).map((o) => [o.id, o]));
 +        const defaultCtx = target.defaultContextLength || 32768;
-+        const options: AiChatModelOption[] = [];
-+        const detectedModels: string[] = [];
-+        const detectedLevels = new Set<string>();
 +
-+        for (const item of sorted) {
-+            const name = String(item.name || item.model || '').trim();
-+            if (!name) continue;
-+            detectedModels.push(name);
-+
-+            let show: OllamaShowResponse | null = null;
-+            try {
-+                show = await this.requestJson<OllamaShowResponse>(`${baseUrl}/api/show`, 'POST', { model: name }, 2000);
-+            } catch {
-+                show = null;
-+            }
-+
-+            const modelCtx = this.extractContextLength(show);
-+            const effectiveCtx = modelCtx ? Math.min(modelCtx, 131072) : defaultCtx;
-+            const capabilities = Array.isArray(show?.capabilities) ? show!.capabilities : [];
-+            const supportsThinking = capabilities.includes('thinking') || /deepseek-r1|qwq|qwen3|gpt-oss/i.test(name);
-+            const family = String(show?.details?.family || item.details?.family || '').trim();
-+            const paramSize = String(show?.details?.parameter_size || item.details?.parameter_size || '').trim();
-+            const sizeLabel = paramSize || this.formatBytesCompact(item.size);
-+            const ctxLabel = `${Math.round(effectiveCtx / 1000)}K ctx`;
-+            const metaParts = [sizeLabel, ctxLabel].filter(Boolean);
-+            const baseLabel = metaParts.length > 0 ? `${name} (${metaParts.join(' • ')})` : name;
-+            const existingBase = existingById.get(name);
-+
-+            options.push({
-+                id: name,
-+                label: existingBase?.label && !existingBase.label.includes('Fetch to discover') ? existingBase.label : baseLabel,
-+                model: name,
-+                level: '',
-+                modelMatchTexts: [],
-+                levelMatchTexts: [],
-+                maxInputTokens: effectiveCtx,
-+                supportsThinking,
-+                ...(family ? { family } : {}),
-+                ...(sizeLabel ? { sizeLabel } : {})
-+            });
-+
-+            if (supportsThinking) {
-+                detectedLevels.add('Thinking');
-+                const thinkId = `${name}::thinking`;
-+                const existingThink = existingById.get(thinkId);
-+                options.push({
-+                    id: thinkId,
-+                    label: existingThink?.label || `${name} — Thinking (${metaParts.join(' • ')})`,
-+                    model: name,
-+                    level: 'Thinking',
++        const options: AiChatModelOption[] = sorted
++            .filter((item) => Boolean(String(item?.id || '').trim()))
++            .map((item) => {
++                const id = String(item.id).trim();
++                const reportedCtx = Number(item.context_length || item.max_context_length || item.max_model_len);
++                const maxInputTokens = Number.isFinite(reportedCtx) && reportedCtx > 0 ? Math.floor(reportedCtx) : defaultCtx;
++                const ctxLabel = `${Math.round(maxInputTokens / 1000)}K ctx`;
++                const existing = existingById.get(id);
++                return {
++                    id,
++                    label: existing?.label && !existing.label.includes('Fetch to discover') ? existing.label : `${id} (${ctxLabel})`,
++                    model: id,
++                    level: '',
 +                    modelMatchTexts: [],
 +                    levelMatchTexts: [],
-+                    maxInputTokens: effectiveCtx,
-+                    supportsThinking: true,
-+                    ...(family ? { family } : {}),
-+                    ...(sizeLabel ? { sizeLabel } : {})
-+                });
-+            }
++                    maxInputTokens,
++                    ...(item.owned_by ? { family: String(item.owned_by).trim() } : {})
++                };
++            });
++
++        if (options.length === 0) {
++            throw new Error(`No valid model IDs found at ${apiBase}/models.`);
 +        }
 +
 +        const preferredDefault = existingModels?.defaultOptionId;
@@ -299,7 +365,7 @@ index 0000000..0000000
 +            ? preferredDefault
 +            : options[0].id;
 +
-+        ctx.onLog?.(`[3/3] Discovered ${detectedModels.length} Ollama model(s) -> ${options.length} option(s).`, 'success');
++        ctx.onLog?.(`[3/3] Discovered ${options.length} OpenAI-compatible model(s).`, 'success');
 +        ctx.onProgress?.({ step: 3, total: 3, label: 'Models discovered', detail: `${options.length} option(s)`, state: 'done' });
 +
 +        return {
@@ -310,9 +376,9 @@ index 0000000..0000000
 +                levelMenuTexts: [],
 +                options
 +            },
-+            detectedModels,
-+            detectedLevels: Array.from(detectedLevels),
-+            sourceUrl: `${baseUrl}/api/tags`
++            detectedModels: options.map((o) => o.id),
++            detectedLevels: [],
++            sourceUrl: `${apiBase}/models`
 +        };
 +    }
 +
@@ -323,24 +389,18 @@ index 0000000..0000000
 +        ctx: AiChatProviderContext
 +    ): Promise<AiChatRunResult> {
 +        const startedAt = Date.now();
-+        const baseUrl = this.getBaseUrl(target);
++        const apiBase = this.getApiBaseUrl(target);
++        const headers = await this.buildHeaders(target, { Accept: 'text/event-stream, application/json' });
++
 +        let modelName = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
-+        if (modelName.endsWith('::thinking')) {
-+            modelName = modelName.slice(0, -'::thinking'.length);
++        if (!modelName) {
++            const { data } = await this.requestJson<{ data?: OpenAiModelItem[] }>(`${apiBase}/models`, 'GET', headers, undefined, 3000);
++            modelName = String(data?.data?.[0]?.id || '').trim();
 +        }
 +        if (!modelName) {
-+            const tagsRes = await this.requestJson<{ models?: OllamaTagModel[] }>(`${baseUrl}/api/tags`, 'GET', undefined, 3000);
-+            modelName = String(tagsRes?.models?.[0]?.name || '').trim();
-+        }
-+        if (!modelName) {
-+            throw new Error(`No Ollama model selected or installed at ${baseUrl}. Run "ollama pull <model>" and click Fetch Models.`);
++            throw new Error(`No model selected or loaded at ${apiBase}. Click Fetch Models first.`);
 +        }
 +
-+        const numCtx = Math.max(
-+            4096,
-+            Number(prepared.selectedModelOption?.maxInputTokens || target.defaultContextLength || 32768)
-+        );
-+        const enableThinking = prepared.selectedModelOption?.level?.toLowerCase() === 'thinking';
 +        const messages: Array<{ role: string; content: string }> = [];
 +        if (prepared.systemInstructions.trim()) {
 +            messages.push({ role: 'system', content: prepared.systemInstructions });
@@ -350,36 +410,36 @@ index 0000000..0000000
 +        }
 +        messages.push({ role: 'user', content: prepared.userTurnContent });
 +
-+        const body: Record<string, unknown> = {
++        const payload = {
 +            model: modelName,
 +            messages,
-+            stream: true,
-+            options: { num_ctx: numCtx },
-+            ...(target.keepAlive ? { keep_alive: target.keepAlive } : {}),
-+            ...(prepared.selectedModelOption?.supportsThinking ? { think: enableThinking } : {})
++            stream: true
 +        };
 +
-+        ctx.onProgress?.({ step: 2, total: 5, label: 'Connect Ollama', detail: `${modelName} (${Math.round(numCtx / 1000)}K ctx)`, state: 'running' });
-+        ctx.onStatus?.(`Sending prompt to Ollama (${modelName})...`);
-+        ctx.onLog?.(`[2/5] POST ${baseUrl}/api/chat (model=${modelName}, num_ctx=${numCtx}, history=${prepared.priorTranscript.length} msgs)`, 'info');
++        ctx.onProgress?.({ step: 2, total: 5, label: 'Connect API', detail: modelName, state: 'running' });
++        ctx.onStatus?.(`Sending prompt to ${target.name} (${modelName})...`);
++        ctx.onLog?.(`[2/5] POST ${apiBase}/chat/completions (model=${modelName}, history=${prepared.priorTranscript.length} msgs)`, 'info');
 +
-+        const { rawResponse, promptTokens, completionTokens } = await new Promise<{
++        const { rawResponse, promptTokens, completionTokens, totalTokens } = await new Promise<{
 +            rawResponse: string;
 +            promptTokens?: number;
 +            completionTokens?: number;
++            totalTokens?: number;
 +        }>((resolve, reject) => {
-+            const parsedUrl = new URL(`${baseUrl}/api/chat`);
++            const parsedUrl = new URL(`${apiBase}/chat/completions`);
 +            const isHttps = parsedUrl.protocol === 'https:';
 +            const client = isHttps ? https : http;
-+            const bodyStr = JSON.stringify(body);
++            const bodyStr = JSON.stringify(payload);
 +            let settled = false;
 +            let aborted = false;
-+            let buffer = '';
++            let sseBuffer = '';
++            let rawBody = '';
 +            let content = '';
-+            let thinkingChars = 0;
++            let reasoningChars = 0;
 +            let lastEmitAt = 0;
 +            let pTokens: number | undefined;
 +            let cTokens: number | undefined;
++            let tTokens: number | undefined;
 +
 +            const finishErr = (err: Error) => {
 +                if (settled) return;
@@ -391,7 +451,12 @@ index 0000000..0000000
 +                if (settled) return;
 +                settled = true;
 +                this.activeAbort = undefined;
-+                resolve({ rawResponse: content, promptTokens: pTokens, completionTokens: cTokens });
++                resolve({
++                    rawResponse: content,
++                    promptTokens: pTokens,
++                    completionTokens: cTokens,
++                    totalTokens: tTokens
++                });
 +            };
 +
 +            const req = client.request({
@@ -401,7 +466,7 @@ index 0000000..0000000
 +                path: `${parsedUrl.pathname}${parsedUrl.search}`,
 +                method: 'POST',
 +                headers: {
-+                    Accept: 'application/x-ndjson, application/json',
++                    ...headers,
 +                    'Content-Type': 'application/json',
 +                    'Content-Length': Buffer.byteLength(bodyStr, 'utf8')
 +                }
@@ -412,61 +477,89 @@ index 0000000..0000000
 +                    res.on('data', (c: Buffer) => errChunks.push(c));
 +                    res.on('end', () => {
 +                        const detail = Buffer.concat(errChunks).toString('utf8').slice(0, 300);
-+                        finishErr(new Error(`Ollama HTTP ${status}: ${detail || res.statusMessage || 'chat request failed'}`));
++                        finishErr(new Error(`OpenAI-compatible HTTP ${status}: ${detail || res.statusMessage || 'chat request failed'}`));
 +                    });
 +                    return;
 +                }
 +
++                const contentType = String(res.headers['content-type'] || '').toLowerCase();
++                const isJsonResponse = contentType.includes('application/json') && !contentType.includes('text/event-stream');
 +                ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: modelName, state: 'running' });
 +                res.setEncoding('utf8');
++
 +                res.on('data', (chunkStr: string) => {
-+                    buffer += chunkStr;
-+                    let nlIdx = buffer.indexOf('\n');
++                    if (isJsonResponse) {
++                        rawBody += chunkStr;
++                        return;
++                    }
++                    sseBuffer += chunkStr;
++                    let nlIdx = sseBuffer.indexOf('\n');
 +                    while (nlIdx >= 0) {
-+                        const line = buffer.slice(0, nlIdx).trim();
-+                        buffer = buffer.slice(nlIdx + 1);
-+                        if (line) {
-+                            try {
-+                                const parsed = JSON.parse(line) as OllamaChatChunk;
-+                                if (parsed.error) {
-+                                    req.destroy();
-+                                    finishErr(new Error(`Ollama error: ${parsed.error}`));
-+                                    return;
-+                                }
-+                                if (parsed.message?.thinking) {
-+                                    thinkingChars += parsed.message.thinking.length;
-+                                }
-+                                if (parsed.message?.content) {
-+                                    content += parsed.message.content;
-+                                }
-+                                const now = Date.now();
-+                                if (now - lastEmitAt >= 90) {
-+                                    lastEmitAt = now;
-+                                    const elapsedSec = Math.round((now - startedAt) / 1000);
-+                                    if (content) {
-+                                        ctx.onStreamChunk?.(content);
-+                                        ctx.onStatus?.(`Streaming ${modelName} (${content.length} chars, ${elapsedSec}s)...`);
-+                                        ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${content.length} chars (${elapsedSec}s)`, state: 'running' });
-+                                    } else if (thinkingChars > 0) {
-+                                        ctx.onStatus?.(`${modelName} is thinking (${thinkingChars} chars, ${elapsedSec}s)...`);
-+                                        ctx.onProgress?.({ step: 4, total: 5, label: 'Thinking', detail: `${thinkingChars} chars (${elapsedSec}s)`, state: 'running' });
++                        const line = sseBuffer.slice(0, nlIdx).trim();
++                        sseBuffer = sseBuffer.slice(nlIdx + 1);
++                        if (line.startsWith('data:')) {
++                            const dataStr = line.slice(5).trim();
++                            if (dataStr && dataStr !== '[DONE]') {
++                                try {
++                                    const parsed = JSON.parse(dataStr) as OpenAiStreamChunk;
++                                    if (parsed.error?.message) {
++                                        req.destroy();
++                                        finishErr(new Error(`API error: ${parsed.error.message}`));
++                                        return;
 +                                    }
++                                    const delta = parsed.choices?.[0]?.delta;
++                                    const reasoningPiece = delta?.reasoning_content || delta?.reasoning;
++                                    if (reasoningPiece) {
++                                        reasoningChars += reasoningPiece.length;
++                                    }
++                                    if (delta?.content) {
++                                        content += delta.content;
++                                    }
++                                    if (parsed.usage) {
++                                        pTokens = parsed.usage.prompt_tokens ?? pTokens;
++                                        cTokens = parsed.usage.completion_tokens ?? cTokens;
++                                        tTokens = parsed.usage.total_tokens ?? tTokens;
++                                    }
++                                    const now = Date.now();
++                                    if (now - lastEmitAt >= 90) {
++                                        lastEmitAt = now;
++                                        const elapsedSec = Math.round((now - startedAt) / 1000);
++                                        if (content) {
++                                            ctx.onStreamChunk?.(content);
++                                            ctx.onStatus?.(`Streaming ${modelName} (${content.length} chars, ${elapsedSec}s)...`);
++                                            ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${content.length} chars (${elapsedSec}s)`, state: 'running' });
++                                        } else if (reasoningChars > 0) {
++                                            ctx.onStatus?.(`${modelName} is reasoning (${reasoningChars} chars, ${elapsedSec}s)...`);
++                                            ctx.onProgress?.({ step: 4, total: 5, label: 'Reasoning', detail: `${reasoningChars} chars (${elapsedSec}s)`, state: 'running' });
++                                        }
++                                    }
++                                } catch {
++                                    // ignore partial/non-JSON SSE lines
 +                                }
-+                                if (parsed.done) {
-+                                    pTokens = parsed.prompt_eval_count;
-+                                    cTokens = parsed.eval_count;
-+                                }
-+                            } catch {
-+                                // ignore malformed partial lines
 +                            }
 +                        }
-+                        nlIdx = buffer.indexOf('\n');
++                        nlIdx = sseBuffer.indexOf('\n');
 +                    }
 +                });
++
 +                res.on('end', () => {
 +                    if (aborted) {
 +                        finishErr(new Error('Stopped by user.'));
 +                        return;
++                    }
++                    if (isJsonResponse && rawBody.trim()) {
++                        try {
++                            const parsed = JSON.parse(rawBody) as OpenAiStreamChunk;
++                            content = String(parsed.choices?.[0]?.message?.content || '');
++                            if (parsed.usage) {
++                                pTokens = parsed.usage.prompt_tokens;
++                                cTokens = parsed.usage.completion_tokens;
++                                tTokens = parsed.usage.total_tokens;
++                            }
++                        } catch (err) {
++                            finishErr(new Error(`Invalid JSON chat response: ${err instanceof Error ? err.message : String(err)}`));
++                            return;
++                        }
 +                    }
 +                    if (content) {
 +                        ctx.onStreamChunk?.(content);
@@ -477,7 +570,7 @@ index 0000000..0000000
 +            });
 +
 +            const timeoutTimer = setTimeout(() => {
-+                req.destroy(new Error(`Ollama response timed out after ${Math.round(prepared.responseTimeoutMs / 1000)}s.`));
++                req.destroy(new Error(`${target.name} response timed out after ${Math.round(prepared.responseTimeoutMs / 1000)}s.`));
 +            }, Math.max(5000, prepared.responseTimeoutMs));
 +            req.on('close', () => clearTimeout(timeoutTimer));
 +            req.on('error', (err) => finishErr(aborted ? new Error('Stopped by user.') : err));
@@ -496,12 +589,12 @@ index 0000000..0000000
 +        });
 +
 +        if (!rawResponse.trim()) {
-+            throw new Error(`Ollama (${modelName}) returned an empty response.`);
++            throw new Error(`${target.name} (${modelName}) returned an empty response.`);
 +        }
 +
 +        ctx.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
 +        const parsed = parseAiChatResponse(rawResponse);
-+        const totalTokens = (promptTokens || 0) + (completionTokens || 0);
++        const effectiveTotal = totalTokens || ((promptTokens || 0) + (completionTokens || 0));
 +
 +        return {
 +            targetId: target.id,
@@ -515,11 +608,11 @@ index 0000000..0000000
 +            rawResponse,
 +            parsed,
 +            durationMs: Date.now() - startedAt,
-+            ...(totalTokens > 0 ? {
++            ...(effectiveTotal > 0 ? {
 +                usage: {
 +                    promptTokens,
 +                    completionTokens,
-+                    totalTokens
++                    totalTokens: effectiveTotal
 +                }
 +            } : {})
 +        };
@@ -528,29 +621,14 @@ index 0000000..0000000
 +    public abort(): void {
 +        this.activeAbort?.();
 +    }
-+
-+    public async disconnect(target: AiChatTargetConfig): Promise<void> {
-+        const baseUrl = this.getBaseUrl(target);
-+        const psRes = await this.requestJson<{ models?: OllamaPsModel[] }>(`${baseUrl}/api/ps`, 'GET', undefined, 2500).catch(() => ({ models: [] }));
-+        const running = Array.isArray(psRes?.models) ? psRes.models : [];
-+        for (const item of running) {
-+            const name = String(item.name || item.model || '').trim();
-+            if (!name) continue;
-+            await this.requestJson(`${baseUrl}/api/chat`, 'POST', {
-+                model: name,
-+                messages: [],
-+                keep_alive: 0
-+            }, 3000).catch(() => {});
-+        }
-+    }
 +}
-diff --git a/src/services/ai-chat/providers/sdk/vscode-lm.provider.ts b/src/services/ai-chat/providers/sdk/vscode-lm.provider.ts
+diff --git a/src/services/ai-chat/providers/sdk/claude-agent.provider.ts b/src/services/ai-chat/providers/sdk/claude-agent.provider.ts
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/services/ai-chat/providers/sdk/vscode-lm.provider.ts
-@@ -0,0 +1,264 @@
-+import * as vscode from 'vscode';
++++ b/src/services/ai-chat/providers/sdk/claude-agent.provider.ts
+@@ -0,0 +1,341 @@
++import { ChildProcess, execFile, spawn } from 'child_process';
 +import {
 +    AiChatModelOption,
 +    AiChatPromptRequest,
@@ -567,136 +645,116 @@ index 0000000..0000000
 +    AiChatProviderContext,
 +    IAiChatProvider
 +} from '../ai-chat-provider.interface';
++import { ProviderSecretsService } from '../provider-secrets.service';
 +
-+interface VscodeLmModelLike {
-+    id: string;
-+    name: string;
-+    vendor: string;
-+    family: string;
-+    version?: string;
-+    maxInputTokens?: number;
-+    sendRequest(
-+        messages: unknown[],
-+        options?: Record<string, unknown>,
-+        token?: vscode.CancellationToken
-+    ): Promise<{ text: AsyncIterable<string> }>;
-+    countTokens?(text: string | unknown, token?: vscode.CancellationToken): Promise<number>;
-+}
++const DEFAULT_CLAUDE_MODELS: AiChatModelOption[] = [
++    {
++        id: 'sonnet',
++        label: 'Claude Sonnet (Recommended • 200K ctx)',
++        model: 'sonnet',
++        level: '',
++        modelMatchTexts: [],
++        levelMatchTexts: [],
++        maxInputTokens: 200000,
++        family: 'claude-sonnet'
++    },
++    {
++        id: 'opus',
++        label: 'Claude Opus (Deep Reasoning • 200K ctx)',
++        model: 'opus',
++        level: '',
++        modelMatchTexts: [],
++        levelMatchTexts: [],
++        maxInputTokens: 200000,
++        family: 'claude-opus'
++    },
++    {
++        id: 'haiku',
++        label: 'Claude Haiku (Fast • 200K ctx)',
++        model: 'haiku',
++        level: '',
++        modelMatchTexts: [],
++        levelMatchTexts: [],
++        maxInputTokens: 200000,
++        family: 'claude-haiku'
++    }
++];
 +
-+interface VscodeLmApiLike {
-+    selectChatModels(selector?: {
-+        id?: string;
-+        vendor?: string;
-+        family?: string;
-+        version?: string;
-+    }): Promise<VscodeLmModelLike[]>;
-+}
-+
-+interface VscodeLmMessageFactory {
-+    User(content: string): unknown;
-+    Assistant(content: string): unknown;
-+}
-+
-+interface VscodeWithLm {
-+    lm?: VscodeLmApiLike;
-+    LanguageModelChatMessage?: VscodeLmMessageFactory;
-+}
-+
-+export class VscodeLmProvider implements IAiChatProvider {
-+    public readonly transport = 'vscode-lm' as const;
++export class ClaudeAgentProvider implements IAiChatProvider {
++    public readonly transport = 'claude-agent-sdk' as const;
 +    public readonly category = 'sdk' as const;
-+    private activeCancellation?: vscode.CancellationTokenSource;
++    private activeChild?: ChildProcess;
++    private activeAbort?: () => void;
++    private readonly providerSessionIds = new Map<string, string>();
++    private readonly sessionTurns = new Map<string, number>();
 +
-+    private getLmApi(): { lm: VscodeLmApiLike; Message: VscodeLmMessageFactory } | null {
-+        const api = vscode as unknown as VscodeWithLm;
-+        if (!api.lm || typeof api.lm.selectChatModels !== 'function' || !api.LanguageModelChatMessage) {
-+            return null;
++    constructor(private readonly secretsService?: ProviderSecretsService) {}
++
++    private getCliBinary(target: AiChatTargetConfig): string {
++        const configured = String(target.baseUrl || '').trim();
++        if (configured && !/^https?:\/\//i.test(configured)) {
++            return configured;
 +        }
-+        return { lm: api.lm, Message: api.LanguageModelChatMessage };
++        return 'claude';
++    }
++
++    private probeCliVersion(bin: string): Promise<string | null> {
++        return new Promise((resolve) => {
++            execFile(bin, ['--version'], { timeout: 2000 }, (err, stdout) => {
++                if (err) {
++                    resolve(null);
++                    return;
++                }
++                const version = String(stdout || '').trim().split(/\r?\n/)[0] || 'installed';
++                resolve(version);
++            });
++        });
 +    }
 +
 +    public getCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
-+        const labelName = target.name?.trim() || 'Copilot';
-+        const shortLabel = /copilot/i.test(labelName) ? 'Copilot' : labelName;
++        const modeLabel = target.executionMode === 'agent-direct' ? 'Agent' : 'Patch Only';
 +        return {
 +            category: 'sdk',
-+            transport: 'vscode-lm',
-+            referenceInjection: 'inline-envelope',
-+            sessionMemory: 'client-replay',
++            transport: 'claude-agent-sdk',
++            referenceInjection: 'workspace-manifest',
++            sessionMemory: 'sdk-managed',
 +            supportsNotebooks: false,
 +            supportsFileAttachments: true,
 +            supportsHeadlessToggle: false,
 +            supportsSessionUrl: false,
 +            supportsSkillSync: false,
 +            supportsModelDiscovery: true,
-+            supportsRuntimeDisconnect: false,
++            supportsRuntimeDisconnect: true,
 +            supportsContextWindowControl: false,
 +            supportsThinkingToggle: false,
-+            sendButtonLabel: `Send (${shortLabel})`
++            sendButtonLabel: 'Send (Claude Agent)',
++            disconnectTooltip: `Reset Claude Agent session & stop subprocess (${modeLabel})`
 +        };
 +    }
 +
 +    public async getRuntimeStatus(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
-+        const api = this.getLmApi();
-+        if (!api) {
++        const bin = this.getCliBinary(target);
++        const version = await this.probeCliVersion(bin);
++        if (!version) {
 +            return {
 +                targetId: target.id,
 +                transport: this.transport,
 +                state: 'offline',
-+                label: `${target.name}: Unavailable`,
-+                detail: 'VS Code Language Model API (vscode.lm) requires VS Code 1.90+.',
++                label: 'Claude Agent: CLI missing',
++                detail: `Executable "${bin}" not found in PATH. Install Claude CLI or set baseUrl to its binary path in targets.yaml.`,
 +                canDisconnect: false
 +            };
 +        }
-+        if (target.vendor === 'copilot') {
-+            const copilotExt = vscode.extensions.getExtension('github.copilot-chat');
-+            if (!copilotExt) {
-+                return {
-+                    targetId: target.id,
-+                    transport: this.transport,
-+                    state: 'offline',
-+                    label: 'Copilot: Not installed',
-+                    detail: 'Install & sign in to GitHub Copilot Chat (or clear vendor in targets.yaml to use any VS Code LM provider).',
-+                    canDisconnect: false
-+                };
-+            }
-+        }
++        const modeLabel = target.executionMode === 'agent-direct' ? 'Agent Direct' : 'Patch Only (read-only tools)';
++        const hasSession = this.providerSessionIds.size > 0;
 +        return {
 +            targetId: target.id,
 +            transport: this.transport,
-+            state: 'ready',
-+            label: `${target.name}: Ready`,
-+            detail: 'Uses native VS Code Language Model API (click Fetch Models to discover models).',
-+            canDisconnect: false
++            state: hasSession ? 'warm' : 'ready',
++            label: hasSession ? 'Claude Agent: Active' : 'Claude Agent: Ready',
++            detail: `${version} • Mode: ${modeLabel}`,
++            canDisconnect: hasSession || Boolean(this.activeChild)
 +        };
-+    }
-+
-+    private async queryModels(target: AiChatTargetConfig, modelId?: string): Promise<VscodeLmModelLike[]> {
-+        const api = this.getLmApi();
-+        if (!api) {
-+            throw new Error('VS Code Language Model API (vscode.lm) is not available in this VS Code version (requires 1.90+).');
-+        }
-+        const cleanModelId = String(modelId || '').trim();
-+        if (cleanModelId && cleanModelId !== 'copilot-auto') {
-+            const exact = await api.lm.selectChatModels({
-+                id: cleanModelId,
-+                ...(target.vendor ? { vendor: target.vendor } : {})
-+            });
-+            if (exact.length > 0) {
-+                return exact;
-+            }
-+        }
-+        const selector: { vendor?: string; family?: string } = {};
-+        if (target.vendor) selector.vendor = target.vendor;
-+        if (target.family) selector.family = target.family;
-+        const matched = await api.lm.selectChatModels(selector);
-+        if (matched.length > 0) {
-+            return matched;
-+        }
-+        if (target.vendor || target.family) {
-+            return api.lm.selectChatModels({});
-+        }
-+        return [];
 +    }
 +
 +    public async discoverModels(
@@ -704,43 +762,32 @@ index 0000000..0000000
 +        existingModels: AiChatTargetModelsConfig | undefined,
 +        ctx: AiChatProviderContext
 +    ): Promise<AiChatModelDiscoveryResult> {
-+        ctx.onProgress?.({ step: 1, total: 3, label: 'VS Code LM API', detail: `Querying ${target.name} models`, state: 'running' });
-+        ctx.onLog?.(`[1/3] Calling vscode.lm.selectChatModels() for ${target.name}...`, 'info');
-+
-+        const models = await this.queryModels(target);
-+        if (models.length === 0) {
-+            throw new Error(
-+                `No VS Code Language Models returned for "${target.name}". Ensure GitHub Copilot Chat (or another LM extension) is installed, signed in, and access is granted.`
-+            );
++        const bin = this.getCliBinary(target);
++        ctx.onProgress?.({ step: 1, total: 3, label: 'Probe Claude CLI', detail: bin, state: 'running' });
++        const version = await this.probeCliVersion(bin);
++        if (!version) {
++            throw new Error(`Claude CLI ("${bin}") was not found in PATH. Install it first before syncing Claude Agent models.`);
 +        }
++        ctx.onLog?.(`[1/3] Detected Claude CLI: ${version}`, 'info');
 +
-+        ctx.onProgress?.({ step: 2, total: 3, label: 'Normalize models', detail: `${models.length} model(s)`, state: 'running' });
-+        const sorted = [...models].sort((a, b) =>
-+            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
-+        );
-+        const options: AiChatModelOption[] = sorted.map((m) => {
-+            const ctxLabel = m.maxInputTokens ? `${Math.round(m.maxInputTokens / 1000)}K ctx` : '';
-+            const meta = [m.vendor, ctxLabel].filter(Boolean).join(' • ');
-+            return {
-+                id: m.id,
-+                label: meta ? `${m.name || m.id} (${meta})` : (m.name || m.id),
-+                model: m.id,
-+                level: '',
-+                modelMatchTexts: [],
-+                levelMatchTexts: [],
-+                ...(m.maxInputTokens ? { maxInputTokens: m.maxInputTokens } : {}),
-+                ...(m.family ? { family: m.family } : {})
-+            };
-+        });
-+
++        const existingOptions = existingModels?.options || [];
++        const mergedById = new Map<string, AiChatModelOption>();
++        for (const opt of DEFAULT_CLAUDE_MODELS) {
++            mergedById.set(opt.id, { ...opt });
++        }
++        for (const opt of existingOptions) {
++            if (opt.id && !mergedById.has(opt.id)) {
++                mergedById.set(opt.id, { ...opt });
++            }
++        }
++        const options = Array.from(mergedById.values());
 +        const preferredDefault = existingModels?.defaultOptionId;
 +        const defaultOptionId = preferredDefault && options.some((o) => o.id === preferredDefault)
 +            ? preferredDefault
 +            : options[0].id;
-+        const detectedModels = options.map((o) => o.id);
 +
-+        ctx.onLog?.(`[3/3] Discovered ${options.length} VS Code LM model(s).`, 'success');
-+        ctx.onProgress?.({ step: 3, total: 3, label: 'Models discovered', detail: `${options.length} option(s)`, state: 'done' });
++        ctx.onLog?.(`[3/3] Prepared ${options.length} Claude Agent model option(s).`, 'success');
++        ctx.onProgress?.({ step: 3, total: 3, label: 'Models ready', detail: `${options.length} option(s)`, state: 'done' });
 +
 +        return {
 +            targetModelsConfig: {
@@ -750,9 +797,9 @@ index 0000000..0000000
 +                levelMenuTexts: [],
 +                options
 +            },
-+            detectedModels,
++            detectedModels: options.map((o) => o.model || o.id),
 +            detectedLevels: [],
-+            sourceUrl: 'vscode://lm'
++            sourceUrl: `cli://${bin}`
 +        };
 +    }
 +
@@ -763,113 +810,225 @@ index 0000000..0000000
 +        ctx: AiChatProviderContext
 +    ): Promise<AiChatRunResult> {
 +        const startedAt = Date.now();
-+        const api = this.getLmApi();
-+        if (!api) {
-+            throw new Error('VS Code Language Model API (vscode.lm) requires VS Code 1.90+.');
++        const bin = this.getCliBinary(target);
++        const modelName = String(prepared.selectedModelOption?.model || request.modelId || 'sonnet').trim();
++        const isAgentDirect = target.executionMode === 'agent-direct';
++
++        const args: string[] = ['-p', '--output-format', 'stream-json', '--verbose'];
++        if (modelName) {
++            args.push('--model', modelName);
++        }
++        if (!isAgentDirect) {
++            args.push('--allowedTools', 'Read,Glob,Grep', '--disallowedTools', 'Edit,Write,Bash,NotebookEdit');
++        }
++        if (prepared.systemInstructions.trim()) {
++            args.push('--append-system-prompt', prepared.systemInstructions);
++        }
++        const existingClaudeSession = !request.newSession
++            ? this.providerSessionIds.get(prepared.sessionId)
++            : undefined;
++        if (existingClaudeSession) {
++            args.push('--resume', existingClaudeSession);
 +        }
 +
-+        const requestedModel = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
-+        ctx.onProgress?.({ step: 2, total: 5, label: 'Select LM model', detail: requestedModel || target.name, state: 'running' });
-+        const candidates = await this.queryModels(target, requestedModel);
-+        const model = candidates[0];
-+        if (!model) {
-+            throw new Error(
-+                `No available VS Code Language Model for "${target.name}". Sign in to GitHub Copilot Chat and click Fetch Models.`
-+            );
-+        }
-+
-+        const messages: unknown[] = [];
-+        for (const msg of prepared.priorTranscript) {
-+            messages.push(msg.role === 'assistant' ? api.Message.Assistant(msg.content) : api.Message.User(msg.content));
-+        }
-+        const fullTurnText = prepared.systemInstructions.trim()
-+            ? `${prepared.systemInstructions}\n\n${prepared.userTurnContent}`
-+            : prepared.userTurnContent;
-+        messages.push(api.Message.User(fullTurnText));
-+
-+        let promptTokens: number | undefined;
-+        if (typeof model.countTokens === 'function') {
-+            try {
-+                promptTokens = await model.countTokens(fullTurnText);
-+                ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor}, ~${promptTokens} prompt tokens / ${model.maxInputTokens || '?'} max)`, 'info');
-+            } catch {
-+                ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor})`, 'info');
++        const env: NodeJS.ProcessEnv = { ...process.env };
++        if (target.secretRef && this.secretsService) {
++            const apiKey = await this.secretsService.getSecret(target.secretRef);
++            if (apiKey) {
++                env.ANTHROPIC_API_KEY = apiKey;
 +            }
-+        } else {
-+            ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor})`, 'info');
 +        }
 +
-+        const cts = new vscode.CancellationTokenSource();
-+        this.activeCancellation = cts;
-+        const timeoutTimer = setTimeout(() => cts.cancel(), Math.max(5000, prepared.responseTimeoutMs));
-+        const onAbort = () => cts.cancel();
-+        ctx.signal?.addEventListener('abort', onAbort, { once: true });
++        ctx.onProgress?.({ step: 2, total: 5, label: 'Spawn Claude Agent', detail: `${modelName} (${isAgentDirect ? 'Agent' : 'Patch Only'})`, state: 'running' });
++        ctx.onStatus?.(`Running Claude Agent (${modelName})...`);
++        ctx.onLog?.(`[2/5] Spawning ${bin} (${isAgentDirect ? 'agent-direct' : 'patch-only'}, model=${modelName}${existingClaudeSession ? `, resume=${existingClaudeSession.slice(0, 8)}` : ''})`, 'info');
 +
-+        let rawResponse = '';
-+        try {
-+            ctx.onProgress?.({ step: 3, total: 5, label: 'Send request', detail: model.name || model.id, state: 'running' });
-+            ctx.onStatus?.(`Streaming response from ${model.name || model.id}...`);
-+            const response = await model.sendRequest(messages, {}, cts.token);
-+            ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: model.name || model.id, state: 'running' });
++        const runResult = await new Promise<{
++            rawResponse: string;
++            claudeSessionId?: string;
++            promptTokens?: number;
++            completionTokens?: number;
++        }>((resolve, reject) => {
++            const child = spawn(bin, args, {
++                cwd: ctx.workspaceRoot || process.cwd(),
++                env,
++                stdio: ['pipe', 'pipe', 'pipe']
++            });
++            this.activeChild = child;
++
++            let settled = false;
++            let aborted = false;
++            let stdoutBuffer = '';
++            let stderrText = '';
++            let streamedText = '';
++            let finalResultText = '';
++            let claudeSessionId = existingClaudeSession;
++            let promptTokens: number | undefined;
++            let completionTokens: number | undefined;
 +            let lastEmitAt = 0;
-+            for await (const fragment of response.text) {
-+                if (cts.token.isCancellationRequested) {
-+                    throw new Error('Stopped by user.');
++
++            const cleanup = () => {
++                clearTimeout(timeoutTimer);
++                ctx.signal?.removeEventListener('abort', cancel);
++                if (this.activeChild === child) this.activeChild = undefined;
++                if (this.activeAbort === cancel) this.activeAbort = undefined;
++            };
++            const finishErr = (err: Error) => {
++                if (settled) return;
++                settled = true;
++                cleanup();
++                reject(err);
++            };
++            const finishOk = () => {
++                if (settled) return;
++                settled = true;
++                cleanup();
++                resolve({
++                    rawResponse: finalResultText || streamedText,
++                    claudeSessionId,
++                    promptTokens,
++                    completionTokens
++                });
++            };
++            const cancel = () => {
++                aborted = true;
++                try {
++                    child.kill('SIGTERM');
++                } catch {
++                    // ignore
 +                }
-+                rawResponse += fragment;
-+                const now = Date.now();
-+                if (now - lastEmitAt >= 80) {
-+                    lastEmitAt = now;
-+                    const elapsedSec = Math.round((now - startedAt) / 1000);
-+                    ctx.onStreamChunk?.(rawResponse);
-+                    ctx.onStatus?.(`Streaming ${model.name || model.id} (${rawResponse.length} chars, ${elapsedSec}s)...`);
-+                    ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${rawResponse.length} chars (${elapsedSec}s)`, state: 'running' });
++                finishErr(new Error('Stopped by user.'));
++            };
++            this.activeAbort = cancel;
++            ctx.signal?.addEventListener('abort', cancel, { once: true });
++
++            const timeoutTimer = setTimeout(() => {
++                try {
++                    child.kill('SIGTERM');
++                } catch {
++                    // ignore
 +                }
-+            }
-+            if (rawResponse) {
-+                ctx.onStreamChunk?.(rawResponse);
-+            }
-+        } finally {
-+            clearTimeout(timeoutTimer);
-+            ctx.signal?.removeEventListener('abort', onAbort);
-+            if (this.activeCancellation === cts) {
-+                this.activeCancellation = undefined;
-+            }
-+            cts.dispose();
++                finishErr(new Error(`Claude Agent timed out after ${Math.round(prepared.responseTimeoutMs / 1000)}s.`));
++            }, Math.max(5000, prepared.responseTimeoutMs));
++
++            const handleEvent = (ev: any) => {
++                if (!ev || typeof ev !== 'object') return;
++                if (typeof ev.session_id === 'string' && ev.session_id.trim()) {
++                    claudeSessionId = ev.session_id.trim();
++                }
++                if (ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
++                    const textParts: string[] = [];
++                    for (const block of ev.message.content) {
++                        if (block?.type === 'text' && typeof block.text === 'string') {
++                            textParts.push(block.text);
++                        } else if (block?.type === 'tool_use' && block.name) {
++                            ctx.onLog?.(`[tool] ${block.name}`, 'debug');
++                        }
++                    }
++                    if (textParts.length > 0) {
++                        streamedText = textParts.join('\n');
++                        const now = Date.now();
++                        if (now - lastEmitAt >= 90) {
++                            lastEmitAt = now;
++                            const elapsedSec = Math.round((now - startedAt) / 1000);
++                            ctx.onStreamChunk?.(streamedText);
++                            ctx.onStatus?.(`Streaming Claude Agent (${streamedText.length} chars, ${elapsedSec}s)...`);
++                            ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${streamedText.length} chars (${elapsedSec}s)`, state: 'running' });
++                        }
++                    }
++                } else if (ev.type === 'result') {
++                    if (typeof ev.result === 'string' && ev.result.trim()) {
++                        finalResultText = ev.result;
++                    }
++                    if (ev.usage) {
++                        promptTokens = Number(ev.usage.input_tokens) || promptTokens;
++                        completionTokens = Number(ev.usage.output_tokens) || completionTokens;
++                    }
++                }
++            };
++
++            ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: modelName, state: 'running' });
++            child.stdout?.setEncoding('utf8');
++            child.stdout?.on('data', (chunk: string) => {
++                stdoutBuffer += chunk;
++                let nlIdx = stdoutBuffer.indexOf('\n');
++                while (nlIdx >= 0) {
++                    const line = stdoutBuffer.slice(0, nlIdx).trim();
++                    stdoutBuffer = stdoutBuffer.slice(nlIdx + 1);
++                    if (line) {
++                        try {
++                            handleEvent(JSON.parse(line));
++                        } catch {
++                            ctx.onLog?.(`[claude] ${line}`, 'debug');
++                        }
++                    }
++                    nlIdx = stdoutBuffer.indexOf('\n');
++                }
++            });
++            child.stderr?.setEncoding('utf8');
++            child.stderr?.on('data', (chunk: string) => {
++                stderrText += chunk;
++            });
++            child.on('error', (err) => {
++                finishErr(new Error(`Failed to launch Claude CLI ("${bin}"): ${err.message}`));
++            });
++            child.on('close', (code) => {
++                if (aborted) {
++                    finishErr(new Error('Stopped by user.'));
++                    return;
++                }
++                if (stdoutBuffer.trim()) {
++                    try {
++                        handleEvent(JSON.parse(stdoutBuffer.trim()));
++                    } catch {
++                        // ignore trailing non-JSON line
++                    }
++                }
++                const text = finalResultText || streamedText;
++                if (code !== 0 && !text.trim()) {
++                    finishErr(new Error(`Claude Agent exited with code ${code}: ${stderrText.trim().slice(0, 300) || 'no output'}`));
++                    return;
++                }
++                if (text) {
++                    ctx.onStreamChunk?.(text);
++                }
++                finishOk();
++            });
++
++            child.stdin?.write(prepared.userTurnContent);
++            child.stdin?.end();
++        });
++
++        if (!runResult.rawResponse.trim()) {
++            throw new Error(`Claude Agent (${modelName}) returned an empty response.`);
 +        }
 +
-+        if (!rawResponse.trim()) {
-+            throw new Error(`${model.name || model.id} returned an empty response.`);
++        if (runResult.claudeSessionId) {
++            this.providerSessionIds.set(prepared.sessionId, runResult.claudeSessionId);
 +        }
++        const nextTurn = (request.newSession ? 0 : (this.sessionTurns.get(prepared.sessionId) || 0)) + 1;
++        this.sessionTurns.set(prepared.sessionId, nextTurn);
 +
-+        let completionTokens: number | undefined;
-+        if (typeof model.countTokens === 'function') {
-+            try {
-+                completionTokens = await model.countTokens(rawResponse);
-+            } catch {
-+                // ignore countTokens errors on output
-+            }
-+        }
-+        const totalTokens = (promptTokens || 0) + (completionTokens || 0);
-+        const parsed = parseAiChatResponse(rawResponse);
 +        ctx.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
++        const parsed = parseAiChatResponse(runResult.rawResponse);
++        const totalTokens = (runResult.promptTokens || 0) + (runResult.completionTokens || 0);
 +
 +        return {
 +            targetId: target.id,
 +            targetName: target.name,
 +            transport: this.transport,
-+            modelId: model.id,
-+            modelLabel: model.name || model.id,
++            modelId: prepared.selectedModelOption?.id || modelName,
++            modelLabel: prepared.selectedModelOption?.label || modelName,
 +            sessionUrl: prepared.sessionId,
-+            sessionName: request.sessionName?.trim() || `${target.name} — ${model.name || model.id}`,
-+            turnCount: Math.floor(prepared.priorTranscript.length / 2) + 1,
-+            rawResponse,
++            sessionName: request.sessionName?.trim() || `${target.name} — ${modelName}`,
++            turnCount: nextTurn,
++            rawResponse: runResult.rawResponse,
 +            parsed,
 +            durationMs: Date.now() - startedAt,
 +            ...(totalTokens > 0 ? {
 +                usage: {
-+                    promptTokens,
-+                    completionTokens,
++                    promptTokens: runResult.promptTokens,
++                    completionTokens: runResult.completionTokens,
 +                    totalTokens
 +                }
 +            } : {})
@@ -877,333 +1036,90 @@ index 0000000..0000000
 +    }
 +
 +    public abort(): void {
-+        this.activeCancellation?.cancel();
++        this.activeAbort?.();
++    }
++
++    public async disconnect(_target: AiChatTargetConfig): Promise<void> {
++        this.activeAbort?.();
++        this.providerSessionIds.clear();
++        this.sessionTurns.clear();
 +    }
 +}
 diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
 index 0000000..0000000
 --- a/src/handlers/ai-chat.handler.ts
 +++ b/src/handlers/ai-chat.handler.ts
-@@ -29,6 +29,8 @@ import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-pr
+@@ -28,9 +28,12 @@ import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/prov
+ import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
  import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
  import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
++import { ProviderSecretsService } from '../services/ai-chat/providers/provider-secrets.service';
  import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
-+import { VscodeLmProvider } from '../services/ai-chat/providers/sdk/vscode-lm.provider';
-+import { OllamaProvider } from '../services/ai-chat/providers/local/ollama.provider';
+ import { VscodeLmProvider } from '../services/ai-chat/providers/sdk/vscode-lm.provider';
++import { ClaudeAgentProvider } from '../services/ai-chat/providers/sdk/claude-agent.provider';
+ import { OllamaProvider } from '../services/ai-chat/providers/local/ollama.provider';
++import { OpenAiCompatibleProvider } from '../services/ai-chat/providers/local/openai-compatible.provider';
  import {
      AttachableFileCandidate,
-@@ -78,6 +80,8 @@ export class AiChatHandler {
+     computeSessionAttachmentDelta,
+@@ -54,6 +57,7 @@ export class AiChatHandler {
+     private readonly yamlDiffService: AiChatYamlDiffService;
+     private readonly providerRegistry: AiChatProviderRegistry;
+     private readonly referenceInjectionService: ReferenceInjectionService;
+     private readonly sessionTranscriptService: SessionTranscriptService;
++    private readonly secretsService: ProviderSecretsService;
+     private activeProvider?: IAiChatProvider;
+     private activeSession?: ActiveSessionInfo;
+     private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
+@@ -78,10 +82,13 @@ export class AiChatHandler {
+         this.patchService = new AiChatPatchService();
          this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
          this.providerRegistry = new AiChatProviderRegistry();
++        this.secretsService = new ProviderSecretsService(this.context.secrets);
          this.providerRegistry.register(new PlaywrightWebProvider(this.browserDaemon, this.playwrightService));
-+        this.providerRegistry.register(new VscodeLmProvider());
-+        this.providerRegistry.register(new OllamaProvider());
+         this.providerRegistry.register(new VscodeLmProvider());
++        this.providerRegistry.register(new ClaudeAgentProvider(this.secretsService));
+         this.providerRegistry.register(new OllamaProvider());
++        this.providerRegistry.register(new OpenAiCompatibleProvider(this.secretsService));
          this.referenceInjectionService = new ReferenceInjectionService();
          this.sessionTranscriptService = new SessionTranscriptService();
      }
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-providers.css b/src/webview/components/ai-chat-tab/ai-chat-providers.css
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/ai-chat-providers.css
-@@ -0,0 +1,277 @@
-+/* Categorized AI Chat Target Combobox (Web Chat · SDK · Local) */
-+.ai-chat-target-combobox {
-+    position: relative;
-+    display: inline-flex;
-+    align-items: center;
-+}
+@@ -208,6 +215,9 @@ export class AiChatHandler {
+             case 'aiChatProbeTarget':
+                 await this.handleProbeTarget(message);
+                 return true;
++            case 'aiChatManageProviderSecret':
++                await this.handleManageProviderSecret(message);
++                return true;
+             case 'aiChatStopRun':
+                 this.activeProvider?.abort();
+                 this.playwrightService.abort();
+@@ -418,6 +428,28 @@ export class AiChatHandler {
+             runtimeStatus
+         });
+     }
 +
-+.ai-chat-target-trigger {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 6px;
-+    min-width: 210px;
-+    max-width: 310px;
-+    height: 26px;
-+    padding: 0 8px;
-+    border-radius: 3px;
-+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
-+    background: var(--vfe-input-bg, var(--vscode-dropdown-background));
-+    color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
-+    font-family: var(--vscode-font-family);
-+    font-size: 12px;
-+    cursor: pointer;
-+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
-+}
-+
-+.ai-chat-target-trigger:hover {
-+    border-color: var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-target-combobox.is-open .ai-chat-target-trigger,
-+.ai-chat-target-trigger:focus-visible {
-+    outline: none;
-+    border-color: var(--vscode-focusBorder);
-+    box-shadow: 0 0 0 1px var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-target-trigger-icon {
-+    font-size: 13px;
-+    opacity: 0.85;
-+    flex-shrink: 0;
-+}
-+
-+.ai-chat-target-trigger-name {
-+    flex: 1;
-+    min-width: 0;
-+    text-align: left;
-+    font-weight: 500;
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-target-trigger-chevron {
-+    font-size: 12px;
-+    opacity: 0.7;
-+    flex-shrink: 0;
-+    transition: transform 0.15s ease;
-+}
-+
-+.ai-chat-target-combobox.is-open .ai-chat-target-trigger-chevron {
-+    transform: rotate(180deg);
-+}
-+
-+.ai-chat-cat-pill {
-+    display: inline-flex;
-+    align-items: center;
-+    padding: 1px 6px;
-+    border-radius: 999px;
-+    font-size: 10px;
-+    font-weight: 600;
-+    line-height: 1.3;
-+    letter-spacing: 0.02em;
-+    white-space: nowrap;
-+    flex-shrink: 0;
-+    border: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-badge-background);
-+    color: var(--vscode-badge-foreground);
-+}
-+
-+.ai-chat-target-menu {
-+    position: absolute;
-+    top: calc(100% + 4px);
-+    left: 0;
-+    min-width: 320px;
-+    max-width: 420px;
-+    max-height: 360px;
-+    overflow-y: auto;
-+    padding: 6px;
-+    border-radius: 6px;
-+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
-+    background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
-+    color: var(--vscode-foreground);
-+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-+    z-index: 950;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 6px;
-+}
-+
-+.ai-chat-target-menu[hidden] {
-+    display: none;
-+}
-+
-+.ai-chat-target-group {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 3px;
-+}
-+
-+.ai-chat-target-group + .ai-chat-target-group {
-+    padding-top: 6px;
-+    border-top: 1px solid var(--vscode-panel-border);
-+}
-+
-+.ai-chat-target-group-header {
-+    display: flex;
-+    align-items: center;
-+    gap: 6px;
-+    padding: 2px 6px;
-+    font-size: 10.5px;
-+    font-weight: 700;
-+    text-transform: uppercase;
-+    letter-spacing: 0.05em;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-target-group-count {
-+    margin-left: auto;
-+    font-size: 10px;
-+    font-weight: 600;
-+    opacity: 0.75;
-+}
-+
-+.ai-chat-target-group-items {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 2px;
-+}
-+
-+.ai-chat-target-option {
-+    display: flex;
-+    align-items: flex-start;
-+    gap: 8px;
-+    width: 100%;
-+    padding: 6px 8px;
-+    border: 1px solid transparent;
-+    border-radius: 4px;
-+    background: transparent;
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    text-align: left;
-+    cursor: pointer;
-+    transition: background-color 0.12s ease, border-color 0.12s ease;
-+}
-+
-+.ai-chat-target-option:hover,
-+.ai-chat-target-option:focus-visible {
-+    outline: none;
-+    background: var(--vscode-list-hoverBackground);
-+    border-color: var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-target-option.is-selected {
-+    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
-+    border-color: var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-target-option-icon {
-+    margin-top: 2px;
-+    font-size: 13px;
-+    flex-shrink: 0;
-+}
-+
-+.ai-chat-target-option-main {
-+    flex: 1;
-+    min-width: 0;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 2px;
-+}
-+
-+.ai-chat-target-option-top {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 8px;
-+}
-+
-+.ai-chat-target-option-name {
-+    font-size: 12px;
-+    font-weight: 600;
-+}
-+
-+.ai-chat-target-option-transport {
-+    font-size: 10px;
-+    font-weight: 600;
-+    padding: 1px 6px;
-+    border-radius: 999px;
-+    border: 1px solid var(--vscode-panel-border);
-+    color: var(--vscode-descriptionForeground);
-+    background: var(--vscode-editor-background);
-+    white-space: nowrap;
-+}
-+
-+.ai-chat-target-option-desc {
-+    font-size: 11px;
-+    line-height: 1.35;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-ref-card.is-unsupported {
-+    opacity: 0.72;
-+}
-+
-+.ai-chat-ref-chip.is-unsupported {
-+    opacity: 0.65;
-+    border-style: dashed;
-+}
-+
-+/* Calm Workbench & Pastel (UX-1/2/3) Theme Parity */
-+html[data-ui-theme="calm"] .ai-chat-target-trigger,
-+html[data-ui-theme="pastel"] .ai-chat-target-trigger {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-input-bg);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-target-menu,
-+html[data-ui-theme="pastel"] .ai-chat-target-menu {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-md, 0 10px 28px rgba(15, 23, 42, 0.16));
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-target-group + .ai-chat-target-group,
-+html[data-ui-theme="pastel"] .ai-chat-target-group + .ai-chat-target-group {
-+    border-top-color: var(--vfe-border-hairline);
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-target-option.is-selected {
-+    background: var(--vfe-tint-brand-soft);
-+    border-color: var(--vfe-border-brand);
-+    color: var(--vscode-foreground);
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-cat-pill.is-cat-web-chat,
-+html[data-ui-theme="pastel"] .ai-chat-cat-pill.is-cat-web-chat {
-+    background: var(--vfe-tint-sky, var(--vfe-tint-brand-soft));
-+    border-color: var(--vfe-accent-sky, var(--vfe-border-brand));
-+    color: var(--vfe-text-info, var(--vscode-foreground));
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-cat-pill.is-cat-sdk,
-+html[data-ui-theme="pastel"] .ai-chat-cat-pill.is-cat-sdk {
-+    background: var(--vfe-tint-lavender, var(--vfe-tint-brand-soft));
-+    border-color: var(--vfe-accent-lavender, var(--vfe-border-brand));
-+    color: color-mix(in srgb, #7c3aed 80%, var(--vscode-foreground));
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-cat-pill.is-cat-local,
-+html[data-ui-theme="pastel"] .ai-chat-cat-pill.is-cat-local {
-+    background: var(--vfe-tint-mint, var(--vfe-tint-brand-soft));
-+    border-color: var(--vfe-accent-mint, var(--vfe-border-brand));
-+    color: var(--vfe-text-ok, var(--vscode-foreground));
-+}
-+
-+html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-web-chat.is-selected {
-+    background: var(--vfe-tint-sky);
-+    border-color: var(--vfe-accent-sky);
-+}
-+
-+html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-sdk.is-selected {
-+    background: var(--vfe-tint-lavender);
-+    border-color: var(--vfe-accent-lavender);
-+}
-+
-+html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
-+    background: var(--vfe-tint-mint);
-+    border-color: var(--vfe-accent-mint);
-+}
-+
-+body.vscode-high-contrast .ai-chat-target-trigger,
-+body.vscode-high-contrast .ai-chat-target-menu,
-+body.vscode-high-contrast .ai-chat-target-option.is-selected {
-+    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)) !important;
-+}
-diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
-index 0000000..0000000
---- a/src/webview/webview.template.html
-+++ b/src/webview/webview.template.html
-@@ -8,6 +8,7 @@
-         content="default-src 'none'; img-src {{cspSource}} https: data:; font-src {{cspSource}}; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}' {{cspSource}};">
-     <link href="vendor/codicons/codicon.css" rel="stylesheet">
-     <link href="webview.css" rel="stylesheet">
-+    <link href="components/ai-chat-tab/ai-chat-providers.css" rel="stylesheet">
-     <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
-     <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
- </head>
++    private async handleManageProviderSecret(message: any): Promise<void> {
++        const target = this.aiConfigService.getTargetById(String(message?.targetId || ''));
++        if (!target) return;
++        const secretRef = target.secretRef || `${target.id}-api-key`;
++        const outcome = await this.secretsService.promptConfigureSecret(secretRef, target.name);
++        if (outcome === 'saved') {
++            this.postStatus(`Saved encrypted API key for ${target.name}.`);
++            vscode.window.showInformationMessage(`Saved API key for ${target.name} in VS Code SecretStorage.`);
++        } else if (outcome === 'deleted') {
++            this.postStatus(`Cleared stored API key for ${target.name}.`);
++            vscode.window.showInformationMessage(`Cleared stored API key for ${target.name}.`);
++        }
++        const capabilities = this.providerRegistry.getCapabilitiesForTarget(target);
++        const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
++        this.panel.webview.postMessage({
++            command: 'aiChatTargetProbed',
++            targetId: target.id,
++            capabilities,
++            runtimeStatus
++        });
++    }
+
+     private async handleOpenConfigFile(message: any): Promise<void> {
+         try {

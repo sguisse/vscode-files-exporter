@@ -28,9 +28,12 @@ import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/prov
 import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
 import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
 import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
+import { ProviderSecretsService } from '../services/ai-chat/providers/provider-secrets.service';
 import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
 import { VscodeLmProvider } from '../services/ai-chat/providers/sdk/vscode-lm.provider';
+import { ClaudeAgentProvider } from '../services/ai-chat/providers/sdk/claude-agent.provider';
 import { OllamaProvider } from '../services/ai-chat/providers/local/ollama.provider';
+import { OpenAiCompatibleProvider } from '../services/ai-chat/providers/local/openai-compatible.provider';
 import {
     AttachableFileCandidate,
     computeSessionAttachmentDelta,
@@ -57,6 +60,7 @@ export class AiChatHandler {
     private readonly providerRegistry: AiChatProviderRegistry;
     private readonly referenceInjectionService: ReferenceInjectionService;
     private readonly sessionTranscriptService: SessionTranscriptService;
+    private readonly secretsService: ProviderSecretsService;
     private activeProvider?: IAiChatProvider;
     private activeSession?: ActiveSessionInfo;
     private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
@@ -80,9 +84,12 @@ export class AiChatHandler {
         this.patchService = new AiChatPatchService();
         this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
         this.providerRegistry = new AiChatProviderRegistry();
+        this.secretsService = new ProviderSecretsService(this.context.secrets);
         this.providerRegistry.register(new PlaywrightWebProvider(this.browserDaemon, this.playwrightService));
         this.providerRegistry.register(new VscodeLmProvider());
+        this.providerRegistry.register(new ClaudeAgentProvider(this.secretsService));
         this.providerRegistry.register(new OllamaProvider());
+        this.providerRegistry.register(new OpenAiCompatibleProvider(this.secretsService));
         this.referenceInjectionService = new ReferenceInjectionService();
         this.sessionTranscriptService = new SessionTranscriptService();
     }
@@ -243,6 +250,9 @@ export class AiChatHandler {
                 return true;
             case 'aiChatProbeTarget':
                 await this.handleProbeTarget(message);
+                return true;
+            case 'aiChatManageProviderSecret':
+                await this.handleManageProviderSecret(message);
                 return true;
             case 'aiChatStopRun':
                 this.activeProvider?.abort();
@@ -461,6 +471,28 @@ export class AiChatHandler {
     private async handleProbeTarget(message: any): Promise<void> {
         const target = this.aiConfigService.getTargetById(String(message?.targetId || ''));
         if (!target) return;
+        const capabilities = this.providerRegistry.getCapabilitiesForTarget(target);
+        const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
+        this.panel.webview.postMessage({
+            command: 'aiChatTargetProbed',
+            targetId: target.id,
+            capabilities,
+            runtimeStatus
+        });
+    }
+
+    private async handleManageProviderSecret(message: any): Promise<void> {
+        const target = this.aiConfigService.getTargetById(String(message?.targetId || ''));
+        if (!target) return;
+        const secretRef = target.secretRef || `${target.id}-api-key`;
+        const outcome = await this.secretsService.promptConfigureSecret(secretRef, target.name);
+        if (outcome === 'saved') {
+            this.postStatus(`Saved encrypted API key for ${target.name}.`);
+            vscode.window.showInformationMessage(`Saved API key for ${target.name} in VS Code SecretStorage.`);
+        } else if (outcome === 'deleted') {
+            this.postStatus(`Cleared stored API key for ${target.name}.`);
+            vscode.window.showInformationMessage(`Cleared stored API key for ${target.name}.`);
+        }
         const capabilities = this.providerRegistry.getCapabilitiesForTarget(target);
         const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
         this.panel.webview.postMessage({
