@@ -1,353 +1,628 @@
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+diff --git a/src/webview/components/ai-chat-tab/components/session-bar.component.js b/src/webview/components/ai-chat-tab/components/session-bar.component.js
 index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -1160,20 +1160,20 @@
-             let hydratedTurnCount = entries.length;
-+            let loadedExchangeCount = 0;
-             if (capabilities?.sessionMemory === 'client-replay') {
-                 const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
-                 for (const entry of entries) {
-                     const ts = Date.parse(entry.timestamp || '') || Date.now();
--                    const userText = (entry.assembledPrompt || entry.expectedText || '').trim();
-+                    const userText = (entry.expectedText || entry.assembledPrompt || '').trim();
-                     const assistantText = (entry.rawResponse || entry.patchText || '').trim();
--                    if (userText) {
-+                    if (userText && assistantText) {
-                         messages.push({ role: 'user', content: userText, timestamp: ts });
--                    }
--                    if (assistantText) {
-                         messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
-+                        loadedExchangeCount += 1;
-                     }
-                 }
-                 hydratedTurnCount = this.sessionTranscriptService.replaceSession(
-                     effectiveSessionUrl,
-                     messages,
-                     entries.length
-                 );
-             }
-@@ -1192,15 +1192,16 @@
-             this.panel.webview.postMessage({
-                 command: 'aiChatSessionLoaded',
-                 session: this.activeSession,
-                 latestEntry,
-                 targetExists: Boolean(target),
-+                loadedExchangeCount,
-                 runtimeStatus,
-                 sessionLedger: this.getSerializedActiveSessionLedger()
-             });
-             const label = this.activeSession.sessionName || sessionKey;
-             this.postStatus(`Loaded session "${label}" (${hydratedTurnCount} turn${hydratedTurnCount === 1 ? '' : 's'}).`);
-             this.postTerminal(
--                `Reloaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? ', transcript hydrated for local replay' : ''}].`,
-+                `Loaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? `, ${loadedExchangeCount} exchange item(s) loaded as context (no replay)` : ''}].`,
-                 'info'
-             );
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-@@ -52,21 +52,30 @@
-     <div class="ai-chat-session-bar">
-         <div class="ai-chat-session-left">
-             <span class="codicon codicon-comment"></span>
--            <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
-+            <div id="ai-chat-session-combobox" class="ai-chat-session-combobox">
-+                <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-session-menu" placeholder="Search or name a session..." autocomplete="off" />
-+                <span id="ai-chat-session-warn-icon" class="codicon codicon-warning ai-chat-session-warn-icon" hidden aria-hidden="true"></span>
-+                <button id="btn-ai-chat-session-toggle" type="button" class="ai-chat-session-chevron-btn" aria-label="Show session history" aria-expanded="false" aria-controls="ai-chat-session-menu" data-tooltip="Browse sessions across all targets (ordered by latest)">
-+                    <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
-+                </button>
-+                <div id="ai-chat-session-menu" class="ai-chat-session-menu" role="listbox" aria-label="Session history (latest first)" hidden></div>
-+            </div>
-+            <button id="btn-ai-chat-add-session" type="button" class="ai-chat-session-action-btn" data-tooltip="Start a new session and reset all AI Chat fields to defaults">
-+                <span class="codicon codicon-add" aria-hidden="true"></span><span>Add</span>
-+            </button>
-+            <button id="btn-ai-chat-remove-session" type="button" class="ai-chat-session-action-btn is-danger" data-tooltip="Delete selected session history and reset all AI Chat fields to defaults" disabled>
-+                <span class="codicon codicon-trash" aria-hidden="true"></span><span>Remove</span>
-+            </button>
-             <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
-                 <span class="codicon codicon-link-external"></span>
-             </vscode-button>
-             <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
-         </div>
-         <div class="ai-chat-session-right">
--            <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
--                <input id="ai-chat-new-session" type="checkbox" />
--                <span>New chat session</span>
--            </label>
-             <label id="ai-chat-headless-wrap" class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
-                 <input id="ai-chat-headless" type="checkbox" />
-                 <span>Headless</span>
-             </label>
-             <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
-         </div>
-     </div>
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-state.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
-@@ -5,6 +5,7 @@
-     return {
-         bundle: null,
-         currentRepo: '',
-         repoGitInfo: { headTimestampMs: null, recentCommitTimestampsMs: [] },
-         activeSession: null,
-+        sessions: [],
-         activeHistoryId: '',
-diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js b/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
-+++ b/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
-@@ -72,5 +72,25 @@
-     setExpectedText(text) {
-         this.expectedBlock.setValue(text);
-     }
+--- a/src/webview/components/ai-chat-tab/components/session-bar.component.js
++++ b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+@@ -1,21 +1,148 @@
+ import { bridge } from '../../../js/core/vscode.bridge.js';
+-import { el } from '../ai-chat-state.js';
++import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
++import { el, formatRelativeAge } from '../ai-chat-state.js';
 +
-+    resetToDefaults() {
-+        const bundle = this.state.bundle;
-+        const defaultCtxId = bundle?.contextsDoc?.defaultId || bundle?.contextsDoc?.items?.[0]?.id || '';
-+        const defaultOutId = bundle?.outputsDoc?.defaultId || bundle?.outputsDoc?.items?.[0]?.id || '';
-+        if (defaultCtxId) {
-+            this.contextBlock.setSelectedId(defaultCtxId);
-+            this.contextBlock.applyPreset(defaultCtxId);
-+        } else {
-+            this.contextBlock.setValue('');
-+        }
-+        this.expectedBlock.setValue('');
-+        if (defaultOutId) {
-+            this.outputBlock.setSelectedId(defaultOutId);
-+            this.outputBlock.applyPreset(defaultOutId, true);
-+        } else {
-+            this.outputBlock.setValue('');
-+            this.outputSkillsBar.selectDefaultSkills();
-+        }
-+        this.refreshPresetDeleteButtons();
++const SESSION_CAT_META = {
++    'web-chat': { label: 'Web Chat', badgeClass: 'is-cat-web-chat' },
++    sdk: { label: 'SDK', badgeClass: 'is-cat-sdk' },
++    local: { label: 'Local', badgeClass: 'is-cat-local' }
++};
++
++export function buildClientSessionKey(targetId, sessionUrl, sessionName) {
++    const cleanTarget = String(targetId || 'default').trim();
++    const url = String(sessionUrl || '').trim();
++    const isGenericWebHome = /^https?:\/\/(?:gemini\.google\.com\/app|chatgpt\.com|claude\.ai\/new)\/?$/i.test(url);
++    if (url && !isGenericWebHome) {
++        return `${cleanTarget}::${url}`;
 +    }
++    const cleanName = String(sessionName || '').trim().toLowerCase() || 'unnamed session';
++    return `${cleanTarget}::name:${cleanName}`;
++}
 
-     restoreFromHistory(entry) {
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-providers.css b/src/webview/components/ai-chat-tab/ai-chat-providers.css
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-providers.css
-+++ b/src/webview/components/ai-chat-tab/ai-chat-providers.css
-@@ -298,6 +298,214 @@
- .ai-chat-default-star-btn.is-default .codicon-star-full {
-     color: var(--vscode-charts-yellow, #d97706);
+ export class SessionBarComponent {
+-    constructor(state, { onNewSessionChanged } = {}) {
++    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onRemoveSession } = {}) {
+         this.state = state;
+         this.onNewSessionChanged = onNewSessionChanged;
++        this.onLoadSession = onLoadSession;
++        this.onAddSession = onAddSession;
++        this.onRemoveSession = onRemoveSession;
++        this.sessions = [];
++        this.filteredSessions = [];
++        this.isOpen = false;
++        this.filterActive = false;
++        this.highlightedIndex = -1;
++        this.newSessionMode = true;
++        this.pendingNewSessionName = '';
+     }
+
+     init() {
+         el('btn-ai-chat-open-session')?.addEventListener('click', () => {
+-            if (this.state.activeSession?.sessionUrl) {
+-                bridge.postMessage('aiChatOpenSessionUrl', { url: this.state.activeSession.sessionUrl });
++            const url = String(this.state.activeSession?.sessionUrl || '').trim();
++            if (/^https?:\/\//i.test(url)) {
++                bridge.postMessage('aiChatOpenSessionUrl', { url });
+             }
+         });
+-        el('ai-chat-new-session')?.addEventListener('change', () => {
+-            this.onNewSessionChanged?.();
++        const nameEl = el('ai-chat-session-name');
++        const toggleBtn = el('btn-ai-chat-session-toggle');
++        const addBtn = el('btn-ai-chat-add-session');
++        const removeBtn = el('btn-ai-chat-remove-session');
++        const menu = el('ai-chat-session-menu');
++        const root = el('ai-chat-session-combobox');
++
++        nameEl?.addEventListener('input', () => {
++            this.pendingNewSessionName = '';
++            this.filterActive = true;
++            this.highlightedIndex = -1;
++            this.setOpen(true);
++            this.syncComboboxState();
+         });
++        nameEl?.addEventListener('keydown', (e) => {
++            if (e.key === 'ArrowDown') {
++                e.preventDefault();
++                if (!this.isOpen) {
++                    this.filterActive = false;
++                    this.setOpen(true);
++                }
++                this.moveHighlight(1);
++            } else if (e.key === 'ArrowUp') {
++                e.preventDefault();
++                if (!this.isOpen) {
++                    this.filterActive = false;
++                    this.setOpen(true);
++                }
++                this.moveHighlight(-1);
++            } else if (e.key === 'Enter') {
++                e.preventDefault();
++                if (this.isOpen && this.highlightedIndex >= 0 && this.filteredSessions[this.highlightedIndex]) {
++                    this.chooseSession(this.filteredSessions[this.highlightedIndex]);
++                    return;
++                }
++                const matches = this.getMatchingSessions(this.getSessionName().trim());
++                if (matches.length === 1) {
++                    this.chooseSession(matches[0]);
++                } else if (matches.length === 0 && this.getSessionName().trim()) {
++                    this.setStatus('Session not found in history — click Add to create a new session.');
++                    this.syncComboboxState();
++                }
++            } else if (e.key === 'Escape' && this.isOpen) {
++                e.preventDefault();
++                this.setOpen(false);
++                if (nameEl) {
++                    nameEl.value = this.state.activeSession?.sessionName || this.pendingNewSessionName || '';
++                }
++                this.syncComboboxState();
++            }
++        });
++        toggleBtn?.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            if (this.isOpen) {
++                this.setOpen(false);
++            } else {
++                this.filterActive = false;
++                this.highlightedIndex = -1;
++                this.setOpen(true);
++                bridge.postMessage('aiChatListSessions', { query: '' });
++            }
++        });
++        addBtn?.addEventListener('click', () => {
++            if (this.state.isBusy) return;
++            const typed = this.getSessionName().trim();
++            const preserveName = typed && this.isTypedNameNotFound(typed) ? typed : '';
++            this.setOpen(false);
++            this.onAddSession?.(preserveName);
++        });
++        removeBtn?.addEventListener('click', () => {
++            if (this.state.isBusy) return;
++            const resolved = this.resolveActiveSessionForDelete();
++            if (!resolved.sessionKey) return;
++            this.setOpen(false);
++            this.onRemoveSession?.(resolved);
++        });
++        document.addEventListener('click', (e) => {
++            if (!this.isOpen) return;
++            const target = e.target;
++            if (!(target instanceof Node) || !target.isConnected) return;
++            if (root && root.contains(target)) return;
++            if (menu && menu.contains(target)) return;
++            this.setOpen(false);
++        });
++        document.addEventListener('keydown', (e) => {
++            if (e.key === 'Escape' && this.isOpen) {
++                this.setOpen(false);
++            }
++        });
++        window.addEventListener('resize', () => {
++            if (this.isOpen) this.positionMenu();
++        });
++        window.addEventListener('scroll', (e) => {
++            if (!this.isOpen) return;
++            if (menu && e.target instanceof Node && menu.contains(e.target)) return;
++            this.positionMenu();
++        }, true);
++        this.syncComboboxState();
+     }
+
+     applyCapabilities(capabilities) {
+@@ -32,7 +159,7 @@ export class SessionBarComponent {
+         }
+         if (nameEl) {
+             nameEl.placeholder = capabilities.supportsSessionUrl
+-                ? 'Session name (auto-detected from Gemini)'
+-                : 'Session name (optional, tracks multi-turn context)';
++                ? 'Search or name a session (auto-detected from Gemini)'
++                : 'Search or name a session (tracks multi-turn context)';
+         }
+     }
+@@ -48,36 +175,244 @@ export class SessionBarComponent {
+     updateActiveSession(session) {
+         this.state.activeSession = session || null;
++        if (session) {
++            this.pendingNewSessionName = '';
++        }
+         const openBtn = el('btn-ai-chat-open-session');
+         const nameEl = el('ai-chat-session-name');
+         const turnBadge = el('ai-chat-turn-badge');
+
+         if (openBtn) {
+-            openBtn.disabled = !session?.sessionUrl;
++            const url = String(session?.sessionUrl || '').trim();
++            openBtn.disabled = !/^https?:\/\//i.test(url);
+         }
+         if (nameEl && session?.sessionName) {
+             nameEl.value = session.sessionName;
+         }
+         if (turnBadge) {
+             const turns = Number(session?.turnCount || 0);
+             if (turns > 0) {
+                 turnBadge.hidden = false;
+                 turnBadge.textContent = turns >= 6 ? `Turn ${turns} — consider New Session` : `Turn ${turns}`;
+                 turnBadge.className = turns >= 6 ? 'ai-chat-pill ai-chat-pill-warn' : 'ai-chat-pill ai-chat-pill-muted';
++            } else if (this.newSessionMode) {
++                turnBadge.hidden = false;
++                turnBadge.textContent = 'New';
++                turnBadge.className = 'ai-chat-pill ai-chat-pill-muted';
+             } else {
+                 turnBadge.hidden = true;
+             }
+         }
++        this.syncComboboxState();
+     }
+
+     isNewSession() {
+-        return Boolean(el('ai-chat-new-session')?.checked);
++        return Boolean(this.newSessionMode);
+     }
+
+     setNewSession(checked) {
+-        const newSessionEl = el('ai-chat-new-session');
+-        if (newSessionEl) {
+-            newSessionEl.checked = Boolean(checked);
++        const prev = this.newSessionMode;
++        this.newSessionMode = Boolean(checked);
++        const turnBadge = el('ai-chat-turn-badge');
++        if (turnBadge && Number(this.state.activeSession?.turnCount || 0) === 0) {
++            if (this.newSessionMode) {
++                turnBadge.hidden = false;
++                turnBadge.textContent = 'New';
++                turnBadge.className = 'ai-chat-pill ai-chat-pill-muted';
++            } else {
++                turnBadge.hidden = true;
++            }
++        }
++        if (prev !== this.newSessionMode) {
++            this.onNewSessionChanged?.();
+         }
+     }
+
++    setBusy(busy) {
++        const isBusy = Boolean(busy);
++        const addBtn = el('btn-ai-chat-add-session');
++        const removeBtn = el('btn-ai-chat-remove-session');
++        if (addBtn) addBtn.disabled = isBusy;
++        if (removeBtn) removeBtn.disabled = isBusy || !this.resolveActiveSessionForDelete().sessionKey;
++    }
++
++    setSessions(sessions) {
++        const list = Array.isArray(sessions) ? [...sessions] : [];
++        list.sort((a, b) => Number(b?.lastTimestampMs || 0) - Number(a?.lastTimestampMs || 0));
++        this.sessions = list;
++        if (this.isOpen) {
++            this.renderMenu();
++            this.positionMenu();
++        }
++        this.syncComboboxState();
++    }
++
++    getMatchingSessions(query) {
++        const q = String(query || '').trim().toLowerCase();
++        if (!q) {
++            return this.sessions;
++        }
++        return this.sessions.filter((s) => {
++            const hay = `${s.sessionName || ''}\n${s.targetName || ''}\n${s.targetId || ''}\n${s.repo || ''}`.toLowerCase();
++            return hay.includes(q);
++        });
++    }
++
++    isTypedNameNotFound(typed) {
++        const clean = String(typed || '').trim();
++        if (!clean) return false;
++        if (this.pendingNewSessionName && clean === this.pendingNewSessionName) {
++            return false;
++        }
++        if (this.state.activeSession?.sessionName && clean.toLowerCase() === this.state.activeSession.sessionName.trim().toLowerCase()) {
++            return false;
++        }
++        return this.getMatchingSessions(clean).length === 0;
++    }
++
++    findSessionForEntry(entry) {
++        if (!entry) return null;
++        if (entry.sessionKey) {
++            const byKey = this.sessions.find((s) => s.sessionKey === entry.sessionKey);
++            if (byKey) return byKey;
++        }
++        const targetId = String(entry.targetId || entry.targetName || 'default').trim();
++        const computedKey = buildClientSessionKey(targetId, entry.sessionUrl, entry.sessionName);
++        return this.sessions.find((s) => s.sessionKey === computedKey) || null;
++    }
++
++    resolveActiveSessionForDelete() {
++        const active = this.state.activeSession;
++        if (!active) {
++            return { sessionKey: '', sessionName: '' };
++        }
++        const typed = this.getSessionName().trim();
++        if (typed && active.sessionName && typed.toLowerCase() !== active.sessionName.trim().toLowerCase()) {
++            return { sessionKey: '', sessionName: '' };
++        }
++        const matched = this.findSessionForEntry(active);
++        const sessionKey = active.sessionKey || matched?.sessionKey || '';
++        const sessionName = active.sessionName || matched?.sessionName || typed || '';
++        return { sessionKey, sessionName };
++    }
++
++    syncComboboxState() {
++        const root = el('ai-chat-session-combobox');
++        const nameEl = el('ai-chat-session-name');
++        const warnIcon = el('ai-chat-session-warn-icon');
++        const removeBtn = el('btn-ai-chat-remove-session');
++        const addBtn = el('btn-ai-chat-add-session');
++        const typed = this.getSessionName().trim();
++        const isNotFound = this.isTypedNameNotFound(typed);
++
++        if (root) {
++            root.classList.toggle('is-not-found', isNotFound);
++        }
++        if (warnIcon) {
++            warnIcon.hidden = !isNotFound;
++        }
++        if (nameEl) {
++            const tip = isNotFound
++                ? 'Session not found in history — click Add to create a new session and reset all fields'
++                : 'Type to search sessions across all targets, or open the dropdown';
++            nameEl.setAttribute('data-tooltip', tip);
++            nameEl.title = tip;
++        }
++        if (removeBtn) {
++            removeBtn.disabled = Boolean(this.state.isBusy) || !this.resolveActiveSessionForDelete().sessionKey;
++        }
++        if (addBtn) {
++            addBtn.disabled = Boolean(this.state.isBusy);
++        }
++    }
++
++    setOpen(open) {
++        this.isOpen = Boolean(open);
++        const root = el('ai-chat-session-combobox');
++        const nameEl = el('ai-chat-session-name');
++        const toggleBtn = el('btn-ai-chat-session-toggle');
++        const menu = el('ai-chat-session-menu');
++
++        if (menu && this.isOpen && menu.parentElement !== document.body) {
++            document.body.appendChild(menu);
++        }
++        if (menu) menu.hidden = !this.isOpen;
++        if (root) root.classList.toggle('is-open', this.isOpen);
++        if (nameEl) nameEl.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
++        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
++        if (this.isOpen) {
++            this.renderMenu();
++            this.positionMenu();
++        }
++    }
++
++    positionMenu() {
++        const root = el('ai-chat-session-combobox');
++        const menu = el('ai-chat-session-menu');
++        if (!root || !menu || menu.hidden) return;
++
++        const rect = root.getBoundingClientRect();
++        const margin = 8;
++        const viewportW = window.innerWidth || document.documentElement.clientWidth || 1000;
++        const viewportH = window.innerHeight || document.documentElement.clientHeight || 700;
++        const desiredWidth = Math.max(320, Math.min(540, Math.round(rect.width + 120)));
++        const finalWidth = Math.min(desiredWidth, Math.max(240, viewportW - margin * 2));
++        const left = Math.max(margin, Math.min(Math.round(rect.left), viewportW - finalWidth - margin));
++        const spaceBelow = viewportH - rect.bottom - margin - 4;
++        const spaceAbove = rect.top - margin - 4;
++        const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
++        const maxHeight = Math.max(160, Math.min(360, Math.floor(openUpward ? spaceAbove : spaceBelow)));
++
++        menu.style.position = 'fixed';
++        menu.style.width = `${finalWidth}px`;
++        menu.style.left = `${left}px`;
++        menu.style.maxHeight = `${maxHeight}px`;
++        if (openUpward) {
++            menu.style.top = 'auto';
++            menu.style.bottom = `${Math.max(margin, Math.round(viewportH - rect.top + 4))}px`;
++        } else {
++            menu.style.bottom = 'auto';
++            menu.style.top = `${Math.round(rect.bottom + 4)}px`;
++        }
++    }
++
++    moveHighlight(delta) {
++        const menu = el('ai-chat-session-menu');
++        if (!menu || this.filteredSessions.length === 0) return;
++        const count = this.filteredSessions.length;
++        this.highlightedIndex = (this.highlightedIndex + delta + count) % count;
++        const options = menu.querySelectorAll('.ai-chat-session-option');
++        options.forEach((opt, idx) => {
++            opt.classList.toggle('is-highlighted', idx === this.highlightedIndex);
++        });
++        options[this.highlightedIndex]?.scrollIntoView({ block: 'nearest' });
++    }
++
++    chooseSession(session) {
++        if (!session?.sessionKey) return;
++        this.pendingNewSessionName = '';
++        this.filterActive = false;
++        this.highlightedIndex = -1;
++        this.setOpen(false);
++        const nameEl = el('ai-chat-session-name');
++        if (nameEl) {
++            nameEl.value = session.sessionName || session.targetName || '';
++        }
++        this.syncComboboxState();
++        this.onLoadSession?.(session.sessionKey);
++    }
++
++    renderMenu() {
++        const menu = el('ai-chat-session-menu');
++        if (!menu) return;
++        const typed = this.getSessionName().trim();
++        this.filteredSessions = this.filterActive ? this.getMatchingSessions(typed) : this.sessions;
++        if (this.highlightedIndex >= this.filteredSessions.length) {
++            this.highlightedIndex = -1;
++        }
++
++        if (this.filteredSessions.length === 0) {
++            menu.innerHTML = typed
++                ? `<div class="ai-chat-session-empty">No session matching "${escapeHtml(typed)}". Click <strong>Add</strong> to create a new session and reset all fields.</div>`
++                : '<div class="ai-chat-session-empty">No recorded sessions yet. Send a prompt or click <strong>Add</strong> to start.</div>';
++            return;
++        }
++
++        const activeKey = this.resolveActiveSessionForDelete().sessionKey || this.state.activeSession?.sessionKey || '';
++        menu.innerHTML = this.filteredSessions.map((s, idx) => {
++            const isSelected = Boolean(activeKey && s.sessionKey === activeKey);
++            const isHighlighted = idx === this.highlightedIndex;
++            const catMeta = SESSION_CAT_META[s.category] || SESSION_CAT_META['web-chat'];
++            const label = s.sessionName || s.targetName || 'Session';
++            const targetLabel = s.targetName || s.targetId || catMeta.label;
++            const turns = Number(s.turnCount || 0);
++            const age = formatRelativeAge(s.lastTimestampMs);
++            const fallbackTime = `${s.dateKey || ''} ${String(s.timeKey || '').slice(0, 5)}`.trim();
++            const metaParts = [
++                `${turns} turn${turns === 1 ? '' : 's'}`,
++                s.repo || '',
++                age || fallbackTime
++            ].filter(Boolean);
++            return `
++                <button type="button" class="ai-chat-session-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-session-key="${escapeAttr(s.sessionKey)}" tabindex="-1">
++                    <span class="ai-chat-session-option-top">
++                        <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
++                        <span class="ai-chat-cat-pill ${catMeta.badgeClass}">${escapeHtml(targetLabel)}</span>
++                    </span>
++                    <span class="ai-chat-session-option-meta">${escapeHtml(metaParts.join(' • '))}</span>
++                </button>
++            `;
++        }).join('');
++
++        const byKey = new Map(this.filteredSessions.map((s) => [s.sessionKey, s]));
++        menu.querySelectorAll('.ai-chat-session-option').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                const picked = byKey.get(btn.dataset.sessionKey);
++                if (picked) {
++                    this.chooseSession(picked);
++                }
++            });
++        });
++    }
++
+     isHeadless() {
+@@ -95,9 +430,11 @@ export class SessionBarComponent {
+         return el('ai-chat-session-name')?.value || '';
+     }
+
+-    setSessionName(name) {
++    setSessionName(name, { allowNewName = false } = {}) {
+         const nameEl = el('ai-chat-session-name');
+         if (nameEl) {
+             nameEl.value = name || '';
+         }
++        this.pendingNewSessionName = allowNewName ? String(name || '').trim() : '';
++        this.syncComboboxState();
+     }
  }
-+
-+/* Searchable Session Combobox & Add/Remove Controls */
-+.ai-chat-session-bar {
-+    overflow: visible;
-+}
-+
-+.ai-chat-root .ai-chat-session-left {
-+    flex: 1 1 380px;
-+    min-width: 0;
-+    flex-wrap: wrap;
-+    gap: 6px;
-+}
-+
-+.ai-chat-session-combobox {
-+    position: relative;
-+    display: inline-flex;
-+    align-items: center;
-+    flex: 1 1 260px;
-+    min-width: 210px;
-+    max-width: 460px;
-+}
-+
-+.ai-chat-root .ai-chat-session-combobox .ai-chat-session-input {
-+    width: 100%;
-+    min-width: 0;
-+    height: 26px;
-+    padding-right: 28px;
-+}
-+
-+.ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
-+    padding-right: 48px;
-+    background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14));
-+    border-color: var(--vscode-inputValidation-warningBorder, #d97706);
-+}
-+
-+.ai-chat-session-warn-icon {
-+    position: absolute;
-+    right: 26px;
-+    font-size: 13px;
-+    color: var(--vscode-editorWarning-foreground, #d97706);
-+    pointer-events: none;
-+}
-+
-+.ai-chat-session-warn-icon[hidden] {
-+    display: none;
-+}
-+
-+.ai-chat-session-chevron-btn {
-+    position: absolute;
-+    right: 2px;
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    width: 22px;
-+    height: 22px;
-+    padding: 0;
-+    border: none;
-+    border-radius: 3px;
-+    background: transparent;
-+    color: var(--vscode-descriptionForeground);
-+    cursor: pointer;
-+}
-+
-+.ai-chat-session-chevron-btn:hover {
-+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-session-combobox.is-open .ai-chat-session-chevron-btn .codicon {
-+    transform: rotate(180deg);
-+}
-+
-+.ai-chat-session-action-btn {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    height: 26px;
-+    padding: 0 9px;
-+    border-radius: 4px;
-+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
-+    background: var(--ai-surface, var(--vscode-input-background));
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    font-size: 11.5px;
-+    font-weight: 600;
-+    white-space: nowrap;
-+    cursor: pointer;
-+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-+}
-+
-+.ai-chat-session-action-btn:hover:not(:disabled) {
-+    border-color: var(--ai-border-strong, var(--vscode-focusBorder));
-+    background: var(--vscode-list-hoverBackground);
-+}
-+
-+.ai-chat-session-action-btn.is-danger:hover:not(:disabled) {
-+    border-color: var(--vscode-inputValidation-errorBorder, #dc2626);
-+    background: var(--vscode-inputValidation-errorBackground, rgba(239, 68, 68, 0.12));
-+    color: var(--vscode-errorForeground, #dc2626);
-+}
-+
-+.ai-chat-session-action-btn:disabled {
-+    opacity: 0.48;
-+    cursor: not-allowed;
-+}
-+
-+.ai-chat-session-menu {
-+    position: fixed;
-+    top: 40px;
-+    left: 0;
-+    min-width: 320px;
-+    max-width: 560px;
-+    max-height: 360px;
-+    overflow-y: auto;
-+    padding: 5px;
-+    border-radius: 6px;
-+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
-+    background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
-+    color: var(--vscode-foreground);
-+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-+    z-index: 2050;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 2px;
-+}
-+
-+.ai-chat-session-menu[hidden] {
-+    display: none;
-+}
-+
-+.ai-chat-session-option {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 3px;
-+    width: 100%;
-+    padding: 6px 8px;
-+    border: 1px solid transparent;
-+    border-radius: 4px;
-+    background: transparent;
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    text-align: left;
-+    cursor: pointer;
-+}
-+
-+.ai-chat-session-option:hover,
-+.ai-chat-session-option:focus-visible,
-+.ai-chat-session-option.is-highlighted {
-+    outline: none;
-+    background: var(--vscode-list-hoverBackground);
-+    border-color: var(--ai-border-subtle, var(--vscode-focusBorder));
-+}
-+
-+.ai-chat-session-option.is-selected {
-+    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
-+    border-color: var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-session-option-top,
-+.ai-chat-session-option-meta {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 6px;
-+    min-width: 0;
-+}
-+
-+.ai-chat-session-option-name {
-+    font-size: 12px;
-+    font-weight: 600;
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-session-option-meta {
-+    justify-content: flex-start;
-+    flex-wrap: wrap;
-+    font-size: 10.5px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-session-empty {
-+    padding: 10px 8px;
-+    font-size: 11.5px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input,
-+html[data-ui-theme="pastel"] .ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
-+    background: var(--vfe-tint-amber);
-+    border-color: var(--vfe-border-amber);
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-session-menu,
-+html[data-ui-theme="pastel"] .ai-chat-session-menu {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-md, 0 10px 28px rgba(15, 23, 42, 0.16));
-+}
-+
-+html[data-ui-theme="calm"] .ai-chat-session-option.is-selected,
-+html[data-ui-theme="pastel"] .ai-chat-session-option.is-selected {
-+    background: var(--vfe-tint-brand-soft);
-+    border-color: var(--vfe-border-brand);
-+    color: var(--vscode-foreground);
-+}
-+
-+body.vscode-high-contrast .ai-chat-session-menu,
-+body.vscode-high-contrast .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
-+    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
-+}
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -42,11 +42,28 @@ export class AiChatTab {
+         this.sessionBar = new SessionBarComponent(this.state, {
+             onNewSessionChanged: () => {
+                 if (this.sessionBar.isNewSession()) {
+                     this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
+                 }
+                 this.referencesTab.renderNotebooks();
+                 this.referencesTab.renderExternalFiles();
+                 this.syncActiveRefsDisplay();
++            },
++            onLoadSession: (sessionKey) => {
++                if (!sessionKey || this.state.isBusy) return;
++                bridge.postMessage('aiChatLoadSession', { sessionKey });
++            },
++            onAddSession: (preserveName) => {
++                if (this.state.isBusy) return;
++                this.resetAllFieldsToDefaults(preserveName || '', true);
++                this.sessionBar.setStatus(
++                    preserveName
++                        ? `New session "${preserveName}" ready (fields reset).`
++                        : 'New session ready (fields reset).'
++                );
++            },
++            onRemoveSession: ({ sessionKey, sessionName }) => {
++                if (this.state.isBusy || !sessionKey) return;
++                bridge.postMessage('aiChatDeleteSession', { sessionKey, sessionName });
+             }
+         });
+@@ -234,6 +251,7 @@ export class AiChatTab {
+     setBusy(busy, statusText) {
+         this.state.isBusy = busy;
+         this.leftFooter.setBusy(busy);
++        this.sessionBar.setBusy(busy);
+         this.headerToolbar.refreshDefaultTargetStar();
+         if (statusText) {
+             this.sessionBar.setStatus(statusText);
+@@ -306,6 +324,25 @@ export class AiChatTab {
+         this.runPrompt(this.state.lastErrorContextForChat);
+     }
 
- body.vscode-high-contrast .ai-chat-target-trigger,
- body.vscode-high-contrast .ai-chat-target-menu,
++    resetAllFieldsToDefaults(preserveSessionName = '', notifyBackend = true) {
++        this.state.activeHistoryId = '';
++        this.state.pendingContinueAfterApply = false;
++        this.state.activeSession = null;
++        this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
++        if (notifyBackend) {
++            bridge.postMessage('aiChatResetActiveSession');
++        }
++        this.contextPromptTab.resetToDefaults();
++        this.llmResultPane.clearOutput(true);
++        this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
++        this.sessionBar.setNewSession(true);
++        this.sessionBar.updateActiveSession(null);
++        this.sessionBar.setSessionName(preserveSessionName, { allowNewName: Boolean(preserveSessionName) });
++        this.referencesTab.renderNotebooks();
++        this.referencesTab.renderExternalFiles();
++        this.syncActiveRefsDisplay();
++        this.llmResultPane.refreshActionButtons();
++    }
++
+     restoreHistoryEntry(entry) {
+         this.state.activeHistoryId = entry.id || '';
+         if (entry.targetId) {
+@@ -318,12 +355,14 @@ export class AiChatTab {
+         this.sessionBar.setSessionName(entry.sessionName || '');
+         this.sessionBar.setNewSession(false);
+
+-        if (entry.sessionUrl) {
++        if (entry.sessionUrl || entry.sessionName) {
++            const matched = this.sessionBar.findSessionForEntry(entry);
+             this.sessionBar.updateActiveSession({
+                 targetId: entry.targetId,
+-                sessionUrl: entry.sessionUrl,
+-                sessionName: entry.sessionName,
+-                turnCount: 0
++                sessionUrl: entry.sessionUrl || matched?.sessionUrl || '',
++                sessionName: entry.sessionName || matched?.sessionName || '',
++                turnCount: matched?.turnCount || 0,
++                ...(matched?.sessionKey ? { sessionKey: matched.sessionKey } : {})
+             });
+         }
+         if (entry.references) {
+@@ -376,6 +415,8 @@ export class AiChatTab {
+                 if (message.runtimeStatus) {
+                     this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                 }
++                this.state.sessions = Array.isArray(message.sessions) ? message.sessions : [];
++                this.sessionBar.setSessions(this.state.sessions);
+                 if (message.activeSession) {
+                     this.sessionBar.updateActiveSession(message.activeSession);
+                 }
+@@ -518,6 +559,53 @@ export class AiChatTab {
+             case 'aiChatHistoryResults':
+                 this.historyDrawer.renderList(message.entries || []);
+                 break;
++            case 'aiChatSessionsUpdated':
++                if (!message.query) {
++                    this.state.sessions = Array.isArray(message.sessions) ? message.sessions : [];
++                    this.sessionBar.setSessions(this.state.sessions);
++                }
++                break;
++            case 'aiChatSessionLoaded': {
++                const session = message.session || null;
++                const entry = message.latestEntry || null;
++                if (message.targetExists && session?.targetId) {
++                    this.headerToolbar.setSelectedTargetId(session.targetId);
++                    this.leftFooter.populateModelsForTarget(session.targetId, entry?.modelId || '');
++                    this.applyActiveTargetCapabilities();
++                    bridge.postMessage('aiChatProbeTarget', { targetId: session.targetId });
++                } else if (session?.targetId && !message.targetExists) {
++                    bridge.postMessage('showNotification', {
++                        type: 'warn',
++                        text: `Target "${session.targetId}" for session "${session.sessionName || ''}" is no longer configured in targets.yaml.`
++                    });
++                }
++                if (message.runtimeStatus) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
++                if (message.sessionLedger) {
++                    this.state.sessionLedger = message.sessionLedger;
++                }
++                this.state.activeHistoryId = entry?.id || '';
++                if (entry) {
++                    this.contextPromptTab.restoreFromHistory(entry);
++                    this.llmResultPane.restoreFromHistory(entry);
++                    if (entry.references) {
++                        this.referencesTab.restoreFromHistory(entry.references);
++                    }
++                }
++                this.sessionBar.setNewSession(false);
++                this.sessionBar.updateActiveSession(session);
++                this.referencesTab.renderNotebooks();
++                this.referencesTab.renderExternalFiles();
++                this.syncActiveRefsDisplay();
++                this.llmResultPane.refreshActionButtons();
++                break;
++            }
++            case 'aiChatSessionDeleted':
++                this.resetAllFieldsToDefaults('', false);
++                if (message.sessionLedger) {
++                    this.state.sessionLedger = message.sessionLedger;
++                }
++                this.historyDrawer.searchIfOpen();
++                this.sessionBar.setStatus(
++                    message.deletedCount > 0
++                        ? `Deleted session "${message.sessionName || ''}" (${message.deletedCount} entr${message.deletedCount === 1 ? 'y' : 'ies'}).`
++                        : `Cleared session "${message.sessionName || ''}".`
++                );
++                break;
+             case 'aiChatBrowserStatus':
+                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                 break;

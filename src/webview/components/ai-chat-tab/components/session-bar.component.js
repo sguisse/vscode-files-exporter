@@ -1,21 +1,146 @@
 import { bridge } from '../../../js/core/vscode.bridge.js';
-import { el } from '../ai-chat-state.js';
+import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
+import { el, formatRelativeAge } from '../ai-chat-state.js';
+
+const SESSION_CAT_META = {
+    'web-chat': { label: 'Web Chat', badgeClass: 'is-cat-web-chat' },
+    sdk: { label: 'SDK', badgeClass: 'is-cat-sdk' },
+    local: { label: 'Local', badgeClass: 'is-cat-local' }
+};
+
+export function buildClientSessionKey(targetId, sessionUrl, sessionName) {
+    const cleanTarget = String(targetId || 'default').trim();
+    const url = String(sessionUrl || '').trim();
+    const isGenericWebHome = /^https?:\/\/(?:gemini\.google\.com\/app|chatgpt\.com|claude\.ai\/new)\/?$/i.test(url);
+    if (url && !isGenericWebHome) {
+        return `${cleanTarget}::${url}`;
+    }
+    const cleanName = String(sessionName || '').trim().toLowerCase() || 'unnamed session';
+    return `${cleanTarget}::name:${cleanName}`;
+}
 
 export class SessionBarComponent {
-    constructor(state, { onNewSessionChanged } = {}) {
+    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onRemoveSession } = {}) {
         this.state = state;
         this.onNewSessionChanged = onNewSessionChanged;
+        this.onLoadSession = onLoadSession;
+        this.onAddSession = onAddSession;
+        this.onRemoveSession = onRemoveSession;
+        this.sessions = [];
+        this.filteredSessions = [];
+        this.isOpen = false;
+        this.filterActive = false;
+        this.highlightedIndex = -1;
+        this.newSessionMode = true;
+        this.pendingNewSessionName = '';
     }
 
     init() {
         el('btn-ai-chat-open-session')?.addEventListener('click', () => {
-            if (this.state.activeSession?.sessionUrl) {
-                bridge.postMessage('aiChatOpenSessionUrl', { url: this.state.activeSession.sessionUrl });
+            const url = String(this.state.activeSession?.sessionUrl || '').trim();
+            if (/^https?:\/\//i.test(url)) {
+                bridge.postMessage('aiChatOpenSessionUrl', { url });
             }
         });
-        el('ai-chat-new-session')?.addEventListener('change', () => {
-            this.onNewSessionChanged?.();
+        const nameEl = el('ai-chat-session-name');
+        const toggleBtn = el('btn-ai-chat-session-toggle');
+        const addBtn = el('btn-ai-chat-add-session');
+        const removeBtn = el('btn-ai-chat-remove-session');
+        const menu = el('ai-chat-session-menu');
+        const root = el('ai-chat-session-combobox');
+
+        nameEl?.addEventListener('input', () => {
+            this.pendingNewSessionName = '';
+            this.filterActive = true;
+            this.highlightedIndex = -1;
+            this.setOpen(true);
+            this.syncComboboxState();
         });
+        nameEl?.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!this.isOpen) {
+                    this.filterActive = false;
+                    this.setOpen(true);
+                }
+                this.moveHighlight(1);
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                if (!this.isOpen) {
+                    this.filterActive = false;
+                    this.setOpen(true);
+                }
+                this.moveHighlight(-1);
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                if (this.isOpen && this.highlightedIndex >= 0 && this.filteredSessions[this.highlightedIndex]) {
+                    this.chooseSession(this.filteredSessions[this.highlightedIndex]);
+                    return;
+                }
+                const matches = this.getMatchingSessions(this.getSessionName().trim());
+                if (matches.length === 1) {
+                    this.chooseSession(matches[0]);
+                } else if (matches.length === 0 && this.getSessionName().trim()) {
+                    this.setStatus('Session not found in history — click Add to create a new session.');
+                    this.syncComboboxState();
+                }
+            } else if (e.key === 'Escape' && this.isOpen) {
+                e.preventDefault();
+                this.setOpen(false);
+                if (nameEl) {
+                    nameEl.value = this.state.activeSession?.sessionName || this.pendingNewSessionName || '';
+                }
+                this.syncComboboxState();
+            }
+        });
+        toggleBtn?.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (this.isOpen) {
+                this.setOpen(false);
+            } else {
+                this.filterActive = false;
+                this.highlightedIndex = -1;
+                this.setOpen(true);
+                bridge.postMessage('aiChatListSessions', { query: '' });
+            }
+        });
+        addBtn?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            const typed = this.getSessionName().trim();
+            const preserveName = typed && this.isTypedNameNotFound(typed) ? typed : '';
+            this.setOpen(false);
+            this.onAddSession?.(preserveName);
+        });
+        removeBtn?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            const resolved = this.resolveActiveSessionForDelete();
+            if (!resolved.sessionKey) return;
+            this.setOpen(false);
+            this.onRemoveSession?.(resolved);
+        });
+        document.addEventListener('click', (e) => {
+            if (!this.isOpen) return;
+            const target = e.target;
+            if (!(target instanceof Node) || !target.isConnected) return;
+            if (root && root.contains(target)) return;
+            if (menu && menu.contains(target)) return;
+            this.setOpen(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.isOpen) {
+                this.setOpen(false);
+            }
+        });
+        window.addEventListener('resize', () => {
+            if (this.isOpen) this.positionMenu();
+        });
+        window.addEventListener('scroll', (e) => {
+            if (!this.isOpen) return;
+            if (menu && e.target instanceof Node && menu.contains(e.target)) return;
+            this.positionMenu();
+        }, true);
+        this.syncComboboxState();
     }
 
     applyCapabilities(capabilities) {
@@ -32,8 +157,8 @@ export class SessionBarComponent {
         }
         if (nameEl) {
             nameEl.placeholder = capabilities.supportsSessionUrl
-                ? 'Session name (auto-detected from Gemini)'
-                : 'Session name (optional, tracks multi-turn context)';
+                ? 'Search or name a session (auto-detected from Gemini)'
+                : 'Search or name a session (tracks multi-turn context)';
         }
     }
 
@@ -47,12 +172,16 @@ export class SessionBarComponent {
 
     updateActiveSession(session) {
         this.state.activeSession = session || null;
+        if (session) {
+            this.pendingNewSessionName = '';
+        }
         const openBtn = el('btn-ai-chat-open-session');
         const nameEl = el('ai-chat-session-name');
         const turnBadge = el('ai-chat-turn-badge');
 
         if (openBtn) {
-            openBtn.disabled = !session?.sessionUrl;
+            const url = String(session?.sessionUrl || '').trim();
+            openBtn.disabled = !/^https?:\/\//i.test(url);
         }
         if (nameEl && session?.sessionName) {
             nameEl.value = session.sessionName;
@@ -63,21 +192,266 @@ export class SessionBarComponent {
                 turnBadge.hidden = false;
                 turnBadge.textContent = turns >= 6 ? `Turn ${turns} — consider New Session` : `Turn ${turns}`;
                 turnBadge.className = turns >= 6 ? 'ai-chat-pill ai-chat-pill-warn' : 'ai-chat-pill ai-chat-pill-muted';
+            } else if (this.newSessionMode) {
+                turnBadge.hidden = false;
+                turnBadge.textContent = 'New';
+                turnBadge.className = 'ai-chat-pill ai-chat-pill-muted';
             } else {
                 turnBadge.hidden = true;
             }
         }
+        this.syncComboboxState();
     }
 
     isNewSession() {
-        return Boolean(el('ai-chat-new-session')?.checked);
+        return Boolean(this.newSessionMode);
     }
 
     setNewSession(checked) {
-        const newSessionEl = el('ai-chat-new-session');
-        if (newSessionEl) {
-            newSessionEl.checked = Boolean(checked);
+        const prev = this.newSessionMode;
+        this.newSessionMode = Boolean(checked);
+        const turnBadge = el('ai-chat-turn-badge');
+        if (turnBadge && Number(this.state.activeSession?.turnCount || 0) === 0) {
+            if (this.newSessionMode) {
+                turnBadge.hidden = false;
+                turnBadge.textContent = 'New';
+                turnBadge.className = 'ai-chat-pill ai-chat-pill-muted';
+            } else {
+                turnBadge.hidden = true;
+            }
         }
+        if (prev !== this.newSessionMode) {
+            this.onNewSessionChanged?.();
+        }
+    }
+
+    setBusy(busy) {
+        const isBusy = Boolean(busy);
+        const addBtn = el('btn-ai-chat-add-session');
+        const removeBtn = el('btn-ai-chat-remove-session');
+        if (addBtn) addBtn.disabled = isBusy;
+        if (removeBtn) removeBtn.disabled = isBusy || !this.resolveActiveSessionForDelete().sessionKey;
+    }
+
+    setSessions(sessions) {
+        const list = Array.isArray(sessions) ? [...sessions] : [];
+        list.sort((a, b) => Number(b?.lastTimestampMs || 0) - Number(a?.lastTimestampMs || 0));
+        this.sessions = list;
+        if (this.isOpen) {
+            this.renderMenu();
+            this.positionMenu();
+        }
+        this.syncComboboxState();
+    }
+
+    getMatchingSessions(query) {
+        const q = String(query || '').trim().toLowerCase();
+        if (!q) {
+            return this.sessions;
+        }
+        return this.sessions.filter((s) => {
+            const hay = `${s.sessionName || ''}\n${s.targetName || ''}\n${s.targetId || ''}\n${s.repo || ''}`.toLowerCase();
+            return hay.includes(q);
+        });
+    }
+
+    isTypedNameNotFound(typed) {
+        const clean = String(typed || '').trim();
+        if (!clean) return false;
+        if (this.pendingNewSessionName && clean === this.pendingNewSessionName) {
+            return false;
+        }
+        if (this.state.activeSession?.sessionName && clean.toLowerCase() === this.state.activeSession.sessionName.trim().toLowerCase()) {
+            return false;
+        }
+        return this.getMatchingSessions(clean).length === 0;
+    }
+
+    findSessionForEntry(entry) {
+        if (!entry) return null;
+        if (entry.sessionKey) {
+            const byKey = this.sessions.find((s) => s.sessionKey === entry.sessionKey);
+            if (byKey) return byKey;
+        }
+        const targetId = String(entry.targetId || entry.targetName || 'default').trim();
+        const computedKey = buildClientSessionKey(targetId, entry.sessionUrl, entry.sessionName);
+        return this.sessions.find((s) => s.sessionKey === computedKey) || null;
+    }
+
+    resolveActiveSessionForDelete() {
+        const active = this.state.activeSession;
+        if (!active) {
+            return { sessionKey: '', sessionName: '' };
+        }
+        const typed = this.getSessionName().trim();
+        if (typed && active.sessionName && typed.toLowerCase() !== active.sessionName.trim().toLowerCase()) {
+            return { sessionKey: '', sessionName: '' };
+        }
+        const matched = this.findSessionForEntry(active);
+        const sessionKey = active.sessionKey || matched?.sessionKey || '';
+        const sessionName = active.sessionName || matched?.sessionName || typed || '';
+        return { sessionKey, sessionName };
+    }
+
+    syncComboboxState() {
+        const root = el('ai-chat-session-combobox');
+        const nameEl = el('ai-chat-session-name');
+        const warnIcon = el('ai-chat-session-warn-icon');
+        const removeBtn = el('btn-ai-chat-remove-session');
+        const addBtn = el('btn-ai-chat-add-session');
+        const typed = this.getSessionName().trim();
+        const isNotFound = this.isTypedNameNotFound(typed);
+
+        if (root) {
+            root.classList.toggle('is-not-found', isNotFound);
+        }
+        if (warnIcon) {
+            warnIcon.hidden = !isNotFound;
+        }
+        if (nameEl) {
+            const tip = isNotFound
+                ? 'Session not found in history — click Add to create a new session and reset all fields'
+                : 'Type to search sessions across all targets, or open the dropdown';
+            nameEl.setAttribute('data-tooltip', tip);
+            nameEl.title = tip;
+        }
+        if (removeBtn) {
+            removeBtn.disabled = Boolean(this.state.isBusy) || !this.resolveActiveSessionForDelete().sessionKey;
+        }
+        if (addBtn) {
+            addBtn.disabled = Boolean(this.state.isBusy);
+        }
+    }
+
+    setOpen(open) {
+        this.isOpen = Boolean(open);
+        const root = el('ai-chat-session-combobox');
+        const nameEl = el('ai-chat-session-name');
+        const toggleBtn = el('btn-ai-chat-session-toggle');
+        const menu = el('ai-chat-session-menu');
+
+        if (menu && this.isOpen && menu.parentElement !== document.body) {
+            document.body.appendChild(menu);
+        }
+        if (menu) menu.hidden = !this.isOpen;
+        if (root) root.classList.toggle('is-open', this.isOpen);
+        if (nameEl) nameEl.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
+        if (this.isOpen) {
+            this.renderMenu();
+            this.positionMenu();
+        }
+    }
+
+    positionMenu() {
+        const root = el('ai-chat-session-combobox');
+        const menu = el('ai-chat-session-menu');
+        if (!root || !menu || menu.hidden) return;
+
+        const rect = root.getBoundingClientRect();
+        const margin = 8;
+        const viewportW = window.innerWidth || document.documentElement.clientWidth || 1000;
+        const viewportH = window.innerHeight || document.documentElement.clientHeight || 700;
+        const desiredWidth = Math.max(320, Math.min(540, Math.round(rect.width + 120)));
+        const finalWidth = Math.min(desiredWidth, Math.max(240, viewportW - margin * 2));
+        const left = Math.max(margin, Math.min(Math.round(rect.left), viewportW - finalWidth - margin));
+        const spaceBelow = viewportH - rect.bottom - margin - 4;
+        const spaceAbove = rect.top - margin - 4;
+        const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
+        const maxHeight = Math.max(160, Math.min(360, Math.floor(openUpward ? spaceAbove : spaceBelow)));
+
+        menu.style.position = 'fixed';
+        menu.style.width = `${finalWidth}px`;
+        menu.style.left = `${left}px`;
+        menu.style.maxHeight = `${maxHeight}px`;
+        if (openUpward) {
+            menu.style.top = 'auto';
+            menu.style.bottom = `${Math.max(margin, Math.round(viewportH - rect.top + 4))}px`;
+        } else {
+            menu.style.bottom = 'auto';
+            menu.style.top = `${Math.round(rect.bottom + 4)}px`;
+        }
+    }
+
+    moveHighlight(delta) {
+        const menu = el('ai-chat-session-menu');
+        if (!menu || this.filteredSessions.length === 0) return;
+        const count = this.filteredSessions.length;
+        this.highlightedIndex = (this.highlightedIndex + delta + count) % count;
+        const options = menu.querySelectorAll('.ai-chat-session-option');
+        options.forEach((opt, idx) => {
+            opt.classList.toggle('is-highlighted', idx === this.highlightedIndex);
+        });
+        options[this.highlightedIndex]?.scrollIntoView({ block: 'nearest' });
+    }
+
+    chooseSession(session) {
+        if (!session?.sessionKey) return;
+        this.pendingNewSessionName = '';
+        this.filterActive = false;
+        this.highlightedIndex = -1;
+        this.setOpen(false);
+        const nameEl = el('ai-chat-session-name');
+        if (nameEl) {
+            nameEl.value = session.sessionName || session.targetName || '';
+        }
+        this.syncComboboxState();
+        this.onLoadSession?.(session.sessionKey);
+    }
+
+    renderMenu() {
+        const menu = el('ai-chat-session-menu');
+        if (!menu) return;
+        const typed = this.getSessionName().trim();
+        this.filteredSessions = this.filterActive ? this.getMatchingSessions(typed) : this.sessions;
+        if (this.highlightedIndex >= this.filteredSessions.length) {
+            this.highlightedIndex = -1;
+        }
+
+        if (this.filteredSessions.length === 0) {
+            menu.innerHTML = typed
+                ? `<div class="ai-chat-session-empty">No session matching "${escapeHtml(typed)}". Click <strong>Add</strong> to create a new session and reset all fields.</div>`
+                : '<div class="ai-chat-session-empty">No recorded sessions yet. Send a prompt or click <strong>Add</strong> to start.</div>';
+            return;
+        }
+
+        const activeKey = this.resolveActiveSessionForDelete().sessionKey || this.state.activeSession?.sessionKey || '';
+        menu.innerHTML = this.filteredSessions.map((s, idx) => {
+            const isSelected = Boolean(activeKey && s.sessionKey === activeKey);
+            const isHighlighted = idx === this.highlightedIndex;
+            const catMeta = SESSION_CAT_META[s.category] || SESSION_CAT_META['web-chat'];
+            const label = s.sessionName || s.targetName || 'Session';
+            const targetLabel = s.targetName || s.targetId || catMeta.label;
+            const turns = Number(s.turnCount || 0);
+            const age = formatRelativeAge(s.lastTimestampMs);
+            const fallbackTime = `${s.dateKey || ''} ${String(s.timeKey || '').slice(0, 5)}`.trim();
+            const metaParts = [
+                `${turns} turn${turns === 1 ? '' : 's'}`,
+                s.repo || '',
+                age || fallbackTime
+            ].filter(Boolean);
+            return `
+                <button type="button" class="ai-chat-session-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-session-key="${escapeAttr(s.sessionKey)}" tabindex="-1">
+                    <span class="ai-chat-session-option-top">
+                        <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
+                        <span class="ai-chat-cat-pill ${catMeta.badgeClass}">${escapeHtml(targetLabel)}</span>
+                    </span>
+                    <span class="ai-chat-session-option-meta">${escapeHtml(metaParts.join(' • '))}</span>
+                </button>
+            `;
+        }).join('');
+
+        const byKey = new Map(this.filteredSessions.map((s) => [s.sessionKey, s]));
+        menu.querySelectorAll('.ai-chat-session-option').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const picked = byKey.get(btn.dataset.sessionKey);
+                if (picked) {
+                    this.chooseSession(picked);
+                }
+            });
+        });
     }
 
     isHeadless() {
@@ -95,10 +469,12 @@ export class SessionBarComponent {
         return el('ai-chat-session-name')?.value || '';
     }
 
-    setSessionName(name) {
+    setSessionName(name, { allowNewName = false } = {}) {
         const nameEl = el('ai-chat-session-name');
         if (nameEl) {
             nameEl.value = name || '';
         }
+        this.pendingNewSessionName = allowNewName ? String(name || '').trim() : '';
+        this.syncComboboxState();
     }
 }

@@ -48,6 +48,23 @@ export class AiChatTab {
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
                 this.syncActiveRefsDisplay();
+            },
+            onLoadSession: (sessionKey) => {
+                if (!sessionKey || this.state.isBusy) return;
+                bridge.postMessage('aiChatLoadSession', { sessionKey });
+            },
+            onAddSession: (preserveName) => {
+                if (this.state.isBusy) return;
+                this.resetAllFieldsToDefaults(preserveName || '', true);
+                this.sessionBar.setStatus(
+                    preserveName
+                        ? `New session "${preserveName}" ready (fields reset).`
+                        : 'New session ready (fields reset).'
+                );
+            },
+            onRemoveSession: ({ sessionKey, sessionName }) => {
+                if (this.state.isBusy || !sessionKey) return;
+                bridge.postMessage('aiChatDeleteSession', { sessionKey, sessionName });
             }
         });
 
@@ -249,6 +266,7 @@ export class AiChatTab {
     setBusy(busy, statusText) {
         this.state.isBusy = busy;
         this.leftFooter.setBusy(busy);
+        this.sessionBar.setBusy(busy);
         this.headerToolbar.refreshDefaultTargetStar();
         if (statusText) {
             this.sessionBar.setStatus(statusText);
@@ -330,6 +348,26 @@ export class AiChatTab {
         this.runPrompt(this.state.lastErrorContextForChat);
     }
 
+    resetAllFieldsToDefaults(preserveSessionName = '', notifyBackend = true) {
+        this.state.activeHistoryId = '';
+        this.state.pendingContinueAfterApply = false;
+        this.state.activeSession = null;
+        this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
+        if (notifyBackend) {
+            bridge.postMessage('aiChatResetActiveSession');
+        }
+        this.contextPromptTab.resetToDefaults();
+        this.llmResultPane.clearOutput(true);
+        this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
+        this.sessionBar.setNewSession(true);
+        this.sessionBar.updateActiveSession(null);
+        this.sessionBar.setSessionName(preserveSessionName, { allowNewName: Boolean(preserveSessionName) });
+        this.referencesTab.renderNotebooks();
+        this.referencesTab.renderExternalFiles();
+        this.syncActiveRefsDisplay();
+        this.llmResultPane.refreshActionButtons();
+    }
+
     restoreHistoryEntry(entry) {
         this.state.activeHistoryId = entry.id || '';
         if (entry.targetId) {
@@ -343,12 +381,14 @@ export class AiChatTab {
         this.sessionBar.setSessionName(entry.sessionName || '');
         this.sessionBar.setNewSession(false);
 
-        if (entry.sessionUrl) {
+        if (entry.sessionUrl || entry.sessionName) {
+            const matched = this.sessionBar.findSessionForEntry(entry);
             this.sessionBar.updateActiveSession({
                 targetId: entry.targetId,
-                sessionUrl: entry.sessionUrl,
-                sessionName: entry.sessionName,
-                turnCount: 0
+                sessionUrl: entry.sessionUrl || matched?.sessionUrl || '',
+                sessionName: entry.sessionName || matched?.sessionName || '',
+                turnCount: matched?.turnCount || 0,
+                ...(matched?.sessionKey ? { sessionKey: matched.sessionKey } : {})
             });
         }
         if (entry.references) {
@@ -401,6 +441,8 @@ export class AiChatTab {
                 if (message.runtimeStatus) {
                     this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
                 }
+                this.state.sessions = Array.isArray(message.sessions) ? message.sessions : [];
+                this.sessionBar.setSessions(this.state.sessions);
                 if (message.activeSession) {
                     this.sessionBar.updateActiveSession(message.activeSession);
                 }
@@ -571,6 +613,60 @@ export class AiChatTab {
                 break;
             case 'aiChatHistoryResults':
                 this.historyDrawer.renderList(message.entries || []);
+                break;
+            case 'aiChatSessionsUpdated':
+                if (!message.query) {
+                    this.state.sessions = Array.isArray(message.sessions) ? message.sessions : [];
+                    this.sessionBar.setSessions(this.state.sessions);
+                }
+                break;
+            case 'aiChatSessionLoaded': {
+                const session = message.session || null;
+                const entry = message.latestEntry || null;
+                if (message.targetExists && session?.targetId) {
+                    this.headerToolbar.setSelectedTargetId(session.targetId);
+                    this.leftFooter.populateModelsForTarget(session.targetId, entry?.modelId || '');
+                    this.applyActiveTargetCapabilities();
+                    bridge.postMessage('aiChatProbeTarget', { targetId: session.targetId });
+                } else if (session?.targetId && !message.targetExists) {
+                    bridge.postMessage('showNotification', {
+                        type: 'warn',
+                        text: `Target "${session.targetId}" for session "${session.sessionName || ''}" is no longer configured in targets.yaml.`
+                    });
+                }
+                if (message.runtimeStatus) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
+                if (message.sessionLedger) {
+                    this.state.sessionLedger = message.sessionLedger;
+                }
+                this.state.activeHistoryId = entry?.id || '';
+                if (entry) {
+                    this.contextPromptTab.restoreFromHistory(entry);
+                    this.llmResultPane.restoreFromHistory(entry);
+                    if (entry.references) {
+                        this.referencesTab.restoreFromHistory(entry.references);
+                    }
+                }
+                this.sessionBar.setNewSession(false);
+                this.sessionBar.updateActiveSession(session);
+                this.referencesTab.renderNotebooks();
+                this.referencesTab.renderExternalFiles();
+                this.syncActiveRefsDisplay();
+                this.llmResultPane.refreshActionButtons();
+                break;
+            }
+            case 'aiChatSessionDeleted':
+                this.resetAllFieldsToDefaults('', false);
+                if (message.sessionLedger) {
+                    this.state.sessionLedger = message.sessionLedger;
+                }
+                this.historyDrawer.searchIfOpen();
+                this.sessionBar.setStatus(
+                    message.deletedCount > 0
+                        ? `Deleted session "${message.sessionName || ''}" (${message.deletedCount} entr${message.deletedCount === 1 ? 'y' : 'ies'}).`
+                        : `Cleared session "${message.sessionName || ''}".`
+                );
                 break;
             case 'aiChatBrowserStatus':
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
