@@ -1,628 +1,723 @@
-diff --git a/src/webview/components/ai-chat-tab/components/session-bar.component.js b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/session-bar.component.js
-+++ b/src/webview/components/ai-chat-tab/components/session-bar.component.js
-@@ -1,21 +1,148 @@
- import { bridge } from '../../../js/core/vscode.bridge.js';
--import { el } from '../ai-chat-state.js';
-+import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
-+import { el, formatRelativeAge } from '../ai-chat-state.js';
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -294,6 +294,23 @@
+     responseKind: 'patch' | 'missing-files' | 'text';
+ }
+
++export type AiChatExchangeContextMode = 'compact' | 'full';
 +
-+const SESSION_CAT_META = {
-+    'web-chat': { label: 'Web Chat', badgeClass: 'is-cat-web-chat' },
-+    sdk: { label: 'SDK', badgeClass: 'is-cat-sdk' },
-+    local: { label: 'Local', badgeClass: 'is-cat-local' }
-+};
++export type AiChatResponseRating = 'like' | 'dislike' | null;
 +
-+export function buildClientSessionKey(targetId, sessionUrl, sessionName) {
-+    const cleanTarget = String(targetId || 'default').trim();
-+    const url = String(sessionUrl || '').trim();
-+    const isGenericWebHome = /^https?:\/\/(?:gemini\.google\.com\/app|chatgpt\.com|claude\.ai\/new)\/?$/i.test(url);
-+    if (url && !isGenericWebHome) {
-+        return `${cleanTarget}::${url}`;
-+    }
-+    const cleanName = String(sessionName || '').trim().toLowerCase() || 'unnamed session';
-+    return `${cleanTarget}::name:${cleanName}`;
++export interface AiChatTokenUsageBreakdown {
++    promptTokens?: number;
++    completionTokens?: number;
++    totalTokens?: number;
++    estimatedPromptTokens?: number;
++    estimatedResponseTokens?: number;
++    estimatedBasePromptTokens?: number;
++    estimatedSkillsTokens?: number;
++    estimatedExchangeContextTokens?: number;
++    estimatedFilesTokens?: number;
++    isEstimated?: boolean;
 +}
++
+ export interface AiChatPromptRequest {
+     targetId: string;
+     modelId?: string;
+@@ -311,6 +328,10 @@
+     linkedExportDir?: string;
+     linkedNotebookId?: string;
+     references?: AiChatReferencesSelection;
++    includeExchangeContext?: boolean;
++    exchangeContextMode?: AiChatExchangeContextMode;
++    exchangeContextXml?: string;
++    isForkedSession?: boolean;
+ }
 
- export class SessionBarComponent {
--    constructor(state, { onNewSessionChanged } = {}) {
-+    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onRemoveSession } = {}) {
-         this.state = state;
-         this.onNewSessionChanged = onNewSessionChanged;
-+        this.onLoadSession = onLoadSession;
-+        this.onAddSession = onAddSession;
-+        this.onRemoveSession = onRemoveSession;
-+        this.sessions = [];
-+        this.filteredSessions = [];
-+        this.isOpen = false;
-+        this.filterActive = false;
-+        this.highlightedIndex = -1;
-+        this.newSessionMode = true;
-+        this.pendingNewSessionName = '';
+ export interface AiChatPlaywrightRunResult {
+@@ -389,6 +410,19 @@
+     validationSummary?: string;
+     commitSha?: string;
+     errorMessage?: string;
++    turnNumber?: number;
++    durationMs?: number;
++    usage?: AiChatTokenUsageBreakdown;
++    attachedFileCount?: number;
++    uploadedDeltaFileCount?: number;
++    attachedNotebookCount?: number;
++    attachedSkillCount?: number;
++    includedExchangeCount?: number;
++    rating?: AiChatResponseRating;
++    isForked?: boolean;
++    parentSessionKey?: string;
++    forkPointTurn?: number;
++    originEntryId?: string;
+ }
+
+ export interface AiChatSessionSummary {
+@@ -409,6 +443,9 @@
+     latestStatus: AiChatHistoryStatus;
+     modelId?: string;
+     modelLabel?: string;
++    isForked?: boolean;
++    parentSessionKey?: string;
++    forkPointTurn?: number;
+ }
+
+ export interface AiChatHistorySearchFilter {
+@@ -420,3 +457,5 @@
+     repo?: string;
+     targetId?: string;
++    rating?: 'all' | 'like' | 'dislike' | 'unrated';
++    forkedOnly?: boolean;
+     limit?: number;
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+index 0000000..0000000
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -109,4 +109,6 @@
+   | { command: 'aiChatSearchHistory'; filter?: Record<string, unknown> }
+   | { command: 'aiChatDeleteHistoryEntry'; id: string; filter?: Record<string, unknown> }
++  | { command: 'aiChatRateHistoryEntry'; id: string; rating: 'like' | 'dislike' | null; filter?: Record<string, unknown> }
++  | { command: 'aiChatForkSession'; sessionKey?: string; upToEntryId: string; forkName?: string }
+   | { command: 'aiChatClearHistory' }
+   | { command: 'aiChatCloseBrowser' }
+diff --git a/src/services/ai-chat-response-parser.util.ts b/src/services/ai-chat-response-parser.util.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-response-parser.util.ts
++++ b/src/services/ai-chat-response-parser.util.ts
+@@ -1,4 +1,6 @@
+ import {
++    AiChatExchangeContextMode,
++    AiChatHistoryEntry,
+     AiChatParsedResponse,
+     AiChatPhaseMarker,
+     AiChatSkillDefinition
+@@ -31,7 +33,8 @@
+ export function assembleAiChatPrompt(params: {
+     contextText: string;
+     expectedText: string;
+     outputText: string;
+     injectedSkills?: AiChatSkillDefinition[];
++    exchangeContextXml?: string;
+ }): string {
+     const sections: string[] = [];
+@@ -55,6 +58,11 @@
+         sections.push(`<skills>\n${skillsBody}\n</skills>`);
      }
 
-     init() {
-         el('btn-ai-chat-open-session')?.addEventListener('click', () => {
--            if (this.state.activeSession?.sessionUrl) {
--                bridge.postMessage('aiChatOpenSessionUrl', { url: this.state.activeSession.sessionUrl });
-+            const url = String(this.state.activeSession?.sessionUrl || '').trim();
-+            if (/^https?:\/\//i.test(url)) {
-+                bridge.postMessage('aiChatOpenSessionUrl', { url });
-             }
-         });
--        el('ai-chat-new-session')?.addEventListener('change', () => {
--            this.onNewSessionChanged?.();
-+        const nameEl = el('ai-chat-session-name');
-+        const toggleBtn = el('btn-ai-chat-session-toggle');
-+        const addBtn = el('btn-ai-chat-add-session');
-+        const removeBtn = el('btn-ai-chat-remove-session');
-+        const menu = el('ai-chat-session-menu');
-+        const root = el('ai-chat-session-combobox');
++    const exchangeXml = String(params.exchangeContextXml || '').trim();
++    if (exchangeXml) {
++        sections.push(exchangeXml);
++    }
 +
-+        nameEl?.addEventListener('input', () => {
-+            this.pendingNewSessionName = '';
-+            this.filterActive = true;
-+            this.highlightedIndex = -1;
-+            this.setOpen(true);
-+            this.syncComboboxState();
-         });
-+        nameEl?.addEventListener('keydown', (e) => {
-+            if (e.key === 'ArrowDown') {
-+                e.preventDefault();
-+                if (!this.isOpen) {
-+                    this.filterActive = false;
-+                    this.setOpen(true);
-+                }
-+                this.moveHighlight(1);
-+            } else if (e.key === 'ArrowUp') {
-+                e.preventDefault();
-+                if (!this.isOpen) {
-+                    this.filterActive = false;
-+                    this.setOpen(true);
-+                }
-+                this.moveHighlight(-1);
-+            } else if (e.key === 'Enter') {
-+                e.preventDefault();
-+                if (this.isOpen && this.highlightedIndex >= 0 && this.filteredSessions[this.highlightedIndex]) {
-+                    this.chooseSession(this.filteredSessions[this.highlightedIndex]);
-+                    return;
-+                }
-+                const matches = this.getMatchingSessions(this.getSessionName().trim());
-+                if (matches.length === 1) {
-+                    this.chooseSession(matches[0]);
-+                } else if (matches.length === 0 && this.getSessionName().trim()) {
-+                    this.setStatus('Session not found in history — click Add to create a new session.');
-+                    this.syncComboboxState();
-+                }
-+            } else if (e.key === 'Escape' && this.isOpen) {
-+                e.preventDefault();
-+                this.setOpen(false);
-+                if (nameEl) {
-+                    nameEl.value = this.state.activeSession?.sessionName || this.pendingNewSessionName || '';
-+                }
-+                this.syncComboboxState();
-+            }
-+        });
-+        toggleBtn?.addEventListener('click', (e) => {
-+            e.preventDefault();
-+            e.stopPropagation();
-+            if (this.isOpen) {
-+                this.setOpen(false);
-+            } else {
-+                this.filterActive = false;
-+                this.highlightedIndex = -1;
-+                this.setOpen(true);
-+                bridge.postMessage('aiChatListSessions', { query: '' });
-+            }
-+        });
-+        addBtn?.addEventListener('click', () => {
-+            if (this.state.isBusy) return;
-+            const typed = this.getSessionName().trim();
-+            const preserveName = typed && this.isTypedNameNotFound(typed) ? typed : '';
-+            this.setOpen(false);
-+            this.onAddSession?.(preserveName);
-+        });
-+        removeBtn?.addEventListener('click', () => {
-+            if (this.state.isBusy) return;
-+            const resolved = this.resolveActiveSessionForDelete();
-+            if (!resolved.sessionKey) return;
-+            this.setOpen(false);
-+            this.onRemoveSession?.(resolved);
-+        });
-+        document.addEventListener('click', (e) => {
-+            if (!this.isOpen) return;
-+            const target = e.target;
-+            if (!(target instanceof Node) || !target.isConnected) return;
-+            if (root && root.contains(target)) return;
-+            if (menu && menu.contains(target)) return;
-+            this.setOpen(false);
-+        });
-+        document.addEventListener('keydown', (e) => {
-+            if (e.key === 'Escape' && this.isOpen) {
-+                this.setOpen(false);
-+            }
-+        });
-+        window.addEventListener('resize', () => {
-+            if (this.isOpen) this.positionMenu();
-+        });
-+        window.addEventListener('scroll', (e) => {
-+            if (!this.isOpen) return;
-+            if (menu && e.target instanceof Node && menu.contains(e.target)) return;
-+            this.positionMenu();
-+        }, true);
-+        this.syncComboboxState();
+     const ctx = String(params.contextText || '').trim();
+     const exp = String(params.expectedText || '').trim();
+     const out = String(params.outputText || '').trim();
+@@ -68,9 +76,161 @@
+     if (out) {
+         sections.push(`<output>\n${out}\n</output>`);
      }
 
-     applyCapabilities(capabilities) {
-@@ -32,7 +159,7 @@ export class SessionBarComponent {
-         }
-         if (nameEl) {
-             nameEl.placeholder = capabilities.supportsSessionUrl
--                ? 'Session name (auto-detected from Gemini)'
--                : 'Session name (optional, tracks multi-turn context)';
-+                ? 'Search or name a session (auto-detected from Gemini)'
-+                : 'Search or name a session (tracks multi-turn context)';
-         }
-     }
-@@ -48,36 +175,244 @@ export class SessionBarComponent {
-     updateActiveSession(session) {
-         this.state.activeSession = session || null;
-+        if (session) {
-+            this.pendingNewSessionName = '';
-+        }
-         const openBtn = el('btn-ai-chat-open-session');
-         const nameEl = el('ai-chat-session-name');
-         const turnBadge = el('ai-chat-turn-badge');
+     return sections.join('\n\n');
+ }
 
-         if (openBtn) {
--            openBtn.disabled = !session?.sessionUrl;
-+            const url = String(session?.sessionUrl || '').trim();
-+            openBtn.disabled = !/^https?:\/\//i.test(url);
-         }
-         if (nameEl && session?.sessionName) {
-             nameEl.value = session.sessionName;
-         }
-         if (turnBadge) {
-             const turns = Number(session?.turnCount || 0);
-             if (turns > 0) {
-                 turnBadge.hidden = false;
-                 turnBadge.textContent = turns >= 6 ? `Turn ${turns} — consider New Session` : `Turn ${turns}`;
-                 turnBadge.className = turns >= 6 ? 'ai-chat-pill ai-chat-pill-warn' : 'ai-chat-pill ai-chat-pill-muted';
-+            } else if (this.newSessionMode) {
-+                turnBadge.hidden = false;
-+                turnBadge.textContent = 'New';
-+                turnBadge.className = 'ai-chat-pill ai-chat-pill-muted';
-             } else {
-                 turnBadge.hidden = true;
-             }
-         }
-+        this.syncComboboxState();
-     }
-
-     isNewSession() {
--        return Boolean(el('ai-chat-new-session')?.checked);
-+        return Boolean(this.newSessionMode);
-     }
-
-     setNewSession(checked) {
--        const newSessionEl = el('ai-chat-new-session');
--        if (newSessionEl) {
--            newSessionEl.checked = Boolean(checked);
-+        const prev = this.newSessionMode;
-+        this.newSessionMode = Boolean(checked);
-+        const turnBadge = el('ai-chat-turn-badge');
-+        if (turnBadge && Number(this.state.activeSession?.turnCount || 0) === 0) {
-+            if (this.newSessionMode) {
-+                turnBadge.hidden = false;
-+                turnBadge.textContent = 'New';
-+                turnBadge.className = 'ai-chat-pill ai-chat-pill-muted';
-+            } else {
-+                turnBadge.hidden = true;
-+            }
-+        }
-+        if (prev !== this.newSessionMode) {
-+            this.onNewSessionChanged?.();
-         }
-     }
-
-+    setBusy(busy) {
-+        const isBusy = Boolean(busy);
-+        const addBtn = el('btn-ai-chat-add-session');
-+        const removeBtn = el('btn-ai-chat-remove-session');
-+        if (addBtn) addBtn.disabled = isBusy;
-+        if (removeBtn) removeBtn.disabled = isBusy || !this.resolveActiveSessionForDelete().sessionKey;
++export interface BuildExchangeContextOptions {
++    mode?: AiChatExchangeContextMode;
++    sourceSession?: string;
++    forkedFromTurn?: number;
++    excludeDisliked?: boolean;
++    compactMaxResponseChars?: number;
++    maxExchanges?: number;
++}
++
++export interface ExchangeContextBuildResult {
++    xml: string;
++    includedCount: number;
++    excludedDislikedCount: number;
++}
++
++function escapeXmlText(value: string): string {
++    return String(value || '')
++        .replace(/&/g, '&amp;')
++        .replace(/</g, '&lt;')
++        .replace(/>/g, '&gt;');
++}
++
++function truncateText(text: string, maxChars: number): string {
++    const clean = String(text || '').replace(/\r\n/g, '\n').trim();
++    if (clean.length <= maxChars) {
++        return clean;
 +    }
++    const keep = Math.max(80, maxChars - 24);
++    return `${clean.slice(0, keep).trimEnd()}\n...[truncated ${clean.length - keep} chars]`;
++}
 +
-+    setSessions(sessions) {
-+        const list = Array.isArray(sessions) ? [...sessions] : [];
-+        list.sort((a, b) => Number(b?.lastTimestampMs || 0) - Number(a?.lastTimestampMs || 0));
-+        this.sessions = list;
-+        if (this.isOpen) {
-+            this.renderMenu();
-+            this.positionMenu();
++function summarizeResponseForCompactMode(entry: AiChatHistoryEntry, maxChars: number): string {
++    const patch = String(entry.patchText || '').trim();
++    if (patch) {
++        const files = extractAffectedFilesFromPatch(patch);
++        const parts: string[] = [];
++        if (entry.commitMessage?.trim()) {
++            parts.push(`Commit: ${entry.commitMessage.trim().split('\n')[0]}`);
 +        }
-+        this.syncComboboxState();
-+    }
-+
-+    getMatchingSessions(query) {
-+        const q = String(query || '').trim().toLowerCase();
-+        if (!q) {
-+            return this.sessions;
++        if (entry.commitSha?.trim()) {
++            parts.push(`SHA: ${entry.commitSha.trim()}`);
 +        }
-+        return this.sessions.filter((s) => {
-+            const hay = `${s.sessionName || ''}\n${s.targetName || ''}\n${s.targetId || ''}\n${s.repo || ''}`.toLowerCase();
-+            return hay.includes(q);
-+        });
-+    }
-+
-+    isTypedNameNotFound(typed) {
-+        const clean = String(typed || '').trim();
-+        if (!clean) return false;
-+        if (this.pendingNewSessionName && clean === this.pendingNewSessionName) {
-+            return false;
-+        }
-+        if (this.state.activeSession?.sessionName && clean.toLowerCase() === this.state.activeSession.sessionName.trim().toLowerCase()) {
-+            return false;
-+        }
-+        return this.getMatchingSessions(clean).length === 0;
-+    }
-+
-+    findSessionForEntry(entry) {
-+        if (!entry) return null;
-+        if (entry.sessionKey) {
-+            const byKey = this.sessions.find((s) => s.sessionKey === entry.sessionKey);
-+            if (byKey) return byKey;
-+        }
-+        const targetId = String(entry.targetId || entry.targetName || 'default').trim();
-+        const computedKey = buildClientSessionKey(targetId, entry.sessionUrl, entry.sessionName);
-+        return this.sessions.find((s) => s.sessionKey === computedKey) || null;
-+    }
-+
-+    resolveActiveSessionForDelete() {
-+        const active = this.state.activeSession;
-+        if (!active) {
-+            return { sessionKey: '', sessionName: '' };
-+        }
-+        const typed = this.getSessionName().trim();
-+        if (typed && active.sessionName && typed.toLowerCase() !== active.sessionName.trim().toLowerCase()) {
-+            return { sessionKey: '', sessionName: '' };
-+        }
-+        const matched = this.findSessionForEntry(active);
-+        const sessionKey = active.sessionKey || matched?.sessionKey || '';
-+        const sessionName = active.sessionName || matched?.sessionName || typed || '';
-+        return { sessionKey, sessionName };
-+    }
-+
-+    syncComboboxState() {
-+        const root = el('ai-chat-session-combobox');
-+        const nameEl = el('ai-chat-session-name');
-+        const warnIcon = el('ai-chat-session-warn-icon');
-+        const removeBtn = el('btn-ai-chat-remove-session');
-+        const addBtn = el('btn-ai-chat-add-session');
-+        const typed = this.getSessionName().trim();
-+        const isNotFound = this.isTypedNameNotFound(typed);
-+
-+        if (root) {
-+            root.classList.toggle('is-not-found', isNotFound);
-+        }
-+        if (warnIcon) {
-+            warnIcon.hidden = !isNotFound;
-+        }
-+        if (nameEl) {
-+            const tip = isNotFound
-+                ? 'Session not found in history — click Add to create a new session and reset all fields'
-+                : 'Type to search sessions across all targets, or open the dropdown';
-+            nameEl.setAttribute('data-tooltip', tip);
-+            nameEl.title = tip;
-+        }
-+        if (removeBtn) {
-+            removeBtn.disabled = Boolean(this.state.isBusy) || !this.resolveActiveSessionForDelete().sessionKey;
-+        }
-+        if (addBtn) {
-+            addBtn.disabled = Boolean(this.state.isBusy);
-+        }
-+    }
-+
-+    setOpen(open) {
-+        this.isOpen = Boolean(open);
-+        const root = el('ai-chat-session-combobox');
-+        const nameEl = el('ai-chat-session-name');
-+        const toggleBtn = el('btn-ai-chat-session-toggle');
-+        const menu = el('ai-chat-session-menu');
-+
-+        if (menu && this.isOpen && menu.parentElement !== document.body) {
-+            document.body.appendChild(menu);
-+        }
-+        if (menu) menu.hidden = !this.isOpen;
-+        if (root) root.classList.toggle('is-open', this.isOpen);
-+        if (nameEl) nameEl.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
-+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
-+        if (this.isOpen) {
-+            this.renderMenu();
-+            this.positionMenu();
-+        }
-+    }
-+
-+    positionMenu() {
-+        const root = el('ai-chat-session-combobox');
-+        const menu = el('ai-chat-session-menu');
-+        if (!root || !menu || menu.hidden) return;
-+
-+        const rect = root.getBoundingClientRect();
-+        const margin = 8;
-+        const viewportW = window.innerWidth || document.documentElement.clientWidth || 1000;
-+        const viewportH = window.innerHeight || document.documentElement.clientHeight || 700;
-+        const desiredWidth = Math.max(320, Math.min(540, Math.round(rect.width + 120)));
-+        const finalWidth = Math.min(desiredWidth, Math.max(240, viewportW - margin * 2));
-+        const left = Math.max(margin, Math.min(Math.round(rect.left), viewportW - finalWidth - margin));
-+        const spaceBelow = viewportH - rect.bottom - margin - 4;
-+        const spaceAbove = rect.top - margin - 4;
-+        const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
-+        const maxHeight = Math.max(160, Math.min(360, Math.floor(openUpward ? spaceAbove : spaceBelow)));
-+
-+        menu.style.position = 'fixed';
-+        menu.style.width = `${finalWidth}px`;
-+        menu.style.left = `${left}px`;
-+        menu.style.maxHeight = `${maxHeight}px`;
-+        if (openUpward) {
-+            menu.style.top = 'auto';
-+            menu.style.bottom = `${Math.max(margin, Math.round(viewportH - rect.top + 4))}px`;
++        if (files.length > 0) {
++            parts.push(`Modified files (${files.length}): ${files.join(', ')}`);
 +        } else {
-+            menu.style.bottom = 'auto';
-+            menu.style.top = `${Math.round(rect.bottom + 4)}px`;
++            parts.push(`Unified diff (${patch.split('\n').length} lines)`);
 +        }
++        if (entry.validationSummary?.trim()) {
++            parts.push(`Validation: ${entry.validationSummary.trim()}`);
++        }
++        return truncateText(parts.join('\n'), maxChars);
++    }
++    return truncateText(entry.rawResponse || entry.errorMessage || '', maxChars);
++}
++
++export function buildExchangeContextXml(
++    entries: AiChatHistoryEntry[],
++    options: BuildExchangeContextOptions = {}
++): ExchangeContextBuildResult {
++    const mode: AiChatExchangeContextMode = options.mode === 'full' ? 'full' : 'compact';
++    const excludeDisliked = options.excludeDisliked !== false;
++    const compactMaxChars = Math.max(200, Number(options.compactMaxResponseChars) || 1200);
++    const maxExchanges = Math.max(1, Number(options.maxExchanges) || 20);
++
++    const eligible = (entries || []).filter((entry) => {
++        if (!entry) return false;
++        const hasReply = Boolean(
++            (entry.rawResponse || '').trim()
++            || (entry.patchText || '').trim()
++            || (entry.errorMessage || '').trim()
++        );
++        const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
++        return hasReq && (hasReply || entry.rating === 'dislike');
++    });
++
++    const sliced = eligible.slice(-maxExchanges);
++    if (sliced.length === 0) {
++        return { xml: '', includedCount: 0, excludedDislikedCount: 0 };
 +    }
 +
-+    moveHighlight(delta) {
-+        const menu = el('ai-chat-session-menu');
-+        if (!menu || this.filteredSessions.length === 0) return;
-+        const count = this.filteredSessions.length;
-+        this.highlightedIndex = (this.highlightedIndex + delta + count) % count;
-+        const options = menu.querySelectorAll('.ai-chat-session-option');
-+        options.forEach((opt, idx) => {
-+            opt.classList.toggle('is-highlighted', idx === this.highlightedIndex);
-+        });
-+        options[this.highlightedIndex]?.scrollIntoView({ block: 'nearest' });
-+    }
++    let excludedDislikedCount = 0;
++    const blocks: string[] = [];
 +
-+    chooseSession(session) {
-+        if (!session?.sessionKey) return;
-+        this.pendingNewSessionName = '';
-+        this.filterActive = false;
-+        this.highlightedIndex = -1;
-+        this.setOpen(false);
-+        const nameEl = el('ai-chat-session-name');
-+        if (nameEl) {
-+            nameEl.value = session.sessionName || session.targetName || '';
++    sliced.forEach((entry, idx) => {
++        const turnNum = Number(entry.turnNumber) > 0 ? Math.floor(Number(entry.turnNumber)) : (idx + 1);
++        const attrs: string[] = [`turn="${turnNum}"`];
++        if (entry.status) {
++            attrs.push(`status="${escapeXmlAttribute(entry.status)}"`);
 +        }
-+        this.syncComboboxState();
-+        this.onLoadSession?.(session.sessionKey);
-+    }
-+
-+    renderMenu() {
-+        const menu = el('ai-chat-session-menu');
-+        if (!menu) return;
-+        const typed = this.getSessionName().trim();
-+        this.filteredSessions = this.filterActive ? this.getMatchingSessions(typed) : this.sessions;
-+        if (this.highlightedIndex >= this.filteredSessions.length) {
-+            this.highlightedIndex = -1;
++        if (entry.commitSha) {
++            attrs.push(`commit-sha="${escapeXmlAttribute(entry.commitSha)}"`);
++        }
++        if (entry.rating === 'like' || entry.rating === 'dislike') {
++            attrs.push(`rating="${entry.rating}"`);
++        }
++        if (entry.isForked) {
++            attrs.push('forked="true"');
 +        }
 +
-+        if (this.filteredSessions.length === 0) {
-+            menu.innerHTML = typed
-+                ? `<div class="ai-chat-session-empty">No session matching "${escapeHtml(typed)}". Click <strong>Add</strong> to create a new session and reset all fields.</div>`
-+                : '<div class="ai-chat-session-empty">No recorded sessions yet. Send a prompt or click <strong>Add</strong> to start.</div>';
++        const rawReq = (entry.expectedText || '').trim()
++            || (mode === 'full' ? (entry.assembledPrompt || '').trim() : '')
++            || (entry.commitMessage || '').trim();
++        const reqBody = indentBlock(escapeXmlText(mode === 'compact' ? truncateText(rawReq, 1600) : rawReq), '      ');
++
++        if (entry.rating === 'dislike' && excludeDisliked) {
++            excludedDislikedCount += 1;
++            attrs.push('omitted="true"');
++            const note = entry.errorMessage
++                ? `Excluded (disliked): ${truncateText(entry.errorMessage.split('\n')[0], 200)}`
++                : 'Excluded (disliked by user).';
++            blocks.push([
++                `  <exchange ${attrs.join(' ')}>`,
++                '    <request>',
++                reqBody,
++                '    </request>',
++                `    <note>${escapeXmlText(note)}</note>`,
++                '  </exchange>'
++            ].join('\n'));
 +            return;
 +        }
 +
-+        const activeKey = this.resolveActiveSessionForDelete().sessionKey || this.state.activeSession?.sessionKey || '';
-+        menu.innerHTML = this.filteredSessions.map((s, idx) => {
-+            const isSelected = Boolean(activeKey && s.sessionKey === activeKey);
-+            const isHighlighted = idx === this.highlightedIndex;
-+            const catMeta = SESSION_CAT_META[s.category] || SESSION_CAT_META['web-chat'];
-+            const label = s.sessionName || s.targetName || 'Session';
-+            const targetLabel = s.targetName || s.targetId || catMeta.label;
-+            const turns = Number(s.turnCount || 0);
-+            const age = formatRelativeAge(s.lastTimestampMs);
-+            const fallbackTime = `${s.dateKey || ''} ${String(s.timeKey || '').slice(0, 5)}`.trim();
-+            const metaParts = [
-+                `${turns} turn${turns === 1 ? '' : 's'}`,
-+                s.repo || '',
-+                age || fallbackTime
-+            ].filter(Boolean);
-+            return `
-+                <button type="button" class="ai-chat-session-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-session-key="${escapeAttr(s.sessionKey)}" tabindex="-1">
-+                    <span class="ai-chat-session-option-top">
-+                        <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
-+                        <span class="ai-chat-cat-pill ${catMeta.badgeClass}">${escapeHtml(targetLabel)}</span>
-+                    </span>
-+                    <span class="ai-chat-session-option-meta">${escapeHtml(metaParts.join(' • '))}</span>
-+                </button>
-+            `;
-+        }).join('');
++        const rawResp = mode === 'compact'
++            ? summarizeResponseForCompactMode(entry, compactMaxChars)
++            : String(entry.rawResponse || entry.patchText || entry.errorMessage || '').trim();
++        const respBody = indentBlock(escapeXmlText(rawResp), '      ');
 +
-+        const byKey = new Map(this.filteredSessions.map((s) => [s.sessionKey, s]));
-+        menu.querySelectorAll('.ai-chat-session-option').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                const picked = byKey.get(btn.dataset.sessionKey);
-+                if (picked) {
-+                    this.chooseSession(picked);
-+                }
-+            });
++        blocks.push([
++            `  <exchange ${attrs.join(' ')}>`,
++            '    <request>',
++            reqBody,
++            '    </request>',
++            '    <response>',
++            respBody,
++            '    </response>',
++            '  </exchange>'
++        ].join('\n'));
++    });
++
++    const rootAttrs: string[] = [`mode="${mode}"`];
++    if (options.sourceSession?.trim()) {
++        rootAttrs.push(`source-session="${escapeXmlAttribute(options.sourceSession.trim())}"`);
++    }
++    if (typeof options.forkedFromTurn === 'number' && Number.isFinite(options.forkedFromTurn) && options.forkedFromTurn > 0) {
++        rootAttrs.push(`forked-from-turn="${Math.floor(options.forkedFromTurn)}"`);
++    }
++
++    return {
++        xml: `<exchange-context ${rootAttrs.join(' ')}>\n${blocks.join('\n')}\n</exchange-context>`,
++        includedCount: blocks.length,
++        excludedDislikedCount
++    };
++}
++
+ function extractFencedBlocks(markdown: string): FencedBlock[] {
+     const normalized = String(markdown || '').replace(/\r\n/g, '\n');
+diff --git a/src/services/ai-chat-history.service.ts b/src/services/ai-chat-history.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-history.service.ts
++++ b/src/services/ai-chat-history.service.ts
+@@ -4,4 +4,9 @@
+ import * as crypto from 'crypto';
+-import { AiChatHistoryEntry, AiChatHistorySearchFilter, AiChatSessionSummary } from '../interfaces/ai-chat.interface';
++import {
++    AiChatHistoryEntry,
++    AiChatHistorySearchFilter,
++    AiChatResponseRating,
++    AiChatSessionSummary
++} from '../interfaces/ai-chat.interface';
+
+ export function buildAiChatSessionKey(
+@@ -38,4 +43,16 @@
+ export class AiChatHistoryService {
++    private writeQueue: Promise<void> = Promise.resolve();
++
+     constructor(private readonly getFilePath: () => string) {}
+
++    private enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
++        const run = this.writeQueue.then(task, task);
++        this.writeQueue = run.then(
++            () => undefined,
++            () => undefined
++        );
++        return run;
++    }
++
+     public getHistoryFilePath(): string {
+@@ -73,6 +90,15 @@
+     private async writeAllEntries(entries: AiChatHistoryEntry[]): Promise<void> {
+         const filePath = this.getFilePath();
+         await fs.mkdir(path.dirname(filePath), { recursive: true });
+         const payload = entries.map((e) => JSON.stringify(e)).join('\n');
+-        await fs.writeFile(filePath, payload ? `${payload}\n` : '', 'utf8');
++        const tmpPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
++        try {
++            await fs.writeFile(tmpPath, payload ? `${payload}\n` : '', 'utf8');
++            await fs.rename(tmpPath, filePath);
++        } catch (err) {
++            await fs.unlink(tmpPath).catch(() => {});
++            throw err;
++        }
+     }
+
+     public async append(
+@@ -94,20 +120,127 @@
+         const filePath = this.getFilePath();
+-        await fs.mkdir(path.dirname(filePath), { recursive: true });
+-        await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
++        await this.enqueueWrite(async () => {
++            await fs.mkdir(path.dirname(filePath), { recursive: true });
++            await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
++        });
+         return entry;
+     }
+
+     public async update(id: string, patch: Partial<AiChatHistoryEntry>): Promise<AiChatHistoryEntry | undefined> {
+-        const entries = await this.readAllEntries();
+-        const index = entries.findIndex((e) => e.id === id);
+-        if (index === -1) {
+-            return undefined;
+-        }
+-        const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
+-        entries[index] = updated;
+-        await this.writeAllEntries(entries);
+-        return updated;
++        return this.enqueueWrite(async () => {
++            const entries = await this.readAllEntries();
++            const index = entries.findIndex((e) => e.id === id);
++            if (index === -1) {
++                return undefined;
++            }
++            const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
++            entries[index] = updated;
++            await this.writeAllEntries(entries);
++            return updated;
++        });
+     }
+
++    public async rateEntry(
++        id: string,
++        rating: AiChatResponseRating
++    ): Promise<AiChatHistoryEntry | undefined> {
++        const normalized: AiChatResponseRating = rating === 'like' || rating === 'dislike' ? rating : null;
++        return this.update(id, { rating: normalized });
++    }
++
++    public async forkSessionUpTo(params: {
++        sourceSessionKey?: string;
++        upToEntryId: string;
++        forkName?: string;
++        newSessionUrl?: string;
++    }): Promise<{
++        forkedEntries: AiChatHistoryEntry[];
++        sessionKey: string;
++        sessionName: string;
++        sessionUrl: string;
++        targetId: string;
++        parentSessionKey: string;
++        forkPointTurn: number;
++    } | undefined> {
++        return this.enqueueWrite(async () => {
++            const entries = await this.readAllEntries();
++            const pivot = entries.find((e) => e.id === params.upToEntryId);
++            if (!pivot) {
++                return undefined;
++            }
++            const targetId = String(pivot.targetId || pivot.targetName || 'default').trim();
++            const parentSessionKey = params.sourceSessionKey?.trim()
++                || buildAiChatSessionKey(targetId, pivot.sessionUrl, pivot.sessionName);
++            const sessionEntries = entries
++                .filter((entry) => {
++                    const entryTargetId = String(entry.targetId || entry.targetName || 'default').trim();
++                    return buildAiChatSessionKey(entryTargetId, entry.sessionUrl, entry.sessionName) === parentSessionKey;
++                })
++                .sort((a, b) => parseEntryTimestampMs(a) - parseEntryTimestampMs(b));
++            const pivotIndex = sessionEntries.findIndex((e) => e.id === pivot.id);
++            const prefix = pivotIndex >= 0 ? sessionEntries.slice(0, pivotIndex + 1) : [pivot];
++            const forkPointTurn = prefix.length;
++            const rawBase = String(pivot.sessionName || pivot.targetName || 'Session').trim();
++            const baseName = rawBase.replace(/\s*\(fork T\d+(?:-\d+)?\)$/i, '') || rawBase;
++            const sessionName = params.forkName?.trim() || `${baseName} (fork T${forkPointTurn})`;
++            const forkId = crypto.randomBytes(8).toString('hex');
++            const sessionUrl = params.newSessionUrl?.trim() || `fork://${forkId}`;
++
++            const forkedEntries: AiChatHistoryEntry[] = prefix.map((entry, idx) => ({
++                ...entry,
++                id: `${entry.timestamp || new Date().toISOString()}_fork_${crypto.randomBytes(4).toString('hex')}`,
++                sessionName,
++                sessionUrl,
++                turnNumber: idx + 1,
++                isForked: true,
++                parentSessionKey,
++                forkPointTurn,
++                originEntryId: entry.originEntryId || entry.id
++            }));
++
++            entries.push(...forkedEntries);
++            await this.writeAllEntries(entries);
++            return {
++                forkedEntries,
++                sessionKey: buildAiChatSessionKey(targetId, sessionUrl, sessionName),
++                sessionName,
++                sessionUrl,
++                targetId,
++                parentSessionKey,
++                forkPointTurn
++            };
 +        });
 +    }
 +
-     isHeadless() {
-@@ -95,9 +430,11 @@ export class SessionBarComponent {
-         return el('ai-chat-session-name')?.value || '';
-     }
-
--    setSessionName(name) {
-+    setSessionName(name, { allowNewName = false } = {}) {
-         const nameEl = el('ai-chat-session-name');
-         if (nameEl) {
-             nameEl.value = name || '';
-         }
-+        this.pendingNewSessionName = allowNewName ? String(name || '').trim() : '';
-+        this.syncComboboxState();
-     }
- }
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-@@ -42,11 +42,28 @@ export class AiChatTab {
-         this.sessionBar = new SessionBarComponent(this.state, {
-             onNewSessionChanged: () => {
-                 if (this.sessionBar.isNewSession()) {
-                     this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
-                 }
-                 this.referencesTab.renderNotebooks();
-                 this.referencesTab.renderExternalFiles();
-                 this.syncActiveRefsDisplay();
-+            },
-+            onLoadSession: (sessionKey) => {
-+                if (!sessionKey || this.state.isBusy) return;
-+                bridge.postMessage('aiChatLoadSession', { sessionKey });
-+            },
-+            onAddSession: (preserveName) => {
-+                if (this.state.isBusy) return;
-+                this.resetAllFieldsToDefaults(preserveName || '', true);
-+                this.sessionBar.setStatus(
-+                    preserveName
-+                        ? `New session "${preserveName}" ready (fields reset).`
-+                        : 'New session ready (fields reset).'
-+                );
-+            },
-+            onRemoveSession: ({ sessionKey, sessionName }) => {
-+                if (this.state.isBusy || !sessionKey) return;
-+                bridge.postMessage('aiChatDeleteSession', { sessionKey, sessionName });
-             }
-         });
-@@ -234,6 +251,7 @@ export class AiChatTab {
-     setBusy(busy, statusText) {
-         this.state.isBusy = busy;
-         this.leftFooter.setBusy(busy);
-+        this.sessionBar.setBusy(busy);
-         this.headerToolbar.refreshDefaultTargetStar();
-         if (statusText) {
-             this.sessionBar.setStatus(statusText);
-@@ -306,6 +324,25 @@ export class AiChatTab {
-         this.runPrompt(this.state.lastErrorContextForChat);
-     }
-
-+    resetAllFieldsToDefaults(preserveSessionName = '', notifyBackend = true) {
-+        this.state.activeHistoryId = '';
-+        this.state.pendingContinueAfterApply = false;
-+        this.state.activeSession = null;
-+        this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
-+        if (notifyBackend) {
-+            bridge.postMessage('aiChatResetActiveSession');
++    public async rebindSessionUrl(
++        oldSessionUrl: string,
++        newSessionUrl: string,
++        targetId?: string
++    ): Promise<number> {
++        const oldUrl = String(oldSessionUrl || '').trim();
++        const newUrl = String(newSessionUrl || '').trim();
++        if (!oldUrl || !newUrl || oldUrl === newUrl) {
++            return 0;
 +        }
-+        this.contextPromptTab.resetToDefaults();
-+        this.llmResultPane.clearOutput(true);
-+        this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
-+        this.sessionBar.setNewSession(true);
-+        this.sessionBar.updateActiveSession(null);
-+        this.sessionBar.setSessionName(preserveSessionName, { allowNewName: Boolean(preserveSessionName) });
-+        this.referencesTab.renderNotebooks();
-+        this.referencesTab.renderExternalFiles();
-+        this.syncActiveRefsDisplay();
-+        this.llmResultPane.refreshActionButtons();
++        return this.enqueueWrite(async () => {
++            const entries = await this.readAllEntries();
++            let count = 0;
++            const next = entries.map((entry) => {
++                if (entry.sessionUrl !== oldUrl) {
++                    return entry;
++                }
++                if (targetId && entry.targetId !== targetId) {
++                    return entry;
++                }
++                count += 1;
++                return { ...entry, sessionUrl: newUrl };
++            });
++            if (count > 0) {
++                await this.writeAllEntries(next);
++            }
++            return count;
++        });
 +    }
 +
-     restoreHistoryEntry(entry) {
-         this.state.activeHistoryId = entry.id || '';
-         if (entry.targetId) {
-@@ -318,12 +355,14 @@ export class AiChatTab {
-         this.sessionBar.setSessionName(entry.sessionName || '');
-         this.sessionBar.setNewSession(false);
+     public async search(filter: AiChatHistorySearchFilter = {}): Promise<AiChatHistoryEntry[]> {
+@@ -119,6 +252,8 @@
+         const repo = (filter.repo || '').trim();
+         const targetId = (filter.targetId || '').trim();
++        const rating = filter.rating || 'all';
++        const forkedOnly = Boolean(filter.forkedOnly);
+         const limit = Math.max(1, Math.min(500, Number(filter.limit) || 200));
 
--        if (entry.sessionUrl) {
-+        if (entry.sessionUrl || entry.sessionName) {
-+            const matched = this.sessionBar.findSessionForEntry(entry);
-             this.sessionBar.updateActiveSession({
-                 targetId: entry.targetId,
--                sessionUrl: entry.sessionUrl,
--                sessionName: entry.sessionName,
--                turnCount: 0
-+                sessionUrl: entry.sessionUrl || matched?.sessionUrl || '',
-+                sessionName: entry.sessionName || matched?.sessionName || '',
-+                turnCount: matched?.turnCount || 0,
-+                ...(matched?.sessionKey ? { sessionKey: matched.sessionKey } : {})
-             });
-         }
-         if (entry.references) {
-@@ -376,6 +415,8 @@ export class AiChatTab {
-                 if (message.runtimeStatus) {
-                     this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
-                 }
-+                this.state.sessions = Array.isArray(message.sessions) ? message.sessions : [];
-+                this.sessionBar.setSessions(this.state.sessions);
-                 if (message.activeSession) {
-                     this.sessionBar.updateActiveSession(message.activeSession);
-                 }
-@@ -518,6 +559,53 @@ export class AiChatTab {
-             case 'aiChatHistoryResults':
-                 this.historyDrawer.renderList(message.entries || []);
-                 break;
-+            case 'aiChatSessionsUpdated':
-+                if (!message.query) {
-+                    this.state.sessions = Array.isArray(message.sessions) ? message.sessions : [];
-+                    this.sessionBar.setSessions(this.state.sessions);
-+                }
-+                break;
-+            case 'aiChatSessionLoaded': {
-+                const session = message.session || null;
-+                const entry = message.latestEntry || null;
-+                if (message.targetExists && session?.targetId) {
-+                    this.headerToolbar.setSelectedTargetId(session.targetId);
-+                    this.leftFooter.populateModelsForTarget(session.targetId, entry?.modelId || '');
-+                    this.applyActiveTargetCapabilities();
-+                    bridge.postMessage('aiChatProbeTarget', { targetId: session.targetId });
-+                } else if (session?.targetId && !message.targetExists) {
-+                    bridge.postMessage('showNotification', {
-+                        type: 'warn',
-+                        text: `Target "${session.targetId}" for session "${session.sessionName || ''}" is no longer configured in targets.yaml.`
-+                    });
-+                }
-+                if (message.runtimeStatus) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
-+                }
-+                if (message.sessionLedger) {
-+                    this.state.sessionLedger = message.sessionLedger;
-+                }
-+                this.state.activeHistoryId = entry?.id || '';
-+                if (entry) {
-+                    this.contextPromptTab.restoreFromHistory(entry);
-+                    this.llmResultPane.restoreFromHistory(entry);
-+                    if (entry.references) {
-+                        this.referencesTab.restoreFromHistory(entry.references);
-+                    }
-+                }
-+                this.sessionBar.setNewSession(false);
-+                this.sessionBar.updateActiveSession(session);
-+                this.referencesTab.renderNotebooks();
-+                this.referencesTab.renderExternalFiles();
-+                this.syncActiveRefsDisplay();
-+                this.llmResultPane.refreshActionButtons();
-+                break;
+         const filtered = entries.filter((entry) => {
+@@ -139,6 +274,18 @@
+             if (sessionName && !(entry.sessionName || '').toLowerCase().includes(sessionName)) {
+                 return false;
+             }
++            if (rating === 'like' && entry.rating !== 'like') {
++                return false;
 +            }
-+            case 'aiChatSessionDeleted':
-+                this.resetAllFieldsToDefaults('', false);
-+                if (message.sessionLedger) {
-+                    this.state.sessionLedger = message.sessionLedger;
++            if (rating === 'dislike' && entry.rating !== 'dislike') {
++                return false;
++            }
++            if (rating === 'unrated' && (entry.rating === 'like' || entry.rating === 'dislike')) {
++                return false;
++            }
++            if (forkedOnly && !entry.isForked) {
++                return false;
++            }
+             if (query) {
+@@ -194,6 +341,9 @@
+                     latestStatus: entry.status,
+                     ...(entry.modelId ? { modelId: entry.modelId } : {}),
+-                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {})
++                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {}),
++                    ...(entry.isForked ? { isForked: true } : {}),
++                    ...(entry.parentSessionKey ? { parentSessionKey: entry.parentSessionKey } : {}),
++                    ...(typeof entry.forkPointTurn === 'number' ? { forkPointTurn: entry.forkPointTurn } : {})
+                 });
+             } else {
+@@ -211,6 +361,9 @@
+                     existing.latestStatus = entry.status;
+                     if (entry.modelId) existing.modelId = entry.modelId;
+                     if (entry.modelLabel) existing.modelLabel = entry.modelLabel;
++                    if (entry.isForked) existing.isForked = true;
++                    if (entry.parentSessionKey) existing.parentSessionKey = entry.parentSessionKey;
++                    if (typeof entry.forkPointTurn === 'number') existing.forkPointTurn = entry.forkPointTurn;
+                 } else if (!existing.sessionName && entry.sessionName) {
+@@ -257,38 +410,44 @@
+     public async deleteSession(sessionKey: string): Promise<{ deletedCount: number; sessionName?: string; targetId?: string }> {
+-        const cleanKey = String(sessionKey || '').trim();
+-        if (!cleanKey) {
+-            return { deletedCount: 0 };
+-        }
+-        const entries = await this.readAllEntries();
+-        const matched: AiChatHistoryEntry[] = [];
+-        const remaining: AiChatHistoryEntry[] = [];
+-        for (const entry of entries) {
+-            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
+-            if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
+-                matched.push(entry);
+-            } else {
+-                remaining.push(entry);
+-            }
+-        }
+-        if (matched.length === 0) {
+-            return { deletedCount: 0 };
+-        }
+-        await this.writeAllEntries(remaining);
+-        const latest = matched[matched.length - 1];
+-        return {
+-            deletedCount: matched.length,
+-            sessionName: latest.sessionName,
+-            targetId: latest.targetId
+-        };
++        return this.enqueueWrite(async () => {
++            const cleanKey = String(sessionKey || '').trim();
++            if (!cleanKey) {
++                return { deletedCount: 0 };
++            }
++            const entries = await this.readAllEntries();
++            const matched: AiChatHistoryEntry[] = [];
++            const remaining: AiChatHistoryEntry[] = [];
++            for (const entry of entries) {
++                const targetId = String(entry.targetId || entry.targetName || 'default').trim();
++                if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
++                    matched.push(entry);
++                } else {
++                    remaining.push(entry);
 +                }
-+                this.historyDrawer.searchIfOpen();
-+                this.sessionBar.setStatus(
-+                    message.deletedCount > 0
-+                        ? `Deleted session "${message.sessionName || ''}" (${message.deletedCount} entr${message.deletedCount === 1 ? 'y' : 'ies'}).`
-+                        : `Cleared session "${message.sessionName || ''}".`
-+                );
-+                break;
-             case 'aiChatBrowserStatus':
-                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-                 break;
++            }
++            if (matched.length === 0) {
++                return { deletedCount: 0 };
++            }
++            await this.writeAllEntries(remaining);
++            const latest = matched[matched.length - 1];
++            return {
++                deletedCount: matched.length,
++                sessionName: latest.sessionName,
++                targetId: latest.targetId
++            };
++        });
+     }
+
+     public async deleteEntry(id: string): Promise<boolean> {
+-        const entries = await this.readAllEntries();
+-        const next = entries.filter((e) => e.id !== id);
+-        if (next.length === entries.length) {
+-            return false;
+-        }
+-        await this.writeAllEntries(next);
+-        return true;
++        return this.enqueueWrite(async () => {
++            const entries = await this.readAllEntries();
++            const next = entries.filter((e) => e.id !== id);
++            if (next.length === entries.length) {
++                return false;
++            }
++            await this.writeAllEntries(next);
++            return true;
++        });
+     }
+
+     public async clearAll(): Promise<void> {
+-        await this.writeAllEntries([]);
++        await this.enqueueWrite(() => this.writeAllEntries([]));
+     }
+diff --git a/src/services/ai-chat/providers/reference-injection.service.ts b/src/services/ai-chat/providers/reference-injection.service.ts
+index 0000000..0000000
+--- a/src/services/ai-chat/providers/reference-injection.service.ts
++++ b/src/services/ai-chat/providers/reference-injection.service.ts
+@@ -25,11 +25,21 @@
+     notebooksToAttach: AiChatNotebookItem[];
+     workspaceRoot?: string;
+     maxContextTokens?: number;
++    exchangeContextXml?: string;
+ }
+
++export interface ReferenceInjectionTokenBreakdown {
++    estimatedPromptTokens: number;
++    estimatedBasePromptTokens: number;
++    estimatedSkillsTokens: number;
++    estimatedExchangeContextTokens: number;
++    estimatedFilesTokens: number;
++}
++
+ export interface ReferenceInjectionResult {
+     assembledPrompt: string;
+     userTurnContent: string;
+     systemInstructions: string;
+     injectedReferences: AiChatInjectedReferences;
++    tokenBreakdown?: ReferenceInjectionTokenBreakdown;
+ }
+@@ -73,31 +83,49 @@
+     public prepare(params: ReferenceInjectionParams): ReferenceInjectionResult {
++        const exchangeContextXml = String(params.exchangeContextXml || '').trim();
++        const corePromptOnly = assembleAiChatPrompt({
++            contextText: params.contextText || '',
++            expectedText: params.expectedText || '',
++            outputText: params.outputText || '',
++            injectedSkills: []
++        });
+         const assembledPrompt = assembleAiChatPrompt({
+             contextText: params.contextText || '',
+             expectedText: params.expectedText || '',
+             outputText: params.outputText || '',
+-            injectedSkills: params.injectedSkills || []
++            injectedSkills: params.injectedSkills || [],
++            exchangeContextXml
+         });
++        const estimatedBasePromptTokens = this.estimateTokens(corePromptOnly);
++        const estimatedExchangeContextTokens = this.estimateTokens(exchangeContextXml);
+
+         if (params.mode === 'dom-upload') {
++            const estimatedPromptTokens = this.estimateTokens(assembledPrompt);
++            const estimatedSkillsTokens = Math.max(0, estimatedPromptTokens - estimatedBasePromptTokens - estimatedExchangeContextTokens);
+             return {
+                 assembledPrompt,
+                 userTurnContent: assembledPrompt,
+                 systemInstructions: '',
+                 injectedReferences: {
+                     systemInstructions: '',
+                     inlineContextEnvelope: '',
+                     filesToUpload: [...params.filesToAttach],
+                     notebooksToAttach: [...params.notebooksToAttach],
+                     skippedFiles: [],
+-                    estimatedTokens: this.estimateTokens(assembledPrompt)
++                    estimatedTokens: estimatedPromptTokens
++                },
++                tokenBreakdown: {
++                    estimatedPromptTokens,
++                    estimatedBasePromptTokens,
++                    estimatedSkillsTokens,
++                    estimatedExchangeContextTokens,
++                    estimatedFilesTokens: 0
+                 }
+             };
+         }
+
+         const systemInstructions = this.formatSkillsAsSystemInstructions(params.injectedSkills || []);
++        const estimatedSkillsTokens = this.estimateTokens(systemInstructions);
+         const baseUserPrompt = assembleAiChatPrompt({
+             contextText: params.contextText || '',
+             expectedText: params.expectedText || '',
+             outputText: params.outputText || '',
+-            injectedSkills: []
++            injectedSkills: [],
++            exchangeContextXml
+         });
+@@ -110,16 +138,25 @@
+             const userTurnContent = envelope ? `${envelope}\n\n${baseUserPrompt}` : baseUserPrompt;
++            const estimatedFilesTokens = this.estimateTokens(envelope);
++            const estimatedPromptTokens = this.estimateTokens(`${systemInstructions}\n${userTurnContent}`);
+             return {
+                 assembledPrompt,
+                 userTurnContent,
+                 systemInstructions,
+                 injectedReferences: {
+                     systemInstructions,
+                     inlineContextEnvelope: envelope,
+                     filesToUpload: [...params.filesToAttach],
+                     notebooksToAttach: [],
+                     skippedFiles: [],
+-                    estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
++                    estimatedTokens: estimatedPromptTokens
++                },
++                tokenBreakdown: {
++                    estimatedPromptTokens,
++                    estimatedBasePromptTokens,
++                    estimatedSkillsTokens,
++                    estimatedExchangeContextTokens,
++                    estimatedFilesTokens
+                 }
+             };
+         }
+@@ -164,15 +201,24 @@
+             : baseUserPrompt;
++        const estimatedFilesTokens = this.estimateTokens(inlineContextEnvelope);
++        const estimatedPromptTokens = this.estimateTokens(`${systemInstructions}\n${userTurnContent}`);
+
+         return {
+             assembledPrompt,
+             userTurnContent,
+             systemInstructions,
+             injectedReferences: {
+                 systemInstructions,
+                 inlineContextEnvelope,
+                 filesToUpload: [],
+                 notebooksToAttach: [],
+                 skippedFiles,
+-                estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
++                estimatedTokens: estimatedPromptTokens
++            },
++            tokenBreakdown: {
++                estimatedPromptTokens,
++                estimatedBasePromptTokens,
++                estimatedSkillsTokens,
++                estimatedExchangeContextTokens,
++                estimatedFilesTokens
+             }
+         };
+     }

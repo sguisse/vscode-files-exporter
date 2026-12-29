@@ -295,6 +295,23 @@ export interface AiChatParsedResponse {
     responseKind: 'patch' | 'missing-files' | 'text';
 }
 
+export type AiChatExchangeContextMode = 'compact' | 'full';
+
+export type AiChatResponseRating = 'like' | 'dislike' | null;
+
+export interface AiChatTokenUsageBreakdown {
+    promptTokens?: number;
+    completionTokens?: number;
+    totalTokens?: number;
+    estimatedPromptTokens?: number;
+    estimatedResponseTokens?: number;
+    estimatedBasePromptTokens?: number;
+    estimatedSkillsTokens?: number;
+    estimatedExchangeContextTokens?: number;
+    estimatedFilesTokens?: number;
+    isEstimated?: boolean;
+}
+
 export interface AiChatPromptRequest {
     targetId: string;
     modelId?: string;
@@ -312,6 +329,10 @@ export interface AiChatPromptRequest {
     linkedExportDir?: string;
     linkedNotebookId?: string;
     references?: AiChatReferencesSelection;
+    includeExchangeContext?: boolean;
+    exchangeContextMode?: AiChatExchangeContextMode;
+    exchangeContextXml?: string;
+    isForkedSession?: boolean;
 }
 
 export interface AiChatPlaywrightRunResult {
@@ -390,6 +411,19 @@ export interface AiChatHistoryEntry {
     validationSummary?: string;
     commitSha?: string;
     errorMessage?: string;
+    turnNumber?: number;
+    durationMs?: number;
+    usage?: AiChatTokenUsageBreakdown;
+    attachedFileCount?: number;
+    uploadedDeltaFileCount?: number;
+    attachedNotebookCount?: number;
+    attachedSkillCount?: number;
+    includedExchangeCount?: number;
+    rating?: AiChatResponseRating;
+    isForked?: boolean;
+    parentSessionKey?: string;
+    forkPointTurn?: number;
+    originEntryId?: string;
 }
 
 export interface AiChatSessionSummary {
@@ -410,6 +444,9 @@ export interface AiChatSessionSummary {
     latestStatus: AiChatHistoryStatus;
     modelId?: string;
     modelLabel?: string;
+    isForked?: boolean;
+    parentSessionKey?: string;
+    forkPointTurn?: number;
 }
 
 export interface AiChatHistorySearchFilter {
@@ -420,5 +457,7 @@ export interface AiChatHistorySearchFilter {
     sessionName?: string;
     repo?: string;
     targetId?: string;
+    rating?: 'all' | 'like' | 'dislike' | 'unrated';
+    forkedOnly?: boolean;
     limit?: number;
 }

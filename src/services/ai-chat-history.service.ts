@@ -2,7 +2,12 @@ import * as fs from 'fs/promises';
 import { existsSync } from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { AiChatHistoryEntry, AiChatHistorySearchFilter, AiChatSessionSummary } from '../interfaces/ai-chat.interface';
+import {
+    AiChatHistoryEntry,
+    AiChatHistorySearchFilter,
+    AiChatResponseRating,
+    AiChatSessionSummary
+} from '../interfaces/ai-chat.interface';
 
 export function buildAiChatSessionKey(
     targetId: string,
@@ -36,7 +41,18 @@ function formatLocalDateTimeKeys(date: Date): { dateKey: string; timeKey: string
 }
 
 export class AiChatHistoryService {
+    private writeQueue: Promise<void> = Promise.resolve();
+
     constructor(private readonly getFilePath: () => string) {}
+
+    private enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+        const run = this.writeQueue.then(task, task);
+        this.writeQueue = run.then(
+            () => undefined,
+            () => undefined
+        );
+        return run;
+    }
 
     public getHistoryFilePath(): string {
         return this.getFilePath();
@@ -74,7 +90,14 @@ export class AiChatHistoryService {
         const filePath = this.getFilePath();
         await fs.mkdir(path.dirname(filePath), { recursive: true });
         const payload = entries.map((e) => JSON.stringify(e)).join('\n');
-        await fs.writeFile(filePath, payload ? `${payload}\n` : '', 'utf8');
+        const tmpPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+        try {
+            await fs.writeFile(tmpPath, payload ? `${payload}\n` : '', 'utf8');
+            await fs.rename(tmpPath, filePath);
+        } catch (err) {
+            await fs.unlink(tmpPath).catch(() => {});
+            throw err;
+        }
     }
 
     public async append(
@@ -92,21 +115,127 @@ export class AiChatHistoryService {
         };
 
         const filePath = this.getFilePath();
-        await fs.mkdir(path.dirname(filePath), { recursive: true });
-        await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
+        await this.enqueueWrite(async () => {
+            await fs.mkdir(path.dirname(filePath), { recursive: true });
+            await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
+        });
         return entry;
     }
 
     public async update(id: string, patch: Partial<AiChatHistoryEntry>): Promise<AiChatHistoryEntry | undefined> {
-        const entries = await this.readAllEntries();
-        const index = entries.findIndex((e) => e.id === id);
-        if (index === -1) {
-            return undefined;
+        return this.enqueueWrite(async () => {
+            const entries = await this.readAllEntries();
+            const index = entries.findIndex((e) => e.id === id);
+            if (index === -1) {
+                return undefined;
+            }
+            const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
+            entries[index] = updated;
+            await this.writeAllEntries(entries);
+            return updated;
+        });
+    }
+
+    public async rateEntry(
+        id: string,
+        rating: AiChatResponseRating
+    ): Promise<AiChatHistoryEntry | undefined> {
+        const normalized: AiChatResponseRating = rating === 'like' || rating === 'dislike' ? rating : null;
+        return this.update(id, { rating: normalized });
+    }
+
+    public async forkSessionUpTo(params: {
+        sourceSessionKey?: string;
+        upToEntryId: string;
+        forkName?: string;
+        newSessionUrl?: string;
+    }): Promise<{
+        forkedEntries: AiChatHistoryEntry[];
+        sessionKey: string;
+        sessionName: string;
+        sessionUrl: string;
+        targetId: string;
+        parentSessionKey: string;
+        forkPointTurn: number;
+    } | undefined> {
+        return this.enqueueWrite(async () => {
+            const entries = await this.readAllEntries();
+            const pivot = entries.find((e) => e.id === params.upToEntryId);
+            if (!pivot) {
+                return undefined;
+            }
+            const targetId = String(pivot.targetId || pivot.targetName || 'default').trim();
+            const parentSessionKey = params.sourceSessionKey?.trim()
+                || buildAiChatSessionKey(targetId, pivot.sessionUrl, pivot.sessionName);
+            const sessionEntries = entries
+                .filter((entry) => {
+                    const entryTargetId = String(entry.targetId || entry.targetName || 'default').trim();
+                    return buildAiChatSessionKey(entryTargetId, entry.sessionUrl, entry.sessionName) === parentSessionKey;
+                })
+                .sort((a, b) => parseEntryTimestampMs(a) - parseEntryTimestampMs(b));
+            const pivotIndex = sessionEntries.findIndex((e) => e.id === pivot.id);
+            const prefix = pivotIndex >= 0 ? sessionEntries.slice(0, pivotIndex + 1) : [pivot];
+            const forkPointTurn = prefix.length;
+            const rawBase = String(pivot.sessionName || pivot.targetName || 'Session').trim();
+            const baseName = rawBase.replace(/\s*\(fork T\d+(?:-\d+)?\)$/i, '') || rawBase;
+            const sessionName = params.forkName?.trim() || `${baseName} (fork T${forkPointTurn})`;
+            const forkId = crypto.randomBytes(8).toString('hex');
+            const sessionUrl = params.newSessionUrl?.trim() || `fork://${forkId}`;
+
+            const forkedEntries: AiChatHistoryEntry[] = prefix.map((entry, idx) => ({
+                ...entry,
+                id: `${entry.timestamp || new Date().toISOString()}_fork_${crypto.randomBytes(4).toString('hex')}`,
+                sessionName,
+                sessionUrl,
+                turnNumber: idx + 1,
+                isForked: true,
+                parentSessionKey,
+                forkPointTurn,
+                originEntryId: entry.originEntryId || entry.id
+            }));
+
+            entries.push(...forkedEntries);
+            await this.writeAllEntries(entries);
+            return {
+                forkedEntries,
+                sessionKey: buildAiChatSessionKey(targetId, sessionUrl, sessionName),
+                sessionName,
+                sessionUrl,
+                targetId,
+                parentSessionKey,
+                forkPointTurn
+            };
+        });
+    }
+
+    public async rebindSessionUrl(
+        oldSessionUrl: string,
+        newSessionUrl: string,
+        targetId?: string
+    ): Promise<number> {
+        const oldUrl = String(oldSessionUrl || '').trim();
+        const newUrl = String(newSessionUrl || '').trim();
+        if (!oldUrl || !newUrl || oldUrl === newUrl) {
+            return 0;
         }
-        const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
-        entries[index] = updated;
-        await this.writeAllEntries(entries);
-        return updated;
+        return this.enqueueWrite(async () => {
+            const entries = await this.readAllEntries();
+            let count = 0;
+            const next = entries.map((entry) => {
+                if (entry.sessionUrl !== oldUrl) {
+                    return entry;
+                }
+                if (targetId && entry.targetId !== targetId) {
+                    return entry;
+                }
+                count += 1;
+                return { ...entry, sessionUrl: newUrl };
+            });
+            if (count > 0) {
+                await this.writeAllEntries(next);
+            }
+            return count;
+        });
     }
 
     public async search(filter: AiChatHistorySearchFilter = {}): Promise<AiChatHistoryEntry[]> {
@@ -118,6 +247,8 @@ export class AiChatHistoryService {
         const sessionName = (filter.sessionName || '').trim().toLowerCase();
         const repo = (filter.repo || '').trim();
         const targetId = (filter.targetId || '').trim();
+        const rating = filter.rating || 'all';
+        const forkedOnly = Boolean(filter.forkedOnly);
         const limit = Math.max(1, Math.min(500, Number(filter.limit) || 200));
 
         const filtered = entries.filter((entry) => {
@@ -137,6 +268,18 @@ export class AiChatHistoryService {
                 return false;
             }
             if (sessionName && !(entry.sessionName || '').toLowerCase().includes(sessionName)) {
+                return false;
+            }
+            if (rating === 'like' && entry.rating !== 'like') {
+                return false;
+            }
+            if (rating === 'dislike' && entry.rating !== 'dislike') {
+                return false;
+            }
+            if (rating === 'unrated' && (entry.rating === 'like' || entry.rating === 'dislike')) {
+                return false;
+            }
+            if (forkedOnly && !entry.isForked) {
                 return false;
             }
             if (query) {
@@ -194,7 +337,10 @@ export class AiChatHistoryService {
                     latestEntryId: entry.id,
                     latestStatus: entry.status,
                     ...(entry.modelId ? { modelId: entry.modelId } : {}),
-                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {})
+                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {}),
+                    ...(entry.isForked ? { isForked: true } : {}),
+                    ...(entry.parentSessionKey ? { parentSessionKey: entry.parentSessionKey } : {}),
+                    ...(typeof entry.forkPointTurn === 'number' ? { forkPointTurn: entry.forkPointTurn } : {})
                 });
             } else {
                 existing.turnCount += 1;
@@ -214,6 +360,9 @@ export class AiChatHistoryService {
                     existing.latestStatus = entry.status;
                     if (entry.modelId) existing.modelId = entry.modelId;
                     if (entry.modelLabel) existing.modelLabel = entry.modelLabel;
+                    if (entry.isForked) existing.isForked = true;
+                    if (entry.parentSessionKey) existing.parentSessionKey = entry.parentSessionKey;
+                    if (typeof entry.forkPointTurn === 'number') existing.forkPointTurn = entry.forkPointTurn;
                 } else if (!existing.sessionName && entry.sessionName) {
                     existing.sessionName = String(entry.sessionName).trim();
                 }
@@ -261,44 +410,48 @@ export class AiChatHistoryService {
     }
 
     public async deleteSession(sessionKey: string): Promise<{ deletedCount: number; sessionName?: string; targetId?: string }> {
-        const cleanKey = String(sessionKey || '').trim();
-        if (!cleanKey) {
-            return { deletedCount: 0 };
-        }
-        const entries = await this.readAllEntries();
-        const matched: AiChatHistoryEntry[] = [];
-        const remaining: AiChatHistoryEntry[] = [];
-        for (const entry of entries) {
-            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
-            if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
-                matched.push(entry);
-            } else {
-                remaining.push(entry);
+        return this.enqueueWrite(async () => {
+            const cleanKey = String(sessionKey || '').trim();
+            if (!cleanKey) {
+                return { deletedCount: 0 };
             }
-        }
-        if (matched.length === 0) {
-            return { deletedCount: 0 };
-        }
-        await this.writeAllEntries(remaining);
-        const latest = matched[matched.length - 1];
-        return {
-            deletedCount: matched.length,
-            sessionName: latest.sessionName,
-            targetId: latest.targetId
-        };
+            const entries = await this.readAllEntries();
+            const matched: AiChatHistoryEntry[] = [];
+            const remaining: AiChatHistoryEntry[] = [];
+            for (const entry of entries) {
+                const targetId = String(entry.targetId || entry.targetName || 'default').trim();
+                if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
+                    matched.push(entry);
+                } else {
+                    remaining.push(entry);
+                }
+            }
+            if (matched.length === 0) {
+                return { deletedCount: 0 };
+            }
+            await this.writeAllEntries(remaining);
+            const latest = matched[matched.length - 1];
+            return {
+                deletedCount: matched.length,
+                sessionName: latest.sessionName,
+                targetId: latest.targetId
+            };
+        });
     }
 
     public async deleteEntry(id: string): Promise<boolean> {
-        const entries = await this.readAllEntries();
-        const next = entries.filter((e) => e.id !== id);
-        if (next.length === entries.length) {
-            return false;
-        }
-        await this.writeAllEntries(next);
-        return true;
+        return this.enqueueWrite(async () => {
+            const entries = await this.readAllEntries();
+            const next = entries.filter((e) => e.id !== id);
+            if (next.length === entries.length) {
+                return false;
+            }
+            await this.writeAllEntries(next);
+            return true;
+        });
     }
 
     public async clearAll(): Promise<void> {
-        await this.writeAllEntries([]);
+        await this.enqueueWrite(() => this.writeAllEntries([]));
     }
 }

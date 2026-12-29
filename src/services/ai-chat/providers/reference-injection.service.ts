@@ -25,6 +25,15 @@ export interface ReferenceInjectionParams {
     notebooksToAttach: AiChatNotebookItem[];
     workspaceRoot?: string;
     maxContextTokens?: number;
+    exchangeContextXml?: string;
+}
+
+export interface ReferenceInjectionTokenBreakdown {
+    estimatedPromptTokens: number;
+    estimatedBasePromptTokens: number;
+    estimatedSkillsTokens: number;
+    estimatedExchangeContextTokens: number;
+    estimatedFilesTokens: number;
 }
 
 export interface ReferenceInjectionResult {
@@ -32,6 +41,7 @@ export interface ReferenceInjectionResult {
     userTurnContent: string;
     systemInstructions: string;
     injectedReferences: AiChatInjectedReferences;
+    tokenBreakdown?: ReferenceInjectionTokenBreakdown;
 }
 
 export class ReferenceInjectionService {
@@ -77,14 +87,26 @@ export class ReferenceInjectionService {
     }
 
     public prepare(params: ReferenceInjectionParams): ReferenceInjectionResult {
+        const exchangeContextXml = String(params.exchangeContextXml || '').trim();
+        const corePromptOnly = assembleAiChatPrompt({
+            contextText: params.contextText || '',
+            expectedText: params.expectedText || '',
+            outputText: params.outputText || '',
+            injectedSkills: []
+        });
         const assembledPrompt = assembleAiChatPrompt({
             contextText: params.contextText || '',
             expectedText: params.expectedText || '',
             outputText: params.outputText || '',
-            injectedSkills: params.injectedSkills || []
+            injectedSkills: params.injectedSkills || [],
+            exchangeContextXml
         });
+        const estimatedBasePromptTokens = this.estimateTokens(corePromptOnly);
+        const estimatedExchangeContextTokens = this.estimateTokens(exchangeContextXml);
 
         if (params.mode === 'dom-upload') {
+            const estimatedPromptTokens = this.estimateTokens(assembledPrompt);
+            const estimatedSkillsTokens = Math.max(0, estimatedPromptTokens - estimatedBasePromptTokens - estimatedExchangeContextTokens);
             return {
                 assembledPrompt,
                 userTurnContent: assembledPrompt,
@@ -95,17 +117,26 @@ export class ReferenceInjectionService {
                     filesToUpload: [...params.filesToAttach],
                     notebooksToAttach: [...params.notebooksToAttach],
                     skippedFiles: [],
-                    estimatedTokens: this.estimateTokens(assembledPrompt)
+                    estimatedTokens: estimatedPromptTokens
+                },
+                tokenBreakdown: {
+                    estimatedPromptTokens,
+                    estimatedBasePromptTokens,
+                    estimatedSkillsTokens,
+                    estimatedExchangeContextTokens,
+                    estimatedFilesTokens: 0
                 }
             };
         }
 
         const systemInstructions = this.formatSkillsAsSystemInstructions(params.injectedSkills || []);
+        const estimatedSkillsTokens = this.estimateTokens(systemInstructions);
         const baseUserPrompt = assembleAiChatPrompt({
             contextText: params.contextText || '',
             expectedText: params.expectedText || '',
             outputText: params.outputText || '',
-            injectedSkills: []
+            injectedSkills: [],
+            exchangeContextXml
         });
 
         if (params.mode === 'workspace-manifest') {
@@ -114,6 +145,8 @@ export class ReferenceInjectionService {
                 ? `<workspace_reference_files>\n${manifestLines.join('\n')}\n</workspace_reference_files>`
                 : '';
             const userTurnContent = envelope ? `${envelope}\n\n${baseUserPrompt}` : baseUserPrompt;
+            const estimatedFilesTokens = this.estimateTokens(envelope);
+            const estimatedPromptTokens = this.estimateTokens(`${systemInstructions}\n${userTurnContent}`);
             return {
                 assembledPrompt,
                 userTurnContent,
@@ -124,7 +157,14 @@ export class ReferenceInjectionService {
                     filesToUpload: [...params.filesToAttach],
                     notebooksToAttach: [],
                     skippedFiles: [],
-                    estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
+                    estimatedTokens: estimatedPromptTokens
+                },
+                tokenBreakdown: {
+                    estimatedPromptTokens,
+                    estimatedBasePromptTokens,
+                    estimatedSkillsTokens,
+                    estimatedExchangeContextTokens,
+                    estimatedFilesTokens
                 }
             };
         }
@@ -171,6 +211,8 @@ export class ReferenceInjectionService {
         const userTurnContent = inlineContextEnvelope
             ? `${inlineContextEnvelope}\n\n${baseUserPrompt}`
             : baseUserPrompt;
+        const estimatedFilesTokens = this.estimateTokens(inlineContextEnvelope);
+        const estimatedPromptTokens = this.estimateTokens(`${systemInstructions}\n${userTurnContent}`);
 
         return {
             assembledPrompt,
@@ -182,7 +224,14 @@ export class ReferenceInjectionService {
                 filesToUpload: [],
                 notebooksToAttach: [],
                 skippedFiles,
-                estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
+                estimatedTokens: estimatedPromptTokens
+            },
+            tokenBreakdown: {
+                estimatedPromptTokens,
+                estimatedBasePromptTokens,
+                estimatedSkillsTokens,
+                estimatedExchangeContextTokens,
+                estimatedFilesTokens
             }
         };
     }

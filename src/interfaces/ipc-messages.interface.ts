@@ -108,6 +108,8 @@ export type WebviewInboundMessage =
   | { command: 'aiChatRevertLastPatch' }
   | { command: 'aiChatSearchHistory'; filter?: Record<string, unknown> }
   | { command: 'aiChatDeleteHistoryEntry'; id: string; filter?: Record<string, unknown> }
+  | { command: 'aiChatRateHistoryEntry'; id: string; rating: 'like' | 'dislike' | null; filter?: Record<string, unknown> }
+  | { command: 'aiChatForkSession'; sessionKey?: string; upToEntryId: string; forkName?: string }
   | { command: 'aiChatClearHistory' }
   | { command: 'aiChatCloseBrowser' }
   | { command: 'aiChatOpenSessionUrl'; url?: string }
