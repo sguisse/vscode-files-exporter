@@ -8,6 +8,7 @@ export function createAiChatState() {
         currentRepo: '',
         repoGitInfo: { headTimestampMs: null, recentCommitTimestampsMs: [] },
         activeSession: null,
+        sessions: [],
         activeHistoryId: '',
         activeSkillModalId: '',
         activePresetModalKind: '',

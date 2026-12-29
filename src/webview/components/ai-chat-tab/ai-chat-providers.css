@@ -302,6 +302,219 @@ html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
     color: var(--vscode-charts-yellow, #d97706);
 }
 
+/* Searchable Session Combobox & Add/Remove Controls */
+.ai-chat-session-bar {
+    overflow: visible;
+}
+
+.ai-chat-root .ai-chat-session-left {
+    flex: 1 1 380px;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ai-chat-session-combobox {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: 1 1 260px;
+    min-width: 210px;
+    max-width: 460px;
+}
+
+.ai-chat-root .ai-chat-session-combobox .ai-chat-session-input {
+    width: 100%;
+    min-width: 0;
+    height: 26px;
+    padding-right: 28px;
+}
+
+.ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
+    padding-right: 48px;
+    background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14));
+    border-color: var(--vscode-inputValidation-warningBorder, #d97706);
+}
+
+.ai-chat-session-warn-icon {
+    position: absolute;
+    right: 26px;
+    font-size: 13px;
+    color: var(--vscode-editorWarning-foreground, #d97706);
+    pointer-events: none;
+}
+
+.ai-chat-session-warn-icon[hidden] {
+    display: none;
+}
+
+.ai-chat-session-chevron-btn {
+    position: absolute;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    cursor: pointer;
+}
+
+.ai-chat-session-chevron-btn:hover {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+    color: var(--vscode-foreground);
+}
+
+.ai-chat-session-combobox.is-open .ai-chat-session-chevron-btn .codicon {
+    transform: rotate(180deg);
+}
+
+.ai-chat-session-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 4px;
+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--ai-surface, var(--vscode-input-background));
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.ai-chat-session-action-btn:hover:not(:disabled) {
+    border-color: var(--ai-border-strong, var(--vscode-focusBorder));
+    background: var(--vscode-list-hoverBackground);
+}
+
+.ai-chat-session-action-btn.is-danger:hover:not(:disabled) {
+    border-color: var(--vscode-inputValidation-errorBorder, #dc2626);
+    background: var(--vscode-inputValidation-errorBackground, rgba(239, 68, 68, 0.12));
+    color: var(--vscode-errorForeground, #dc2626);
+}
+
+.ai-chat-session-action-btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
+.ai-chat-session-menu {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    min-width: 320px;
+    max-width: 560px;
+    max-height: 360px;
+    overflow-y: auto;
+    padding: 5px;
+    border-radius: 6px;
+    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+    background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
+    color: var(--vscode-foreground);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+    z-index: 2050;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ai-chat-session-menu[hidden] {
+    display: none;
+}
+
+.ai-chat-session-option {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    text-align: left;
+    cursor: pointer;
+}
+
+.ai-chat-session-option:hover,
+.ai-chat-session-option:focus-visible,
+.ai-chat-session-option.is-highlighted {
+    outline: none;
+    background: var(--vscode-list-hoverBackground);
+    border-color: var(--ai-border-subtle, var(--vscode-focusBorder));
+}
+
+.ai-chat-session-option.is-selected {
+    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
+    border-color: var(--vscode-focusBorder);
+}
+
+.ai-chat-session-option-top,
+.ai-chat-session-option-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+}
+
+.ai-chat-session-option-name {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ai-chat-session-option-meta {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    font-size: 10.5px;
+    color: var(--vscode-descriptionForeground);
+}
+
+.ai-chat-session-empty {
+    padding: 10px 8px;
+    font-size: 11.5px;
+    color: var(--vscode-descriptionForeground);
+}
+
+html[data-ui-theme="calm"] .ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input,
+html[data-ui-theme="pastel"] .ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
+    background: var(--vfe-tint-amber);
+    border-color: var(--vfe-border-amber);
+}
+
+html[data-ui-theme="calm"] .ai-chat-session-menu,
+html[data-ui-theme="pastel"] .ai-chat-session-menu {
+    border-color: var(--vfe-border-subtle);
+    border-radius: var(--vfe-radius-lg);
+    background: var(--vfe-surface);
+    box-shadow: var(--vfe-shadow-md, 0 10px 28px rgba(15, 23, 42, 0.16));
+}
+
+html[data-ui-theme="calm"] .ai-chat-session-option.is-selected,
+html[data-ui-theme="pastel"] .ai-chat-session-option.is-selected {
+    background: var(--vfe-tint-brand-soft);
+    border-color: var(--vfe-border-brand);
+    color: var(--vscode-foreground);
+}
+
+body.vscode-high-contrast .ai-chat-session-menu,
+body.vscode-high-contrast .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
+    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+}
+
 body.vscode-high-contrast .ai-chat-target-trigger,
 body.vscode-high-contrast .ai-chat-target-menu,
 body.vscode-high-contrast .ai-chat-target-option.is-selected {

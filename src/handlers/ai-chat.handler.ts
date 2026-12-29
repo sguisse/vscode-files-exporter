@@ -1757,17 +1757,17 @@ export class AiChatHandler {
             const effectiveSessionUrl = latestEntry.sessionUrl || sessionKey;
 
             let hydratedTurnCount = entries.length;
+            let loadedExchangeCount = 0;
             if (capabilities?.sessionMemory === 'client-replay') {
                 const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
                 for (const entry of entries) {
                     const ts = Date.parse(entry.timestamp || '') || Date.now();
-                    const userText = (entry.assembledPrompt || entry.expectedText || '').trim();
+                    const userText = (entry.expectedText || entry.assembledPrompt || '').trim();
                     const assistantText = (entry.rawResponse || entry.patchText || '').trim();
-                    if (userText) {
+                    if (userText && assistantText) {
                         messages.push({ role: 'user', content: userText, timestamp: ts });
-                    }
-                    if (assistantText) {
                         messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
+                        loadedExchangeCount += 1;
                     }
                 }
                 hydratedTurnCount = this.sessionTranscriptService.replaceSession(
@@ -1794,13 +1794,14 @@ export class AiChatHandler {
                 session: this.activeSession,
                 latestEntry,
                 targetExists: Boolean(target),
+                loadedExchangeCount,
                 runtimeStatus,
                 sessionLedger: this.getSerializedActiveSessionLedger()
             });
             const label = this.activeSession.sessionName || sessionKey;
             this.postStatus(`Loaded session "${label}" (${hydratedTurnCount} turn${hydratedTurnCount === 1 ? '' : 's'}).`);
             this.postTerminal(
-                `Reloaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? ', transcript hydrated for local replay' : ''}].`,
+                `Loaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? `, ${loadedExchangeCount} exchange item(s) loaded as context (no replay)` : ''}].`,
                 'info'
             );
         } catch (err: unknown) {

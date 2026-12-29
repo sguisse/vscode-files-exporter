@@ -57,17 +57,26 @@
     <div class="ai-chat-session-bar">
         <div class="ai-chat-session-left">
             <span class="codicon codicon-comment"></span>
-            <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
+            <div id="ai-chat-session-combobox" class="ai-chat-session-combobox">
+                <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-session-menu" placeholder="Search or name a session..." autocomplete="off" />
+                <span id="ai-chat-session-warn-icon" class="codicon codicon-warning ai-chat-session-warn-icon" hidden aria-hidden="true"></span>
+                <button id="btn-ai-chat-session-toggle" type="button" class="ai-chat-session-chevron-btn" aria-label="Show session history" aria-expanded="false" aria-controls="ai-chat-session-menu" data-tooltip="Browse sessions across all targets (ordered by latest)">
+                    <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
+                </button>
+                <div id="ai-chat-session-menu" class="ai-chat-session-menu" role="listbox" aria-label="Session history (latest first)" hidden></div>
+            </div>
+            <button id="btn-ai-chat-add-session" type="button" class="ai-chat-session-action-btn" data-tooltip="Start a new session and reset all AI Chat fields to defaults">
+                <span class="codicon codicon-add" aria-hidden="true"></span><span>Add</span>
+            </button>
+            <button id="btn-ai-chat-remove-session" type="button" class="ai-chat-session-action-btn is-danger" data-tooltip="Delete selected session history and reset all AI Chat fields to defaults" disabled>
+                <span class="codicon codicon-trash" aria-hidden="true"></span><span>Remove</span>
+            </button>
             <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
                 <span class="codicon codicon-link-external"></span>
             </vscode-button>
             <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
         </div>
         <div class="ai-chat-session-right">
-            <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
-                <input id="ai-chat-new-session" type="checkbox" />
-                <span>New chat session</span>
-            </label>
             <label id="ai-chat-headless-wrap" class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
                 <input id="ai-chat-headless" type="checkbox" />
                 <span>Headless</span>

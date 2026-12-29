@@ -78,6 +78,27 @@ export class ContextPromptTab {
         this.expectedBlock.setValue(text);
     }
 
+    resetToDefaults() {
+        const bundle = this.state.bundle;
+        const defaultCtxId = bundle?.contextsDoc?.defaultId || bundle?.contextsDoc?.items?.[0]?.id || '';
+        const defaultOutId = bundle?.outputsDoc?.defaultId || bundle?.outputsDoc?.items?.[0]?.id || '';
+        if (defaultCtxId) {
+            this.contextBlock.setSelectedId(defaultCtxId);
+            this.contextBlock.applyPreset(defaultCtxId);
+        } else {
+            this.contextBlock.setValue('');
+        }
+        this.expectedBlock.setValue('');
+        if (defaultOutId) {
+            this.outputBlock.setSelectedId(defaultOutId);
+            this.outputBlock.applyPreset(defaultOutId, true);
+        } else {
+            this.outputBlock.setValue('');
+            this.outputSkillsBar.selectDefaultSkills();
+        }
+        this.refreshPresetDeleteButtons();
+    }
+
     restoreFromHistory(entry) {
         if (entry.contextPresetId) {
             this.contextBlock.setSelectedId(entry.contextPresetId);

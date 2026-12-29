@@ -1,508 +1,353 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
-index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -355,6 +355,24 @@
-     errorMessage?: string;
- }
-
-+export interface AiChatSessionSummary {
-+    sessionKey: string;
-+    sessionName: string;
-+    targetId: string;
-+    targetName: string;
-+    category?: AiChatProviderCategory;
-+    transport?: AiChatTransport;
-+    repo: string;
-+    sessionUrl: string;
-+    turnCount: number;
-+    lastTimestamp: string;
-+    lastTimestampMs: number;
-+    dateKey: string;
-+    timeKey: string;
-+    latestEntryId: string;
-+    latestStatus: AiChatHistoryStatus;
-+    modelId?: string;
-+    modelLabel?: string;
-+}
-+
- export interface AiChatHistorySearchFilter {
-     query?: string;
-diff --git a/src/services/ai-chat-history.service.ts b/src/services/ai-chat-history.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-history.service.ts
-+++ b/src/services/ai-chat-history.service.ts
-@@ -3,7 +3,27 @@
- import * as path from 'path';
- import * as crypto from 'crypto';
--import { AiChatHistoryEntry, AiChatHistorySearchFilter } from '../interfaces/ai-chat.interface';
-+import { AiChatHistoryEntry, AiChatHistorySearchFilter, AiChatSessionSummary } from '../interfaces/ai-chat.interface';
-+
-+export function buildAiChatSessionKey(
-+    targetId: string,
-+    sessionUrl?: string,
-+    sessionName?: string
-+): string {
-+    const cleanTarget = String(targetId || 'default').trim();
-+    const url = String(sessionUrl || '').trim();
-+    const isGenericWebHome = /^https?:\/\/(?:gemini\.google\.com\/app|chatgpt\.com|claude\.ai\/new)\/?$/i.test(url);
-+    if (url && !isGenericWebHome) {
-+        return `${cleanTarget}::${url}`;
-+    }
-+    const cleanName = String(sessionName || '').trim().toLowerCase() || 'unnamed session';
-+    return `${cleanTarget}::name:${cleanName}`;
-+}
-+
-+function parseEntryTimestampMs(entry: AiChatHistoryEntry): number {
-+    const ts = Date.parse(entry.timestamp || '');
-+    if (Number.isFinite(ts)) {
-+        return ts;
-+    }
-+    const combined = Date.parse(`${entry.dateKey || ''}T${entry.timeKey || '00:00:00'}`);
-+    return Number.isFinite(combined) ? combined : 0;
-+}
-
- function formatLocalDateTimeKeys(date: Date): { dateKey: string; timeKey: string } {
-@@ -126,6 +146,113 @@
-         return filtered.reverse().slice(0, limit);
-     }
-
-+    public async listSessions(filter: {
-+        query?: string;
-+        repo?: string;
-+        targetId?: string;
-+        limit?: number;
-+    } = {}): Promise<AiChatSessionSummary[]> {
-+        const entries = await this.readAllEntries();
-+        const groups = new Map<string, AiChatSessionSummary>();
-+
-+        for (const entry of entries) {
-+            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
-+            const sessionKey = buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName);
-+            const tsMs = parseEntryTimestampMs(entry);
-+            const existing = groups.get(sessionKey);
-+            if (!existing) {
-+                groups.set(sessionKey, {
-+                    sessionKey,
-+                    sessionName: String(entry.sessionName || entry.targetName || 'Session').trim(),
-+                    targetId,
-+                    targetName: String(entry.targetName || targetId).trim(),
-+                    transport: entry.transport,
-+                    repo: String(entry.repo || '').trim(),
-+                    sessionUrl: String(entry.sessionUrl || '').trim(),
-+                    turnCount: 1,
-+                    lastTimestamp: entry.timestamp || '',
-+                    lastTimestampMs: tsMs,
-+                    dateKey: entry.dateKey || '',
-+                    timeKey: entry.timeKey || '',
-+                    latestEntryId: entry.id,
-+                    latestStatus: entry.status,
-+                    ...(entry.modelId ? { modelId: entry.modelId } : {}),
-+                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {})
-+                });
-+            } else {
-+                existing.turnCount += 1;
-+                if (tsMs >= existing.lastTimestampMs) {
-+                    const nextName = String(entry.sessionName || '').trim();
-+                    existing.sessionName = nextName || existing.sessionName;
-+                    existing.targetId = targetId || existing.targetId;
-+                    existing.targetName = String(entry.targetName || existing.targetName).trim();
-+                    existing.transport = entry.transport || existing.transport;
-+                    existing.repo = String(entry.repo || existing.repo).trim();
-+                    existing.sessionUrl = String(entry.sessionUrl || existing.sessionUrl).trim();
-+                    existing.lastTimestamp = entry.timestamp || existing.lastTimestamp;
-+                    existing.lastTimestampMs = tsMs;
-+                    existing.dateKey = entry.dateKey || existing.dateKey;
-+                    existing.timeKey = entry.timeKey || existing.timeKey;
-+                    existing.latestEntryId = entry.id;
-+                    existing.latestStatus = entry.status;
-+                    if (entry.modelId) existing.modelId = entry.modelId;
-+                    if (entry.modelLabel) existing.modelLabel = entry.modelLabel;
-+                } else if (!existing.sessionName && entry.sessionName) {
-+                    existing.sessionName = String(entry.sessionName).trim();
-+                }
-+            }
-+        }
-+
-+        const repo = (filter.repo || '').trim();
-+        const targetIdFilter = (filter.targetId || '').trim();
-+        const query = (filter.query || '').trim().toLowerCase();
-+
-+        const filtered = Array.from(groups.values()).filter((s) => {
-+            if (repo && repo !== 'all' && s.repo !== repo) {
-+                return false;
-+            }
-+            if (targetIdFilter && targetIdFilter !== 'all' && s.targetId !== targetIdFilter) {
-+                return false;
-+            }
-+            if (query) {
-+                const hay = `${s.sessionName}\n${s.targetName}\n${s.targetId}\n${s.repo}\n${s.sessionUrl}`.toLowerCase();
-+                return hay.includes(query);
-+            }
-+            return true;
-+        });
-+
-+        filtered.sort((a, b) => b.lastTimestampMs - a.lastTimestampMs);
-+        const maxLimit = Number(filter.limit);
-+        if (Number.isFinite(maxLimit) && maxLimit > 0) {
-+            return filtered.slice(0, Math.floor(maxLimit));
-+        }
-+        return filtered;
-+    }
-+
-+    public async getEntriesForSession(sessionKey: string): Promise<AiChatHistoryEntry[]> {
-+        const cleanKey = String(sessionKey || '').trim();
-+        if (!cleanKey) {
-+            return [];
-+        }
-+        const entries = await this.readAllEntries();
-+        return entries
-+            .filter((entry) => {
-+                const targetId = String(entry.targetId || entry.targetName || 'default').trim();
-+                return buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey;
-+            })
-+            .sort((a, b) => parseEntryTimestampMs(a) - parseEntryTimestampMs(b));
-+    }
-+
-+    public async deleteSession(sessionKey: string): Promise<{ deletedCount: number; sessionName?: string; targetId?: string }> {
-+        const cleanKey = String(sessionKey || '').trim();
-+        if (!cleanKey) {
-+            return { deletedCount: 0 };
-+        }
-+        const entries = await this.readAllEntries();
-+        const matched: AiChatHistoryEntry[] = [];
-+        const remaining: AiChatHistoryEntry[] = [];
-+        for (const entry of entries) {
-+            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
-+            if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
-+                matched.push(entry);
-+            } else {
-+                remaining.push(entry);
-+            }
-+        }
-+        if (matched.length === 0) {
-+            return { deletedCount: 0 };
-+        }
-+        await this.writeAllEntries(remaining);
-+        const latest = matched[matched.length - 1];
-+        return {
-+            deletedCount: matched.length,
-+            sessionName: latest.sessionName,
-+            targetId: latest.targetId
-+        };
-+    }
-+
-     public async deleteEntry(id: string): Promise<boolean> {
-         const entries = await this.readAllEntries();
-diff --git a/src/services/ai-chat/providers/session-transcript.service.ts b/src/services/ai-chat/providers/session-transcript.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat/providers/session-transcript.service.ts
-+++ b/src/services/ai-chat/providers/session-transcript.service.ts
-@@ -44,5 +44,27 @@
-         if (!sessionId) return;
-         this.sessions.delete(sessionId);
-     }
-+
-+    public replaceSession(sessionId: string, messages: AiChatTranscriptMessage[], turnCount?: number): number {
-+        if (!sessionId) return 0;
-+        const now = Date.now();
-+        const trimmed = messages
-+            .filter((m) => m && typeof m.content === 'string' && (m.role === 'user' || m.role === 'assistant'))
-+            .slice(-this.maxMessagesPerSession)
-+            .map((m) => ({ ...m }));
-+        const computedTurns = typeof turnCount === 'number' && Number.isFinite(turnCount) && turnCount >= 0
-+            ? turnCount
-+            : trimmed.filter((m) => m.role === 'assistant').length;
-+        if (trimmed.length === 0 && computedTurns === 0) {
-+            this.sessions.delete(sessionId);
-+            return 0;
-+        }
-+        this.sessions.set(sessionId, {
-+            messages: trimmed,
-+            turnCount: computedTurns,
-+            updatedAt: now
-+        });
-+        this.pruneOldSessions();
-+        return computedTurns;
-+    }
-
-     public async withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
 diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
 index 0000000..0000000
 --- a/src/handlers/ai-chat.handler.ts
 +++ b/src/handlers/ai-chat.handler.ts
-@@ -11,13 +11,15 @@
-     AiChatNotebookItem,
-     AiChatPresetsDocument,
-     AiChatPromptRequest,
-+    AiChatProviderCategory,
-+    AiChatSessionSummary,
-     AiChatSkillDefinition,
-     AiChatSkillId,
-     AiChatTargetConfig,
-     AiChatYamlSyncKind
- } from '../interfaces/ai-chat.interface';
- import { ExtensionState } from '../interfaces/export.interface';
- import { ConfigService } from '../services/config.service';
- import { AiChatConfigService, AI_CHAT_SKILL_IDS } from '../services/ai-chat-config.service';
--import { AiChatHistoryService } from '../services/ai-chat-history.service';
-+import { AiChatHistoryService, buildAiChatSessionKey } from '../services/ai-chat-history.service';
- import { BrowserDaemonService } from '../services/browser-daemon.service';
-@@ -47,5 +49,6 @@
-     sessionUrl: string;
-     sessionName: string;
-     turnCount: number;
-+    sessionKey?: string;
+@@ -1160,20 +1160,20 @@
+             let hydratedTurnCount = entries.length;
++            let loadedExchangeCount = 0;
+             if (capabilities?.sessionMemory === 'client-replay') {
+                 const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
+                 for (const entry of entries) {
+                     const ts = Date.parse(entry.timestamp || '') || Date.now();
+-                    const userText = (entry.assembledPrompt || entry.expectedText || '').trim();
++                    const userText = (entry.expectedText || entry.assembledPrompt || '').trim();
+                     const assistantText = (entry.rawResponse || entry.patchText || '').trim();
+-                    if (userText) {
++                    if (userText && assistantText) {
+                         messages.push({ role: 'user', content: userText, timestamp: ts });
+-                    }
+-                    if (assistantText) {
+                         messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
++                        loadedExchangeCount += 1;
+                     }
+                 }
+                 hydratedTurnCount = this.sessionTranscriptService.replaceSession(
+                     effectiveSessionUrl,
+                     messages,
+                     entries.length
+                 );
+             }
+@@ -1192,15 +1192,16 @@
+             this.panel.webview.postMessage({
+                 command: 'aiChatSessionLoaded',
+                 session: this.activeSession,
+                 latestEntry,
+                 targetExists: Boolean(target),
++                loadedExchangeCount,
+                 runtimeStatus,
+                 sessionLedger: this.getSerializedActiveSessionLedger()
+             });
+             const label = this.activeSession.sessionName || sessionKey;
+             this.postStatus(`Loaded session "${label}" (${hydratedTurnCount} turn${hydratedTurnCount === 1 ? '' : 's'}).`);
+             this.postTerminal(
+-                `Reloaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? ', transcript hydrated for local replay' : ''}].`,
++                `Loaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? `, ${loadedExchangeCount} exchange item(s) loaded as context (no replay)` : ''}].`,
+                 'info'
+             );
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
+index 0000000..0000000
+--- a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
++++ b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
+@@ -52,21 +52,30 @@
+     <div class="ai-chat-session-bar">
+         <div class="ai-chat-session-left">
+             <span class="codicon codicon-comment"></span>
+-            <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
++            <div id="ai-chat-session-combobox" class="ai-chat-session-combobox">
++                <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-session-menu" placeholder="Search or name a session..." autocomplete="off" />
++                <span id="ai-chat-session-warn-icon" class="codicon codicon-warning ai-chat-session-warn-icon" hidden aria-hidden="true"></span>
++                <button id="btn-ai-chat-session-toggle" type="button" class="ai-chat-session-chevron-btn" aria-label="Show session history" aria-expanded="false" aria-controls="ai-chat-session-menu" data-tooltip="Browse sessions across all targets (ordered by latest)">
++                    <span class="codicon codicon-chevron-down" aria-hidden="true"></span>
++                </button>
++                <div id="ai-chat-session-menu" class="ai-chat-session-menu" role="listbox" aria-label="Session history (latest first)" hidden></div>
++            </div>
++            <button id="btn-ai-chat-add-session" type="button" class="ai-chat-session-action-btn" data-tooltip="Start a new session and reset all AI Chat fields to defaults">
++                <span class="codicon codicon-add" aria-hidden="true"></span><span>Add</span>
++            </button>
++            <button id="btn-ai-chat-remove-session" type="button" class="ai-chat-session-action-btn is-danger" data-tooltip="Delete selected session history and reset all AI Chat fields to defaults" disabled>
++                <span class="codicon codicon-trash" aria-hidden="true"></span><span>Remove</span>
++            </button>
+             <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
+                 <span class="codicon codicon-link-external"></span>
+             </vscode-button>
+             <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
+         </div>
+         <div class="ai-chat-session-right">
+-            <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
+-                <input id="ai-chat-new-session" type="checkbox" />
+-                <span>New chat session</span>
+-            </label>
+             <label id="ai-chat-headless-wrap" class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
+                 <input id="ai-chat-headless" type="checkbox" />
+                 <span>Headless</span>
+             </label>
+             <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
+         </div>
+     </div>
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-state.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
+@@ -5,6 +5,7 @@
+     return {
+         bundle: null,
+         currentRepo: '',
+         repoGitInfo: { headTimestampMs: null, recentCommitTimestampsMs: [] },
+         activeSession: null,
++        sessions: [],
+         activeHistoryId: '',
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js b/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
+@@ -72,5 +72,25 @@
+     setExpectedText(text) {
+         this.expectedBlock.setValue(text);
+     }
++
++    resetToDefaults() {
++        const bundle = this.state.bundle;
++        const defaultCtxId = bundle?.contextsDoc?.defaultId || bundle?.contextsDoc?.items?.[0]?.id || '';
++        const defaultOutId = bundle?.outputsDoc?.defaultId || bundle?.outputsDoc?.items?.[0]?.id || '';
++        if (defaultCtxId) {
++            this.contextBlock.setSelectedId(defaultCtxId);
++            this.contextBlock.applyPreset(defaultCtxId);
++        } else {
++            this.contextBlock.setValue('');
++        }
++        this.expectedBlock.setValue('');
++        if (defaultOutId) {
++            this.outputBlock.setSelectedId(defaultOutId);
++            this.outputBlock.applyPreset(defaultOutId, true);
++        } else {
++            this.outputBlock.setValue('');
++            this.outputSkillsBar.selectDefaultSkills();
++        }
++        this.refreshPresetDeleteButtons();
++    }
+
+     restoreFromHistory(entry) {
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-providers.css b/src/webview/components/ai-chat-tab/ai-chat-providers.css
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-providers.css
++++ b/src/webview/components/ai-chat-tab/ai-chat-providers.css
+@@ -298,6 +298,214 @@
+ .ai-chat-default-star-btn.is-default .codicon-star-full {
+     color: var(--vscode-charts-yellow, #d97706);
  }
++
++/* Searchable Session Combobox & Add/Remove Controls */
++.ai-chat-session-bar {
++    overflow: visible;
++}
++
++.ai-chat-root .ai-chat-session-left {
++    flex: 1 1 380px;
++    min-width: 0;
++    flex-wrap: wrap;
++    gap: 6px;
++}
++
++.ai-chat-session-combobox {
++    position: relative;
++    display: inline-flex;
++    align-items: center;
++    flex: 1 1 260px;
++    min-width: 210px;
++    max-width: 460px;
++}
++
++.ai-chat-root .ai-chat-session-combobox .ai-chat-session-input {
++    width: 100%;
++    min-width: 0;
++    height: 26px;
++    padding-right: 28px;
++}
++
++.ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
++    padding-right: 48px;
++    background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14));
++    border-color: var(--vscode-inputValidation-warningBorder, #d97706);
++}
++
++.ai-chat-session-warn-icon {
++    position: absolute;
++    right: 26px;
++    font-size: 13px;
++    color: var(--vscode-editorWarning-foreground, #d97706);
++    pointer-events: none;
++}
++
++.ai-chat-session-warn-icon[hidden] {
++    display: none;
++}
++
++.ai-chat-session-chevron-btn {
++    position: absolute;
++    right: 2px;
++    display: inline-flex;
++    align-items: center;
++    justify-content: center;
++    width: 22px;
++    height: 22px;
++    padding: 0;
++    border: none;
++    border-radius: 3px;
++    background: transparent;
++    color: var(--vscode-descriptionForeground);
++    cursor: pointer;
++}
++
++.ai-chat-session-chevron-btn:hover {
++    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
++    color: var(--vscode-foreground);
++}
++
++.ai-chat-session-combobox.is-open .ai-chat-session-chevron-btn .codicon {
++    transform: rotate(180deg);
++}
++
++.ai-chat-session-action-btn {
++    display: inline-flex;
++    align-items: center;
++    gap: 4px;
++    height: 26px;
++    padding: 0 9px;
++    border-radius: 4px;
++    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
++    background: var(--ai-surface, var(--vscode-input-background));
++    color: var(--vscode-foreground);
++    font-family: var(--vscode-font-family);
++    font-size: 11.5px;
++    font-weight: 600;
++    white-space: nowrap;
++    cursor: pointer;
++    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
++}
++
++.ai-chat-session-action-btn:hover:not(:disabled) {
++    border-color: var(--ai-border-strong, var(--vscode-focusBorder));
++    background: var(--vscode-list-hoverBackground);
++}
++
++.ai-chat-session-action-btn.is-danger:hover:not(:disabled) {
++    border-color: var(--vscode-inputValidation-errorBorder, #dc2626);
++    background: var(--vscode-inputValidation-errorBackground, rgba(239, 68, 68, 0.12));
++    color: var(--vscode-errorForeground, #dc2626);
++}
++
++.ai-chat-session-action-btn:disabled {
++    opacity: 0.48;
++    cursor: not-allowed;
++}
++
++.ai-chat-session-menu {
++    position: fixed;
++    top: 40px;
++    left: 0;
++    min-width: 320px;
++    max-width: 560px;
++    max-height: 360px;
++    overflow-y: auto;
++    padding: 5px;
++    border-radius: 6px;
++    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
++    background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
++    color: var(--vscode-foreground);
++    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
++    z-index: 2050;
++    display: flex;
++    flex-direction: column;
++    gap: 2px;
++}
++
++.ai-chat-session-menu[hidden] {
++    display: none;
++}
++
++.ai-chat-session-option {
++    display: flex;
++    flex-direction: column;
++    gap: 3px;
++    width: 100%;
++    padding: 6px 8px;
++    border: 1px solid transparent;
++    border-radius: 4px;
++    background: transparent;
++    color: var(--vscode-foreground);
++    font-family: var(--vscode-font-family);
++    text-align: left;
++    cursor: pointer;
++}
++
++.ai-chat-session-option:hover,
++.ai-chat-session-option:focus-visible,
++.ai-chat-session-option.is-highlighted {
++    outline: none;
++    background: var(--vscode-list-hoverBackground);
++    border-color: var(--ai-border-subtle, var(--vscode-focusBorder));
++}
++
++.ai-chat-session-option.is-selected {
++    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
++    border-color: var(--vscode-focusBorder);
++}
++
++.ai-chat-session-option-top,
++.ai-chat-session-option-meta {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    gap: 6px;
++    min-width: 0;
++}
++
++.ai-chat-session-option-name {
++    font-size: 12px;
++    font-weight: 600;
++    white-space: nowrap;
++    overflow: hidden;
++    text-overflow: ellipsis;
++}
++
++.ai-chat-session-option-meta {
++    justify-content: flex-start;
++    flex-wrap: wrap;
++    font-size: 10.5px;
++    color: var(--vscode-descriptionForeground);
++}
++
++.ai-chat-session-empty {
++    padding: 10px 8px;
++    font-size: 11.5px;
++    color: var(--vscode-descriptionForeground);
++}
++
++html[data-ui-theme="calm"] .ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input,
++html[data-ui-theme="pastel"] .ai-chat-root .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
++    background: var(--vfe-tint-amber);
++    border-color: var(--vfe-border-amber);
++}
++
++html[data-ui-theme="calm"] .ai-chat-session-menu,
++html[data-ui-theme="pastel"] .ai-chat-session-menu {
++    border-color: var(--vfe-border-subtle);
++    border-radius: var(--vfe-radius-lg);
++    background: var(--vfe-surface);
++    box-shadow: var(--vfe-shadow-md, 0 10px 28px rgba(15, 23, 42, 0.16));
++}
++
++html[data-ui-theme="calm"] .ai-chat-session-option.is-selected,
++html[data-ui-theme="pastel"] .ai-chat-session-option.is-selected {
++    background: var(--vfe-tint-brand-soft);
++    border-color: var(--vfe-border-brand);
++    color: var(--vscode-foreground);
++}
++
++body.vscode-high-contrast .ai-chat-session-menu,
++body.vscode-high-contrast .ai-chat-session-combobox.is-not-found .ai-chat-session-input {
++    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
++}
 
-@@ -238,5 +241,20 @@
-             case 'aiChatClearHistory':
-                 await this.handleClearHistory();
-                 return true;
-+            case 'aiChatListSessions':
-+                await this.handleListSessions(message);
-+                return true;
-+            case 'aiChatLoadSession':
-+                await this.handleLoadSession(message);
-+                return true;
-+            case 'aiChatDeleteSession':
-+                await this.handleDeleteSession(message);
-+                return true;
-+            case 'aiChatResetActiveSession':
-+                this.activeSession = undefined;
-+                this.panel.webview.postMessage({
-+                    command: 'aiChatSessionLedgerUpdated',
-+                    sessionLedger: this.getSerializedActiveSessionLedger()
-+                });
-+                return true;
-             case 'aiChatCloseBrowser':
-@@ -338,5 +356,6 @@
-             const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
-             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
-+            const sessions = await this.listEnrichedSessions();
-             const providerCapabilitiesByTarget = this.providerRegistry.getCapabilitiesByTarget(bundle.targetsDoc.targets);
-             const activeTarget = bundle.targetsDoc.targets.find((t) => t.id === (this.activeSession?.targetId || bundle.targetsDoc.defaultTargetId))
-@@ -360,5 +379,6 @@
-                 activeSession: this.activeSession || null,
-                 sessionLedger: this.getSerializedActiveSessionLedger(),
--                history: recentHistory
-+                history: recentHistory,
-+                sessions
-             });
-             if (notifyReload) {
-@@ -706,4 +726,8 @@
-                 assembledPrompt
-             });
-+            this.panel.webview.postMessage({
-+                command: 'aiChatSessionsUpdated',
-+                sessions: await this.listEnrichedSessions()
-+            });
-             vscode.window.showInformationMessage('Prompt copied to clipboard and saved to AI Chat history.');
-@@ -857,5 +881,6 @@
-                 sessionUrl: activeKey,
-                 sessionName: result.sessionName,
--                turnCount: finalTurnCount
-+                turnCount: finalTurnCount,
-+                sessionKey: buildAiChatSessionKey(result.targetId, activeKey, result.sessionName)
-             };
-
-@@ -895,4 +920,8 @@
-                 daemonStatus: this.browserDaemon.getStatus(),
-                 runtimeStatus
-             });
-+            this.panel.webview.postMessage({
-+                command: 'aiChatSessionsUpdated',
-+                sessions: await this.listEnrichedSessions()
-+            });
-         } catch (err: unknown) {
-@@ -1061,4 +1090,8 @@
-         const entries = await this.aiHistoryService.search((message.filter || {}) as AiChatHistorySearchFilter);
-         this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries });
-+        this.panel.webview.postMessage({
-+            command: 'aiChatSessionsUpdated',
-+            sessions: await this.listEnrichedSessions()
-+        });
-     }
-
-@@ -1072,5 +1105,137 @@
-         }
-         await this.aiHistoryService.clearAll();
-+        this.activeSession = undefined;
-+        this.sessionAttachmentLedger.clear();
-         this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries: [] });
-+        this.panel.webview.postMessage({ command: 'aiChatSessionsUpdated', sessions: [] });
-     }
-+
-+    private inferTargetCategoryForSession(targetId: string, transport?: string): AiChatProviderCategory {
-+        const target = this.aiConfigService.getTargetById(targetId);
-+        if (target?.category) {
-+            return target.category;
-+        }
-+        const effectiveTransport = String(transport || target?.transport || '').trim();
-+        if (effectiveTransport === 'vscode-lm' || effectiveTransport === 'copilot-sdk' || effectiveTransport === 'claude-agent-sdk') {
-+            return 'sdk';
-+        }
-+        if (effectiveTransport === 'ollama' || effectiveTransport === 'openai-compatible') {
-+            return 'local';
-+        }
-+        return 'web-chat';
-+    }
-+
-+    private async listEnrichedSessions(query = ''): Promise<AiChatSessionSummary[]> {
-+        const summaries = await this.aiHistoryService.listSessions({ query });
-+        return summaries.map((s) => ({
-+            ...s,
-+            category: this.inferTargetCategoryForSession(s.targetId, s.transport)
-+        }));
-+    }
-+
-+    private async handleListSessions(message: any): Promise<void> {
-+        const query = typeof message?.query === 'string' ? message.query : '';
-+        const sessions = await this.listEnrichedSessions(query);
-+        this.panel.webview.postMessage({
-+            command: 'aiChatSessionsUpdated',
-+            sessions,
-+            query
-+        });
-+    }
-+
-+    private async handleLoadSession(message: any): Promise<void> {
-+        try {
-+            const sessionKey = String(message?.sessionKey || '').trim();
-+            if (!sessionKey) {
-+                return;
-+            }
-+            const entries = await this.aiHistoryService.getEntriesForSession(sessionKey);
-+            if (entries.length === 0) {
-+                vscode.window.showWarningMessage('Selected session was not found in local history.');
-+                this.panel.webview.postMessage({
-+                    command: 'aiChatSessionsUpdated',
-+                    sessions: await this.listEnrichedSessions()
-+                });
-+                return;
-+            }
-+            const latestEntry = entries[entries.length - 1];
-+            const targetId = latestEntry.targetId || 'google-gemini';
-+            const target = this.aiConfigService.getTargetById(targetId);
-+            const capabilities = target ? this.providerRegistry.getCapabilitiesForTarget(target) : undefined;
-+            const effectiveSessionUrl = latestEntry.sessionUrl || sessionKey;
-+
-+            let hydratedTurnCount = entries.length;
-+            if (capabilities?.sessionMemory === 'client-replay') {
-+                const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
-+                for (const entry of entries) {
-+                    const ts = Date.parse(entry.timestamp || '') || Date.now();
-+                    const userText = (entry.assembledPrompt || entry.expectedText || '').trim();
-+                    const assistantText = (entry.rawResponse || entry.patchText || '').trim();
-+                    if (userText) {
-+                        messages.push({ role: 'user', content: userText, timestamp: ts });
-+                    }
-+                    if (assistantText) {
-+                        messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
-+                    }
-+                }
-+                hydratedTurnCount = this.sessionTranscriptService.replaceSession(
-+                    effectiveSessionUrl,
-+                    messages,
-+                    entries.length
-+                );
-+            }
-+
-+            this.activeSession = {
-+                targetId,
-+                sessionUrl: effectiveSessionUrl,
-+                sessionName: latestEntry.sessionName || latestEntry.targetName || 'Session',
-+                turnCount: hydratedTurnCount,
-+                sessionKey
-+            };
-+
-+            const runtimeStatus = target
-+                ? await this.providerRegistry.getRuntimeStatusSafe(target)
-+                : undefined;
-+
-+            this.panel.webview.postMessage({
-+                command: 'aiChatSessionLoaded',
-+                session: this.activeSession,
-+                latestEntry,
-+                targetExists: Boolean(target),
-+                runtimeStatus,
-+                sessionLedger: this.getSerializedActiveSessionLedger()
-+            });
-+            const label = this.activeSession.sessionName || sessionKey;
-+            this.postStatus(`Loaded session "${label}" (${hydratedTurnCount} turn${hydratedTurnCount === 1 ? '' : 's'}).`);
-+            this.postTerminal(
-+                `Reloaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? ', transcript hydrated for local replay' : ''}].`,
-+                'info'
-+            );
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to load session: ${msg}`, 'error');
-+            vscode.window.showErrorMessage(`Failed to load session: ${msg}`);
-+        }
-+    }
-+
-+    private async handleDeleteSession(message: any): Promise<void> {
-+        try {
-+            const sessionKey = String(message?.sessionKey || '').trim();
-+            if (!sessionKey) {
-+                return;
-+            }
-+            const entries = await this.aiHistoryService.getEntriesForSession(sessionKey);
-+            const latest = entries[entries.length - 1];
-+            const sessionName = latest?.sessionName || String(message?.sessionName || sessionKey);
-+            const targetLabel = latest?.targetName || latest?.targetId || '';
-+            const turnCount = entries.length;
-+
-+            if (turnCount > 0) {
-+                const detail = targetLabel
-+                    ? ` (${targetLabel}, ${turnCount} turn${turnCount === 1 ? '' : 's'})`
-+                    : ` (${turnCount} turn${turnCount === 1 ? '' : 's'})`;
-+                const confirm = await vscode.window.showWarningMessage(
-+                    `Delete session "${sessionName}"${detail} and all its history entries? This will also clear all AI Chat fields.`,
-+                    { modal: true },
-+                    'Delete Session'
-+                );
-+                if (confirm !== 'Delete Session') {
-+                    return;
-+                }
-+            }
-+
-+            const deleted = await this.aiHistoryService.deleteSession(sessionKey);
-+            const affectedUrls = new Set(entries.map((e) => e.sessionUrl).filter(Boolean));
-+            affectedUrls.forEach((url) => {
-+                this.sessionTranscriptService.clearSession(url);
-+                this.sessionAttachmentLedger.delete(url);
-+            });
-+            if (this.activeSession?.sessionUrl) {
-+                this.sessionTranscriptService.clearSession(this.activeSession.sessionUrl);
-+                this.sessionAttachmentLedger.delete(this.activeSession.sessionUrl);
-+            }
-+            if (!this.activeSession || this.activeSession.sessionKey === sessionKey || affectedUrls.has(this.activeSession.sessionUrl)) {
-+                this.activeSession = undefined;
-+            }
-+
-+            this.panel.webview.postMessage({
-+                command: 'aiChatSessionsUpdated',
-+                sessions: await this.listEnrichedSessions()
-+            });
-+            this.panel.webview.postMessage({
-+                command: 'aiChatSessionDeleted',
-+                sessionKey,
-+                sessionName,
-+                deletedCount: deleted.deletedCount,
-+                sessionLedger: this.getSerializedActiveSessionLedger()
-+            });
-+            const text = deleted.deletedCount > 0
-+                ? `Deleted session "${sessionName}" (${deleted.deletedCount} history entr${deleted.deletedCount === 1 ? 'y' : 'ies'}).`
-+                : `Cleared session "${sessionName}".`;
-+            this.postStatus(text);
-+            this.postTerminal(text, 'warn');
-+            vscode.window.showInformationMessage(text);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to delete session: ${msg}`, 'error');
-+            vscode.window.showErrorMessage(`Failed to delete session: ${msg}`);
-+        }
-+    }
-
-     private async handleDisconnectRuntime(message?: any): Promise<void> {
+ body.vscode-high-contrast .ai-chat-target-trigger,
+ body.vscode-high-contrast .ai-chat-target-menu,
