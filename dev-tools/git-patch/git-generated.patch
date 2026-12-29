@@ -1,344 +1,149 @@
-diff --git a/src/services/ai-chat/providers/web/playwright-web.provider.ts b/src/services/ai-chat/providers/web/playwright-web.provider.ts
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-history.css b/src/webview/components/ai-chat-tab/ai-chat-history.css
 index 0000000..0000000
---- a/src/services/ai-chat/providers/web/playwright-web.provider.ts
-+++ b/src/services/ai-chat/providers/web/playwright-web.provider.ts
-@@ -25,13 +25,24 @@ export class PlaywrightWebProvider implements IAiChatProvider {
-         private readonly playwrightService: AiChatPlaywrightService
-     ) {}
+--- a/src/webview/components/ai-chat-tab/ai-chat-history.css
++++ b/src/webview/components/ai-chat-tab/ai-chat-history.css
+@@ -1,15 +1,17 @@
+ /* Redesigned AI Chat Execution History Drawer — Multi-Column Sort & Session Grouping */
+ .ai-chat-history-panel {
+     display: flex;
+     flex-direction: column;
+     gap: 0;
++    height: clamp(320px, 62vh, 640px);
++    min-height: 0;
+     padding: 0 !important;
+     border-radius: 10px !important;
+-    border: 1px solid color-mix(in srgb, var(--vscode-focusBorder) 38%, var(--vscode-panel-border)) !important;
+-    border-top: 3px solid var(--vscode-focusBorder) !important;
++    border: 1px solid var(--vscode-panel-border) !important;
++    border-top: 2px solid var(--vscode-focusBorder) !important;
+     background: var(--vscode-editorWidget-background, var(--vscode-editor-background)) !important;
+-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14) !important;
++    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18) !important;
+     overflow: hidden;
+ }
 
--    public getCapabilities(_target: AiChatTargetConfig): AiChatProviderCapabilities {
-+    private isGoogleGeminiWebTarget(target: AiChatTargetConfig): boolean {
-+        const category = String(target.category || 'web-chat').trim();
-+        if (category !== 'web-chat' || target.transport !== 'playwright-web') {
-+            return false;
-+        }
-+        const id = String(target.id || '').trim().toLowerCase();
-+        const name = String(target.name || '').trim().toLowerCase();
-+        const baseUrl = String(target.baseUrl || '').trim().toLowerCase();
-+        return id === 'google-gemini' || baseUrl.includes('gemini.google.com') || name === 'google gemini';
-+    }
+@@ -22,6 +26,7 @@
+     display: flex;
+     align-items: center;
+     justify-content: space-between;
++    flex-shrink: 0;
+     gap: 10px;
+     padding: 10px 12px 9px;
+     background: linear-gradient(
+@@ -116,6 +121,7 @@
+ .ai-chat-history-filters {
+     display: flex;
+     flex-wrap: wrap;
++    flex-shrink: 0;
+     align-items: center;
+     gap: 6px;
+     padding: 8px 12px !important;
+@@ -152,6 +158,7 @@
+ .ai-chat-history-viewbar {
+     display: flex;
+     flex-wrap: wrap;
++    flex-shrink: 0;
+     align-items: center;
+     justify-content: space-between;
+     gap: 8px;
+@@ -302,6 +309,9 @@
+
+ .ai-chat-history-col-header {
++    position: sticky;
++    top: 0;
++    z-index: 4;
++    flex-shrink: 0;
+     padding: 5px 14px 5px 16px;
+     background: color-mix(in srgb, var(--vscode-sideBar-background, var(--vscode-editor-background)) 92%, var(--vscode-foreground) 3%);
+     border-bottom: 1px solid var(--vscode-panel-border);
+@@ -362,48 +372,49 @@
+ /* Scrollable List Area */
+ .ai-chat-history-list {
+-    flex: 1 1 auto;
++    flex: 1 1 0;
++    min-height: 0;
+     overflow-y: auto;
+-    padding: 8px 10px !important;
++    overscroll-behavior: contain;
++    padding: 8px 12px 12px !important;
+     display: flex;
+     flex-direction: column;
+-    gap: 6px;
++    gap: 8px;
+     background: color-mix(in srgb, var(--vscode-editor-background) 96%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+ }
+
+ /* Session Group Card */
+ .ai-chat-history-group {
++    position: relative;
+     border: 1px solid var(--vscode-panel-border);
+-    border-left: 3px solid var(--vscode-focusBorder);
+     border-radius: 8px;
+     background: var(--vscode-editor-background);
+     overflow: hidden;
+-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
++    box-shadow: none;
+ }
+
+-.ai-chat-history-group.is-cat-web-chat { border-left-color: #0284c7; }
+-.ai-chat-history-group.is-cat-sdk { border-left-color: #7c3aed; }
+-.ai-chat-history-group.is-cat-local { border-left-color: #059669; }
+-
+ .ai-chat-history-group-header {
+     display: flex;
+     align-items: center;
+     justify-content: space-between;
+     gap: 8px;
+     padding: 7px 10px;
+-    background: color-mix(in srgb, var(--vscode-focusBorder) 7%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
++    background: color-mix(in srgb, var(--vscode-sideBar-background, var(--vscode-editor-background)) 88%, var(--vscode-foreground) 4%);
+     border-bottom: 1px solid var(--vscode-panel-border);
+     cursor: pointer;
+     user-select: none;
+ }
+@@ -429,25 +440,29 @@
+ .ai-chat-history-group-body {
+     display: flex;
+     flex-direction: column;
+-    gap: 4px;
+-    padding: 6px;
++    gap: 0;
++    padding: 0;
+ }
+
+ .ai-chat-history-group.is-collapsed .ai-chat-history-group-body {
+     display: none;
+ }
+
+ /* Vibrant History Entry Row */
+ .ai-chat-history-item {
++    position: relative;
+     padding: 7px 10px !important;
+-    border: 1px solid var(--vscode-panel-border) !important;
+-    border-left: 3px solid var(--vscode-panel-border) !important;
+-    border-radius: 6px !important;
++    border: none !important;
++    border-bottom: 1px solid var(--vscode-panel-border) !important;
++    border-radius: 0 !important;
+     background: var(--vscode-editor-background);
+     cursor: pointer;
+-    transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
++    transition: background-color 0.12s ease;
++}
 +
-+    public getCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
-         return {
-             category: 'web-chat',
-             transport: 'playwright-web',
-             referenceInjection: 'dom-upload',
-             sessionMemory: 'remote-tab',
--            supportsNotebooks: true,
-+            supportsNotebooks: this.isGoogleGeminiWebTarget(target),
-             supportsFileAttachments: true,
-             supportsHeadlessToggle: true,
-             supportsSessionUrl: true,
-@@ -126,6 +137,9 @@ export class PlaywrightWebProvider implements IAiChatProvider {
-         target: AiChatTargetConfig,
-         ctx: AiChatProviderContext
-     ): Promise<{ notebooks: AiChatNotebookItem[]; sourceUrl: string }> {
-+        if (!this.isGoogleGeminiWebTarget(target)) {
-+            throw new Error(`Notebooks are only supported when Google Gemini (Web Chat) is selected (active: ${target.name}).`);
-+        }
-         return this.playwrightService.fetchNotebooksFromTarget(target, {
-             profileDir: ctx.profileDir,
-             headless: ctx.headless,
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -780,8 +780,9 @@ export class AiChatHandler {
-             const provider = this.providerRegistry.getForTarget(target);
--            if (!provider.discoverNotebooks) {
--                vscode.window.showWarningMessage(`Notebooks are only supported for Web Chat targets (active: ${target.name}).`);
-+            const capabilities = provider.getCapabilities(target);
-+            if (!capabilities.supportsNotebooks || !provider.discoverNotebooks) {
-+                vscode.window.showWarningMessage(`Notebooks are only supported when Google Gemini (Web Chat) is selected (active: ${target.name}).`);
-                 return;
-             }
-             this.activeProvider = provider;
-@@ -1089,7 +1090,7 @@ export class AiChatHandler {
-             const selectedNotebookIds = capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
-             if (!capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) && refs.notebookIds.length > 0) {
-                 this.postTerminal(
--                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are Web Chat only; attach External Files or Latest Export instead).`,
-+                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are only enabled for Google Gemini in Web Chat; attach External Files or Latest Export instead).`,
-                     'warn'
-                 );
-             }
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-@@ -18,6 +18,7 @@ export class NotebooksCardComponent {
-         this.onFetchNotebooks = onFetchNotebooks;
-         this.onSelectionChanged = onSelectionChanged;
-         this.supportsNotebooks = true;
-+        this.collapsedBeforeDisable = undefined;
-     }
++.ai-chat-history-item:last-child {
++    border-bottom: none !important;
+ }
 
-     init() {
-@@ -25,21 +26,26 @@ export class NotebooksCardComponent {
-             this.setCollapsed(!this.state.notebooksCardCollapsed);
-         });
-         el('btn-ai-chat-fetch-notebooks')?.addEventListener('click', () => {
-+            if (!this.supportsNotebooks) return;
-             this.onFetchNotebooks?.();
-         });
-         el('btn-ai-chat-open-notebooks-yaml')?.addEventListener('click', () => {
-+            if (!this.supportsNotebooks) return;
-             bridge.postMessage('aiChatOpenNotebooksConfig');
-         });
-         el('btn-ai-chat-clear-notebooks')?.addEventListener('click', () => {
-+            if (!this.supportsNotebooks) return;
-             if (this.state.selectedNotebookIds.length === 0) return;
-             this.state.selectedNotebookIds = [];
-             savePersistedReferencesForRepo(this.state);
-             this.render();
-             this.onSelectionChanged?.();
-         });
-         el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
-+            if (!this.supportsNotebooks) return;
-             this.state.notebookSearchQuery = String(e.target?.value || '');
-             this.render();
-         });
-         el('ai-chat-ref-notebooks-sort')?.addEventListener('change', (e) => {
-+            if (!this.supportsNotebooks) return;
-             this.state.notebookSortMode = normalizeNotebookSortMode(e.target?.value);
-             savePersistedReferencesForRepo(this.state);
-             this.render();
-@@ -47,17 +53,37 @@ export class NotebooksCardComponent {
-     }
-
-     applyCapabilities(capabilities) {
--        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : true;
-+        const prevSupported = this.supportsNotebooks;
-+        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : false;
-         this.supportsNotebooks = supported;
-         const card = el('ai-chat-ref-notebooks-card');
-         const fetchBtn = el('btn-ai-chat-fetch-notebooks');
-+        const openYamlBtn = el('btn-ai-chat-open-notebooks-yaml');
-+        const searchEl = el('ai-chat-ref-notebooks-search');
-+        const sortEl = el('ai-chat-ref-notebooks-sort');
-         if (card) {
-             card.classList.toggle('is-unsupported', !supported);
-+            card.setAttribute('aria-disabled', supported ? 'false' : 'true');
-         }
-         if (fetchBtn) {
-             fetchBtn.disabled = this.state.isBusy || !supported;
-         }
-+        if (openYamlBtn) {
-+            openYamlBtn.disabled = !supported;
-+        }
-+        if (searchEl) {
-+            searchEl.disabled = !supported;
-+        }
-+        if (sortEl) {
-+            sortEl.disabled = !supported;
-+        }
-         if (!supported) {
-+            if (prevSupported) {
-+                this.collapsedBeforeDisable = Boolean(this.state.notebooksCardCollapsed);
-+            }
-             this.setCollapsed(true);
-+        } else if (!prevSupported && typeof this.collapsedBeforeDisable === 'boolean') {
-+            this.setCollapsed(this.collapsedBeforeDisable);
-+            this.collapsedBeforeDisable = undefined;
-         }
-         this.render();
-     }
-@@ -122,9 +148,12 @@ export class NotebooksCardComponent {
-     }
-
-     getNotebooksForCurrentTarget() {
-+        if (!this.supportsNotebooks) {
-+            return [];
-+        }
-         const targetId = el('ai-chat-target-select')?.value || this.state.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
-         const targets = this.state.bundle?.notebooksDoc?.targets || [];
--        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
-+        const targetCfg = targets.find((t) => t.targetId === targetId);
-         return this.sortNotebooksByMode(targetCfg?.notebooks || [], this.state.notebookSortMode);
-     }
-
-@@ -185,6 +214,7 @@ export class NotebooksCardComponent {
-     }
-
-     toggleSelection(notebookId) {
-+        if (!this.supportsNotebooks) return;
-         const id = String(notebookId || '').trim();
-         if (!id) return;
-         if (this.state.selectedNotebookIds.includes(id)) {
-@@ -206,16 +236,16 @@ export class NotebooksCardComponent {
-
-         if (!this.supportsNotebooks) {
-             if (countEl) {
--                countEl.textContent = 'Web Chat only';
-+                countEl.textContent = 'Google Gemini only';
-                 countEl.className = 'ai-chat-pill ai-chat-pill-muted';
-             }
-             if (metaEl) {
--                metaEl.textContent = 'Unavailable for SDK / Local targets';
-+                metaEl.textContent = 'Disabled — select Google Gemini (Web Chat)';
-             }
-             if (clearBtn) {
--                clearBtn.disabled = this.state.selectedNotebookIds.length === 0;
-+                clearBtn.disabled = true;
-             }
--            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are supported for <strong>Web Chat</strong> targets (e.g., Google Gemini). For SDK and Local targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
-+            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are only enabled and used when <strong>Google Gemini</strong> (Web Chat) is selected. For other targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
-             return;
-         }
-
-diff --git a/src/webview/components/ai-chat-tab/references-tab/references-tab.js b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/references-tab/references-tab.js
-+++ b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
-@@ -80,6 +80,7 @@ export class ReferencesTab {
-     applyCapabilities(capabilities) {
-         this.notebooksCard.applyCapabilities(capabilities);
-         this.contextBudgetBar.render();
-+        this.onRefsChanged?.();
-     }
-
-     syncControls() {
-@@ -155,7 +156,11 @@ export class ReferencesTab {
-     }
-
-     collectSelection() {
--        return this.referenceKitsBar.collectSelection();
-+        const selection = this.referenceKitsBar.collectSelection();
-+        if (this.getActiveCapabilities?.()?.supportsNotebooks === false) {
-+            return { ...selection, notebookIds: [] };
-+        }
-+        return selection;
-     }
-
-     getNotebooksForCurrentTarget() {
-diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
-+++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-@@ -180,7 +180,8 @@ export class LeftFooterComponent {
-     renderActiveRefsBar() {
-         const chipsEl = el('ai-chat-active-refs-chips');
-         const tabBadge = el('ai-chat-references-badge');
--        const totalCount = this.state.selectedNotebookIds.length
-+        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
-+        const totalCount = (notebooksSupported ? this.state.selectedNotebookIds.length : 0)
-             + (this.state.includeLatestExport ? 1 : 0)
-             + this.state.externalFiles.length
-             + this.state.selectedExtraSkillIds.length;
-@@ -191,25 +192,22 @@ export class LeftFooterComponent {
-         }
-         if (!chipsEl) return;
-
--        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
--        const notebooks = this.referencesTab.getNotebooksForCurrentTarget();
-+        const notebooks = notebooksSupported ? this.referencesTab.getNotebooksForCurrentTarget() : [];
-         const byId = new Map(notebooks.map((nb) => [nb.id, nb]));
--        const chips = this.state.selectedNotebookIds.map((id) => {
-+        const chips = notebooksSupported ? this.state.selectedNotebookIds.map((id) => {
-             const nb = byId.get(id);
-             const title = nb?.title || id;
--            const isMissing = notebooksSupported && !nb;
--            const st = (notebooksSupported && !isMissing) ? this.referencesTab.getNotebookAttachStatus(id) : null;
--            const details = !notebooksSupported
--                ? `${title} — Web Chat only (ignored by active SDK/Local target)`
--                : (nb
--                    ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
--                    : `${id} (missing in notebooks.yaml)`);
-+            const isMissing = !nb;
-+            const st = !isMissing ? this.referencesTab.getNotebookAttachStatus(id) : null;
-+            const details = nb
-+                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
-+                : `${id} (missing in notebooks.yaml)`;
-             return `
--                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}${!notebooksSupported ? ' is-unsupported' : ''}" data-tooltip="${escapeAttr(details)}">
-+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
-                     <span class="codicon codicon-book"></span>
-                     ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
-                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
-                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-notebook-id="${escapeAttr(id)}" aria-label="Remove ${escapeAttr(title)}">
-                         <span class="codicon codicon-close"></span>
-                     </button>
-                 </span>
-             `;
--        });
-+        }) : [];
-         if (this.state.includeLatestExport) {
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-@@ -62,6 +62,13 @@ export class AiChatTab {
-         this.referencesTab = new ReferencesTab(this.state, {
-             onFetchNotebooks: () => {
-                 if (this.state.isBusy) return;
-+                if (!this.getActiveCapabilities().supportsNotebooks) {
-+                    bridge.postMessage('showNotification', {
-+                        type: 'info',
-+                        text: 'Notebooks are only enabled when Google Gemini (Web Chat) is selected.'
-+                    });
-+                    return;
-+                }
-                 this.llmResultPane.hideErrorBanner();
-                 this.leftTabsNav.switchTo('terminal');
-                 this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching notebooks', state: 'running' });
-@@ -119,7 +126,11 @@ export class AiChatTab {
-             onRunPrompt: () => this.runPrompt(),
-             onQuickOpenRefs: () => {
-                 this.leftTabsNav.switchTo('references');
--                el('ai-chat-ref-notebooks-search')?.focus();
-+                if (this.getActiveCapabilities().supportsNotebooks) {
-+                    el('ai-chat-ref-notebooks-search')?.focus();
-+                } else {
-+                    el('btn-ai-chat-add-files')?.focus();
-+                }
-             },
-             onModelChanged: () => this.referencesTab.renderContextBudgetBar(),
-             onSetDefaultModel: (modelId) => {
-@@ -165,20 +176,34 @@ export class AiChatTab {
-         bridge.postMessage('aiChatLoadConfig');
-     }
-
-+    isGoogleGeminiWebTarget(target) {
-+        if (!target) return false;
-+        const transport = String(target.transport || 'playwright-web').trim();
-+        const category = String(target.category || (transport === 'playwright-web' ? 'web-chat' : '')).trim();
-+        if (category !== 'web-chat' || transport !== 'playwright-web') {
-+            return false;
-+        }
-+        const id = String(target.id || '').trim().toLowerCase();
-+        const name = String(target.name || '').trim().toLowerCase();
-+        const baseUrl = String(target.baseUrl || '').trim().toLowerCase();
-+        return id === 'google-gemini' || baseUrl.includes('gemini.google.com') || name === 'google gemini';
-+    }
-+
-     getActiveCapabilities(targetId) {
-         const id = targetId || this.headerToolbar.getSelectedTargetId();
-+        const targets = this.state.bundle?.targetsDoc?.targets || [];
-+        const target = targets.find((t) => t.id === id) || this.headerToolbar.getSelectedTarget();
-+        const isGoogleGeminiWeb = this.isGoogleGeminiWebTarget(target);
-         const fromBundle = this.state.providerCapabilitiesByTarget?.[id];
-         if (fromBundle) {
--            return fromBundle;
-+            return { ...fromBundle, supportsNotebooks: Boolean(fromBundle.supportsNotebooks) && isGoogleGeminiWeb };
-         }
--        const target = this.headerToolbar.getSelectedTarget();
-         const transport = target?.transport || 'playwright-web';
-         const isWeb = transport === 'playwright-web';
-         return {
-             category: target?.category || (isWeb ? 'web-chat' : (transport === 'ollama' || transport === 'openai-compatible' ? 'local' : 'sdk')),
-             transport,
-             referenceInjection: isWeb ? 'dom-upload' : 'inline-envelope',
-             sessionMemory: isWeb ? 'remote-tab' : 'client-replay',
--            supportsNotebooks: isWeb,
-+            supportsNotebooks: isGoogleGeminiWeb,
-             supportsFileAttachments: true,
-             supportsHeadlessToggle: isWeb,
-             supportsSessionUrl: isWeb,
-@@ -409,7 +434,7 @@ export class AiChatTab {
-             case 'aiChatPromptCopied': {
-                 this.state.activeHistoryId = message.historyEntry?.id || '';
--                const nbCount = this.state.selectedNotebookIds.length;
-+                const nbCount = this.getActiveCapabilities().supportsNotebooks ? this.state.selectedNotebookIds.length : 0;
-                 const fileCount = this.state.externalFiles.length + (this.state.includeLatestExport ? 1 : 0);
-                 const refNote = (nbCount > 0 || fileCount > 0)
-                     ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`
+-.ai-chat-history-item.is-status-committed,
+-.ai-chat-history-item.is-status-validated { border-left-color: #10b981 !important; }
+-.ai-chat-history-item.is-status-received { border-left-color: #0284c7 !important; }
+-.ai-chat-history-item.is-status-copied,
+-.ai-chat-history-item.is-status-sent { border-left-color: #6366f1 !important; }
+-.ai-chat-history-item.is-status-error { border-left-color: #ef4444 !important; }
+-
+ .ai-chat-history-item:hover {
+     background: color-mix(in srgb, var(--vscode-list-hoverBackground) 85%, var(--vscode-focusBorder) 6%);
+-    border-color: color-mix(in srgb, var(--vscode-focusBorder) 55%, var(--vscode-panel-border)) !important;
+-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+ }
