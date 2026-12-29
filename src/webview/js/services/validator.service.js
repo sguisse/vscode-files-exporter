@@ -82,6 +82,63 @@ export const ValidatorService = {
         filterFileName: (val) => ValidatorService.validateRegexSyntax(val),
         filterFileContent: (val) => ValidatorService.validateRegexSyntax(val)
     },
+    ensureFieldWarnWrapper(el) {
+        if (!el) return null;
+        const existingParent = el.parentElement;
+        if (existingParent?.classList.contains('vfe-warn-wrap')) {
+            return existingParent;
+        }
+        const wrap = document.createElement('div');
+        const tag = (el.tagName || '').toUpperCase();
+        const isCombo = tag === 'VSCODE-DROPDOWN' || tag === 'SELECT';
+        const isTextarea = tag === 'VSCODE-TEXT-AREA' || tag === 'TEXTAREA';
+        wrap.className = 'vfe-warn-wrap'
+            + (isCombo ? ' vfe-warn-wrap-combo' : (isTextarea ? ' vfe-warn-wrap-textarea' : ' vfe-warn-wrap-field'));
+        if (el.classList.contains('full-width')) {
+            wrap.classList.add('full-width');
+        }
+        if (el.style.flex) {
+            wrap.style.flex = el.style.flex;
+            el.style.flex = '';
+        } else if (el.style.flexGrow) {
+            wrap.style.flexGrow = el.style.flexGrow;
+            el.style.flexGrow = '';
+        }
+        if (el.style.minWidth) {
+            wrap.style.minWidth = el.style.minWidth;
+            el.style.minWidth = '';
+        }
+        if (el.style.maxWidth) {
+            wrap.style.maxWidth = el.style.maxWidth;
+            el.style.maxWidth = '';
+        }
+        if (el.style.width) {
+            wrap.style.width = el.style.width;
+        }
+        if (isCombo || isTextarea || el.classList.contains('full-width') || wrap.style.flexGrow || wrap.style.flex) {
+            wrap.classList.add('vfe-warn-wrap-block');
+        }
+        el.style.width = '100%';
+        const icon = document.createElement('span');
+        icon.className = 'codicon codicon-warning vfe-field-warn-icon';
+        icon.hidden = true;
+        icon.setAttribute('aria-hidden', 'true');
+        el.parentNode?.insertBefore(wrap, el);
+        wrap.appendChild(el);
+        wrap.appendChild(icon);
+        return wrap;
+    },
+    setFieldWarningIcon(el, visible) {
+        if (!el) return;
+        const wrap = visible
+            ? this.ensureFieldWarnWrapper(el)
+            : (el.parentElement?.classList.contains('vfe-warn-wrap') ? el.parentElement : null);
+        if (!wrap) return;
+        const icon = wrap.querySelector(':scope > .vfe-field-warn-icon');
+        if (icon) {
+            icon.hidden = !visible;
+        }
+    },
     executeFieldValidation(id, silentMode = false, skipBackend = false) {
         const el = document.getElementById(id);
         if (!el) return true;
@@ -97,6 +154,11 @@ export const ValidatorService = {
         if (errorMsg) {
             if (!silentMode) {
                 el.classList.add('field-invalid');
+                el.classList.remove('field-warning');
+                el.style.removeProperty('--input-background');
+                el.style.removeProperty('--background-color');
+                el.style.backgroundColor = '';
+                this.setFieldWarningIcon(el, false);
                 if (!el.hasAttribute('data-orig-tooltip')) el.setAttribute('data-orig-tooltip', el.getAttribute('data-tooltip') || '');
                 el.setAttribute('data-tooltip', `⚠️ Error: ${errorMsg}`);
             }
@@ -125,19 +187,23 @@ export const ValidatorService = {
 
                 let baseTooltip = el.getAttribute('data-tooltip') || '';
                 const warningMsg = "⚠️ You reference a folder outside current Workspace";
-                baseTooltip = baseTooltip.replace(new RegExp('\\s*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
+                baseTooltip = baseTooltip.replace(new RegExp('(?:<br\\s*/?>|\\s)*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
 
                 if (isOutsideWorkspace && linesToCheck.length > 0 && linesToCheck[0] !== '') {
-                    el.style.setProperty('--input-background', '#fff9c4', 'important');
-                    el.style.setProperty('--background-color', '#fff9c4', 'important');
-                    el.style.backgroundColor = '#fff9c4';
+                    el.style.removeProperty('--input-background');
+                    el.style.removeProperty('--background-color');
+                    el.style.backgroundColor = '';
+                    el.classList.add('field-warning');
+                    this.setFieldWarningIcon(el, true);
 
-                    const finalTooltip = baseTooltip ? `${baseTooltip}\n${warningMsg}` : warningMsg;
+                    const finalTooltip = baseTooltip ? `${baseTooltip}<br/>${warningMsg}` : warningMsg;
                     el.setAttribute('data-tooltip', finalTooltip);
                 } else {
                     el.style.removeProperty('--input-background');
                     el.style.removeProperty('--background-color');
                     el.style.backgroundColor = '';
+                    el.classList.remove('field-warning');
+                    this.setFieldWarningIcon(el, false);
 
                     if (baseTooltip) {
                         el.setAttribute('data-tooltip', baseTooltip);
@@ -154,6 +220,8 @@ export const ValidatorService = {
             const el = document.getElementById(id);
             if (el) {
                 el.classList.remove('field-invalid');
+                el.classList.remove('field-warning');
+                this.setFieldWarningIcon(el, false);
                 el.style.removeProperty('--input-background');
                 el.style.removeProperty('--background-color');
                 el.style.backgroundColor = '';
@@ -166,7 +234,7 @@ export const ValidatorService = {
 
                 let currentTooltip = el.getAttribute('data-tooltip') || '';
                 const warningMsg = "⚠️ You reference a folder outside current Workspace";
-                currentTooltip = currentTooltip.replace(new RegExp('\\s*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
+                currentTooltip = currentTooltip.replace(new RegExp('(?:<br\\s*/?>|\\s)*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
                 if (currentTooltip) {
                     el.setAttribute('data-tooltip', currentTooltip);
                 } else {

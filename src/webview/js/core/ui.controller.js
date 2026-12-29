@@ -387,6 +387,7 @@ export const UIController = {
       combo.classList.remove('combo-warning');
       combo.removeAttribute('data-tooltip');
     }
+    ValidatorService.setFieldWarningIcon(combo, !isSync);
 
     if (resetBtn) resetBtn.disabled = isSync;
 
@@ -443,13 +444,46 @@ export const UIController = {
         color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground)) !important;
       }
       .combo-warning {
-        border: 2px solid var(--vscode-inputValidation-warningBorder, #b89500) !important;
-        --dropdown-background: var(--vscode-inputValidation-warningBackground) !important;
-        --background-color: var(--vscode-inputValidation-warningBackground) !important;
+        border: none !important;
+        --dropdown-background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
+        --dropdown-border: var(--vscode-inputValidation-warningBorder, #d97706) !important;
+        --background-color: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
       }
-      .combo-warning::part(control), .combo-warning::part(indicator) {
-        background-color: var(--vscode-inputValidation-warningBackground) !important;
-        color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground)) !important;
+      .combo-warning::part(control) {
+        background-color: var(--dropdown-background, var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14))) !important;
+        border: 1px solid var(--dropdown-border, var(--vscode-inputValidation-warningBorder, #d97706)) !important;
+        color: var(--vscode-foreground) !important;
+      }
+      .combo-warning::part(selected-value) {
+        padding-right: 22px !important;
+      }
+      .combo-warning::part(indicator) {
+        background-color: transparent !important;
+        color: var(--vscode-foreground) !important;
+      }
+      .field-warning {
+        --input-background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
+        --dropdown-border: var(--vscode-inputValidation-warningBorder, #d97706) !important;
+        --background-color: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
+      }
+      vscode-text-field.field-warning::part(root),
+      vscode-text-area.field-warning::part(control) {
+        background-color: var(--input-background, var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14))) !important;
+        border: 1px solid var(--dropdown-border, var(--vscode-inputValidation-warningBorder, #d97706)) !important;
+      }
+      vscode-text-field.field-warning::part(control) {
+        padding-right: 26px !important;
+        background-color: transparent !important;
+      }
+      vscode-text-area.field-warning::part(control) {
+        padding-right: 28px !important;
+      }
+      input.field-warning,
+      textarea.field-warning,
+      select.field-warning {
+        background: var(--input-background, var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14))) !important;
+        border-color: var(--dropdown-border, var(--vscode-inputValidation-warningBorder, #d97706)) !important;
+        padding-right: 26px !important;
       }
 
       .btn-run-override {
@@ -484,5 +518,9 @@ export const UIController = {
       .toast-bottom-right { bottom: 20px; right: 20px; }
     `;
     document.body.appendChild(style);
+    ['historyCombo', 'pathList', 'destDir'].forEach((id) => {
+      const fieldEl = document.getElementById(id);
+      if (fieldEl) ValidatorService.ensureFieldWarnWrapper(fieldEl);
+    });
   }
 };

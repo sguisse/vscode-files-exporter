@@ -3228,6 +3228,70 @@ html[data-ui-theme="calm"] .nb-sync-stop {
     border-color: #b91c1c;
     border-radius: var(--vfe-radius-sm);
 }
+/* Unified Warning Style (matching AI Chat session combobox) for Export Tab Combo & Fields */
+.vfe-warn-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+}
+.vfe-warn-wrap.vfe-warn-wrap-block {
+    display: flex;
+}
+.vfe-warn-wrap:has(> [style*="display: none"]) {
+    display: none !important;
+}
+.vfe-warn-wrap > vscode-dropdown,
+.vfe-warn-wrap > vscode-text-field,
+.vfe-warn-wrap > vscode-text-area {
+    width: 100%;
+    min-width: 0;
+}
+.vfe-field-warn-icon {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    color: var(--vscode-editorWarning-foreground, #d97706);
+    pointer-events: none;
+    z-index: 3;
+}
+.vfe-field-warn-icon[hidden] {
+    display: none;
+}
+.vfe-warn-wrap.vfe-warn-wrap-combo > .vfe-field-warn-icon {
+    right: 26px;
+}
+.vfe-warn-wrap.vfe-warn-wrap-textarea > .vfe-field-warn-icon {
+    top: 8px;
+    right: 10px;
+    transform: none;
+}
+html[data-ui-theme="calm"] .field-warning,
+html[data-ui-theme="pastel"] .field-warning,
+html[data-ui-theme="calm"] .combo-warning,
+html[data-ui-theme="pastel"] .combo-warning {
+    --input-background: var(--vfe-tint-amber) !important;
+    --dropdown-background: var(--vfe-tint-amber) !important;
+    --background-color: var(--vfe-tint-amber) !important;
+    --dropdown-border: var(--vfe-border-amber) !important;
+}
+html[data-ui-theme="calm"] .vfe-field-warn-icon,
+html[data-ui-theme="pastel"] .vfe-field-warn-icon {
+    color: var(--vfe-text-warn, #b45309);
+}
+html[data-ui-theme="calm"] .btn-run-override,
+html[data-ui-theme="pastel"] .btn-run-override {
+    background: var(--vfe-tint-amber) !important;
+    color: var(--vfe-text-warn) !important;
+    border: 1px solid var(--vfe-border-amber) !important;
+}
+body.vscode-high-contrast .combo-warning::part(control),
+body.vscode-high-contrast .field-warning::part(root),
+body.vscode-high-contrast .field-warning::part(control) {
+    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)) !important;
+}
 .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
 .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }
 .nb-sync-actions { display: flex; gap: 10px; justify-content: flex-end; border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; margin-top: auto; }

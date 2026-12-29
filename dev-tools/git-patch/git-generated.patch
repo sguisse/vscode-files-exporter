@@ -1,52 +1,279 @@
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-@@ -455,6 +455,9 @@
-     handleMessage(message) {
-         switch (message.command) {
-             case 'aiChatSettingsChanged':
-                 bridge.postMessage('aiChatLoadConfig');
-                 break;
-+            case 'aiChatExportConfigUpdated':
-+                bridge.postMessage('aiChatResolveLatestExport', {});
-+                break;
-             case 'aiChatConfigLoaded': {
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
-@@ -240,4 +240,11 @@
-             const fullListTip = exportFiles.length > 0
-                 ? exportFiles.map((f) => `${f.displayPath} (${formatFileSize(f.sizeBytes)})`).join('\n')
-                 : (exportInfo?.destDir || 'Export directory');
-+            const refreshConfigName = String(exportInfo?.refreshConfigName || '').trim();
-+            const refreshTooltip = refreshConfigName
-+                ? `Re-run Export configuration:<br/><strong>${refreshConfigName}</strong><br/>and update Latest Export`
-+                : 'Re-run the last Export configuration and update Latest Export';
-+            const refreshAriaLabel = refreshConfigName
-+                ? `Refresh Export using configuration ${refreshConfigName}`
-+                : 'Refresh Export using the last Export configuration';
-             htmlParts.push(`
-@@ -256,5 +263,5 @@
-                     <div class="ai-chat-ref-row-actions">
--                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} data-tooltip="Re-run the last Export configuration and update Latest Export">
-+                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} aria-label="${escapeAttr(refreshAriaLabel)}" data-tooltip="${escapeAttr(refreshTooltip)}">
-                             <span class="codicon codicon-sync${this.state.isRefreshingExport ? ' spin-anim' : ''}"></span>
-                             <span>${this.state.isRefreshingExport ? 'Exporting…' : 'Refresh Export'}</span>
-                         </button>
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -279,8 +279,9 @@
-     pointer-events: none;
-     display: none;
-     width: max-content;
--    max-width: 240px;
-+    max-width: min(420px, calc(100vw - 16px));
-     white-space: normal;
-     word-wrap: break-word;
-+    overflow-wrap: anywhere;
-     height: auto;
+@@ -1178,4 +1178,56 @@
+     border-radius: var(--vfe-radius-sm);
  }
++/* Unified Warning Style (matching AI Chat session combobox) for Export Tab Combo & Fields */
++.vfe-warn-wrap {
++    position: relative;
++    display: inline-flex;
++    align-items: center;
++    min-width: 0;
++}
++.vfe-warn-wrap.vfe-warn-wrap-block {
++    display: flex;
++}
++.vfe-warn-wrap:has(> [style*="display: none"]) {
++    display: none !important;
++}
++.vfe-warn-wrap > vscode-dropdown,
++.vfe-warn-wrap > vscode-text-field,
++.vfe-warn-wrap > vscode-text-area {
++    width: 100%;
++    min-width: 0;
++}
++.vfe-field-warn-icon {
++    position: absolute;
++    right: 8px;
++    top: 50%;
++    transform: translateY(-50%);
++    font-size: 13px;
++    color: var(--vscode-editorWarning-foreground, #d97706);
++    pointer-events: none;
++    z-index: 3;
++}
++.vfe-field-warn-icon[hidden] {
++    display: none;
++}
++.vfe-warn-wrap.vfe-warn-wrap-combo > .vfe-field-warn-icon {
++    right: 26px;
++}
++.vfe-warn-wrap.vfe-warn-wrap-textarea > .vfe-field-warn-icon {
++    top: 8px;
++    right: 10px;
++    transform: none;
++}
++html[data-ui-theme="calm"] .field-warning,
++html[data-ui-theme="pastel"] .field-warning,
++html[data-ui-theme="calm"] .combo-warning,
++html[data-ui-theme="pastel"] .combo-warning {
++    --input-background: var(--vfe-tint-amber) !important;
++    --dropdown-background: var(--vfe-tint-amber) !important;
++    --background-color: var(--vfe-tint-amber) !important;
++    --dropdown-border: var(--vfe-border-amber) !important;
++}
++html[data-ui-theme="calm"] .vfe-field-warn-icon,
++html[data-ui-theme="pastel"] .vfe-field-warn-icon {
++    color: var(--vfe-text-warn, #b45309);
++}
++html[data-ui-theme="calm"] .btn-run-override,
++html[data-ui-theme="pastel"] .btn-run-override {
++    background: var(--vfe-tint-amber) !important;
++    color: var(--vfe-text-warn) !important;
++    border: 1px solid var(--vfe-border-amber) !important;
++}
++body.vscode-high-contrast .combo-warning::part(control),
++body.vscode-high-contrast .field-warning::part(root),
++body.vscode-high-contrast .field-warning::part(control) {
++    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)) !important;
++}
+ .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
+ .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }
+diff --git a/src/webview/js/core/ui.controller.js b/src/webview/js/core/ui.controller.js
+index 0000000..0000000
+--- a/src/webview/js/core/ui.controller.js
++++ b/src/webview/js/core/ui.controller.js
+@@ -356,11 +356,12 @@
+     }
+
+     if (!isSync) {
+       combo.classList.add('combo-warning');
+       combo.setAttribute('data-tooltip', 'Config file and screen fields are not synchronized.');
+     } else {
+       combo.classList.remove('combo-warning');
+       combo.removeAttribute('data-tooltip');
+     }
++    ValidatorService.setFieldWarningIcon(combo, !isSync);
+
+     if (resetBtn) resetBtn.disabled = isSync;
+@@ -409,14 +410,41 @@
+       .field-invalid::part(control), .field-invalid::part(root) {
+         background-color: var(--vscode-inputValidation-errorBackground) !important;
+         color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground)) !important;
+       }
+       .combo-warning {
+-        border: 2px solid var(--vscode-inputValidation-warningBorder, #b89500) !important;
+-        --dropdown-background: var(--vscode-inputValidation-warningBackground) !important;
+-        --background-color: var(--vscode-inputValidation-warningBackground) !important;
++        border: none !important;
++        --dropdown-background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
++        --dropdown-border: var(--vscode-inputValidation-warningBorder, #d97706) !important;
++        --background-color: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
+       }
+-      .combo-warning::part(control), .combo-warning::part(indicator) {
+-        background-color: var(--vscode-inputValidation-warningBackground) !important;
+-        color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground)) !important;
++      .combo-warning::part(control) {
++        background-color: var(--dropdown-background, var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14))) !important;
++        border: 1px solid var(--dropdown-border, var(--vscode-inputValidation-warningBorder, #d97706)) !important;
++        color: var(--vscode-foreground) !important;
++      }
++      .combo-warning::part(selected-value) {
++        padding-right: 22px !important;
++      }
++      .combo-warning::part(indicator) {
++        background-color: transparent !important;
++        color: var(--vscode-foreground) !important;
++      }
++      .field-warning {
++        --input-background: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
++        --dropdown-border: var(--vscode-inputValidation-warningBorder, #d97706) !important;
++        --background-color: var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14)) !important;
++      }
++      vscode-text-field.field-warning::part(root),
++      vscode-text-area.field-warning::part(control) {
++        background-color: var(--input-background, var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14))) !important;
++        border: 1px solid var(--dropdown-border, var(--vscode-inputValidation-warningBorder, #d97706)) !important;
++      }
++      vscode-text-field.field-warning::part(control) {
++        padding-right: 26px !important;
++        background-color: transparent !important;
++      }
++      vscode-text-area.field-warning::part(control) {
++        padding-right: 28px !important;
++      }
++      input.field-warning,
++      textarea.field-warning,
++      select.field-warning {
++        background: var(--input-background, var(--vscode-inputValidation-warningBackground, rgba(245, 158, 11, 0.14))) !important;
++        border-color: var(--dropdown-border, var(--vscode-inputValidation-warningBorder, #d97706)) !important;
++        padding-right: 26px !important;
+       }
+
+       .btn-run-override {
+@@ -445,4 +473,8 @@
+       .toast-bottom-right { bottom: 20px; right: 20px; }
+     `;
+     document.body.appendChild(style);
++    ['historyCombo', 'pathList', 'destDir'].forEach((id) => {
++      const fieldEl = document.getElementById(id);
++      if (fieldEl) ValidatorService.ensureFieldWarnWrapper(fieldEl);
++    });
+   }
+diff --git a/src/webview/js/services/validator.service.js b/src/webview/js/services/validator.service.js
+index 0000000..0000000
+--- a/src/webview/js/services/validator.service.js
++++ b/src/webview/js/services/validator.service.js
+@@ -78,4 +78,60 @@
+         filterFileName: (val) => ValidatorService.validateRegexSyntax(val),
+         filterFileContent: (val) => ValidatorService.validateRegexSyntax(val)
+     },
++    ensureFieldWarnWrapper(el) {
++        if (!el) return null;
++        const existingParent = el.parentElement;
++        if (existingParent?.classList.contains('vfe-warn-wrap')) {
++            return existingParent;
++        }
++        const wrap = document.createElement('div');
++        const tag = (el.tagName || '').toUpperCase();
++        const isCombo = tag === 'VSCODE-DROPDOWN' || tag === 'SELECT';
++        const isTextarea = tag === 'VSCODE-TEXT-AREA' || tag === 'TEXTAREA';
++        wrap.className = 'vfe-warn-wrap'
++            + (isCombo ? ' vfe-warn-wrap-combo' : (isTextarea ? ' vfe-warn-wrap-textarea' : ' vfe-warn-wrap-field'));
++        if (el.classList.contains('full-width')) {
++            wrap.classList.add('full-width');
++        }
++        if (el.style.flex) {
++            wrap.style.flex = el.style.flex;
++            el.style.flex = '';
++        } else if (el.style.flexGrow) {
++            wrap.style.flexGrow = el.style.flexGrow;
++            el.style.flexGrow = '';
++        }
++        if (el.style.minWidth) {
++            wrap.style.minWidth = el.style.minWidth;
++            el.style.minWidth = '';
++        }
++        if (el.style.maxWidth) {
++            wrap.style.maxWidth = el.style.maxWidth;
++            el.style.maxWidth = '';
++        }
++        if (el.style.width) {
++            wrap.style.width = el.style.width;
++        }
++        if (isCombo || isTextarea || el.classList.contains('full-width') || wrap.style.flexGrow || wrap.style.flex) {
++            wrap.classList.add('vfe-warn-wrap-block');
++        }
++        el.style.width = '100%';
++        const icon = document.createElement('span');
++        icon.className = 'codicon codicon-warning vfe-field-warn-icon';
++        icon.hidden = true;
++        icon.setAttribute('aria-hidden', 'true');
++        el.parentNode?.insertBefore(wrap, el);
++        wrap.appendChild(el);
++        wrap.appendChild(icon);
++        return wrap;
++    },
++    setFieldWarningIcon(el, visible) {
++        if (!el) return;
++        const wrap = visible
++            ? this.ensureFieldWarnWrapper(el)
++            : (el.parentElement?.classList.contains('vfe-warn-wrap') ? el.parentElement : null);
++        if (!wrap) return;
++        const icon = wrap.querySelector(':scope > .vfe-field-warn-icon');
++        if (icon) {
++            icon.hidden = !visible;
++        }
++    },
+     executeFieldValidation(id, silentMode = false, skipBackend = false) {
+@@ -91,5 +147,10 @@
+         if (errorMsg) {
+             if (!silentMode) {
+                 el.classList.add('field-invalid');
++                el.classList.remove('field-warning');
++                el.style.removeProperty('--input-background');
++                el.style.removeProperty('--background-color');
++                el.style.backgroundColor = '';
++                this.setFieldWarningIcon(el, false);
+                 if (!el.hasAttribute('data-orig-tooltip')) el.setAttribute('data-orig-tooltip', el.getAttribute('data-tooltip') || '');
+                 el.setAttribute('data-tooltip', `⚠️ Error: ${errorMsg}`);
+@@ -116,19 +177,23 @@
+                 let baseTooltip = el.getAttribute('data-tooltip') || '';
+                 const warningMsg = "⚠️ You reference a folder outside current Workspace";
+-                baseTooltip = baseTooltip.replace(new RegExp('\\s*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
++                baseTooltip = baseTooltip.replace(new RegExp('(?:<br\\s*/?>|\\s)*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
+
+                 if (isOutsideWorkspace && linesToCheck.length > 0 && linesToCheck[0] !== '') {
+-                    el.style.setProperty('--input-background', '#fff9c4', 'important');
+-                    el.style.setProperty('--background-color', '#fff9c4', 'important');
+-                    el.style.backgroundColor = '#fff9c4';
++                    el.style.removeProperty('--input-background');
++                    el.style.removeProperty('--background-color');
++                    el.style.backgroundColor = '';
++                    el.classList.add('field-warning');
++                    this.setFieldWarningIcon(el, true);
+
+-                    const finalTooltip = baseTooltip ? `${baseTooltip}\n${warningMsg}` : warningMsg;
++                    const finalTooltip = baseTooltip ? `${baseTooltip}<br/>${warningMsg}` : warningMsg;
+                     el.setAttribute('data-tooltip', finalTooltip);
+                 } else {
+                     el.style.removeProperty('--input-background');
+                     el.style.removeProperty('--background-color');
+                     el.style.backgroundColor = '';
++                    el.classList.remove('field-warning');
++                    this.setFieldWarningIcon(el, false);
+
+                     if (baseTooltip) {
+@@ -143,6 +208,8 @@
+             if (el) {
+                 el.classList.remove('field-invalid');
++                el.classList.remove('field-warning');
++                this.setFieldWarningIcon(el, false);
+                 el.style.removeProperty('--input-background');
+                 el.style.removeProperty('--background-color');
+                 el.style.backgroundColor = '';
+                 if (el.hasAttribute('data-orig-tooltip')) {
+                     const originalTooltip = el.getAttribute('data-orig-tooltip');
+                     if (originalTooltip) el.setAttribute('data-tooltip', originalTooltip);
+                     else el.removeAttribute('data-tooltip');
+                     el.removeAttribute('data-orig-tooltip');
+                 }
+
+                 let currentTooltip = el.getAttribute('data-tooltip') || '';
+                 const warningMsg = "⚠️ You reference a folder outside current Workspace";
+-                currentTooltip = currentTooltip.replace(new RegExp('\\s*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
++                currentTooltip = currentTooltip.replace(new RegExp('(?:<br\\s*/?>|\\s)*' + warningMsg.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'), 'g'), '').trim();
+                 if (currentTooltip) {
+                     el.setAttribute('data-tooltip', currentTooltip);
