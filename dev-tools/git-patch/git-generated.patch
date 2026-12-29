@@ -2,349 +2,209 @@ diff --git a/rag-integration-master-plan.md b/rag-integration-master-plan.md
 index 0000000..0000000
 --- a/rag-integration-master-plan.md
 +++ b/rag-integration-master-plan.md
-@@ -1,19 +1,19 @@
--# Enterprise Evolutive RAG Integration Plan — `vscode-file-exporter`
-+# 🧠 Enterprise Evolutive RAG Integration Plan — `vscode-file-exporter`
+@@ -10,5 +10,5 @@
+ ## 📋 0. Executive Summary
 
- - **Document ID:** `BMAD-RAG-PG-002`
- - **Status:** Architecture Spine, Engineering Governance & Implementation Manifest (Ready for Epic 1)
- - **Target Extension:** `vscode-file-exporter` (Three-Tier Webview → VS Code TS Host → Worker/MCP Architecture)
- - **Database Core:** PostgreSQL Unified Multi-Model (`PGlite` Embedded Local ↔ Docker PG ↔ Enterprise Managed PG)
- - **Compliance Constraints:** Zero Neo4j, Zero Mandatory Cloud Egress, Tool-Agnostic Canonical Schema, Strict Enterprise SoC & Quantitative Code Quality Gates
+-This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
++This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard & Database Lifecycle Controls, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
 
  ---
+@@ -26,4 +26,4 @@
+ | **Amelia (Dev)** | **"Single-process PGlite cannot be opened simultaneously by both the VS Code Extension Host and an external MCP stdio process—and monoliths kill AI-assisted maintenance."** Two OS processes opening the same PGlite `PGDATA` folder will lock it, and >500-LOC god services cause context drift across LLM sessions. | 1. Run a single owning **RAG Bridge / Streamable HTTP MCP endpoint** (`127.0.0.1`) for `PGlite` while `stdio` shims proxy over localhost.<br>2. Enforce strict **Separation of Concerns (SoC)**, **zero `vscode` imports in the core RAG/Storage/MCP packages**, and **mechanical ESLint LOC/complexity/parameter caps** on every file, class, and function. |
+-| **Sally (UX)** | **"PostgreSQL unlocks features SQLite could never give the user cleanly."** Shared team indexes, instant branch partitioning (`branch_name` + `commit_sha`), SQL-native JQAssistant fitness queries, and zero-copy transition from personal laptop to team server. | Surface the active storage tier (`Embedded PGlite` / `Local Docker PG` / `Enterprise PG`) clearly in the **Installation Tower (Floor 1)** with a 1-click **"Migrate Local → Enterprise PG"** exporter. |
++| **Sally (UX)** | **"PostgreSQL unlocks features SQLite could never give the user cleanly."** Shared team indexes, instant branch partitioning (`branch_name` + `commit_sha`), SQL-native JQAssistant fitness queries, and zero-copy transition from personal laptop to team server. | Surface the active storage tier (`Embedded PGlite` / `Local Docker PG` / `Enterprise PG`) with full **Database Management controls** (`Start`, `Restart`, `Stop`, data location picker, host/port/DB/user/SecretStorage password, connection test) directly in both the **RAG Dashboard** and **Installation Tower (Floor 1)**, plus a 1-click **"Migrate Local → Enterprise PG"** exporter. |
 
--## 0. Executive Summary
-+## 📋 0. Executive Summary
-
--This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard, Installation Tower, Query Console, Status Bar, and AI Chat References bridge), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five executable Epics.
-+This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
-
- ---
-
--## 1. BMAD Challenge: PostgreSQL vs. Embedded SQLite / Dedicated Graph DBs
-+## 🎯 1. BMAD Challenge: PostgreSQL vs. Embedded SQLite / Dedicated Graph DBs
-
- ### 1.1 BMAD Party-Mode Deliberation
-@@ -45,58 +45,107 @@
- ---
-
--## 2. High-Level Enterprise Architecture
-+## 🏗️ 2. High-Level Enterprise Architecture
-
- ```mermaid
- flowchart TB
+ ### 1.2 BMAD 11-Axis Stress-Test (PostgreSQL & Maintainability Risks)
+@@ -51,3 +51,3 @@
      subgraph Presentation["Layer 1: Presentation (VS Code Webview — Zero Node/SQL)"]
-         UI["RAG Main Tab<br/>(Dashboard | Install Tower | Query Console)"]
+-        UI["RAG Main Tab<br/>(Dashboard | Install Tower | Query Console)"]
++        UI["RAG Main Tab<br/>(Dashboard & DB Controls | Install Tower | Query Console)"]
          AIChat["AI Chat Tab<br/>(References -> RAG Subgraph Card)"]
-         ExportBridge["Export Tab<br/>(Shared Filters & Anonymizer Rules)"]
-+        CytoscapeUI["[Future Epic 6] Cytoscape.js Graph RAG Canvas<br/>(Interactive Blast Radius & Subgraph Explorer)"]
-     end
-
-     subgraph Adapters["Layer 2: Host & Protocol Adapters (Thin Wiring Only)"]
-         StatusBar["RagStatusBarManager & Commands"]
-         Handler["RagHandler + message.router.ts"]
-         McpStdio["RagMcpStdioTransport (stdio)"]
-         McpHttp["RagMcpHttpTransport (127.0.0.1 POST /mcp)"]
-     end
-
-     subgraph Application["Layer 3: Application Orchestration (Zero vscode Imports)"]
-         SyncOrch["RagSyncOrchestratorService"]
+@@ -67,4 +67,5 @@
          QueryFacade["RagQueryFacadeService"]
          TowerSvc["RagInstallationTowerService"]
++        DbLifecycleSvc["RagDatabaseLifecycleService<br/>(Start / Restart / Stop / Config)"]
          RulesSvc["RagArchRulesService"]
          McpDispatch["RagMcpToolDispatcher"]
-     end
-
-     subgraph Domain["Layer 4: Domain Workers & Pluggable Extractors (SPI)"]
-         GitDelta["RagGitWatermarkService"]
-         AnonGate["PreIngestionAnonymizerService"]
-         Registry["ExtractorRegistryService"]
-         ExtAdapters["AstCode | ConfigIaC | DocMermaid | CrossLangBridge"]
-         EmbedSvc["RagEmbeddingService"]
-         SemWorker["RagSemanticWorkerService (Ollama Bottom-Up)"]
-     end
-
-     subgraph Persistence["Layer 5: Repositories & Pure Utils (SQL Only / Pure Functions)"]
-         Repos["RagNodeRepo | RagSearchRepo | RagBlastRadiusRepo | RagWatermarkRepo"]
--        Utils["Pure Utils: NodeId | TokenBudget | MermaidBuilder | ResourceGuard | GitParse"]
-+        Utils["Pure Utils: NodeId | TokenBudget | MermaidBuilder | CytoscapeBuilder | ResourceGuard | GitParse"]
-     end
-
-     subgraph Infrastructure["Layer 6: Portable PostgreSQL Drivers (IRagStorageDriver)"]
-         PGlite["Tier 0: Embedded PGlite + pgvector"]
-         DockerPG["Tier 1: Local Docker Postgres 17/18"]
-         EntPG["Tier 2: Enterprise Managed Postgres (RLS)"]
-     end
-
-+    subgraph Legend["🎨 Legend — Color by Architectural Concern"]
-+        direction LR
-+        L1["Presentation / Webview UI"]
-+        L2["Host & MCP Protocol Adapters"]
-+        L3["Application Orchestration"]
-+        L4["Domain Workers & Extractors"]
-+        L5["Persistence & Pure Utils"]
-+        L6["PostgreSQL Storage Drivers"]
-+        L7["Future Graph RAG (Cytoscape.js)"]
-+    end
-+
-     Presentation <--> Handler
-+    CytoscapeUI -.->|"Future Subgraph JSON"| Handler
-     Handler --> Application
-     StatusBar --> Application
-     McpStdio & McpHttp --> McpDispatch --> Application
-     Application --> Domain
-     Application --> Persistence
+@@ -112,15 +113,16 @@
      Domain --> Persistence
      Persistence --> Infrastructure
-+
-+    classDef presentation fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
-+    classDef adapters fill:#F3E8FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764
-+    classDef application fill:#CCFBF1,stroke:#0F766E,stroke-width:2px,color:#134E4A
-+    classDef domain fill:#FEF3C7,stroke:#B45309,stroke-width:2px,color:#78350F
-+    classDef persistence fill:#E0E7FF,stroke:#4338CA,stroke-width:2px,color:#312E81
-+    classDef infrastructure fill:#DCFCE7,stroke:#15803D,stroke-width:2px,color:#14532D
-+    classDef futureGraph fill:#FCE7F3,stroke:#BE185D,stroke-width:2px,stroke-dasharray:5 5,color:#831843
-+
-+    class UI,AIChat,ExportBridge,L1 presentation
-+    class StatusBar,Handler,McpStdio,McpHttp,L2 adapters
-+    class SyncOrch,QueryFacade,TowerSvc,RulesSvc,McpDispatch,L3 application
-+    class GitDelta,AnonGate,Registry,ExtAdapters,EmbedSvc,SemWorker,L4 domain
-+    class Repos,Utils,L5 persistence
-+    class PGlite,DockerPG,EntPG,L6 infrastructure
-+    class CytoscapeUI,L7 futureGraph
-+
-+    style Presentation fill:#EFF6FF,stroke:#3B82F6,stroke-width:1.5px
-+    style Adapters fill:#FAF5FF,stroke:#9333EA,stroke-width:1.5px
-+    style Application fill:#F0FDFA,stroke:#14B8A6,stroke-width:1.5px
-+    style Domain fill:#FFFBEB,stroke:#D97706,stroke-width:1.5px
-+    style Persistence fill:#EEF2FF,stroke:#6366F1,stroke-width:1.5px
-+    style Infrastructure fill:#F0FDF4,stroke:#22C55E,stroke-width:1.5px
-+    style Legend fill:#F8FAFC,stroke:#64748B,stroke-dasharray:3 3
- ```
-+
-+#### 🎨 Diagram Color Legend (By Concern)
-+
-+| Color Swatch | Concern / Architectural Layer | Scope & Ownership |
-+| :--- | :--- | :--- |
-+| 🟦 `#DBEAFE` / `#1D4ED8` | **Presentation (Webview UI)** | VS Code Webview components, tabs, and state mirrors (zero Node/SQL). |
-+| 🟪 `#F3E8FF` / `#7E22CE` | **Host & MCP Adapters** | Thin VS Code IPC handlers, Status Bar, and MCP transports (`stdio` / HTTP). |
-+| 🟩 `#CCFBF1` / `#0F766E` | **Application Orchestration** | VS Code-agnostic workflows, query facade, rules engine, and MCP dispatcher. |
-+| 🟨 `#FEF3C7` / `#B45309` | **Domain Workers & Extractors** | Git watermark delta, anonymizer gate, pluggable extractors, Ollama enrichment. |
-+| 🟦 `#E0E7FF` / `#4338CA` | **Persistence & Pure Utils** | Single-aggregate SQL repositories, row mappers, and pure builders. |
-+| 🟢 `#DCFCE7` / `#15803D` | **PostgreSQL Storage Drivers** | Portable `IRagStorageDriver` (`PGlite`, Docker PG, Managed Enterprise PG). |
-+| 🩷 `#FCE7F3` / `#BE185D` *(dashed)* | **Future Graph RAG (Cytoscape.js)** | Pluggable interactive graph explorer, community clusters, and subgraph picker. |
++    DbLifecycleSvc --> Infrastructure
 
- ### Core Reuse Invariants (`vscode-file-exporter`)
-@@ -105,10 +154,71 @@
- 3. **Diff Review Reuse:** Reuse `AiChatYamlDiffService` (`src/services/ai-chat-yaml-diff.service.ts`) to preview `.vscode/mcp.json`, `.mcp.json`, and `.rag/arch-rules.yaml` changes in the native VS Code Diff Editor before saving.
- 4. **Security & Anonymization Reuse:** Reuse Export Tab's regex anonymization rules and `.gitignore`/`.copilotignore` resolution inside `PreIngestionAnonymizerService` before any text enters PostgreSQL or Ollama.
-+
-+### 2.1 Future Evolution: Interactive Graph RAG with Cytoscape.js
-+
-+To keep the platform evolutive without coupling the core PostgreSQL database or Epics 1–5 to a specific UI rendering library, Graph RAG visualization is designed behind a pure **Graph Projection Adapter (`IRagGraphProjectionAdapter`)**. In a future phase (**Epic 6**), the canonical `rag_nodes` and `rag_edges` tables can project filtered subgraphs (blast radius, cross-language protocol flows, architectural rule violations, or module communities) directly into an interactive **Cytoscape.js** canvas inside the RAG Query Console.
-+
-+```mermaid
-+flowchart LR
-+    subgraph PGCore["Canonical PostgreSQL Graph (Storage)"]
-+        NodesTbl["rag_nodes + rag_semantic_contexts"]
-+        EdgesTbl["rag_edges (CALLS / CALLS_REMOTE / CONFIGURES / DOCUMENTS)"]
-+        BlastCTE["rag_compute_blast_radius() Recursive CTE"]
-+    end
-+
-+    subgraph Projection["Graph Projection Layer (Pure & Pluggable)"]
-+        Facade["RagQueryFacadeService"]
-+        CytoBuilder["rag-cytoscape-builder.util.ts<br/>(IRagGraphProjectionAdapter)"]
-+        SubgraphCap["Node Cap & Progressive Depth Filter<br/>(max 250 nodes / layout hints)"]
-+    end
-+
-+    subgraph CytoscapeCanvas["Interactive Cytoscape.js Graph RAG UI (Future Epic 6)"]
-+        Canvas["Cytoscape.js Canvas<br/>(dagre / fcose / concentric layouts)"]
-+        Inspector["Node Inspector Panel<br/>(Ollama Semantic Card + file:line Jump)"]
-+        BridgeAI["+ Attach Selected Subgraph to AI Chat"]
-+    end
-+
-+    subgraph GraphLegend["🎨 Legend — Graph RAG Flow Concerns"]
-+        direction LR
-+        GL1["PostgreSQL Canonical Source"]
-+        GL2["Pure Projection & Filtering"]
-+        GL3["Cytoscape.js Interactive Canvas"]
-+        GL4["AI Chat / Editor Integration"]
-+    end
-+
-+    NodesTbl & EdgesTbl --> BlastCTE --> Facade
-+    Facade --> CytoBuilder --> SubgraphCap
-+    SubgraphCap -.->|"Cytoscape JSON { nodes, edges }"| Canvas
-+    Canvas --> Inspector
-+    Canvas --> BridgeAI
-+
-+    classDef pgSource fill:#DCFCE7,stroke:#15803D,stroke-width:2px,color:#14532D
-+    classDef projection fill:#E0E7FF,stroke:#4338CA,stroke-width:2px,color:#312E81
-+    classDef cytoFuture fill:#FCE7F3,stroke:#BE185D,stroke-width:2px,stroke-dasharray:5 5,color:#831843
-+    classDef uiBridge fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
-+
-+    class NodesTbl,EdgesTbl,BlastCTE,GL1 pgSource
-+    class Facade,CytoBuilder,SubgraphCap,GL2 projection
-+    class Canvas,Inspector,GL3 cytoFuture
-+    class BridgeAI,GL4 uiBridge
-+
-+    style PGCore fill:#F0FDF4,stroke:#22C55E,stroke-width:1.5px
-+    style Projection fill:#EEF2FF,stroke:#6366F1,stroke-width:1.5px
-+    style CytoscapeCanvas fill:#FDF2F8,stroke:#EC4899,stroke-width:1.5px,stroke-dasharray:5 5
-+    style GraphLegend fill:#F8FAFC,stroke:#64748B,stroke-dasharray:3 3
-+```
-+
-+| Color Swatch | Graph RAG Flow Concern | Purpose |
-+| :--- | :--- | :--- |
-+| 🟢 `#DCFCE7` / `#15803D` | **PostgreSQL Canonical Source** | Single source of truth (`rag_nodes`, `rag_edges`, recursive CTEs — zero Neo4j). |
-+| 🟦 `#E0E7FF` / `#4338CA` | **Pure Projection & Filtering** | Transforms canonical DTOs into Cytoscape `{ elements: { nodes, edges } }` with node caps. |
-+| 🩷 `#FCE7F3` / `#BE185D` *(dashed)* | **Cytoscape.js Interactive Canvas** | Pan/zoom, expand-neighbors on click, risk-colored blast radius & rule violations. |
-+| 🟦 `#DBEAFE` / `#1D4ED8` | **AI Chat / Editor Integration** | Jump directly to `file:line` or send user-selected graph clusters to `AI Chat → References`. |
+     classDef presentation fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
+     classDef adapters fill:#F3E8FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764
+     classDef application fill:#CCFBF1,stroke:#0F766E,stroke-width:2px,color:#134E4A
+     classDef domain fill:#FEF3C7,stroke:#B45309,stroke-width:2px,color:#78350F
+     classDef persistence fill:#E0E7FF,stroke:#4338CA,stroke-width:2px,color:#312E81
+     classDef infrastructure fill:#DCFCE7,stroke:#15803D,stroke-width:2px,color:#14532D
+     classDef futureGraph fill:#FCE7F3,stroke:#BE185D,stroke-width:2px,stroke-dasharray:5 5,color:#831843
 
- ---
-
--## 3. Enterprise Coding Standards, Separation of Concerns & Quantitative Quality Gates
-+## 📐 3. Enterprise Coding Standards, Separation of Concerns & Quantitative Quality Gates
-
--Every TypeScript and Webview JavaScript file produced across Epics 1–5 **MUST** comply with the following enterprise standards. These rules are **non-negotiable** and mechanically verified by ESLint, TypeScript `strict: true`, unit tests, and self-dogfooded architectural rules.
-+Every TypeScript and Webview JavaScript file produced across Epics 1–6 **MUST** comply with the following enterprise standards. These rules are **non-negotiable** and mechanically verified by ESLint, TypeScript `strict: true`, unit tests, and self-dogfooded architectural rules.
-
- ### 3.1 Quantitative Code Budgets (Hard Enforcement Thresholds)
-@@ -218,5 +328,5 @@
- ---
-
--## 4. Exact PostgreSQL Database Contract (Tool-Agnostic Canonical Schema)
-+## 🗄️ 4. Exact PostgreSQL Database Contract (Tool-Agnostic Canonical Schema)
-
- File: `src/services/rag/storage/migrations/001_init_canonical_rag.sql`
-@@ -582,5 +692,5 @@
- ---
-
--## 5. Exact TypeScript Contracts (Modular Interface Suite)
-+## 🧩 5. Exact TypeScript Contracts (Modular Interface Suite)
-
- To respect the **≤ 300 LOC per file** and **Single Responsibility** mandates, contracts are split into four cohesive, self-describing interface files under `src/interfaces/rag/` and re-exported from `src/interfaces/rag/index.ts`.
-@@ -860,10 +970,47 @@
-     readonly remediationLabel?: string;
-   }[];
+     class UI,AIChat,ExportBridge,L1 presentation
+     class StatusBar,Handler,McpStdio,McpHttp,L2 adapters
+-    class SyncOrch,QueryFacade,TowerSvc,RulesSvc,McpDispatch,L3 application
++    class SyncOrch,QueryFacade,TowerSvc,DbLifecycleSvc,RulesSvc,McpDispatch,L3 application
+     class GitDelta,AnonGate,Registry,ExtAdapters,EmbedSvc,SemWorker,L4 domain
+@@ -775,8 +777,16 @@
+ /** Storage configuration resolved from VS Code settings and SecretStorage. */
+ export interface RagStorageConfig {
+   readonly tier: RagStorageTier;
+   readonly pgliteDataDir: string;
++  readonly localPgDataDir?: string;
++  readonly host?: string;
++  readonly port?: number;
++  readonly databaseName?: string;
++  readonly username?: string;
++  readonly passwordSecretRef?: string;
+   readonly connectionStringSecretRef?: string;
++  readonly dockerContainerName?: string;
++  readonly dockerImage?: string;
+   readonly tenantId: string;
+   readonly sslMode?: 'disable' | 'require' | 'verify-full';
+ }
+@@ -829,5 +839,61 @@
+   withTransaction<TResult>(
+     work: (transaction: IRagQueryExecutor) => Promise<TResult>
+   ): Promise<TResult>;
  }
 +
-+/** Cytoscape.js-compatible node element projected from canonical `rag_nodes` (Future Epic 6). */
-+export interface RagCytoscapeNodeElement {
-+  readonly data: {
-+    readonly id: string;
-+    readonly label: string;
-+    readonly qualifiedName: string;
-+    readonly entityType: RagEntityType;
-+    readonly language: string;
-+    readonly concernGroup: 'code' | 'config' | 'doc' | 'diagram' | 'protocol' | 'test';
-+    readonly relPath?: string;
-+    readonly startLine?: number;
-+    readonly riskScore?: RagImpactRisk;
-+    readonly semanticSummary?: string;
-+  };
++/** Runtime lifecycle state exposed to Dashboard & Installation Tower controls. */
++export type RagDatabaseRuntimeState =
++  | 'unconfigured' | 'stopped' | 'starting' | 'running' | 'restarting' | 'stopping' | 'error';
++
++/** Supported database control actions invoked from Dashboard or Installation Tower Floor 1. */
++export type RagDatabaseLifecycleAction = 'start' | 'restart' | 'stop' | 'test-connection' | 'apply-config';
++
++/** Sanitized runtime snapshot safe to send to Webview UI (never contains plaintext passwords). */
++export interface RagDatabaseStatusSnapshot {
++  readonly tier: RagStorageTier;
++  readonly state: RagDatabaseRuntimeState;
++  readonly dataLocation: string;
++  readonly host?: string;
++  readonly port?: number;
++  readonly databaseName?: string;
++  readonly username?: string;
++  readonly hasStoredPassword: boolean;
++  readonly pgVersion?: string;
++  readonly hasPgvector: boolean;
++  readonly hasTrgm: boolean;
++  readonly diskUsageBytes?: number;
++  readonly uptimeSeconds?: number;
++  readonly latencyMs?: number;
++  readonly lastError?: string;
 +}
 +
-+/** Cytoscape.js-compatible directed edge element projected from canonical `rag_edges` (Future Epic 6). */
-+export interface RagCytoscapeEdgeElement {
-+  readonly data: {
-+    readonly id: string;
-+    readonly source: string;
-+    readonly target: string;
-+    readonly edgeType: RagEdgeType;
-+    readonly confidence: RagConfidence;
-+  };
++/**
++ * Configuration update DTO submitted from Dashboard or Installation Tower Floor 1.
++ * `password` is write-only: persisted immediately to VS Code SecretStorage and never written to settings.json.
++ */
++export interface RagDatabaseConfigUpdateRequest {
++  readonly tier: RagStorageTier;
++  readonly dataLocation: string;
++  readonly host?: string;
++  readonly port?: number;
++  readonly databaseName?: string;
++  readonly username?: string;
++  readonly password?: string;
++  readonly sslMode?: 'disable' | 'require' | 'verify-full';
++  readonly tenantId: string;
++  readonly dockerImage?: string;
++  readonly dockerContainerName?: string;
++  readonly dataMigrationMode?: 'keep' | 'initialize-fresh' | 'copy-existing';
++  readonly shouldRestartAfterSave?: boolean;
 +}
 +
-+/** Tool-agnostic Graph RAG visualization payload consumed by Cytoscape.js or future graph renderers. */
-+export interface RagCytoscapeGraphPayload {
-+  readonly layoutHint: 'dagre' | 'fcose' | 'concentric';
-+  readonly isTruncated: boolean;
-+  readonly elements: {
-+    readonly nodes: readonly RagCytoscapeNodeElement[];
-+    readonly edges: readonly RagCytoscapeEdgeElement[];
-+  };
++/** Tier-aware database lifecycle and configuration manager (zero vscode imports; secrets injected). */
++export interface IRagDatabaseLifecycleService {
++  getStatus(): Promise<RagDatabaseStatusSnapshot>;
++  start(): Promise<RagDatabaseStatusSnapshot>;
++  restart(): Promise<RagDatabaseStatusSnapshot>;
++  stop(): Promise<RagDatabaseStatusSnapshot>;
++  testConnection(candidate?: RagDatabaseConfigUpdateRequest): Promise<RagStorageHealth>;
++  updateConfiguration(request: RagDatabaseConfigUpdateRequest): Promise<RagDatabaseStatusSnapshot>;
 +}
  ```
-
- ---
-
--## 6. Exact MCP Server Contract (MCP `2026-07-28` + `2025-11-25` Compat)
-+## 🔌 6. Exact MCP Server Contract (MCP `2026-07-28` + `2025-11-25` Compat)
-
- ### 6.1 Transport & Security Requirements
-@@ -1022,5 +1169,5 @@
- ---
-
--## 7. Local LLM (Ollama) Bottom-Up Semantic Context Schemas
-+## 🤖 7. Local LLM (Ollama) Bottom-Up Semantic Context Schemas
-
- Enrichment runs strictly **bottom-up** (`tier 1 → tier 2 → tier 3`) using Ollama structured JSON schemas (`format: schema`). Unchanged `ast_body_hash` symbols trigger **zero LLM calls**.
-@@ -1070,5 +1217,5 @@
- ---
-
--## 8. Modular Zero-God-Class File Map (`vscode-file-exporter`)
-+## 🗂️ 8. Modular Zero-God-Class File Map (`vscode-file-exporter`)
-
- Every file below is sized to stay cleanly under the **300 LOC file / 220 LOC class / 45 LOC method** caps with strict Separation of Concerns:
-@@ -1090,4 +1237,5 @@
- │   │   ├── rag-rrf-scorer.util.ts                   # Reciprocal Rank Fusion + risk classification
- │   │   ├── rag-mermaid-builder.util.ts              # Deterministic Mermaid graph LR serializer
-+│   │   ├── rag-cytoscape-builder.util.ts            # [FUTURE Epic 6] Canonical -> Cytoscape JSON projection
- │   │   ├── rag-git-diff-parser.util.ts              # NUL-delimited `git diff --name-status -z` parser
- │   │   └── rag-resource-guard.util.ts               # CPU/RAM threshold evaluator
-@@ -1143,5 +1291,7 @@
+@@ -1331,6 +1397,11 @@
+ │   │   ├── drivers/                                 # Layer 7: Connection & Transaction Transport Only
+ │   │   │   ├── pglite.driver.ts                     # Tier 0 embedded PGlite + pgvector
+ │   │   │   ├── postgres-pool.driver.ts              # Tier 1/2 node-postgres Pool + TLS
+ │   │   │   ├── rag-storage.factory.ts               # Driver selection factory
+ │   │   │   └── rag-migration.runner.ts              # Transactional idempotent SQL migration runner
++│   │   ├── lifecycle/                               # Layer 4/7: Tier-Aware DB Lifecycle & Config Controllers
++│   │   │   ├── rag-database-lifecycle.service.ts    # Facade: Start / Restart / Stop / Test / Config update
++│   │   │   ├── pglite-lifecycle.controller.ts       # Tier 0 PGlite open/close/restart & data dir migration
++│   │   │   ├── docker-postgres-lifecycle.controller.ts # Tier 1 Docker PG up/restart/stop & bind volume/creds
++│   │   │   └── enterprise-postgres-lifecycle.controller.ts # Tier 2 Pool connect/drain/reconnect & TLS probe
+ │   │   ├── mappers/
+@@ -1399,6 +1470,7 @@
+     ├── components/rag-tab/
+     │   ├── rag-tab.controller.js                    # Sub-tab navigation & IPC binding
+-    │   ├── rag-dashboard.component.js               # KPIs, Commit Delta Preview, Sync controls
++    │   ├── rag-dashboard.component.js               # KPIs, DB Lifecycle Control Strip, Commit Delta, Sync
      │   ├── rag-tower.component.js                   # 5-Floor Installation Tower view
--    │   └── rag-console.component.js                 # Split-pane Hybrid/Blast/Rules/MCP Console
-+    │   ├── rag-console.component.js                 # Split-pane Hybrid/Blast/Rules/MCP Console
-+    │   ├── rag-graph-canvas.component.js            # [FUTURE Epic 6] Interactive Cytoscape.js Graph RAG canvas
-+    │   └── rag-graph-styles.constants.js            # [FUTURE Epic 6] Concern-based Cytoscape node/edge palette
-     └── components/webview/ai-chat-tab/blocks/
-         └── references-tab.html                      # [MOD] Collapsible "RAG Subgraph" card
- ```
-@@ -1152,5 +1302,5 @@
- ---
-
--## 9. Epics, Stories & LLM-Ready Implementation Tasks
-+## 🚀 9. Epics, Stories & LLM-Ready Implementation Tasks
-
- > **Universal Definition of Done (Applies to EVERY Story Below):**
-@@ -1332,8 +1482,37 @@
-   3. Add **"Sync Filters & Anonymization to RAG"** bridge button in the Export tab.
- - **Verification:** Clicking `+ Attach Subgraph to AI Chat` from the RAG Console updates References, recalculates the token budget bar, and injects cited context cleanly into assembled prompts.
-
- ---
-
--## 10. Launch Preparation — Ready to Start Epic 1
-+### EPIC 6 (Future Evolution): Interactive Graph RAG Exploration with Cytoscape.js
-+**Goal:** Add an optional, zero-coupling interactive Graph RAG canvas powered by Cytoscape.js on top of the canonical PostgreSQL graph, enabling visual blast-radius exploration, community inspection, and interactive subgraph selection for `AI Chat` and MCP debugging.
++    │   ├── rag-db-manager.component.js              # Shared DB Manager widget (Start/Restart/Stop/Data Dir/Creds)
+     │   ├── rag-console.component.js                 # Split-pane Hybrid/Blast/Rules/MCP Console
+     │   ├── rag-graph-canvas.component.js            # [FUTURE Epic 6] Interactive Cytoscape.js Graph RAG canvas
+@@ -1439,5 +1511,5 @@
+   1. Configure ESLint overrides from Section 3.4 so every subsequent story is automatically checked against LOC/param/complexity/layering rules.
+-  2. Create the five modular interface/error files from Section 5 with TSDoc comments and `readonly` DTO fields.
++  2. Create the five modular interface/error files from Section 5 with TSDoc comments and `readonly` DTO fields, including `IRagDatabaseLifecycleService`, `RagDatabaseStatusSnapshot`, and `RagDatabaseConfigUpdateRequest`.
+   3. Centralize all defaults (HNSW params, RRF `k = 60`, timeouts, default Ollama models, resource limits) in `rag-defaults.constants.ts` using `as const`.
+-  4. Add `filesExporter.rag.*` settings to `package.json` and typed getters to `ConfigService` (remote PG connection strings resolved exclusively via SecretStorage reference key).
++  4. Add `filesExporter.rag.*` settings to `package.json` (storage tier, PGlite/Docker data locations, host, port, database name, username, SSL mode, Docker container/image, enrichment & MCP settings) and typed getters to `ConfigService` (passwords and connection strings resolved exclusively via `ProviderSecretsService` / VS Code `SecretStorage`, never plaintext in `settings.json`).
+ - **Verification:** `npm run compile && npm run lint` passes with 0 errors and 0 warnings.
+@@ -1478,4 +1550,19 @@
+   4. `RagBlastRadiusRepository.computeBlastRadius(request)`: invokes `rag_compute_blast_radius(...)`, computes risk badges, separates affected tests, and builds Mermaid output via `rag-mermaid-builder.util.ts`.
+ - **Verification:** `rag-repositories.spec.ts` validates 3-hop cross-language blast radius, cycle immunity (`A→B→A`), rename preservation, and token-budgeted RRF ranking against live PGlite.
 +
-+#### Story 6.1: Pure Cytoscape Graph Projection Builder & Subgraph Query Endpoint
-+- **Dedicated Files to Create/Modify:**
-+  - `src/services/rag/utils/rag-cytoscape-builder.util.ts` (create — pure projection from canonical nodes/edges + blast radius to `RagCytoscapeGraphPayload`)
-+  - `src/services/rag/utils/rag-cytoscape-builder.util.spec.ts` (create)
-+  - `src/services/rag/rag-query-facade.service.ts` (update — expose `getCytoscapeSubgraph(request)` with strict `maxNodes <= 250` cap)
-+  - `src/handlers/rag.handler.ts` (update — route `ragLoadGraphSubgraph` and `ragExpandGraphNode` IPC commands)
++#### Story 1.4: Tier-Aware Database Lifecycle & Configuration Management Service
++- **Dedicated Files to Create:**
++  - `src/services/rag/storage/lifecycle/pglite-lifecycle.controller.ts` (1 class, ≤ 180 LOC)
++  - `src/services/rag/storage/lifecycle/docker-postgres-lifecycle.controller.ts` (1 class, ≤ 200 LOC)
++  - `src/services/rag/storage/lifecycle/enterprise-postgres-lifecycle.controller.ts` (1 class, ≤ 150 LOC)
++  - `src/services/rag/storage/lifecycle/rag-database-lifecycle.service.ts` (1 facade class, ≤ 180 LOC)
++  - `src/services/rag/storage/lifecycle/rag-database-lifecycle.spec.ts`
 +- **Tasks:**
-+  1. Implement `buildCytoscapePayload(request)` mapping `entityType` to color-coded concern groups (`code`, `config`, `doc`, `diagram`, `protocol`, `test`) and annotating risk levels (`LOW`..`CRITICAL`) and confidence (`EXTRACTED`..`LLM_INFERRED`).
-+  2. Enforce progressive graph disclosure (`maxNodes` default 150, hard cap 250) with deterministic `layoutHint` selection (`dagre` for blast radius/call paths, `fcose` for module clusters, `concentric` for single-symbol neighborhoods).
-+  3. Support incremental 1-hop neighbor expansion (`ragExpandGraphNode`) without reloading the full graph.
-+- **Verification:** Unit tests validate deterministic Cytoscape JSON schema, cycle safety, concern-group classification, and truncation flag when node count exceeds cap.
-+
-+#### Story 6.2: Interactive Cytoscape.js Graph Canvas Webview & AI Chat Subgraph Bridge
-+- **Dedicated Files to Create/Modify:**
-+  - `src/webview/components/rag-tab/rag-graph-styles.constants.js` (create — concern-colored Cytoscape stylesheet + legend tokens matching VS Code Calm/Pastel/Classic themes)
-+  - `src/webview/components/rag-tab/rag-graph-canvas.component.js` (create — pan/zoom canvas, double-click neighbor expansion, lasso/multi-node selection, ≤ 280 LOC)
-+  - `src/webview/components/rag-tab/rag-console.component.js` (update — add toggle between `Mermaid Preview` and `Interactive Cytoscape Graph` inside Query Console right pane)
-+- **Tasks:**
-+  1. Bundle Cytoscape.js locally inside the Webview assets (zero CDN/external network requests, strict CSP nonce compliance).
-+  2. Render an always-visible compact **Concern Color Legend** overlay (Code, Config/IaC, Docs/Mermaid, Cross-Language Protocol, Tests, Arch Violations) with click-to-filter toggles.
-+  3. Wire node click → side inspector displaying the Ollama Semantic Card + clickable `file:line` VS Code editor jump.
-+  4. Wire multi-node / subgraph selection → **`+ Attach Selected Subgraph to AI Chat`** button feeding token-budgeted context directly into `AI Chat → References`.
-+- **Verification:** Extension Development Host renders a 100-node cross-language blast radius graph at 60 FPS with zero CSP violations, interactive node expansion, concern filtering, and working AI Chat attachment.
-+
-+---
-+
-+## 🏁 10. Launch Preparation — Ready to Start Epic 1
++  1. Implement `RagDatabaseLifecycleService` coordinating safe **Start / Restart / Stop** transitions across all three tiers while gracefully pausing `RagSemanticWorkerService` and draining MCP requests before Stop/Restart.
++  2. **Tier 0 (`PGliteLifecycleController`):** Open/close/reopen PGlite cleanly, validate or migrate `pgliteDataDir` (`keep` | `initialize-fresh` | `copy-existing` only when stopped), and report real disk usage.
++  3. **Tier 1 (`DockerPostgresLifecycleController`):** Generate/update `.rag/docker-compose.rag.yml` mounting user-defined `localPgDataDir`, configure `POSTGRES_DB`, `POSTGRES_USER`, port mapping (`127.0.0.1:<port>:5432`), and run `docker compose up -d` / `restart` / `stop` with readiness polling. Pass `POSTGRES_PASSWORD` via ephemeral `0600` secret env file (auto-added to `.gitignore`, never logged or saved in `settings.json`).
++  4. **Tier 2 (`EnterprisePostgresLifecycleController`):** Manage `pg.Pool` connect/reconnect/drain with TLS verification and permission probes (`SELECT`, `CREATE TEMP`, `pgvector`); `Stop` safely drains local connections without ever attempting to stop a shared enterprise server.
++  5. Inject secret storage (`ISecretStoreAdapter`) and settings persistence callbacks so `storage/lifecycle/**` remains 100% free of `vscode` imports.
++- **Verification:** Unit tests validate PGlite Start → Stop → Data-Location change → Restart cycle, mocked Docker CLI command generation + password redaction in logs, and Enterprise pool drain/reconnect.
 
- ### 10.1 Pre-Launch Checklist
+ ---
+@@ -1586,6 +1673,7 @@
+ - **Tasks:**
+   1. Implement the 5-Floor probes (`Storage PG`, `Extractors`, `Local LLM Ollama`, `MCP & Agents`, `Hooks & Security`) and 1-click remediations (init PGlite / generate `docker-compose.rag.yml`, install `codebase-memory-mcp`, `ollama pull`, Diff-previewed agent wiring, resource-guarded Git hooks).
+-  2. Wire `RagStatusBarManager` showing live commit drift (`$(database) RAG: Synced` / `+3 commits behind`).
+-- **Verification:** Extension activates cleanly, all `rag*` IPC commands pass handler unit tests, ESLint caps pass.
++  2. Wire thin `RagHandler` IPC routes for database management (`ragDbGetStatus`, `ragDbStart`, `ragDbRestart`, `ragDbStop`, `ragDbTestConnection`, `ragDbSaveConfig`, `ragDbBrowseDataDir`, `ragDbClearSecret`) delegating directly to `RagDatabaseLifecycleService` and `ProviderSecretsService`.
++  3. Wire `RagStatusBarManager` showing live database runtime state and commit drift (`$(database) RAG: Running • Synced` / `RAG: Stopped` / `+3 commits behind`).
++- **Verification:** Extension activates cleanly, all `rag*` and `ragDb*` IPC commands pass handler unit tests, ESLint caps pass.
+
+ #### Story 5.2: Modular RAG Main Tab UI (Dashboard, Installation Tower & Query Console)
+@@ -1596,13 +1684,15 @@
+   - `src/webview/components/rag-tab/rag-tab.controller.js`
+   - `src/webview/components/rag-tab/rag-dashboard.component.js`
+   - `src/webview/components/rag-tab/rag-tower.component.js`
++  - `src/webview/components/rag-tab/rag-db-manager.component.js`
+   - `src/webview/components/rag-tab/rag-console.component.js`
+   - `src/webview/js/core/initialization.manager.js` (register `ragTabController`)
+ - **Tasks:**
+   1. Keep each Webview component strictly isolated (≤ 300 LOC/file, ≤ 45 LOC/method) using existing VS Code CSS tokens (`Calm`, `Pastel`, `Classic` theme parity).
+-  2. Implement Dashboard KPIs + Commit Delta Preview + Sync/Pause/Arch-Rules actions.
+-  3. Implement 5-Floor Installation Tower vertical stack with expandable checks and 1-click remediation buttons.
+-  4. Implement Split-Pane Query Console (`Hybrid Search` | `Blast Radius` | `Arch Rules` | `MCP Tool Tester`), clickable `file:line` editor jumps, Ollama Semantic Card, Mermaid preview, and `+ Attach Subgraph to AI Chat`.
+-- **Verification:** Extension Development Host renders all 3 sub-tabs across light/dark/Pastel themes with zero console errors.
++  2. Implement reusable `rag-db-manager.component.js` supporting: live runtime state pill (`Running` / `Stopped` / `Starting` / `Error`), `[▶ Start]` `[↻ Restart]` `[⏹ Stop]` lifecycle actions, Storage Tier switcher (`PGlite` | `Local Docker PG` | `Enterprise PG`), Data Location input + native VS Code Folder Browse button (with `Keep` | `Initialize Fresh` | `Copy Existing` selector), Host, Port, Database Name, Username, masked Password input (with `Stored in SecretStorage` badge + Clear button), SSL Mode, `[Test Connection]`, and `[Save & Apply]`.
++  3. Implement **Dashboard & Sync sub-tab**: 5 KPI cards, embedded compact **Database Runtime Control Strip** (`Start` / `Restart` / `Stop` / `Configure DB` drawer), Commit Delta Preview, and Sync/Pause/Arch-Rules actions.
++  4. Implement **5-Floor Installation Tower sub-tab**: vertical status stack embedding the full **Database Management & Configuration Panel** in Floor 1 (`Storage — PostgreSQL`), plus expandable checks and 1-click remediation buttons for Floors 2–5.
++  5. Implement **Split-Pane Query Console**: (`Hybrid Search` | `Blast Radius` | `Arch Rules` | `MCP Tool Tester`), clickable `file:line` editor jumps, Ollama Semantic Card, Mermaid preview, and `+ Attach Subgraph to AI Chat`.
++- **Verification:** Extension Development Host renders all 3 sub-tabs across light/dark/Pastel themes with zero console errors, and allows starting, restarting, stopping, relocating data, and securely updating DB credentials from both Dashboard and Installation Tower Floor 1.
+
+ #### Story 5.3: Cross-Tab Synergy (`AI Chat → References` & `Export` Anonymizer Bridge)
+@@ -1680,4 +1770,4 @@
+ 4. Update `package.json`:
+    - Add dependencies `@electric-sql/pglite`, `@electric-sql/pglite-pgvector`, `pg` and devDependency `@types/pg`.
+-   - Add `contributes.configuration.properties` for `filesExporter.rag.*` (`storageTier`, `pgliteDataDir`, `tenantId`, `ollamaTargetId`, `ollamaModel`, `embeddingModel`, `embeddingDimensions`, `mcpHttpPort`, `mcpAllowWriteTriggers`, `maxCpuLoadRatio`, `minFreeRamMb`, `autoUnloadOllamaOnDrain`).
++   - Add `contributes.configuration.properties` for `filesExporter.rag.*` (`storageTier`, `pgliteDataDir`, `localPgDataDir`, `host`, `port`, `databaseName`, `username`, `sslMode`, `dockerContainerName`, `dockerImage`, `tenantId`, `ollamaTargetId`, `ollamaModel`, `embeddingModel`, `embeddingDimensions`, `mcpHttpPort`, `mcpAllowWriteTriggers`, `maxCpuLoadRatio`, `minFreeRamMb`, `autoUnloadOllamaOnDrain`). Passwords and connection strings must be stored exclusively via VS Code SecretStorage, never in `settings.json`.
+ 5. Update `src/services/config.service.ts` to expose clean, <= 30 LOC typed getters `getRagStorageConfig()` and `getRagEnrichmentConfig()` resolving `${workspaceFolder}` and `~` via existing path helpers.

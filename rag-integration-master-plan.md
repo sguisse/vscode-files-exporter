@@ -10,7 +10,7 @@
 
 ## 📋 0. Executive Summary
 
-This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
+This plan defines the enterprise architecture, technical contracts, engineering standards, and LLM-ready implementation roadmap for integrating an evolutive, Neo4j-free Retrieval-Augmented Generation (RAG) platform into the `vscode-file-exporter` extension. Built on a tool-agnostic canonical PostgreSQL multi-model core (`pgvector`, `pg_trgm`, and recursive CTE graphs) that scales seamlessly from zero-infrastructure embedded `PGlite` on developer laptops to managed enterprise PostgreSQL instances, the solution combines pluggable code, configuration, documentation, Mermaid diagram, and cross-language blast-radius extractors with commit-to-commit `git diff` incremental synchronization, pre-ingestion anonymization, resource-guarded local Ollama semantic enrichment, and JQAssistant-parity architectural fitness rules. It exposes this unified knowledge base to external AI coding agents via a single security-hardened Model Context Protocol (MCP) server (`stdio` and Streamable HTTP) and to developers through an integrated VS Code hybrid control plane (RAG Dashboard & Database Lifecycle Controls, Installation Tower, Query Console, Status Bar, AI Chat References bridge, and a future-ready interactive Cytoscape.js Graph RAG explorer), all enforced by strict Separation of Concerns, VS Code-agnostic core layers, and automated quantitative code-quality gates across five core Epics plus a dedicated Graph RAG evolution Epic.
 
 ---
 
@@ -24,7 +24,7 @@ This plan defines the enterprise architecture, technical contracts, engineering 
 | **Morgan (SRE)** | **"A developer laptop should NOT require Docker or a DBA just to click 'Enable RAG'."** If Epic 1 demands installing Postgres + Docker locally, adoption dies in week 1. Conversely, SQLite hits WAL lock contention on multi-window / NFS mounts and cannot seamlessly scale to shared CI/team RAG. | Implement a **Dual-Tier PostgreSQL Storage Driver (`IRagStorageDriver`)** sharing **100% identical SQL DDL**:<br>1. **Tier 0 (Zero-Infra Local):** `@electric-sql/pglite` + `@electric-sql/pglite-pgvector` (real Postgres WASM on disk under `.rag/pgdata/`, zero Docker).<br>2. **Tier 1 (Local Daemon / Docker):** `pg` (`node-postgres`) against local `pgvector/pgvector:pg17`.<br>3. **Tier 2 (Enterprise Shared):** `pg` against org-managed PostgreSQL with Row-Level Security (RLS), `pg_audit`, and CI-populated baselines. |
 | **Mary (Analyst)** | **"Do not marry the DB schema to `codebase-memory-mcp`, `graphify`, or `Ollama`."** Code-graph tools churn rapidly; the database must own a **tool-agnostic canonical ontology**, and extractors must be replaceable plugins. | Every node/edge carries `extractor_id`, `extractor_version`, and `confidence` (`EXTRACTED` / `LSP_RESOLVED` / `SCIP_RESOLVED` / `LLM_INFERRED`). Any parser (`tree-sitter`, `codebase-memory-mcp`, `SCIP`, XML/YAML/Mermaid parsers, `Semgrep`) writes through one strict ingestion DTO. |
 | **Amelia (Dev)** | **"Single-process PGlite cannot be opened simultaneously by both the VS Code Extension Host and an external MCP stdio process—and monoliths kill AI-assisted maintenance."** Two OS processes opening the same PGlite `PGDATA` folder will lock it, and >500-LOC god services cause context drift across LLM sessions. | 1. Run a single owning **RAG Bridge / Streamable HTTP MCP endpoint** (`127.0.0.1`) for `PGlite` while `stdio` shims proxy over localhost.<br>2. Enforce strict **Separation of Concerns (SoC)**, **zero `vscode` imports in the core RAG/Storage/MCP packages**, and **mechanical ESLint LOC/complexity/parameter caps** on every file, class, and function. |
-| **Sally (UX)** | **"PostgreSQL unlocks features SQLite could never give the user cleanly."** Shared team indexes, instant branch partitioning (`branch_name` + `commit_sha`), SQL-native JQAssistant fitness queries, and zero-copy transition from personal laptop to team server. | Surface the active storage tier (`Embedded PGlite` / `Local Docker PG` / `Enterprise PG`) clearly in the **Installation Tower (Floor 1)** with a 1-click **"Migrate Local → Enterprise PG"** exporter. |
+| **Sally (UX)** | **"PostgreSQL unlocks features SQLite could never give the user cleanly."** Shared team indexes, instant branch partitioning (`branch_name` + `commit_sha`), SQL-native JQAssistant fitness queries, and zero-copy transition from personal laptop to team server. | Surface the active storage tier (`Embedded PGlite` / `Local Docker PG` / `Enterprise PG`) with full **Database Management controls** (`Start`, `Restart`, `Stop`, data location picker, host/port/DB/user/SecretStorage password, connection test) directly in both the **RAG Dashboard** and **Installation Tower (Floor 1)**, plus a 1-click **"Migrate Local → Enterprise PG"** exporter. |
 
 ### 1.2 BMAD 11-Axis Stress-Test (PostgreSQL & Maintainability Risks)
 
@@ -49,7 +49,7 @@ This plan defines the enterprise architecture, technical contracts, engineering 
 ```mermaid
 flowchart TB
     subgraph Presentation["Layer 1: Presentation (VS Code Webview — Zero Node/SQL)"]
-        UI["RAG Main Tab<br/>(Dashboard | Install Tower | Query Console)"]
+        UI["RAG Main Tab<br/>(Dashboard & DB Controls | Install Tower | Query Console)"]
         AIChat["AI Chat Tab<br/>(References -> RAG Subgraph Card)"]
         ExportBridge["Export Tab<br/>(Shared Filters & Anonymizer Rules)"]
         CytoscapeUI["[Future Epic 6] Cytoscape.js Graph RAG Canvas<br/>(Interactive Blast Radius & Subgraph Explorer)"]
@@ -66,6 +66,7 @@ flowchart TB
         SyncOrch["RagSyncOrchestratorService"]
         QueryFacade["RagQueryFacadeService"]
         TowerSvc["RagInstallationTowerService"]
+        DbLifecycleSvc["RagDatabaseLifecycleService<br/>(Start / Restart / Stop / Config)"]
         RulesSvc["RagArchRulesService"]
         McpDispatch["RagMcpToolDispatcher"]
     end
@@ -110,6 +111,7 @@ flowchart TB
     Application --> Persistence
     Domain --> Persistence
     Persistence --> Infrastructure
+    DbLifecycleSvc --> Infrastructure
 
     classDef presentation fill:#DBEAFE,stroke:#1D4ED8,stroke-width:2px,color:#1E3A8A
     classDef adapters fill:#F3E8FF,stroke:#7E22CE,stroke-width:2px,color:#3B0764
@@ -121,7 +123,7 @@ flowchart TB
 
     class UI,AIChat,ExportBridge,L1 presentation
     class StatusBar,Handler,McpStdio,McpHttp,L2 adapters
-    class SyncOrch,QueryFacade,TowerSvc,RulesSvc,McpDispatch,L3 application
+    class SyncOrch,QueryFacade,TowerSvc,DbLifecycleSvc,RulesSvc,McpDispatch,L3 application
     class GitDelta,AnonGate,Registry,ExtAdapters,EmbedSvc,SemWorker,L4 domain
     class Repos,Utils,L5 persistence
     class PGlite,DockerPG,EntPG,L6 infrastructure
@@ -774,7 +776,15 @@ export type RagStorageTier = 'pglite' | 'postgres-local' | 'postgres-enterprise'
 export interface RagStorageConfig {
   readonly tier: RagStorageTier;
   readonly pgliteDataDir: string;
+  readonly localPgDataDir?: string;
+  readonly host?: string;
+  readonly port?: number;
+  readonly databaseName?: string;
+  readonly username?: string;
+  readonly passwordSecretRef?: string;
   readonly connectionStringSecretRef?: string;
+  readonly dockerContainerName?: string;
+  readonly dockerImage?: string;
   readonly tenantId: string;
   readonly sslMode?: 'disable' | 'require' | 'verify-full';
 }
@@ -819,6 +829,62 @@ export interface IRagStorageDriver extends IRagQueryExecutor {
   withTransaction<TResult>(
     work: (transaction: IRagQueryExecutor) => Promise<TResult>
   ): Promise<TResult>;
+}
+
+/** Runtime lifecycle state exposed to Dashboard & Installation Tower controls. */
+export type RagDatabaseRuntimeState =
+  | 'unconfigured' | 'stopped' | 'starting' | 'running' | 'restarting' | 'stopping' | 'error';
+
+/** Supported database control actions invoked from Dashboard or Installation Tower Floor 1. */
+export type RagDatabaseLifecycleAction = 'start' | 'restart' | 'stop' | 'test-connection' | 'apply-config';
+
+/** Sanitized runtime snapshot safe to send to Webview UI (never contains plaintext passwords). */
+export interface RagDatabaseStatusSnapshot {
+  readonly tier: RagStorageTier;
+  readonly state: RagDatabaseRuntimeState;
+  readonly dataLocation: string;
+  readonly host?: string;
+  readonly port?: number;
+  readonly databaseName?: string;
+  readonly username?: string;
+  readonly hasStoredPassword: boolean;
+  readonly pgVersion?: string;
+  readonly hasPgvector: boolean;
+  readonly hasTrgm: boolean;
+  readonly diskUsageBytes?: number;
+  readonly uptimeSeconds?: number;
+  readonly latencyMs?: number;
+  readonly lastError?: string;
+}
+
+/**
+ * Configuration update DTO submitted from Dashboard or Installation Tower Floor 1.
+ * `password` is write-only: persisted immediately to VS Code SecretStorage and never written to settings.json.
+ */
+export interface RagDatabaseConfigUpdateRequest {
+  readonly tier: RagStorageTier;
+  readonly dataLocation: string;
+  readonly host?: string;
+  readonly port?: number;
+  readonly databaseName?: string;
+  readonly username?: string;
+  readonly password?: string;
+  readonly sslMode?: 'disable' | 'require' | 'verify-full';
+  readonly tenantId: string;
+  readonly dockerImage?: string;
+  readonly dockerContainerName?: string;
+  readonly dataMigrationMode?: 'keep' | 'initialize-fresh' | 'copy-existing';
+  readonly shouldRestartAfterSave?: boolean;
+}
+
+/** Tier-aware database lifecycle and configuration manager (zero vscode imports; secrets injected). */
+export interface IRagDatabaseLifecycleService {
+  getStatus(): Promise<RagDatabaseStatusSnapshot>;
+  start(): Promise<RagDatabaseStatusSnapshot>;
+  restart(): Promise<RagDatabaseStatusSnapshot>;
+  stop(): Promise<RagDatabaseStatusSnapshot>;
+  testConnection(candidate?: RagDatabaseConfigUpdateRequest): Promise<RagStorageHealth>;
+  updateConfiguration(request: RagDatabaseConfigUpdateRequest): Promise<RagDatabaseStatusSnapshot>;
 }
 ```
 
@@ -1267,6 +1333,11 @@ src/
 │   │   │   ├── postgres-pool.driver.ts              # Tier 1/2 node-postgres Pool + TLS
 │   │   │   ├── rag-storage.factory.ts               # Driver selection factory
 │   │   │   └── rag-migration.runner.ts              # Transactional idempotent SQL migration runner
+│   │   ├── lifecycle/                               # Layer 4/7: Tier-Aware DB Lifecycle & Config Controllers
+│   │   │   ├── rag-database-lifecycle.service.ts    # Facade: Start / Restart / Stop / Test / Config update
+│   │   │   ├── pglite-lifecycle.controller.ts       # Tier 0 PGlite open/close/restart & data dir migration
+│   │   │   ├── docker-postgres-lifecycle.controller.ts # Tier 1 Docker PG up/restart/stop & bind volume/creds
+│   │   │   └── enterprise-postgres-lifecycle.controller.ts # Tier 2 Pool connect/drain/reconnect & TLS probe
 │   │   ├── mappers/
 │   │   │   └── rag-row.mapper.ts                    # Pure SQL row -> Domain DTO mappers
 │   │   └── repositories/                            # Layer 6: Single-Aggregate SQL Only (Zero vscode)
@@ -1327,8 +1398,9 @@ src/
     │   └── rag-tab.html                             # Sub-tabs: Dashboard | Installation Tower | Query Console
     ├── components/rag-tab/
     │   ├── rag-tab.controller.js                    # Sub-tab navigation & IPC binding
-    │   ├── rag-dashboard.component.js               # KPIs, Commit Delta Preview, Sync controls
+    │   ├── rag-dashboard.component.js               # KPIs, DB Lifecycle Control Strip, Commit Delta, Sync
     │   ├── rag-tower.component.js                   # 5-Floor Installation Tower view
+    │   ├── rag-db-manager.component.js              # Shared DB Manager widget (Start/Restart/Stop/Data Dir/Creds)
     │   ├── rag-console.component.js                 # Split-pane Hybrid/Blast/Rules/MCP Console
     │   ├── rag-graph-canvas.component.js            # [FUTURE Epic 6] Interactive Cytoscape.js Graph RAG canvas
     │   └── rag-graph-styles.constants.js            # [FUTURE Epic 6] Concern-based Cytoscape node/edge palette
@@ -1365,9 +1437,9 @@ src/
   - `src/services/config.service.ts` (update: add `getRagStorageConfig()` and `getRagEnrichmentConfig()` — ≤ 30 LOC each)
 - **Tasks:**
   1. Configure ESLint overrides from Section 3.4 so every subsequent story is automatically checked against LOC/param/complexity/layering rules.
-  2. Create the five modular interface/error files from Section 5 with TSDoc comments and `readonly` DTO fields.
+  2. Create the five modular interface/error files from Section 5 with TSDoc comments and `readonly` DTO fields, including `IRagDatabaseLifecycleService`, `RagDatabaseStatusSnapshot`, and `RagDatabaseConfigUpdateRequest`.
   3. Centralize all defaults (HNSW params, RRF `k = 60`, timeouts, default Ollama models, resource limits) in `rag-defaults.constants.ts` using `as const`.
-  4. Add `filesExporter.rag.*` settings to `package.json` and typed getters to `ConfigService` (remote PG connection strings resolved exclusively via SecretStorage reference key).
+  4. Add `filesExporter.rag.*` settings to `package.json` (storage tier, PGlite/Docker data locations, host, port, database name, username, SSL mode, Docker container/image, enrichment & MCP settings) and typed getters to `ConfigService` (passwords and connection strings resolved exclusively via `ProviderSecretsService` / VS Code `SecretStorage`, never plaintext in `settings.json`).
 - **Verification:** `npm run compile && npm run lint` passes with 0 errors and 0 warnings.
 
 #### Story 1.2: Canonical PostgreSQL Migration DDL, Dual-Tier Drivers & Pure Utils
@@ -1405,6 +1477,21 @@ src/
   3. `RagSearchRepository.executeHybridSearch(request)`: runs `SET LOCAL hnsw.iterative_scan = strict_order;` + `halfvec` cosine search + `ts_rank_cd` BM25 + degree centrality, delegates fusion to `rag-rrf-scorer.util.ts` and truncation to `rag-token-budget.util.ts`.
   4. `RagBlastRadiusRepository.computeBlastRadius(request)`: invokes `rag_compute_blast_radius(...)`, computes risk badges, separates affected tests, and builds Mermaid output via `rag-mermaid-builder.util.ts`.
 - **Verification:** `rag-repositories.spec.ts` validates 3-hop cross-language blast radius, cycle immunity (`A→B→A`), rename preservation, and token-budgeted RRF ranking against live PGlite.
+
+#### Story 1.4: Tier-Aware Database Lifecycle & Configuration Management Service
+- **Dedicated Files to Create:**
+  - `src/services/rag/storage/lifecycle/pglite-lifecycle.controller.ts` (1 class, ≤ 180 LOC)
+  - `src/services/rag/storage/lifecycle/docker-postgres-lifecycle.controller.ts` (1 class, ≤ 200 LOC)
+  - `src/services/rag/storage/lifecycle/enterprise-postgres-lifecycle.controller.ts` (1 class, ≤ 150 LOC)
+  - `src/services/rag/storage/lifecycle/rag-database-lifecycle.service.ts` (1 facade class, ≤ 180 LOC)
+  - `src/services/rag/storage/lifecycle/rag-database-lifecycle.spec.ts`
+- **Tasks:**
+  1. Implement `RagDatabaseLifecycleService` coordinating safe **Start / Restart / Stop** transitions across all three tiers while gracefully pausing `RagSemanticWorkerService` and draining MCP requests before Stop/Restart.
+  2. **Tier 0 (`PGliteLifecycleController`):** Open/close/reopen PGlite cleanly, validate or migrate `pgliteDataDir` (`keep` | `initialize-fresh` | `copy-existing` only when stopped), and report real disk usage.
+  3. **Tier 1 (`DockerPostgresLifecycleController`):** Generate/update `.rag/docker-compose.rag.yml` mounting user-defined `localPgDataDir`, configure `POSTGRES_DB`, `POSTGRES_USER`, port mapping (`127.0.0.1:<port>:5432`), and run `docker compose up -d` / `restart` / `stop` with readiness polling. Pass `POSTGRES_PASSWORD` via ephemeral `0600` secret env file (auto-added to `.gitignore`, never logged or saved in `settings.json`).
+  4. **Tier 2 (`EnterprisePostgresLifecycleController`):** Manage `pg.Pool` connect/reconnect/drain with TLS verification and permission probes (`SELECT`, `CREATE TEMP`, `pgvector`); `Stop` safely drains local connections without ever attempting to stop a shared enterprise server.
+  5. Inject secret storage (`ISecretStoreAdapter`) and settings persistence callbacks so `storage/lifecycle/**` remains 100% free of `vscode` imports.
+- **Verification:** Unit tests validate PGlite Start → Stop → Data-Location change → Restart cycle, mocked Docker CLI command generation + password redaction in logs, and Enterprise pool drain/reconnect.
 
 ---
 
@@ -1531,8 +1618,9 @@ src/
   - `src/extension.ts` (update: wire Status Bar + Explorer/Editor commands `files-exporter.ragBlastRadius`, `files-exporter.ragExplainSymbol`)
 - **Tasks:**
   1. Implement the 5-Floor probes (`Storage PG`, `Extractors`, `Local LLM Ollama`, `MCP & Agents`, `Hooks & Security`) and 1-click remediations (init PGlite / generate `docker-compose.rag.yml`, install `codebase-memory-mcp`, `ollama pull`, Diff-previewed agent wiring, resource-guarded Git hooks).
-  2. Wire `RagStatusBarManager` showing live commit drift (`$(database) RAG: Synced` / `+3 commits behind`).
-- **Verification:** Extension activates cleanly, all `rag*` IPC commands pass handler unit tests, ESLint caps pass.
+  2. Wire thin `RagHandler` IPC routes for database management (`ragDbGetStatus`, `ragDbStart`, `ragDbRestart`, `ragDbStop`, `ragDbTestConnection`, `ragDbSaveConfig`, `ragDbBrowseDataDir`, `ragDbClearSecret`) delegating directly to `RagDatabaseLifecycleService` and `ProviderSecretsService`.
+  3. Wire `RagStatusBarManager` showing live database runtime state and commit drift (`$(database) RAG: Running • Synced` / `RAG: Stopped` / `+3 commits behind`).
+- **Verification:** Extension activates cleanly, all `rag*` and `ragDb*` IPC commands pass handler unit tests, ESLint caps pass.
 
 #### Story 5.2: Modular RAG Main Tab UI (Dashboard, Installation Tower & Query Console)
 - **Dedicated Files to Create/Modify:**
@@ -1542,14 +1630,16 @@ src/
   - `src/webview/components/rag-tab/rag-tab.controller.js`
   - `src/webview/components/rag-tab/rag-dashboard.component.js`
   - `src/webview/components/rag-tab/rag-tower.component.js`
+  - `src/webview/components/rag-tab/rag-db-manager.component.js`
   - `src/webview/components/rag-tab/rag-console.component.js`
   - `src/webview/js/core/initialization.manager.js` (register `ragTabController`)
 - **Tasks:**
   1. Keep each Webview component strictly isolated (≤ 300 LOC/file, ≤ 45 LOC/method) using existing VS Code CSS tokens (`Calm`, `Pastel`, `Classic` theme parity).
-  2. Implement Dashboard KPIs + Commit Delta Preview + Sync/Pause/Arch-Rules actions.
-  3. Implement 5-Floor Installation Tower vertical stack with expandable checks and 1-click remediation buttons.
-  4. Implement Split-Pane Query Console (`Hybrid Search` | `Blast Radius` | `Arch Rules` | `MCP Tool Tester`), clickable `file:line` editor jumps, Ollama Semantic Card, Mermaid preview, and `+ Attach Subgraph to AI Chat`.
-- **Verification:** Extension Development Host renders all 3 sub-tabs across light/dark/Pastel themes with zero console errors.
+  2. Implement reusable `rag-db-manager.component.js` supporting: live runtime state pill (`Running` / `Stopped` / `Starting` / `Error`), `[▶ Start]` `[↻ Restart]` `[⏹ Stop]` lifecycle actions, Storage Tier switcher (`PGlite` | `Local Docker PG` | `Enterprise PG`), Data Location input + native VS Code Folder Browse button (with `Keep` | `Initialize Fresh` | `Copy Existing` selector), Host, Port, Database Name, Username, masked Password input (with `Stored in SecretStorage` badge + Clear button), SSL Mode, `[Test Connection]`, and `[Save & Apply]`.
+  3. Implement **Dashboard & Sync sub-tab**: 5 KPI cards, embedded compact **Database Runtime Control Strip** (`Start` / `Restart` / `Stop` / `Configure DB` drawer), Commit Delta Preview, and Sync/Pause/Arch-Rules actions.
+  4. Implement **5-Floor Installation Tower sub-tab**: vertical status stack embedding the full **Database Management & Configuration Panel** in Floor 1 (`Storage — PostgreSQL`), plus expandable checks and 1-click remediation buttons for Floors 2–5.
+  5. Implement **Split-Pane Query Console**: (`Hybrid Search` | `Blast Radius` | `Arch Rules` | `MCP Tool Tester`), clickable `file:line` editor jumps, Ollama Semantic Card, Mermaid preview, and `+ Attach Subgraph to AI Chat`.
+- **Verification:** Extension Development Host renders all 3 sub-tabs across light/dark/Pastel themes with zero console errors, and allows starting, restarting, stopping, relocating data, and securely updating DB credentials from both Dashboard and Installation Tower Floor 1.
 
 #### Story 5.3: Cross-Tab Synergy (`AI Chat → References` & `Export` Anonymizer Bridge)
 - **Dedicated Files to Modify:**
@@ -1634,7 +1724,7 @@ Implement Epic 1 — Story 1.1 cleanly and completely:
 3. Create `src/services/rag/constants/rag-defaults.constants.ts` containing frozen `as const` default settings, RRF constants, HNSW parameters, and resource guard thresholds.
 4. Update `package.json`:
    - Add dependencies `@electric-sql/pglite`, `@electric-sql/pglite-pgvector`, `pg` and devDependency `@types/pg`.
-   - Add `contributes.configuration.properties` for `filesExporter.rag.*` (`storageTier`, `pgliteDataDir`, `tenantId`, `ollamaTargetId`, `ollamaModel`, `embeddingModel`, `embeddingDimensions`, `mcpHttpPort`, `mcpAllowWriteTriggers`, `maxCpuLoadRatio`, `minFreeRamMb`, `autoUnloadOllamaOnDrain`).
+   - Add `contributes.configuration.properties` for `filesExporter.rag.*` (`storageTier`, `pgliteDataDir`, `localPgDataDir`, `host`, `port`, `databaseName`, `username`, `sslMode`, `dockerContainerName`, `dockerImage`, `tenantId`, `ollamaTargetId`, `ollamaModel`, `embeddingModel`, `embeddingDimensions`, `mcpHttpPort`, `mcpAllowWriteTriggers`, `maxCpuLoadRatio`, `minFreeRamMb`, `autoUnloadOllamaOnDrain`). Passwords and connection strings must be stored exclusively via VS Code SecretStorage, never in `settings.json`.
 5. Update `src/services/config.service.ts` to expose clean, <= 30 LOC typed getters `getRagStorageConfig()` and `getRagEnrichmentConfig()` resolving `${workspaceFolder}` and `~` via existing path helpers.
 6. Verify `npm run compile` and ESLint pass with zero errors and zero warnings.
 </expected>
