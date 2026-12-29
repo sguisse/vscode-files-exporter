@@ -122,7 +122,6 @@ export class LlmResultPane {
                 }
             },
             onCollapseStateChanged: () => this.syncHeaderThreadControls()
-            }
         });
         this.commitFooter = new CommitFooterComponent({
             onInputChanged: () => this.refreshActionButtons(),
