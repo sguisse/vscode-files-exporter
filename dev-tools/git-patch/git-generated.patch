@@ -1,1115 +1,504 @@
-diff --git a/src/services/ai-chat/providers/ai-chat-provider.registry.ts b/src/services/ai-chat/providers/ai-chat-provider.registry.ts
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
+index 0000000..0000000
+--- a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
++++ b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
+@@ -1,12 +1,22 @@
+ <div class="ai-chat-header-shell">
+     <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
+     <div class="ai-chat-toolbar">
+         <div class="ai-chat-toolbar-group">
+-            <label class="ai-chat-inline-label" for="ai-chat-target-select">
+-                <span class="codicon codicon-globe"></span> Target
++            <label class="ai-chat-inline-label" for="btn-ai-chat-target-trigger">
++                <span id="ai-chat-target-label-icon" class="codicon codicon-globe"></span> Target
+             </label>
+-            <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
++            <div id="ai-chat-target-combobox" class="ai-chat-target-combobox">
++                <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Target" hidden></select>
++                <button id="btn-ai-chat-target-trigger" type="button" class="ai-chat-target-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-target-menu" data-tooltip="Select AI Chat provider (Web Chat, SDK, or Local LLM)">
++                    <span id="ai-chat-target-trigger-icon" class="codicon codicon-globe ai-chat-target-trigger-icon" aria-hidden="true"></span>
++                    <span id="ai-chat-target-trigger-name" class="ai-chat-target-trigger-name">Google Gemini</span>
++                    <span id="ai-chat-target-trigger-badge" class="ai-chat-cat-pill is-cat-web-chat">Web Chat</span>
++                    <span class="codicon codicon-chevron-down ai-chat-target-trigger-chevron" aria-hidden="true"></span>
++                </button>
++                <div id="ai-chat-target-menu" class="ai-chat-target-menu" role="listbox" aria-label="AI Chat Providers by Category" hidden></div>
++            </div>
+             <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
+                 <span class="codicon codicon-go-to-file"></span>
+             </vscode-button>
+@@ -51,7 +61,7 @@
+             <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
+                 <input id="ai-chat-new-session" type="checkbox" />
+                 <span>New chat session</span>
+             </label>
+-            <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
++            <label id="ai-chat-headless-wrap" class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
+                 <input id="ai-chat-headless" type="checkbox" />
+                 <span>Headless</span>
+             </label>
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-state.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
+@@ -37,6 +37,8 @@ export function createAiChatState() {
+         attachPolicy: 'new-session-or-changed',
+         sessionLedger: { sessionUrl: '', notebooks: {}, files: {} },
+         pendingContinueAfterApply: false,
++        providerCapabilitiesByTarget: {},
++        runtimeStatus: null,
+         isBusy: false,
+         initialized: false
+     };
+diff --git a/src/webview/components/ai-chat-tab/components/target-combobox.component.js b/src/webview/components/ai-chat-tab/components/target-combobox.component.js
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/services/ai-chat/providers/ai-chat-provider.registry.ts
-@@ -0,0 +1,169 @@
-+import {
-+    AiChatProviderCapabilities,
-+    AiChatRuntimeStatus,
-+    AiChatTargetConfig,
-+    AiChatTransport
-+} from '../../../interfaces/ai-chat.interface';
-+import { IAiChatProvider } from './ai-chat-provider.interface';
++++ b/src/webview/components/ai-chat-tab/components/target-combobox.component.js
+@@ -0,0 +1,260 @@
++import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
++import { el } from '../ai-chat-state.js';
 +
-+function buildDefaultCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
-+    switch (target.transport) {
-+        case 'vscode-lm':
-+            return {
-+                category: 'sdk',
-+                transport: 'vscode-lm',
-+                referenceInjection: 'inline-envelope',
-+                sessionMemory: 'client-replay',
-+                supportsNotebooks: false,
-+                supportsFileAttachments: true,
-+                supportsHeadlessToggle: false,
-+                supportsSessionUrl: false,
-+                supportsSkillSync: false,
-+                supportsModelDiscovery: true,
-+                supportsRuntimeDisconnect: false,
-+                supportsContextWindowControl: false,
-+                supportsThinkingToggle: false,
-+                sendButtonLabel: 'Send (Copilot)'
-+            };
-+        case 'copilot-sdk':
-+            return {
-+                category: 'sdk',
-+                transport: 'copilot-sdk',
-+                referenceInjection: 'workspace-manifest',
-+                sessionMemory: 'sdk-managed',
-+                supportsNotebooks: false,
-+                supportsFileAttachments: true,
-+                supportsHeadlessToggle: false,
-+                supportsSessionUrl: false,
-+                supportsSkillSync: false,
-+                supportsModelDiscovery: true,
-+                supportsRuntimeDisconnect: true,
-+                supportsContextWindowControl: false,
-+                supportsThinkingToggle: false,
-+                sendButtonLabel: 'Send (Copilot SDK)',
-+                disconnectTooltip: 'Stop local Copilot SDK runtime'
-+            };
-+        case 'claude-agent-sdk':
-+            return {
-+                category: 'sdk',
-+                transport: 'claude-agent-sdk',
-+                referenceInjection: 'workspace-manifest',
-+                sessionMemory: 'sdk-managed',
-+                supportsNotebooks: false,
-+                supportsFileAttachments: true,
-+                supportsHeadlessToggle: false,
-+                supportsSessionUrl: false,
-+                supportsSkillSync: false,
-+                supportsModelDiscovery: true,
-+                supportsRuntimeDisconnect: true,
-+                supportsContextWindowControl: false,
-+                supportsThinkingToggle: true,
-+                sendButtonLabel: 'Send (Claude Agent)',
-+                disconnectTooltip: 'Stop local Claude Agent runtime'
-+            };
-+        case 'ollama':
-+            return {
-+                category: 'local',
-+                transport: 'ollama',
-+                referenceInjection: 'inline-envelope',
-+                sessionMemory: 'client-replay',
-+                supportsNotebooks: false,
-+                supportsFileAttachments: true,
-+                supportsHeadlessToggle: false,
-+                supportsSessionUrl: false,
-+                supportsSkillSync: false,
-+                supportsModelDiscovery: true,
-+                supportsRuntimeDisconnect: true,
-+                supportsContextWindowControl: true,
-+                supportsThinkingToggle: true,
-+                sendButtonLabel: 'Send (Ollama)',
-+                disconnectTooltip: 'Unload active Ollama models from memory'
-+            };
-+        case 'openai-compatible':
-+            return {
-+                category: 'local',
-+                transport: 'openai-compatible',
-+                referenceInjection: 'inline-envelope',
-+                sessionMemory: 'client-replay',
-+                supportsNotebooks: false,
-+                supportsFileAttachments: true,
-+                supportsHeadlessToggle: false,
-+                supportsSessionUrl: false,
-+                supportsSkillSync: false,
-+                supportsModelDiscovery: true,
-+                supportsRuntimeDisconnect: false,
-+                supportsContextWindowControl: true,
-+                supportsThinkingToggle: false,
-+                sendButtonLabel: 'Send (Local API)'
-+            };
-+        default:
-+            return {
-+                category: 'web-chat',
-+                transport: 'playwright-web',
-+                referenceInjection: 'dom-upload',
-+                sessionMemory: 'remote-tab',
-+                supportsNotebooks: true,
-+                supportsFileAttachments: true,
-+                supportsHeadlessToggle: true,
-+                supportsSessionUrl: true,
-+                supportsSkillSync: true,
-+                supportsModelDiscovery: true,
-+                supportsRuntimeDisconnect: true,
-+                supportsContextWindowControl: false,
-+                supportsThinkingToggle: false,
-+                sendButtonLabel: 'Send (Playwright)',
-+                disconnectTooltip: 'Close warm persistent Chrome browser daemon'
-+            };
++export const TARGET_CATEGORY_META = {
++    'web-chat': {
++        id: 'web-chat',
++        label: 'Web Chat',
++        icon: 'codicon-globe',
++        badgeClass: 'is-cat-web-chat',
++        order: 0
++    },
++    sdk: {
++        id: 'sdk',
++        label: 'SDK',
++        icon: 'codicon-plug',
++        badgeClass: 'is-cat-sdk',
++        order: 1
++    },
++    local: {
++        id: 'local',
++        label: 'Local',
++        icon: 'codicon-server-environment',
++        badgeClass: 'is-cat-local',
++        order: 2
 +    }
++};
++
++const TRANSPORT_BADGE_LABELS = {
++    'playwright-web': 'Playwright',
++    'vscode-lm': 'VS Code LM',
++    'copilot-sdk': 'Copilot SDK',
++    'claude-agent-sdk': 'Claude SDK',
++    ollama: 'Ollama API',
++    'openai-compatible': 'OpenAI API'
++};
++
++export function inferTargetCategory(target) {
++    const explicit = String(target?.category || '').trim();
++    if (TARGET_CATEGORY_META[explicit]) {
++        return explicit;
++    }
++    const transport = String(target?.transport || '').trim();
++    if (transport === 'vscode-lm' || transport === 'copilot-sdk' || transport === 'claude-agent-sdk') {
++        return 'sdk';
++    }
++    if (transport === 'ollama' || transport === 'openai-compatible') {
++        return 'local';
++    }
++    return 'web-chat';
 +}
 +
-+export class AiChatProviderRegistry {
-+    private readonly providers = new Map<AiChatTransport, IAiChatProvider>();
-+
-+    public register(provider: IAiChatProvider): void {
-+        this.providers.set(provider.transport, provider);
++export class TargetComboboxComponent {
++    constructor({ onTargetChanged } = {}) {
++        this.onTargetChanged = onTargetChanged;
++        this.targets = [];
++        this.selectedId = '';
++        this.isOpen = false;
 +    }
 +
-+    public has(transport: AiChatTransport): boolean {
-+        return this.providers.has(transport);
-+    }
++    init() {
++        const trigger = el('btn-ai-chat-target-trigger');
++        const menu = el('ai-chat-target-menu');
++        const root = el('ai-chat-target-combobox');
++        const hiddenSelect = el('ai-chat-target-select');
 +
-+    public get(transport: AiChatTransport): IAiChatProvider | undefined {
-+        return this.providers.get(transport);
-+    }
-+
-+    public getForTarget(target: AiChatTargetConfig): IAiChatProvider {
-+        const provider = this.providers.get(target.transport);
-+        if (!provider) {
-+            throw new Error(
-+                `Provider transport "${target.transport}" for target "${target.name}" is not registered yet.`
-+            );
-+        }
-+        return provider;
-+    }
-+
-+    public getCapabilitiesForTarget(target: AiChatTargetConfig): AiChatProviderCapabilities {
-+        const provider = this.providers.get(target.transport);
-+        return provider ? provider.getCapabilities(target) : buildDefaultCapabilities(target);
-+    }
-+
-+    public getCapabilitiesByTarget(targets: AiChatTargetConfig[]): Record<string, AiChatProviderCapabilities> {
-+        const out: Record<string, AiChatProviderCapabilities> = {};
-+        for (const target of targets || []) {
-+            out[target.id] = this.getCapabilitiesForTarget(target);
-+        }
-+        return out;
-+    }
-+
-+    public async getRuntimeStatusSafe(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
-+        const provider = this.providers.get(target.transport);
-+        if (!provider) {
-+            return {
-+                targetId: target.id,
-+                transport: target.transport,
-+                state: 'offline',
-+                label: `${target.name}: Unavailable`,
-+                detail: `Transport "${target.transport}" adapter is not enabled in this build.`,
-+                canDisconnect: false
-+            };
-+        }
-+        try {
-+            return await provider.getRuntimeStatus(target);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            return {
-+                targetId: target.id,
-+                transport: target.transport,
-+                state: 'error',
-+                label: `${target.name}: Error`,
-+                detail: msg,
-+                canDisconnect: false
-+            };
-+        }
-+    }
-+
-+    public abortAll(): void {
-+        for (const provider of this.providers.values()) {
-+            try {
-+                provider.abort();
-+            } catch {
-+                // ignore abort errors during shutdown
-+            }
-+        }
-+    }
-+}
-diff --git a/src/services/ai-chat/providers/reference-injection.service.ts b/src/services/ai-chat/providers/reference-injection.service.ts
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/services/ai-chat/providers/reference-injection.service.ts
-@@ -0,0 +1,173 @@
-+import * as fs from 'fs';
-+import * as path from 'path';
-+import {
-+    AiChatNotebookItem,
-+    AiChatReferenceInjectionMode,
-+    AiChatSkillDefinition
-+} from '../../../interfaces/ai-chat.interface';
-+import { assembleAiChatPrompt } from '../../ai-chat-response-parser.util';
-+import { AiChatInjectedReferences } from './ai-chat-provider.interface';
-+
-+const BINARY_EXTENSIONS = new Set([
-+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svgz',
-+    '.pdf', '.zip', '.tar', '.gz', '.bz2', '.xz', '.7z', '.rar',
-+    '.exe', '.dll', '.so', '.dylib', '.vsix', '.pyc', '.class', '.jar',
-+    '.woff', '.woff2', '.ttf', '.otf', '.eot', '.mp3', '.mp4', '.mov', '.wav'
-+]);
-+
-+export interface ReferenceInjectionParams {
-+    mode: AiChatReferenceInjectionMode;
-+    contextText: string;
-+    expectedText: string;
-+    outputText: string;
-+    injectedSkills: AiChatSkillDefinition[];
-+    filesToAttach: string[];
-+    notebooksToAttach: AiChatNotebookItem[];
-+    workspaceRoot?: string;
-+    maxContextTokens?: number;
-+}
-+
-+export interface ReferenceInjectionResult {
-+    assembledPrompt: string;
-+    userTurnContent: string;
-+    systemInstructions: string;
-+    injectedReferences: AiChatInjectedReferences;
-+}
-+
-+export class ReferenceInjectionService {
-+    private formatDisplayPath(absPath: string, workspaceRoot?: string): string {
-+        if (workspaceRoot) {
-+            const rel = path.relative(workspaceRoot, absPath);
-+            if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-+                return rel.replace(/\\/g, '/');
-+            }
-+        }
-+        return absPath;
-+    }
-+
-+    private isLikelyBinaryFile(filePath: string, rawBuffer: Buffer): boolean {
-+        const ext = path.extname(filePath).toLowerCase();
-+        if (BINARY_EXTENSIONS.has(ext)) {
-+            return true;
-+        }
-+        const sampleLen = Math.min(rawBuffer.length, 8192);
-+        for (let i = 0; i < sampleLen; i++) {
-+            if (rawBuffer[i] === 0) {
-+                return true;
-+            }
-+        }
-+        return false;
-+    }
-+
-+    private formatSkillsAsSystemInstructions(skills: AiChatSkillDefinition[]): string {
-+        if (!skills || skills.length === 0) {
-+            return '';
-+        }
-+        const blocks = skills.map((skill) => [
-+            `### Skill: ${skill.name}`,
-+            ...(skill.description ? [`Description: ${skill.description}`] : []),
-+            skill.instructions.trim()
-+        ].filter(Boolean).join('\n'));
-+        return `<skills>\n${blocks.join('\n\n')}\n</skills>`;
-+    }
-+
-+    private estimateTokens(text: string): number {
-+        const len = text.length;
-+        return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
-+    }
-+
-+    public prepare(params: ReferenceInjectionParams): ReferenceInjectionResult {
-+        const assembledPrompt = assembleAiChatPrompt({
-+            contextText: params.contextText || '',
-+            expectedText: params.expectedText || '',
-+            outputText: params.outputText || '',
-+            injectedSkills: params.injectedSkills || []
++        trigger?.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            this.setOpen(!this.isOpen);
 +        });
 +
-+        if (params.mode === 'dom-upload') {
-+            return {
-+                assembledPrompt,
-+                userTurnContent: assembledPrompt,
-+                systemInstructions: '',
-+                injectedReferences: {
-+                    systemInstructions: '',
-+                    inlineContextEnvelope: '',
-+                    filesToUpload: [...params.filesToAttach],
-+                    notebooksToAttach: [...params.notebooksToAttach],
-+                    skippedFiles: [],
-+                    estimatedTokens: this.estimateTokens(assembledPrompt)
-+                }
-+            };
-+        }
-+
-+        const systemInstructions = this.formatSkillsAsSystemInstructions(params.injectedSkills || []);
-+        const baseUserPrompt = assembleAiChatPrompt({
-+            contextText: params.contextText || '',
-+            expectedText: params.expectedText || '',
-+            outputText: params.outputText || '',
-+            injectedSkills: []
++        trigger?.addEventListener('keydown', (e) => {
++            if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
++                e.preventDefault();
++                this.setOpen(true);
++                this.focusActiveOrFirstOption();
++            } else if (e.key === 'Escape' && this.isOpen) {
++                e.preventDefault();
++                this.setOpen(false);
++            }
 +        });
 +
-+        if (params.mode === 'workspace-manifest') {
-+            const manifestLines = params.filesToAttach.map((fp) => `- ${this.formatDisplayPath(fp, params.workspaceRoot)}`);
-+            const envelope = manifestLines.length > 0
-+                ? `<workspace_reference_files>\n${manifestLines.join('\n')}\n</workspace_reference_files>`
-+                : '';
-+            const userTurnContent = envelope ? `${envelope}\n\n${baseUserPrompt}` : baseUserPrompt;
-+            return {
-+                assembledPrompt,
-+                userTurnContent,
-+                systemInstructions,
-+                injectedReferences: {
-+                    systemInstructions,
-+                    inlineContextEnvelope: envelope,
-+                    filesToUpload: [...params.filesToAttach],
-+                    notebooksToAttach: [],
-+                    skippedFiles: [],
-+                    estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
++        menu?.addEventListener('keydown', (e) => {
++            const options = Array.from(menu.querySelectorAll('.ai-chat-target-option'));
++            if (options.length === 0) return;
++            const currentIdx = options.indexOf(document.activeElement);
++            if (e.key === 'ArrowDown') {
++                e.preventDefault();
++                const next = options[(currentIdx + 1 + options.length) % options.length];
++                next?.focus();
++            } else if (e.key === 'ArrowUp') {
++                e.preventDefault();
++                const prev = options[(currentIdx - 1 + options.length) % options.length];
++                prev?.focus();
++            } else if (e.key === 'Home') {
++                e.preventDefault();
++                options[0]?.focus();
++            } else if (e.key === 'End') {
++                e.preventDefault();
++                options[options.length - 1]?.focus();
++            } else if (e.key === 'Escape') {
++                e.preventDefault();
++                this.setOpen(false);
++                trigger?.focus();
++            } else if (e.key === 'Enter' || e.key === ' ') {
++                const focused = document.activeElement;
++                if (focused?.classList?.contains('ai-chat-target-option')) {
++                    e.preventDefault();
++                    this.selectTarget(focused.dataset.targetId, true);
++                    this.setOpen(false);
++                    trigger?.focus();
 +                }
-+            };
-+        }
-+
-+        // inline-envelope mode (used by vscode-lm, ollama, openai-compatible)
-+        const contextTokens = Math.max(4096, Number(params.maxContextTokens) || 32768);
-+        const maxEnvelopeChars = Math.max(12000, Math.floor(contextTokens * 4 * 0.65) - baseUserPrompt.length - systemInstructions.length);
-+        let remainingChars = Math.max(4000, maxEnvelopeChars);
-+        const fileBlocks: string[] = [];
-+        const skippedFiles: Array<{ path: string; reason: string }> = [];
-+
-+        for (const filePath of params.filesToAttach) {
-+            const displayPath = this.formatDisplayPath(filePath, params.workspaceRoot);
-+            try {
-+                if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-+                    skippedFiles.push({ path: displayPath, reason: 'file not found' });
-+                    continue;
-+                }
-+                const rawBuffer = fs.readFileSync(filePath);
-+                if (this.isLikelyBinaryFile(filePath, rawBuffer)) {
-+                    skippedFiles.push({ path: displayPath, reason: 'binary file skipped for inline injection' });
-+                    continue;
-+                }
-+                let content = rawBuffer.toString('utf8').replace(/\r\n/g, '\n');
-+                if (remainingChars < 500) {
-+                    skippedFiles.push({ path: displayPath, reason: 'context window budget exhausted' });
-+                    continue;
-+                }
-+                if (content.length > remainingChars) {
-+                    const kept = content.slice(0, Math.max(200, remainingChars - 120));
-+                    content = `${kept}\n...[truncated ${content.length - kept.length} chars to fit model context budget]`;
-+                }
-+                remainingChars -= content.length;
-+                fileBlocks.push(`<attached_file path="${displayPath}" bytes="${rawBuffer.length}">\n${content}\n</attached_file>`);
-+            } catch (err: unknown) {
-+                const reason = err instanceof Error ? err.message : String(err);
-+                skippedFiles.push({ path: displayPath, reason });
 +            }
-+        }
-+
-+        const inlineContextEnvelope = fileBlocks.length > 0
-+            ? `<attached_references>\n${fileBlocks.join('\n\n')}\n</attached_references>`
-+            : '';
-+        const userTurnContent = inlineContextEnvelope
-+            ? `${inlineContextEnvelope}\n\n${baseUserPrompt}`
-+            : baseUserPrompt;
-+
-+        return {
-+            assembledPrompt,
-+            userTurnContent,
-+            systemInstructions,
-+            injectedReferences: {
-+                systemInstructions,
-+                inlineContextEnvelope,
-+                filesToUpload: [],
-+                notebooksToAttach: [],
-+                skippedFiles,
-+                estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
-+            }
-+        };
-+    }
-+}
-diff --git a/src/services/ai-chat/providers/session-transcript.service.ts b/src/services/ai-chat/providers/session-transcript.service.ts
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/services/ai-chat/providers/session-transcript.service.ts
-@@ -0,0 +1,73 @@
-+import { AiChatTranscriptMessage } from './ai-chat-provider.interface';
-+
-+interface SessionRecord {
-+    messages: AiChatTranscriptMessage[];
-+    turnCount: number;
-+    updatedAt: number;
-+}
-+
-+export class SessionTranscriptService {
-+    private readonly maxMessagesPerSession = 40;
-+    private readonly maxSessions = 24;
-+    private readonly sessions = new Map<string, SessionRecord>();
-+    private readonly locks = new Map<string, Promise<void>>();
-+
-+    public getMessages(sessionId: string): AiChatTranscriptMessage[] {
-+        if (!sessionId) return [];
-+        const rec = this.sessions.get(sessionId);
-+        return rec ? rec.messages.map((m) => ({ ...m })) : [];
-+    }
-+
-+    public getTurnCount(sessionId: string): number {
-+        if (!sessionId) return 0;
-+        return this.sessions.get(sessionId)?.turnCount || 0;
-+    }
-+
-+    public appendTurn(sessionId: string, userContent: string, assistantContent: string): number {
-+        if (!sessionId) return 1;
-+        const now = Date.now();
-+        const existing = this.sessions.get(sessionId) || { messages: [], turnCount: 0, updatedAt: now };
-+        existing.messages.push(
-+            { role: 'user', content: userContent, timestamp: now },
-+            { role: 'assistant', content: assistantContent, timestamp: now }
-+        );
-+        if (existing.messages.length > this.maxMessagesPerSession) {
-+            existing.messages = existing.messages.slice(-this.maxMessagesPerSession);
-+        }
-+        existing.turnCount += 1;
-+        existing.updatedAt = now;
-+        this.sessions.set(sessionId, existing);
-+        this.pruneOldSessions();
-+        return existing.turnCount;
-+    }
-+
-+    public clearSession(sessionId: string): void {
-+        if (!sessionId) return;
-+        this.sessions.delete(sessionId);
-+    }
-+
-+    public async withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
-+        const key = sessionId || '__default__';
-+        const previous = this.locks.get(key) || Promise.resolve();
-+        let release!: () => void;
-+        const current = new Promise<void>((resolve) => {
-+            release = resolve;
 +        });
-+        const tail = previous.then(() => current);
-+        this.locks.set(key, tail);
-+        await previous;
-+        try {
-+            return await task();
-+        } finally {
-+            release();
-+            if (this.locks.get(key) === tail) {
-+                this.locks.delete(key);
++
++        hiddenSelect?.addEventListener('change', (e) => {
++            const nextId = String(e.target?.value || '');
++            if (nextId && nextId !== this.selectedId) {
++                this.selectTarget(nextId, true);
 +            }
-+        }
-+    }
-+
-+    private pruneOldSessions(): void {
-+        if (this.sessions.size <= this.maxSessions) return;
-+        const ordered = Array.from(this.sessions.entries()).sort((a, b) => a[1].updatedAt - b[1].updatedAt);
-+        while (ordered.length > this.maxSessions) {
-+            const oldest = ordered.shift();
-+            if (oldest) this.sessions.delete(oldest[0]);
-+        }
-+    }
-+}
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -12,7 +12,9 @@ import {
-     AiChatNotebookItem,
-     AiChatPresetsDocument,
-     AiChatPromptRequest,
-+    AiChatSkillDefinition,
-     AiChatSkillId,
-+    AiChatTargetConfig,
-     AiChatYamlSyncKind
- } from '../interfaces/ai-chat.interface';
- import { ExtensionState } from '../interfaces/export.interface';
-@@ -23,6 +25,11 @@ import { BrowserDaemonService } from '../services/browser-daemon.service';
- import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
- import { AiChatPatchService } from '../services/ai-chat-patch.service';
- import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
-+import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/providers/ai-chat-provider.interface';
-+import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
-+import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
-+import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
-+import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
- import {
-     AttachableFileCandidate,
-     computeSessionAttachmentDelta,
-@@ -45,6 +52,10 @@ export class AiChatHandler {
-     private readonly playwrightService: AiChatPlaywrightService;
-     private readonly patchService: AiChatPatchService;
-     private readonly yamlDiffService: AiChatYamlDiffService;
-+    private readonly providerRegistry: AiChatProviderRegistry;
-+    private readonly referenceInjectionService: ReferenceInjectionService;
-+    private readonly sessionTranscriptService: SessionTranscriptService;
-+    private activeProvider?: IAiChatProvider;
-     private activeSession?: ActiveSessionInfo;
-     private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
-     private busy = false;
-@@ -66,6 +77,10 @@ export class AiChatHandler {
-         this.playwrightService = new AiChatPlaywrightService(this.browserDaemon);
-         this.patchService = new AiChatPatchService();
-         this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
-+        this.providerRegistry = new AiChatProviderRegistry();
-+        this.providerRegistry.register(new PlaywrightWebProvider(this.browserDaemon, this.playwrightService));
-+        this.referenceInjectionService = new ReferenceInjectionService();
-+        this.sessionTranscriptService = new SessionTranscriptService();
-     }
-
-     public async handleMessage(message: any): Promise<boolean> {
-@@ -191,12 +206,16 @@ export class AiChatHandler {
-             case 'aiChatRunPrompt':
-                 await this.handleRunPrompt(message);
-                 return true;
-+            case 'aiChatProbeTarget':
-+                await this.handleProbeTarget(message);
-+                return true;
-             case 'aiChatStopRun':
-+                this.activeProvider?.abort();
-                 this.playwrightService.abort();
--                this.postStatus('Stopping active Playwright run...');
--                this.postTerminal('Stop requested by user. Aborting active Playwright task...', 'warn');
-+                this.postStatus('Stopping active AI Chat run...');
-+                this.postTerminal('Stop requested by user. Aborting active AI Chat task...', 'warn');
-                 this.postProgress(0, 0, 'Stopped', 'Aborted by user', 'error');
-                 return true;
-             case 'aiChatParseResponse':
-@@ -220,7 +239,8 @@ export class AiChatHandler {
-             case 'aiChatClearHistory':
-                 await this.handleClearHistory();
-                 return true;
-             case 'aiChatCloseBrowser':
--                await this.handleCloseBrowser();
-+            case 'aiChatDisconnectRuntime':
-+                await this.handleDisconnectRuntime(message);
-                 return true;
-             case 'aiChatOpenSessionUrl':
-                 await this.handleOpenSessionUrl(message);
-@@ -271,7 +291,7 @@ export class AiChatHandler {
-         return candidate;
-     }
-
--    private buildAssembledPrompt(request: AiChatPromptRequest): string {
-+    private loadRequestedSkills(request: AiChatPromptRequest): AiChatSkillDefinition[] {
-         const requestedIds = new Set<string>();
-         if (Array.isArray(request.injectSkills)) {
-             request.injectSkills.forEach((id) => {
-@@ -292,7 +312,11 @@ export class AiChatHandler {
-                 this.postTerminal(`Skipping missing skill YAML "${id}" during prompt assembly.`, 'warn');
-             }
-         }
--        const injected = validIds.map((id) => this.aiConfigService.loadSkill(id));
-+        return validIds.map((id) => this.aiConfigService.loadSkill(id));
-+    }
-+
-+    private buildAssembledPrompt(request: AiChatPromptRequest): string {
-+        const injected = this.loadRequestedSkills(request);
-         return assembleAiChatPrompt({
-             contextText: request.contextText || '',
-             expectedText: request.expectedText || '',
-@@ -300,6 +324,25 @@ export class AiChatHandler {
-             injectedSkills: injected
-         });
-     }
-+
-+    private buildProviderContext(
-+        headless: boolean,
-+        onStreamChunk?: (rawText: string) => void
-+    ): AiChatProviderContext {
-+        return {
-+            profileDir: this.getProfileDir(),
-+            headless,
-+            idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
-+            debugDir: this.getDebugDir(),
-+            workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
-+            onStatus: (text) => this.postStatus(text),
-+            onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-+            onLog: (line, level) => this.postTerminal(line, level || 'info'),
-+            ...(onStreamChunk ? { onStreamChunk } : {})
-+        };
-+    }
-+
-+    public getProviderRegistry(): AiChatProviderRegistry {
-+        return this.providerRegistry;
-+    }
-
-     private getRepoGitFreshnessInfo(): { headTimestampMs: number | null; recentCommitTimestampsMs: number[] } {
-         const wsPath = this.configService.getActiveWorkspaceRootPath();
-@@ -336,10 +379,17 @@ export class AiChatHandler {
-             const repoGitInfo = this.getRepoGitFreshnessInfo();
-             const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
-             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
-+            const providerCapabilitiesByTarget = this.providerRegistry.getCapabilitiesByTarget(bundle.targetsDoc.targets);
-+            const activeTarget = bundle.targetsDoc.targets.find((t) => t.id === (this.activeSession?.targetId || bundle.targetsDoc.defaultTargetId))
-+                || bundle.targetsDoc.targets[0];
-+            const runtimeStatus = activeTarget
-+                ? await this.providerRegistry.getRuntimeStatusSafe(activeTarget)
-+                : undefined;
-             this.panel.webview.postMessage({
-                 command: 'aiChatConfigLoaded',
-                 bundle,
-                 daemonStatus: this.browserDaemon.getStatus(),
-+                providerCapabilitiesByTarget,
-+                runtimeStatus,
-                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
-                 currentRepo,
-                 repoGitInfo,
-@@ -356,6 +406,19 @@ export class AiChatHandler {
-             vscode.window.showErrorMessage(`Failed to load AI Chat configuration: ${msg}`);
-         }
-     }
-+
-+    private async handleProbeTarget(message: any): Promise<void> {
-+        const target = this.aiConfigService.getTargetById(String(message?.targetId || ''));
-+        if (!target) return;
-+        const capabilities = this.providerRegistry.getCapabilitiesForTarget(target);
-+        const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
-+        this.panel.webview.postMessage({
-+            command: 'aiChatTargetProbed',
-+            targetId: target.id,
-+            capabilities,
-+            runtimeStatus
 +        });
-+    }
-
-     private async handleOpenConfigFile(message: any): Promise<void> {
-         try {
-@@ -534,7 +597,7 @@ export class AiChatHandler {
-
-     private async handleSyncSkillFromTarget(message: any): Promise<void> {
-         if (this.busy) {
--            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            vscode.window.showWarningMessage('An AI Chat operation is already running.');
-             return;
-         }
-         this.busy = true;
-@@ -544,21 +607,20 @@ export class AiChatHandler {
-             if (!target) {
-                 throw new Error('No AI Chat target configured.');
-             }
-+            const provider = this.providerRegistry.getForTarget(target);
-+            if (!provider.syncSkill) {
-+                vscode.window.showWarningMessage(`Skill sync is only supported for Web Chat targets (active: ${target.name}).`);
++
++        document.addEventListener('click', (e) => {
++            if (!this.isOpen) return;
++            const target = e.target;
++            if (root && target instanceof Node && root.contains(target)) {
 +                return;
 +            }
-+            this.activeProvider = provider;
-             const currentSkill = this.aiConfigService.loadSkill(skillId);
-             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
-
-             this.postTerminal(`--- Skill Sync: ${currentSkill.name} (${target.name}) ---`, 'info');
-             this.postProgress(1, 4, 'Chrome session', `Syncing ${currentSkill.name}`, 'running');
-             this.postStatus(`Pulling "${currentSkill.name}" from ${target.name} Skills...`);
--            const pulled = await this.playwrightService.syncSkillFromTarget(target, currentSkill, {
--                profileDir: this.getProfileDir(),
--                headless,
--                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
--                debugDir: this.getDebugDir(),
--                onStatus: (text) => this.postStatus(text),
--                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
--                onLog: (line, level) => this.postTerminal(line, level || 'info')
--            });
-+            const pulled = await provider.syncSkill(target, currentSkill, this.buildProviderContext(headless));
-
-             const saved = await this.aiConfigService.saveSkill(skillId, {
-                 name: pulled.name,
-@@ -572,21 +634,24 @@ export class AiChatHandler {
-                 command: 'aiChatSkillSynced',
-                 skill: saved,
-                 sourceUrl: pulled.sourceUrl,
--                daemonStatus: this.browserDaemon.getStatus()
-+                daemonStatus: this.browserDaemon.getStatus(),
-+                runtimeStatus: await this.providerRegistry.getRuntimeStatusSafe(target)
-             });
-             vscode.window.showInformationMessage(`Updated local skill "${saved.name}" from ${target.name}.`);
-         } catch (err: unknown) {
-             const msg = err instanceof Error ? err.message : String(err);
-             this.postTerminal(`Skill sync failed: ${msg}`, 'error');
-             this.postProgress(0, 4, 'Skill sync failed', msg, 'error');
-             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
-             vscode.window.showErrorMessage(`Skill sync failed: ${msg}`);
-         } finally {
-+            this.activeProvider = undefined;
-             this.busy = false;
-         }
-     }
-
-     private async handleFetchModelsFromTarget(message: any): Promise<void> {
-         if (this.busy) {
--            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            vscode.window.showWarningMessage('An AI Chat operation is already running.');
-             return;
-         }
-         this.busy = true;
-@@ -595,21 +660,19 @@ export class AiChatHandler {
-             if (!target) {
-                 throw new Error('No AI Chat target configured.');
-             }
-+            const provider = this.providerRegistry.getForTarget(target);
-+            this.activeProvider = provider;
-             const existingModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
-             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
-
-             this.postTerminal(`--- Fetch Models: ${target.name} ---`, 'info');
--            this.postProgress(1, 3, 'Chrome session', `Fetching models from ${target.name}`, 'running');
-+            this.postProgress(1, 3, 'Discovering models', target.name, 'running');
-             this.postStatus(`Fetching available models from ${target.name}...`);
-
--            const pulled = await this.playwrightService.fetchModelsFromTarget(target, existingModelsConfig, {
--                profileDir: this.getProfileDir(),
--                headless,
--                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
--                debugDir: this.getDebugDir(),
--                onStatus: (text) => this.postStatus(text),
--                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
--                onLog: (line, level) => this.postTerminal(line, level || 'info')
--            });
-+            const pulled = await provider.discoverModels(
-+                target,
-+                existingModelsConfig,
-+                this.buildProviderContext(headless)
-+            );
-
-             const preview = this.aiConfigService.buildProposedModelsYaml(pulled.targetModelsConfig);
-             const session = await this.yamlDiffService.openSession({
-@@ -628,6 +691,7 @@ export class AiChatHandler {
-             });
-
-             const hasChanges = session.currentYaml.trimEnd() !== session.proposedYaml.trimEnd();
-+            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
-             const payload = {
-                 kind: 'models' as AiChatYamlSyncKind,
-                 fileName: session.fileName,
-@@ -638,7 +702,8 @@ export class AiChatHandler {
-                 detectedLevels: pulled.detectedLevels,
-                 optionCount: pulled.targetModelsConfig.options.length,
-                 hasChanges,
-                 sourceUrl: pulled.sourceUrl,
--                daemonStatus: this.browserDaemon.getStatus()
-+                daemonStatus: this.browserDaemon.getStatus(),
-+                runtimeStatus
-             };
-             this.panel.webview.postMessage({ command: 'aiChatModelsSyncPreview', ...payload });
-             this.panel.webview.postMessage({ command: 'aiChatYamlSyncPreview', ...payload });
-@@ -659,12 +724,13 @@ export class AiChatHandler {
-             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
-             vscode.window.showErrorMessage(`Fetch models failed: ${msg}`);
-         } finally {
-+            this.activeProvider = undefined;
-             this.busy = false;
-         }
-     }
-
-     private async handleFetchNotebooksFromTarget(message: any): Promise<void> {
-         if (this.busy) {
--            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            vscode.window.showWarningMessage('An AI Chat operation is already running.');
-             return;
-         }
-         this.busy = true;
-@@ -673,21 +739,18 @@ export class AiChatHandler {
-             if (!target) {
-                 throw new Error('No AI Chat target configured.');
-             }
-+            const provider = this.providerRegistry.getForTarget(target);
-+            if (!provider.discoverNotebooks) {
-+                vscode.window.showWarningMessage(`Notebooks are only supported for Web Chat targets (active: ${target.name}).`);
-+                return;
-+            }
-+            this.activeProvider = provider;
-             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
-
-             this.postTerminal(`--- Fetch Notebooks: ${target.name} ---`, 'info');
-             this.postProgress(1, 3, 'Chrome session', `Fetching notebooks from ${target.name}`, 'running');
-             this.postStatus(`Fetching available notebooks from ${target.name}...`);
-
--            const pulled = await this.playwrightService.fetchNotebooksFromTarget(target, {
--                profileDir: this.getProfileDir(),
--                headless,
--                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
--                debugDir: this.getDebugDir(),
--                onStatus: (text) => this.postStatus(text),
--                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
--                onLog: (line, level) => this.postTerminal(line, level || 'info')
--            });
-+            const pulled = await provider.discoverNotebooks(target, this.buildProviderContext(headless));
-
-             await this.openNotebooksDiffReview({
-                 targetId: target.id,
-@@ -703,6 +766,7 @@ export class AiChatHandler {
-             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
-             vscode.window.showErrorMessage(`Fetch notebooks failed: ${msg}`);
-         } finally {
-+            this.activeProvider = undefined;
-             this.busy = false;
-         }
-     }
-@@ -891,7 +955,7 @@ export class AiChatHandler {
-
-     private async handleRunPrompt(message: any): Promise<void> {
-         if (this.busy) {
--            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
-+            vscode.window.showWarningMessage('An AI Chat operation is already running.');
-             return;
-         }
-         this.busy = true;
-@@ -910,15 +974,31 @@ export class AiChatHandler {
-             return;
-         }
-
-+        let provider: IAiChatProvider;
-+        try {
-+            provider = this.providerRegistry.getForTarget(target);
-+        } catch (err: unknown) {
-+            this.busy = false;
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(msg);
-+            this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
-+            return;
-+        }
-+        const capabilities = provider.getCapabilities(target);
-+        const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
-+        const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
-+            || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
-+        const executionMode = capabilities.category === 'sdk' ? 'sdk' : (capabilities.category === 'local' ? 'local' : 'playwright');
++            this.setOpen(false);
++        });
 +
-         const repo = this.configService.getRepoName();
-         const historyEntry = await this.aiHistoryService.append({
-             repo,
-             targetId: target.id,
-             targetName: target.name,
-+            transport: target.transport,
-+            modelId: selectedModelOption?.id,
-+            modelLabel: selectedModelOption?.label,
-             sessionName: request.sessionName?.trim() || (request.newSession ? 'New Session' : (this.activeSession?.sessionName || target.name)),
-             sessionUrl: request.newSession ? (target.newChatUrl || target.baseUrl) : (request.sessionUrl || this.activeSession?.sessionUrl || target.baseUrl),
-             isNewSession: Boolean(request.newSession),
--            executionMode: 'playwright',
-+            executionMode,
-             contextPresetId: request.contextPresetId || '',
-             contextText: request.contextText || '',
-             expectedText: request.expectedText || '',
-@@ -932,14 +1012,26 @@ export class AiChatHandler {
-         });
-
-         try {
-+            this.activeProvider = provider;
-             const headless = typeof request.headless === 'boolean' ? request.headless : this.configService.getAiChatHeadless();
-+            const isNewSession = Boolean(request.newSession);
-+            const reuseActive = !isNewSession && this.activeSession?.targetId === target.id && Boolean(this.activeSession?.sessionUrl);
-+            let sessionKey = '';
-+            if (capabilities.sessionMemory === 'remote-tab') {
-+                sessionKey = isNewSession ? `${target.id}:new:${Date.now()}` : (request.sessionUrl || (reuseActive ? this.activeSession!.sessionUrl : `${target.id}:active`));
-+            } else {
-+                sessionKey = reuseActive ? this.activeSession!.sessionUrl : `${target.id}:${Date.now()}`;
-+                if (isNewSession && this.activeSession?.targetId === target.id && this.activeSession.sessionUrl) {
-+                    this.sessionTranscriptService.clearSession(this.activeSession.sessionUrl);
++        document.addEventListener('keydown', (e) => {
++            if (e.key === 'Escape' && this.isOpen) {
++                this.setOpen(false);
++                trigger?.focus();
++            }
++        });
++    }
++
++    setOpen(open) {
++        this.isOpen = Boolean(open);
++        const trigger = el('btn-ai-chat-target-trigger');
++        const menu = el('ai-chat-target-menu');
++        const root = el('ai-chat-target-combobox');
++        if (menu) menu.hidden = !this.isOpen;
++        if (root) root.classList.toggle('is-open', this.isOpen);
++        if (trigger) trigger.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
++    }
++
++    focusActiveOrFirstOption() {
++        const menu = el('ai-chat-target-menu');
++        if (!menu) return;
++        const selected = menu.querySelector('.ai-chat-target-option.is-selected');
++        const first = menu.querySelector('.ai-chat-target-option');
++        (selected || first)?.focus();
++    }
++
++    populate(targets, preferredId) {
++        this.targets = Array.isArray(targets) ? targets : [];
++        const current = preferredId || this.selectedId || el('ai-chat-target-select')?.value || '';
++        const matched = this.targets.find((t) => t.id === current) || this.targets[0];
++        this.selectedId = matched?.id || '';
++
++        this.syncHiddenSelect();
++        this.renderMenu();
++        this.renderTrigger();
++    }
++
++    getGroupedTargets() {
++        const buckets = new Map([
++            ['web-chat', []],
++            ['sdk', []],
++            ['local', []]
++        ]);
++        for (const t of this.targets) {
++            const cat = inferTargetCategory(t);
++            if (!buckets.has(cat)) {
++                buckets.set(cat, []);
++            }
++            buckets.get(cat).push(t);
++        }
++        return ['web-chat', 'sdk', 'local']
++            .map((catId) => ({
++                meta: TARGET_CATEGORY_META[catId],
++                items: buckets.get(catId) || []
++            }))
++            .filter((group) => group.items.length > 0);
++    }
++
++    syncHiddenSelect() {
++        const selectEl = el('ai-chat-target-select');
++        if (!selectEl) return;
++        selectEl.innerHTML = '';
++        for (const group of this.getGroupedTargets()) {
++            const optgroup = document.createElement('optgroup');
++            optgroup.label = group.meta.label;
++            for (const item of group.items) {
++                const opt = document.createElement('option');
++                opt.value = item.id;
++                opt.textContent = item.name || item.id;
++                if (item.id === this.selectedId) {
++                    opt.selected = true;
 +                }
++                optgroup.appendChild(opt);
 +            }
++            selectEl.appendChild(optgroup);
++        }
++        if (this.selectedId) {
++            selectEl.value = this.selectedId;
++        }
++    }
 +
-             const effectiveRequest: AiChatPromptRequest = {
-                 ...request,
--                sessionUrl: request.newSession ? undefined : (request.sessionUrl || this.activeSession?.sessionUrl)
-+                sessionUrl: capabilities.sessionMemory === 'remote-tab'
-+                    ? (isNewSession ? undefined : (request.sessionUrl || (reuseActive ? this.activeSession?.sessionUrl : undefined)))
-+                    : sessionKey
-             };
-
--            const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
--            const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
--                || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
-             const reqTimeoutSec = Number(request.responseTimeoutSeconds);
-             const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
-                 ? Math.min(600, Math.round(reqTimeoutSec))
-                 : this.configService.getAiChatResponseTimeoutSeconds();
-
-             const refs = request.references;
--            const isNewSession = Boolean(request.newSession);
-             const attachPolicy = refs?.attachPolicy || 'new-session-or-changed';
--            const currentSessionKey = effectiveRequest.sessionUrl || `${target.id}:active`;
--            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(currentSessionKey);
-+            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(sessionKey);
-
-             const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
-             const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
--            const selectedNotebookIds = Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
-+            const selectedNotebookIds = capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
-+            if (!capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) && refs.notebookIds.length > 0) {
-+                this.postTerminal(
-+                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are Web Chat only; attach External Files or Latest Export instead).`,
-+                    'warn'
-+                );
-+            }
-             const candidateFiles: AttachableFileCandidate[] = [];
-             if (refs?.includeLatestExport) {
-                 const exportInfo = this.resolveLatestExportInfo();
-@@ -977,42 +1069,75 @@ export class AiChatHandler {
-                 .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
-             const filesToAttach = delta.filesToAttach;
-
-+            const injectedSkills = this.loadRequestedSkills(request);
-+            const injection = this.referenceInjectionService.prepare({
-+                mode: capabilities.referenceInjection,
-+                contextText: request.contextText || '',
-+                expectedText: request.expectedText || '',
-+                outputText: request.outputText || '',
-+                injectedSkills,
-+                filesToAttach,
-+                notebooksToAttach,
-+                workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
-+                maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength
-+            });
-+            for (const skipped of injection.injectedReferences.skippedFiles) {
-+                this.postTerminal(`Skipped reference "${skipped.path}": ${skipped.reason}`, 'warn');
-+            }
++    renderTrigger() {
++        const target = this.getSelectedTarget();
++        const cat = inferTargetCategory(target);
++        const meta = TARGET_CATEGORY_META[cat] || TARGET_CATEGORY_META['web-chat'];
++        const iconEl = el('ai-chat-target-trigger-icon');
++        const nameEl = el('ai-chat-target-trigger-name');
++        const badgeEl = el('ai-chat-target-trigger-badge');
++        const labelIconEl = el('ai-chat-target-label-icon');
 +
-+            const priorTranscript = capabilities.sessionMemory === 'client-replay' && !isNewSession
-+                ? this.sessionTranscriptService.getMessages(sessionKey)
-+                : [];
++        if (iconEl) iconEl.className = `codicon ${meta.icon} ai-chat-target-trigger-icon`;
++        if (labelIconEl) labelIconEl.className = `codicon ${meta.icon}`;
++        if (nameEl) nameEl.textContent = target?.name || this.selectedId || 'Select Target';
++        if (badgeEl) {
++            badgeEl.textContent = meta.label;
++            badgeEl.className = `ai-chat-cat-pill ${meta.badgeClass}`;
++        }
++    }
 +
-             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
--            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
--            this.postProgress(1, 5, 'Chrome session', target.name, 'running');
--            const result = await this.playwrightService.sendPrompt(target, effectiveRequest, assembledPrompt, {
--                profileDir: this.getProfileDir(),
--                headless,
--                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
--                debugDir: this.getDebugDir(),
--                responseTimeoutMs: effectiveTimeoutSec * 1000,
--                targetModelsConfig,
--                selectedModelOption,
--                notebooksToAttach,
--                filesToAttach,
--                onStatus: (text) => this.postStatus(text),
--                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
--                onLog: (line, level) => this.postTerminal(line, level || 'info'),
--                onStreamChunk: (rawText) => {
-+            this.postTerminal(`--- Prompt Run: ${target.name} [${target.transport}] (${isNewSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
-+            this.postProgress(1, 5, 'Preparing request', target.name, 'running');
-+
-+            const result = await this.sessionTranscriptService.withSessionLock(sessionKey, () =>
-+                provider.sendPrompt(target, effectiveRequest, {
-+                    sessionId: sessionKey,
-+                    assembledPrompt: injection.assembledPrompt,
-+                    userTurnContent: injection.userTurnContent,
-+                    systemInstructions: injection.systemInstructions,
-+                    priorTranscript,
-+                    injectedReferences: injection.injectedReferences,
-+                    targetModelsConfig,
-+                    selectedModelOption,
-+                    responseTimeoutMs: effectiveTimeoutSec * 1000
-+                }, this.buildProviderContext(headless, (rawText) => {
-                     this.panel.webview.postMessage({
-                         command: 'aiChatStreamChunk',
-                         rawText
-                     });
--                }
--            });
-+                }))
-+            );
-+
-+            let finalTurnCount = result.turnCount;
-+            if (capabilities.sessionMemory === 'client-replay') {
-+                finalTurnCount = this.sessionTranscriptService.appendTurn(
-+                    result.sessionUrl || sessionKey,
-+                    injection.userTurnContent,
-+                    result.rawResponse
-+                );
-+            }
-
-+            const activeKey = result.sessionUrl || sessionKey;
-             this.activeSession = {
-                 targetId: result.targetId,
--                sessionUrl: result.sessionUrl,
-+                sessionUrl: activeKey,
-                 sessionName: result.sessionName,
--                turnCount: result.turnCount
-+                turnCount: finalTurnCount
-             };
-
-             const nextNotebooks = new Map<string, number>(prevLedger?.notebooks || []);
--            notebooksToAttach.forEach((nb) => nextNotebooks.set(nb.id, result.turnCount));
-+            notebooksToAttach.forEach((nb) => nextNotebooks.set(nb.id, finalTurnCount));
-             const nextFiles = new Map<string, { fingerprint: string; turn: number }>(prevLedger?.files || []);
-             filesToAttach.forEach((p) => {
--                nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: result.turnCount });
-+                nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: finalTurnCount });
-             });
-             const nextLedgerEntry: SessionAttachmentLedgerEntry = {
-                 notebooks: nextNotebooks,
-                 files: nextFiles
-             };
--            this.sessionAttachmentLedger.set(result.sessionUrl, nextLedgerEntry);
-+            this.sessionAttachmentLedger.set(activeKey, nextLedgerEntry);
-
-             const updated = await this.aiHistoryService.update(historyEntry.id, {
-                 sessionName: result.sessionName,
--                sessionUrl: result.sessionUrl,
-+                sessionUrl: activeKey,
-+                modelId: result.modelId || selectedModelOption?.id,
-+                modelLabel: result.modelLabel || selectedModelOption?.label,
-                 rawResponse: result.rawResponse,
-                 patchText: result.parsed.patchText,
-                 commitMessage: result.parsed.commitMessage,
-                 status: 'received'
-             });
-
-             postTerminalLog(
-                 this.panel,
--                `\n🤖 [AI Chat] Response received from ${result.targetName} (${(result.durationMs / 1000).toFixed(1)}s, turn ${result.turnCount}, kind=${result.parsed.responseKind}).\n`
-+                `\n🤖 [AI Chat] Response received from ${result.targetName} (${(result.durationMs / 1000).toFixed(1)}s, turn ${finalTurnCount}, kind=${result.parsed.responseKind}).\n`
-             );
-+            const usageInfo = result.usage?.totalTokens ? `, tokens=${result.usage.totalTokens}` : '';
-             this.postTerminal(
--                `Completed in ${(result.durationMs / 1000).toFixed(1)}s (turn ${result.turnCount}, kind=${result.parsed.responseKind}, files=${result.parsed.affectedFiles.length}).`,
-+                `Completed in ${(result.durationMs / 1000).toFixed(1)}s (turn ${finalTurnCount}, kind=${result.parsed.responseKind}, files=${result.parsed.affectedFiles.length}${usageInfo}).`,
-                 'success'
-             );
-
-+            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
-             this.panel.webview.postMessage({
-                 command: 'aiChatRunResult',
--                result,
-+                result: { ...result, turnCount: finalTurnCount },
-                 historyEntry: updated || historyEntry,
-                 activeSession: this.activeSession,
--                sessionLedger: serializeSessionAttachmentLedger(result.sessionUrl, nextLedgerEntry),
--                daemonStatus: this.browserDaemon.getStatus()
-+                sessionLedger: serializeSessionAttachmentLedger(activeKey, nextLedgerEntry),
-+                daemonStatus: this.browserDaemon.getStatus(),
-+                runtimeStatus
-             });
-         } catch (err: unknown) {
-             const msg = err instanceof Error ? err.message : String(err);
-             await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
-             await this.aiHistoryService.update(historyEntry.id, {
-                 status: 'error',
-                 errorMessage: msg
-             });
--            postTerminalLog(this.panel, `\n❌ [AI Chat] Playwright execution failed: ${msg}\n`);
--            this.postTerminal(`Playwright execution failed: ${msg}`, 'error');
--            this.postProgress(0, 5, 'Playwright failed', msg, 'error');
-+            postTerminalLog(this.panel, `\n❌ [AI Chat] ${target.name} execution failed: ${msg}\n`);
-+            this.postTerminal(`${target.name} execution failed: ${msg}`, 'error');
-+            this.postProgress(0, 5, `${target.name} failed`, msg, 'error');
-+            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
-             this.panel.webview.postMessage({
-                 command: 'aiChatRunError',
-                 error: `${msg} (Prompt copied to clipboard as fallback.)`,
-                 historyId: historyEntry.id,
--                daemonStatus: this.browserDaemon.getStatus()
-+                daemonStatus: this.browserDaemon.getStatus(),
-+                runtimeStatus
-             });
-         } finally {
-+            this.activeProvider = undefined;
-             this.busy = false;
-         }
-     }
-@@ -1198,11 +1323,33 @@ export class AiChatHandler {
-         this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries: [] });
-     }
-
--    private async handleCloseBrowser(): Promise<void> {
-+    private async handleDisconnectRuntime(message?: any): Promise<void> {
-+        const requestedTargetId = String(message?.targetId || '').trim();
-+        const target: AiChatTargetConfig | undefined = requestedTargetId
-+            ? this.aiConfigService.getTargetById(requestedTargetId)
-+            : undefined;
-+        if (target && this.providerRegistry.has(target.transport)) {
-+            const provider = this.providerRegistry.getForTarget(target);
-+            if (provider.disconnect) {
-+                await provider.disconnect(target);
-+            } else {
-+                await this.browserDaemon.dispose();
-+            }
-+            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
-+            this.panel.webview.postMessage({
-+                command: 'aiChatRuntimeStatus',
-+                targetId: target.id,
-+                runtimeStatus
-+            });
-+            this.panel.webview.postMessage({
-+                command: 'aiChatBrowserStatus',
-+                daemonStatus: this.browserDaemon.getStatus()
-+            });
-+            const disconnectedMsg = target.transport === 'ollama'
-+                ? `Unloaded active models for ${target.name}.`
-+                : `Disconnected runtime for ${target.name}.`;
-+            this.postStatus(disconnectedMsg);
-+            vscode.window.showInformationMessage(disconnectedMsg);
++    renderMenu() {
++        const menu = el('ai-chat-target-menu');
++        if (!menu) return;
++        const groups = this.getGroupedTargets();
++        if (groups.length === 0) {
++            menu.innerHTML = '<div class="ai-chat-empty-hint">No AI Chat targets configured in targets.yaml.</div>';
 +            return;
 +        }
-         await this.browserDaemon.dispose();
-         this.panel.webview.postMessage({
-             command: 'aiChatBrowserStatus',
-             daemonStatus: this.browserDaemon.getStatus()
-         });
-         vscode.window.showInformationMessage('Warm AI Chat Chrome session closed.');
++
++        const html = groups.map((group) => {
++            const itemsHtml = group.items.map((item) => {
++                const isSelected = item.id === this.selectedId;
++                const transportLabel = TRANSPORT_BADGE_LABELS[item.transport] || item.transport || 'Web';
++                const desc = item.description || (item.baseUrl ? item.baseUrl : '');
++                return `
++                    <button type="button" class="ai-chat-target-option ${group.meta.badgeClass}${isSelected ? ' is-selected' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-target-id="${escapeAttr(item.id)}" tabindex="-1">
++                        <span class="codicon ${isSelected ? 'codicon-check' : group.meta.icon} ai-chat-target-option-icon" aria-hidden="true"></span>
++                        <span class="ai-chat-target-option-main">
++                            <span class="ai-chat-target-option-top">
++                                <span class="ai-chat-target-option-name">${escapeHtml(item.name || item.id)}</span>
++                                <span class="ai-chat-target-option-transport">${escapeHtml(transportLabel)}</span>
++                            </span>
++                            ${desc ? `<span class="ai-chat-target-option-desc">${escapeHtml(desc)}</span>` : ''}
++                        </span>
++                    </button>
++                `;
++            }).join('');
++
++            return `
++                <div class="ai-chat-target-group ${group.meta.badgeClass}" role="group" aria-label="${escapeAttr(group.meta.label)}">
++                    <div class="ai-chat-target-group-header">
++                        <span class="codicon ${group.meta.icon}" aria-hidden="true"></span>
++                        <span>${escapeHtml(group.meta.label)}</span>
++                        <span class="ai-chat-target-group-count">${group.items.length}</span>
++                    </div>
++                    <div class="ai-chat-target-group-items">${itemsHtml}</div>
++                </div>
++            `;
++        }).join('');
++
++        menu.innerHTML = html;
++        menu.querySelectorAll('.ai-chat-target-option').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                this.selectTarget(btn.dataset.targetId, true);
++                this.setOpen(false);
++                el('btn-ai-chat-target-trigger')?.focus();
++            });
++        });
++    }
++
++    selectTarget(targetId, notify = false) {
++        const id = String(targetId || '').trim();
++        if (!id) return;
++        const changed = id !== this.selectedId;
++        this.selectedId = id;
++        const selectEl = el('ai-chat-target-select');
++        if (selectEl) {
++            selectEl.value = id;
++        }
++        this.renderTrigger();
++        this.renderMenu();
++        if (notify && changed) {
++            this.onTargetChanged?.(id);
++        }
++    }
++
++    getSelectedTargetId() {
++        return this.selectedId || el('ai-chat-target-select')?.value || 'google-gemini';
++    }
++
++    setSelectedTargetId(targetId) {
++        this.selectTarget(targetId, false);
++    }
++
++    getSelectedTarget() {
++        const id = this.getSelectedTargetId();
++        return this.targets.find((t) => t.id === id) || this.targets[0] || null;
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/components/header-toolbar.component.js b/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
++++ b/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
+@@ -1,25 +1,27 @@
+ import { bridge } from '../../../js/core/vscode.bridge.js';
+-import { el, populateSelect } from '../ai-chat-state.js';
++import { el } from '../ai-chat-state.js';
++import { TargetComboboxComponent } from './target-combobox.component.js';
+
+ export class HeaderToolbarComponent {
+     constructor(state, { onTargetChanged, onToggleHistory } = {}) {
+         this.state = state;
+         this.onTargetChanged = onTargetChanged;
+         this.onToggleHistory = onToggleHistory;
++        this.targetCombobox = new TargetComboboxComponent({
++            onTargetChanged: (targetId) => this.onTargetChanged?.(targetId)
++        });
      }
+
+     init() {
++        this.targetCombobox.init();
+         el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
+         });
+-        el('ai-chat-target-select')?.addEventListener('change', (e) => {
+-            this.onTargetChanged?.(e.target.value);
+-        });
+         el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatReloadConfig');
+         });
+         el('btn-ai-chat-close-browser')?.addEventListener('click', () => {
+-            bridge.postMessage('aiChatCloseBrowser');
++            bridge.postMessage('aiChatDisconnectRuntime', { targetId: this.getSelectedTargetId() });
+         });
+         el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
+@@ -35,23 +37,59 @@ export class HeaderToolbarComponent {
+     }
+
+     populateTargets(targets, defaultTargetId) {
+-        const selectEl = el('ai-chat-target-select');
+-        populateSelect(selectEl, targets || [], selectEl?.value || defaultTargetId, 'name');
++        const preferred = this.targetCombobox.getSelectedTargetId();
++        const hasPreferred = (targets || []).some((t) => t.id === preferred);
++        this.targetCombobox.populate(targets || [], hasPreferred ? preferred : defaultTargetId);
+     }
+
+     getSelectedTargetId() {
+-        return el('ai-chat-target-select')?.value || 'google-gemini';
++        return this.targetCombobox.getSelectedTargetId();
+     }
+
+     setSelectedTargetId(targetId) {
+-        const selectEl = el('ai-chat-target-select');
+-        if (selectEl && targetId) {
+-            selectEl.value = targetId;
+-        }
++        this.targetCombobox.setSelectedTargetId(targetId);
++    }
++
++    getSelectedTarget() {
++        return this.targetCombobox.getSelectedTarget();
++    }
++
++    applyCapabilities(capabilities) {
++        const disconnectBtn = el('btn-ai-chat-close-browser');
++        if (disconnectBtn && capabilities) {
++            disconnectBtn.hidden = !capabilities.supportsRuntimeDisconnect;
++            disconnectBtn.setAttribute(
++                'data-tooltip',
++                capabilities.disconnectTooltip || 'Disconnect active AI Chat runtime'
++            );
++        }
++    }
++
++    updateRuntimeStatus(runtimeStatus) {
++        if (!runtimeStatus) return;
++        this.state.runtimeStatus = runtimeStatus;
++        const pill = el('ai-chat-daemon-pill');
++        const disconnectBtn = el('btn-ai-chat-close-browser');
++        if (pill) {
++            pill.textContent = runtimeStatus.label || 'Idle';
++            const cls = runtimeStatus.state === 'warm' || runtimeStatus.state === 'ready'
++                ? 'ai-chat-pill-warm'
++                : (runtimeStatus.state === 'error'
++                    ? 'ai-chat-pill-error'
++                    : (runtimeStatus.state === 'offline' ? 'ai-chat-pill-warn' : 'ai-chat-pill-idle'));
++            pill.className = `ai-chat-pill ${cls}`;
++            if (runtimeStatus.detail) {
++                pill.setAttribute('data-tooltip', runtimeStatus.detail);
++            }
++        }
++        if (disconnectBtn && typeof runtimeStatus.canDisconnect === 'boolean') {
++            disconnectBtn.disabled = !runtimeStatus.canDisconnect;
++        }
+     }
+
+     updateDaemonStatus(daemonStatus) {
++        const activeTarget = this.getSelectedTarget();
++        if (activeTarget && activeTarget.transport && activeTarget.transport !== 'playwright-web') {
++            return;
++        }
+         const pill = el('ai-chat-daemon-pill');
+         if (!pill || !daemonStatus) return;
+         if (daemonStatus.running) {
+diff --git a/src/webview/components/ai-chat-tab/components/session-bar.component.js b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/components/session-bar.component.js
++++ b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+@@ -18,6 +18,22 @@ export class SessionBarComponent {
+         });
+     }
+
++    applyCapabilities(capabilities) {
++        if (!capabilities) return;
++        const headlessWrap = el('ai-chat-headless-wrap');
++        const openSessionBtn = el('btn-ai-chat-open-session');
++        const nameEl = el('ai-chat-session-name');
++
++        if (headlessWrap) {
++            headlessWrap.hidden = !capabilities.supportsHeadlessToggle;
++        }
++        if (openSessionBtn) {
++            openSessionBtn.hidden = !capabilities.supportsSessionUrl;
++        }
++        if (nameEl) {
++            nameEl.placeholder = capabilities.supportsSessionUrl
++                ? 'Session name (auto-detected from Gemini)'
++                : 'Session name (optional, tracks multi-turn context)';
++        }
++    }
++
+     setStatus(text) {
+         const statusEl = el('ai-chat-status-text');
+         if (statusEl) {

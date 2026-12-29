@@ -40,6 +40,8 @@ export function createAiChatState() {
         attachPolicy: 'new-session-or-changed',
         sessionLedger: { sessionUrl: '', notebooks: {}, files: {} },
         pendingContinueAfterApply: false,
+        providerCapabilitiesByTarget: {},
+        runtimeStatus: null,
         isBusy: false,
         initialized: false
     };

@@ -18,6 +18,25 @@ export class SessionBarComponent {
         });
     }
 
+    applyCapabilities(capabilities) {
+        if (!capabilities) return;
+        const headlessWrap = el('ai-chat-headless-wrap');
+        const openSessionBtn = el('btn-ai-chat-open-session');
+        const nameEl = el('ai-chat-session-name');
+
+        if (headlessWrap) {
+            headlessWrap.hidden = !capabilities.supportsHeadlessToggle;
+        }
+        if (openSessionBtn) {
+            openSessionBtn.hidden = !capabilities.supportsSessionUrl;
+        }
+        if (nameEl) {
+            nameEl.placeholder = capabilities.supportsSessionUrl
+                ? 'Session name (auto-detected from Gemini)'
+                : 'Session name (optional, tracks multi-turn context)';
+        }
+    }
+
     setStatus(text) {
         const statusEl = el('ai-chat-status-text');
         if (statusEl) {

@@ -2,10 +2,19 @@
     <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
     <div class="ai-chat-toolbar">
         <div class="ai-chat-toolbar-group">
-            <label class="ai-chat-inline-label" for="ai-chat-target-select">
-                <span class="codicon codicon-globe"></span> Target
+            <label class="ai-chat-inline-label" for="btn-ai-chat-target-trigger">
+                <span id="ai-chat-target-label-icon" class="codicon codicon-globe"></span> Target
             </label>
-            <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
+            <div id="ai-chat-target-combobox" class="ai-chat-target-combobox">
+                <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Target" hidden></select>
+                <button id="btn-ai-chat-target-trigger" type="button" class="ai-chat-target-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-target-menu" data-tooltip="Select AI Chat provider (Web Chat, SDK, or Local LLM)">
+                    <span id="ai-chat-target-trigger-icon" class="codicon codicon-globe ai-chat-target-trigger-icon" aria-hidden="true"></span>
+                    <span id="ai-chat-target-trigger-name" class="ai-chat-target-trigger-name">Google Gemini</span>
+                    <span id="ai-chat-target-trigger-badge" class="ai-chat-cat-pill is-cat-web-chat">Web Chat</span>
+                    <span class="codicon codicon-chevron-down ai-chat-target-trigger-chevron" aria-hidden="true"></span>
+                </button>
+                <div id="ai-chat-target-menu" class="ai-chat-target-menu" role="listbox" aria-label="AI Chat Providers by Category" hidden></div>
+            </div>
             <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
                 <span class="codicon codicon-go-to-file"></span>
             </vscode-button>
@@ -53,7 +62,7 @@
                 <input id="ai-chat-new-session" type="checkbox" />
                 <span>New chat session</span>
             </label>
-            <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
+            <label id="ai-chat-headless-wrap" class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
                 <input id="ai-chat-headless" type="checkbox" />
                 <span>Headless</span>
             </label>

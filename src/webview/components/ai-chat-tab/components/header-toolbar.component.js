@@ -1,25 +1,27 @@
 import { bridge } from '../../../js/core/vscode.bridge.js';
-import { el, populateSelect } from '../ai-chat-state.js';
+import { el } from '../ai-chat-state.js';
+import { TargetComboboxComponent } from './target-combobox.component.js';
 
 export class HeaderToolbarComponent {
     constructor(state, { onTargetChanged, onToggleHistory } = {}) {
         this.state = state;
         this.onTargetChanged = onTargetChanged;
         this.onToggleHistory = onToggleHistory;
+        this.targetCombobox = new TargetComboboxComponent({
+            onTargetChanged: (targetId) => this.onTargetChanged?.(targetId)
+        });
     }
 
     init() {
+        this.targetCombobox.init();
         el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
-        });
-        el('ai-chat-target-select')?.addEventListener('change', (e) => {
-            this.onTargetChanged?.(e.target.value);
         });
         el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
             bridge.postMessage('aiChatReloadConfig');
         });
         el('btn-ai-chat-close-browser')?.addEventListener('click', () => {
-            bridge.postMessage('aiChatCloseBrowser');
+            bridge.postMessage('aiChatDisconnectRuntime', { targetId: this.getSelectedTargetId() });
         });
         el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
@@ -35,22 +37,61 @@ export class HeaderToolbarComponent {
     }
 
     populateTargets(targets, defaultTargetId) {
-        const selectEl = el('ai-chat-target-select');
-        populateSelect(selectEl, targets || [], selectEl?.value || defaultTargetId, 'name');
+        const preferred = this.targetCombobox.getSelectedTargetId();
+        const hasPreferred = (targets || []).some((t) => t.id === preferred);
+        this.targetCombobox.populate(targets || [], hasPreferred ? preferred : defaultTargetId);
     }
 
     getSelectedTargetId() {
-        return el('ai-chat-target-select')?.value || 'google-gemini';
+        return this.targetCombobox.getSelectedTargetId();
     }
 
     setSelectedTargetId(targetId) {
-        const selectEl = el('ai-chat-target-select');
-        if (selectEl && targetId) {
-            selectEl.value = targetId;
+        this.targetCombobox.setSelectedTargetId(targetId);
+    }
+
+    getSelectedTarget() {
+        return this.targetCombobox.getSelectedTarget();
+    }
+
+    applyCapabilities(capabilities) {
+        const disconnectBtn = el('btn-ai-chat-close-browser');
+        if (disconnectBtn && capabilities) {
+            disconnectBtn.hidden = !capabilities.supportsRuntimeDisconnect;
+            disconnectBtn.setAttribute(
+                'data-tooltip',
+                capabilities.disconnectTooltip || 'Disconnect active AI Chat runtime'
+            );
+        }
+    }
+
+    updateRuntimeStatus(runtimeStatus) {
+        if (!runtimeStatus) return;
+        this.state.runtimeStatus = runtimeStatus;
+        const pill = el('ai-chat-daemon-pill');
+        const disconnectBtn = el('btn-ai-chat-close-browser');
+        if (pill) {
+            pill.textContent = runtimeStatus.label || 'Idle';
+            const cls = runtimeStatus.state === 'warm' || runtimeStatus.state === 'ready'
+                ? 'ai-chat-pill-warm'
+                : (runtimeStatus.state === 'error'
+                    ? 'ai-chat-pill-error'
+                    : (runtimeStatus.state === 'offline' ? 'ai-chat-pill-warn' : 'ai-chat-pill-idle'));
+            pill.className = `ai-chat-pill ${cls}`;
+            if (runtimeStatus.detail) {
+                pill.setAttribute('data-tooltip', runtimeStatus.detail);
+            }
+        }
+        if (disconnectBtn && typeof runtimeStatus.canDisconnect === 'boolean') {
+            disconnectBtn.disabled = !runtimeStatus.canDisconnect;
         }
     }
 
     updateDaemonStatus(daemonStatus) {
+        const activeTarget = this.getSelectedTarget();
+        if (activeTarget && activeTarget.transport && activeTarget.transport !== 'playwright-web') {
+            return;
+        }
         const pill = el('ai-chat-daemon-pill');
         if (!pill || !daemonStatus) return;
         if (daemonStatus.running) {
