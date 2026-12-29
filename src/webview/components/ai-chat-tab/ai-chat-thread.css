@@ -1,4 +1,18 @@
 /* Conversational Chat Thread Restitution — User (Left) & LLM (Right) Speech-Tail Bubbles */
+body {
+    --vscode-editor-font-family: var(--vscode-font-family);
+}
+
+.ai-chat-root .ai-chat-textarea,
+.ai-chat-root .ai-chat-file-chip,
+.ai-chat-root .ai-chat-progress-step {
+    font-family: var(--vscode-font-family);
+}
+
+.ai-chat-root .ai-chat-pane-left {
+    width: min(1250px, 75%, calc(100% - 290px));
+}
+
 .ai-chat-root {
     --ai-msg-user-justify: flex-start;
     --ai-msg-llm-justify: flex-end;
@@ -309,7 +323,7 @@
 }
 
 .ai-chat-prompt-tag {
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 10.5px;
     font-weight: 700;
     color: var(--vscode-textLink-foreground, #2563eb);
@@ -324,7 +338,7 @@
     margin: 0;
     padding: 6px 8px;
     border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 11px;
     white-space: pre-wrap;
     word-break: break-word;
@@ -358,7 +372,7 @@
     border-radius: 6px;
     border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
     background: var(--vscode-editor-background);
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 11px;
     overflow-x: auto;
     max-height: 360px;
@@ -552,7 +566,7 @@ html[data-ui-theme="classic"] .ai-chat-root {
 .ai-chat-collapsed-err-chip {
     padding: 1px 6px;
     border-radius: 999px;
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 9.5px;
     font-weight: 700;
     flex-shrink: 0;
@@ -588,14 +602,14 @@ html[data-ui-theme="classic"] .ai-chat-root {
 }
 
 .ai-chat-msg-badge.is-err-badge {
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     background: color-mix(in srgb, #ef4444 14%, transparent);
     border-color: color-mix(in srgb, #ef4444 38%, transparent);
     color: #991b1b;
 }
 
 .ai-chat-msg-badge.is-cancelled-badge {
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     background: color-mix(in srgb, #f59e0b 14%, transparent);
     border-color: color-mix(in srgb, #f59e0b 38%, transparent);
     color: #92400e;
@@ -638,7 +652,7 @@ html[data-ui-theme="classic"] .ai-chat-root {
 }
 
 .ai-chat-err-id {
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 10.5px;
 }
 
@@ -647,7 +661,7 @@ html[data-ui-theme="classic"] .ai-chat-root {
 .ai-chat-err-prev {
     padding: 0 5px;
     border-radius: 4px;
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 9.5px;
     font-weight: 600;
     border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
@@ -673,7 +687,7 @@ html[data-ui-theme="classic"] .ai-chat-root {
     padding: 6px 8px;
     border-radius: 5px;
     background: var(--vscode-editor-background);
-    font-family: var(--vscode-editor-font-family, monospace);
+    font-family: var(--vscode-font-family);
     font-size: 10.5px;
     white-space: pre-wrap;
     word-break: break-word;
@@ -708,4 +722,45 @@ body.vscode-dark .ai-chat-bubble-llm.is-cancelled,
 body.vscode-dark .ai-chat-exchange-summary.is-cancelled { --ai-bubble-llm-bg: color-mix(in srgb, #f59e0b 14%, var(--vscode-editor-background)); --ai-bubble-llm-border: color-mix(in srgb, #fbbf24 44%, transparent); }
 body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-ctx { color: #a5b4fc; }
 body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-fork { color: #c4b5fd; }
+
+/* Debug Screenshot Actions */
+.ai-chat-progress-shot-btn,
+.ai-chat-banner-shot-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--ai-surface, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.ai-chat-progress-shot-btn[hidden] {
+    display: none !important;
+}
+
+.ai-chat-progress-shot-btn:hover,
+.ai-chat-progress-shot-btn:focus-visible,
+.ai-chat-banner-shot-btn:hover,
+.ai-chat-banner-shot-btn:focus-visible {
+    border-color: var(--vscode-focusBorder);
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+    outline: none;
+}
+
+.ai-chat-bubble-inline-btn.is-screenshot {
+    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
+}
+
+.ai-chat-collapsed-shot-icon {
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+    flex-shrink: 0;
+}
 body.vscode-high-contrast .ai-chat-root .ai-chat-bubble { border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)); }

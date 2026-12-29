@@ -355,6 +355,7 @@ export class AiChatTab {
         const target = this.headerToolbar.getSelectedTarget();
         this.llmResultPane.startStreaming();
         this.leftTabsNav.switchTo('terminal');
+            this.updateProgressScreenshotButton('');
         this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
         this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
         bridge.postMessage('aiChatRunPrompt', { request });
@@ -407,6 +408,74 @@ export class AiChatTab {
             this.contextPromptTab.setExpectedText(contextPrompt);
             this.leftTabsNav.switchTo('prompt');
             this.runPrompt(contextPrompt);
+        }
+
+        extractDebugScreenshotPath(text) {
+            const raw = String(text || '');
+            const parenMatch = raw.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
+            if (parenMatch && parenMatch[1]) {
+                return parenMatch[1].trim();
+            }
+            const plainMatch = raw.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
+            return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
+        }
+
+        updateProgressScreenshotButton(screenshotPath) {
+            const wrap = el('ai-chat-progress-wrap');
+            if (!wrap) return;
+            const cleanPath = String(screenshotPath || '').trim();
+            let btn = el('btn-ai-chat-progress-screenshot');
+            if (!cleanPath) {
+                if (btn) {
+                    btn.hidden = true;
+                    btn.dataset.screenshotPath = '';
+                }
+                return;
+            }
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.id = 'btn-ai-chat-progress-screenshot';
+                btn.type = 'button';
+                btn.className = 'ai-chat-progress-shot-btn';
+                btn.innerHTML = '<span class="codicon codicon-file-media" aria-hidden="true"></span><span>Screenshot</span>';
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const pathToOpen = btn.dataset.screenshotPath || '';
+                    if (pathToOpen) {
+                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: pathToOpen });
+                    }
+                });
+                wrap.appendChild(btn);
+            }
+            btn.dataset.screenshotPath = cleanPath;
+            btn.hidden = false;
+            btn.setAttribute('aria-label', 'Open debug screenshot in VS Code editor');
+            btn.setAttribute('data-tooltip', `Open debug screenshot: ${cleanPath}`);
+        }
+
+        attachErrorBannerScreenshotButton(screenshotPath) {
+            const banner = el('ai-chat-error-banner');
+            const cleanPath = String(screenshotPath || '').trim();
+            if (!banner || !cleanPath) return;
+            let btn = banner.querySelector('.ai-chat-banner-shot-btn');
+            if (!btn) {
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'ai-chat-banner-shot-btn';
+                btn.innerHTML = '<span class="codicon codicon-file-media" aria-hidden="true"></span><span>Open Screenshot</span>';
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const pathToOpen = btn.dataset.screenshotPath || '';
+                    if (pathToOpen) {
+                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: pathToOpen });
+                    }
+                });
+                banner.appendChild(btn);
+            }
+            btn.dataset.screenshotPath = cleanPath;
+            btn.setAttribute('data-tooltip', `Open debug screenshot: ${cleanPath}`);
         }
 
         upsertSessionEntry(entry) {
@@ -565,9 +634,12 @@ export class AiChatTab {
             case 'aiChatTerminalLog':
                 this.terminalTab.appendLog(message.text, message.level, message.timestamp);
                 break;
-            case 'aiChatProgress':
+                case 'aiChatProgress': {
                 this.headerToolbar.updateProgress(message.progress);
+                    const shotPath = message.progress?.screenshotPath || this.extractDebugScreenshotPath(message.progress?.detail);
+                    this.updateProgressScreenshotButton(shotPath);
                 break;
+                }
             case 'aiChatPresetSelected':
                 this.contextPromptTab.applyPresetSelected(
                     message.kind === 'outputs' ? 'outputs' : 'contexts',
@@ -611,6 +683,7 @@ export class AiChatTab {
                 this.llmResultPane.handleStreamChunk(message.rawText);
                 break;
             case 'aiChatRunResult': {
+                    this.updateProgressScreenshotButton('');
                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
                 this.state.activeHistoryId = message.historyEntry?.id || '';
                     this.state.activeSelectedHistoryId = this.state.activeHistoryId;
@@ -643,7 +716,7 @@ export class AiChatTab {
                 this.historyDrawer.searchIfOpen();
                 break;
             }
-            case 'aiChatRunError':
+                case 'aiChatRunError': {
                 this.state.pendingContinueAfterApply = false;
                 this.llmResultPane.stopStreaming();
                     if (message.historyEntry) {
@@ -655,11 +728,22 @@ export class AiChatTab {
                 if (message.runtimeStatus) {
                     this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
                 }
+                    const errShotPath = message.screenshotPath
+                        || message.errorInfo?.screenshotPath
+                        || message.historyEntry?.error?.screenshotPath
+                        || this.extractDebugScreenshotPath(message.error || '');
+                    if (errShotPath) {
+                        this.updateProgressScreenshotButton(errShotPath);
+                    }
                     if (!message.cancelled) {
                         this.leftTabsNav.switchTo('terminal');
                         this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
+                        if (errShotPath) {
+                            this.attachErrorBannerScreenshotButton(errShotPath);
+                        }
                     }
                 break;
+                }
             case 'aiChatResponseParsed':
                 if (message.historyEntry?.id) {
                     this.state.activeHistoryId = message.historyEntry.id;

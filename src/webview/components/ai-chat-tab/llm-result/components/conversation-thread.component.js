@@ -167,6 +167,18 @@ function buildErrorCopyPayload(err) {
     return lines.join('\n');
 }
 
+function resolveEntryScreenshotPath(entry, err) {
+    const direct = String(err?.screenshotPath || entry?.error?.screenshotPath || '').trim();
+    if (direct) return direct;
+    const text = String(err?.message || entry?.errorMessage || err?.detail || '');
+    const parenMatch = text.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
+    if (parenMatch && parenMatch[1]) {
+        return parenMatch[1].trim();
+    }
+    const plainMatch = text.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
+    return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
+}
+
 export class ConversationThreadComponent {
     constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged } = {}) {
         this.state = state;
@@ -220,6 +232,11 @@ export class ConversationThreadComponent {
                     if (err) {
                         bridge.postMessage('aiChatCopyText', { text: buildErrorCopyPayload(err), label: 'Error Details' });
                         this.flashCopyButton(actionBtn, `err:${entry.id}`);
+                    }
+                } else if (action === 'open-screenshot') {
+                    const shotPath = actionBtn.dataset.screenshotPath || '';
+                    if (shotPath) {
+                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: shotPath });
                     }
                 } else if (action === 'fix-error') {
                     this.onFixError?.(entry, resolveEntryError(entry));
@@ -429,8 +446,20 @@ export class ConversationThreadComponent {
             const detailHtml = primaryErr.detail && primaryErr.detail.trim() && primaryErr.detail.trim() !== String(primaryErr.message || '').trim()
                 ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${escapeHtml(primaryErr.detail)}</pre></details>`
                 : '';
-            const actionsHtml = isKo
-                ? `<div class="ai-chat-err-actions"><button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button></div>`
+            const shotPath = resolveEntryScreenshotPath(entry, primaryErr);
+            const shotBtnHtml = shotPath
+                ? `<button type="button" class="ai-chat-bubble-inline-btn is-screenshot" data-thread-action="open-screenshot" data-entry-id="${escapeAttr(entry.id)}" data-screenshot-path="${escapeAttr(shotPath)}" aria-label="Open debug screenshot in VS Code editor" data-tooltip="Open debug screenshot: ${escapeAttr(shotPath)}"><span class="codicon codicon-file-media" aria-hidden="true"></span><span>Open Screenshot</span></button>`
+                : '';
+            const errBtns = [];
+            if (isKo) {
+                errBtns.push(`<button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button>`);
+                errBtns.push(`<button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button>`);
+            }
+            if (shotBtnHtml) {
+                errBtns.push(shotBtnHtml);
+            }
+            const actionsHtml = errBtns.length > 0
+                ? `<div class="ai-chat-err-actions">${errBtns.join('')}</div>`
                 : '';
             errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${escapeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
         }
@@ -501,6 +530,10 @@ export class ConversationThreadComponent {
             const errMsgSnippet = primaryErr?.message
                 ? `<span class="ai-chat-collapsed-err-msg" title="${escapeAttr(primaryErr.message)}">${escapeHtml(primaryErr.message.slice(0, 64))}</span>`
                 : '';
+            const collapsedShotPath = primaryErr ? resolveEntryScreenshotPath(entry, primaryErr) : '';
+            const collapsedShotIcon = collapsedShotPath
+                ? '<span class="codicon codicon-file-media ai-chat-collapsed-shot-icon" title="Debug screenshot attached" aria-label="Debug screenshot attached"></span>'
+                : '';
             const ratingIcon = liked
                 ? '<span class="codicon codicon-thumbsup ai-chat-collapsed-rating is-like" title="Liked" aria-label="Liked"></span>'
                 : (disliked ? '<span class="codicon codicon-thumbsdown ai-chat-collapsed-rating is-dislike" title="Disliked" aria-label="Disliked"></span>' : '');
@@ -516,6 +549,7 @@ export class ConversationThreadComponent {
                             ${modelLabel ? `<span class="ai-chat-collapsed-model">${escapeHtml(entry?.targetName || entry?.modelLabel || '')}</span>` : ''}
                             <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
                             ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
+                            ${collapsedShotIcon}
                             ${ratingIcon}
                         </span>
                     </button>

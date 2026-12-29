@@ -1,167 +1,356 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
 index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -395,5 +395,6 @@
-     stage?: 'send' | 'stream' | 'parse' | 'apply' | 'validate' | 'commit';
-     message: string;
-     detail?: string;
-+    screenshotPath?: string;
-     retryable?: boolean;
-     timestamp?: string;
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -315,6 +315,7 @@
+             const target = this.headerToolbar.getSelectedTarget();
+             this.llmResultPane.startStreaming();
+             this.leftTabsNav.switchTo('terminal');
++            this.updateProgressScreenshotButton('');
+             this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
+             this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
+             bridge.postMessage('aiChatRunPrompt', { request });
+@@ -361,6 +362,67 @@
+             this.runPrompt(contextPrompt);
+         }
+
++        extractDebugScreenshotPath(text) {
++            const raw = String(text || '');
++            const parenMatch = raw.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
++            if (parenMatch && parenMatch[1]) {
++                return parenMatch[1].trim();
++            }
++            const plainMatch = raw.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
++            return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
++        }
++
++        updateProgressScreenshotButton(screenshotPath) {
++            const wrap = el('ai-chat-progress-wrap');
++            if (!wrap) return;
++            const cleanPath = String(screenshotPath || '').trim();
++            let btn = el('btn-ai-chat-progress-screenshot');
++            if (!cleanPath) {
++                if (btn) {
++                    btn.hidden = true;
++                    btn.dataset.screenshotPath = '';
++                }
++                return;
++            }
++            if (!btn) {
++                btn = document.createElement('button');
++                btn.id = 'btn-ai-chat-progress-screenshot';
++                btn.type = 'button';
++                btn.className = 'ai-chat-progress-shot-btn';
++                btn.innerHTML = '<span class="codicon codicon-file-media" aria-hidden="true"></span><span>Screenshot</span>';
++                btn.addEventListener('click', (e) => {
++                    e.preventDefault();
++                    e.stopPropagation();
++                    const pathToOpen = btn.dataset.screenshotPath || '';
++                    if (pathToOpen) {
++                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: pathToOpen });
++                    }
++                });
++                wrap.appendChild(btn);
++            }
++            btn.dataset.screenshotPath = cleanPath;
++            btn.hidden = false;
++            btn.setAttribute('aria-label', 'Open debug screenshot in VS Code editor');
++            btn.setAttribute('data-tooltip', `Open debug screenshot: ${cleanPath}`);
++        }
++
++        attachErrorBannerScreenshotButton(screenshotPath) {
++            const banner = el('ai-chat-error-banner');
++            const cleanPath = String(screenshotPath || '').trim();
++            if (!banner || !cleanPath) return;
++            let btn = banner.querySelector('.ai-chat-banner-shot-btn');
++            if (!btn) {
++                btn = document.createElement('button');
++                btn.type = 'button';
++                btn.className = 'ai-chat-banner-shot-btn';
++                btn.innerHTML = '<span class="codicon codicon-file-media" aria-hidden="true"></span><span>Open Screenshot</span>';
++                btn.addEventListener('click', (e) => {
++                    e.preventDefault();
++                    e.stopPropagation();
++                    const pathToOpen = btn.dataset.screenshotPath || '';
++                    if (pathToOpen) {
++                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: pathToOpen });
++                    }
++                });
++                banner.appendChild(btn);
++            }
++            btn.dataset.screenshotPath = cleanPath;
++            btn.setAttribute('data-tooltip', `Open debug screenshot: ${cleanPath}`);
++        }
++
+         upsertSessionEntry(entry) {
+@@ -485,9 +547,12 @@
+                 case 'aiChatTerminalLog':
+                     this.terminalTab.appendLog(message.text, message.level, message.timestamp);
+                     break;
+-                case 'aiChatProgress':
++                case 'aiChatProgress': {
+                     this.headerToolbar.updateProgress(message.progress);
++                    const shotPath = message.progress?.screenshotPath || this.extractDebugScreenshotPath(message.progress?.detail);
++                    this.updateProgressScreenshotButton(shotPath);
+                     break;
++                }
+                 case 'aiChatPresetSelected':
+@@ -533,4 +598,5 @@
+                 case 'aiChatRunResult': {
++                    this.updateProgressScreenshotButton('');
+                     this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
+                     this.state.activeHistoryId = message.historyEntry?.id || '';
+@@ -568,20 +634,31 @@
+-                case 'aiChatRunError':
++                case 'aiChatRunError': {
+                     this.state.pendingContinueAfterApply = false;
+                     this.llmResultPane.stopStreaming();
+                     if (message.historyEntry) {
+                         this.upsertSessionEntry(message.historyEntry);
+                         this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
+                     }
+                     this.setBusy(false, message.cancelled ? 'AI Chat run cancelled.' : 'AI Chat run failed.');
+                     this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                     if (message.runtimeStatus) {
+                         this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                     }
++                    const errShotPath = message.screenshotPath
++                        || message.errorInfo?.screenshotPath
++                        || message.historyEntry?.error?.screenshotPath
++                        || this.extractDebugScreenshotPath(message.error || '');
++                    if (errShotPath) {
++                        this.updateProgressScreenshotButton(errShotPath);
++                    }
+                     if (!message.cancelled) {
+                         this.leftTabsNav.switchTo('terminal');
+                         this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
++                        if (errShotPath) {
++                            this.attachErrorBannerScreenshotButton(errShotPath);
++                        }
+                     }
+                     break;
++                }
+                 case 'aiChatResponseParsed':
+diff --git a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
 index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -112,3 +112,4 @@
-   | { command: 'aiChatCloseBrowser' }
-   | { command: 'aiChatOpenSessionUrl'; url?: string }
-+  | { command: 'aiChatOpenDebugScreenshot'; path: string }
-   | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
-diff --git a/src/services/ai-chat-response-parser.util.ts b/src/services/ai-chat-response-parser.util.ts
-index 0000000..0000000
---- a/src/services/ai-chat-response-parser.util.ts
-+++ b/src/services/ai-chat-response-parser.util.ts
-@@ -146,13 +146,24 @@
-         .replace(/(Authorization\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]');
+--- a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
++++ b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
+@@ -166,4 +166,16 @@
+     return lines.join('\n');
  }
 
-+export function extractDebugScreenshotPath(input: string): string | undefined {
-+    const text = String(input || '');
++function resolveEntryScreenshotPath(entry, err) {
++    const direct = String(err?.screenshotPath || entry?.error?.screenshotPath || '').trim();
++    if (direct) return direct;
++    const text = String(err?.message || entry?.errorMessage || err?.detail || '');
 +    const parenMatch = text.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
 +    if (parenMatch && parenMatch[1]) {
 +        return parenMatch[1].trim();
 +    }
 +    const plainMatch = text.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
-+    return plainMatch && plainMatch[1] ? plainMatch[1].trim() : undefined;
++    return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
 +}
 +
- export function classifyAiChatError(params: {
-     message: string;
-     detail?: string;
-     stage?: AiChatErrorInfo['stage'];
-     incidentId?: string;
-     explicitCategory?: AiChatErrorCategory;
- }): AiChatErrorInfo {
-     const cleanMsg = redactErrorSecrets(String(params.message || 'Unknown AI Chat error.')).replace(/\r\n/g, '\n').trim();
-+    const screenshotPath = extractDebugScreenshotPath(params.message) || extractDebugScreenshotPath(params.detail || '');
-     const firstLine = truncateText(cleanMsg.split('\n')[0] || cleanMsg, 400);
-     const detailSource = params.detail !== undefined ? params.detail : (cleanMsg.includes('\n') ? cleanMsg : '');
-@@ -199,5 +210,6 @@
-         ...(params.stage ? { stage: params.stage } : {}),
-         message: firstLine || 'Unknown AI Chat error.',
-         ...(cleanDetail ? { detail: cleanDetail } : {}),
-+        ...(screenshotPath ? { screenshotPath } : {}),
-         retryable,
-         timestamp: new Date().toISOString()
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
-index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -47,5 +47,5 @@
-     SessionAttachmentLedgerEntry
- } from '../services/ai-chat-references.util';
--import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
-+import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
- import { PathResolverService } from '../services/path-resolver.service';
- import { postTerminalLog } from '../services/output-log.service';
-@@ -312,6 +312,9 @@
-             case 'aiChatOpenSessionUrl':
-                 await this.handleOpenSessionUrl(message);
-                 return true;
-+            case 'aiChatOpenDebugScreenshot':
-+                await this.handleOpenDebugScreenshot(message);
-+                return true;
-             case 'aiChatAddMissingFilesToExport':
-                 await this.handleAddMissingFilesToExport(message);
-                 return true;
-@@ -349,12 +352,20 @@
-         label: string,
-         detail = '',
--        state: 'running' | 'done' | 'error' = 'running'
-+        state: 'running' | 'done' | 'error' = 'running',
-+        screenshotPath?: string
-     ): void {
-+        const resolvedScreenshot = String(screenshotPath || '').trim() || extractDebugScreenshotPath(detail);
-         this.panel.webview.postMessage({
-             command: 'aiChatProgress',
--            progress: { step, total, label, detail, state }
-+            progress: {
-+                step,
-+                total,
-+                label,
-+                detail,
-+                state,
-+                ...(resolvedScreenshot ? { screenshotPath: resolvedScreenshot } : {})
-+            }
-         });
-     }
-@@ -1403,9 +1414,22 @@
-             postTerminalLog(this.panel, `\n${isCancelled ? '⚠️' : '❌'} [AI Chat] ${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}\n`);
-             this.postTerminal(`${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, isCancelled ? 'warn' : 'error');
--            this.postProgress(0, 5, isCancelled ? `${target.name} cancelled` : `${target.name} failed`, errorInfo.message, 'error');
-+            this.postProgress(0, 5, isCancelled ? `${target.name} cancelled` : `${target.name} failed`, errorInfo.message, 'error', errorInfo.screenshotPath);
-+            if (errorInfo.screenshotPath) {
-+                const shotPath = errorInfo.screenshotPath;
-+                const notify = isCancelled ? vscode.window.showWarningMessage : vscode.window.showErrorMessage;
-+                void notify(
-+                    `${target.name} ${logPrefix} [${errorInfo.id}]: ${errorInfo.message}`,
-+                    'Open Screenshot'
-+                ).then(async (action) => {
-+                    if (action === 'Open Screenshot') {
-+                        await this.handleOpenDebugScreenshot({ path: shotPath });
+ export class ConversationThreadComponent {
+@@ -220,5 +232,10 @@
+                     if (err) {
+                         bridge.postMessage('aiChatCopyText', { text: buildErrorCopyPayload(err), label: 'Error Details' });
+                         this.flashCopyButton(actionBtn, `err:${entry.id}`);
+                     }
++                } else if (action === 'open-screenshot') {
++                    const shotPath = actionBtn.dataset.screenshotPath || '';
++                    if (shotPath) {
++                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: shotPath });
 +                    }
-+                });
+                 } else if (action === 'fix-error') {
+@@ -399,7 +416,19 @@
+             const detailHtml = primaryErr.detail && primaryErr.detail.trim() && primaryErr.detail.trim() !== String(primaryErr.message || '').trim()
+                 ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${escapeHtml(primaryErr.detail)}</pre></details>`
+                 : '';
+-            const actionsHtml = isKo
+-                ? `<div class="ai-chat-err-actions"><button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button></div>`
++            const shotPath = resolveEntryScreenshotPath(entry, primaryErr);
++            const shotBtnHtml = shotPath
++                ? `<button type="button" class="ai-chat-bubble-inline-btn is-screenshot" data-thread-action="open-screenshot" data-entry-id="${escapeAttr(entry.id)}" data-screenshot-path="${escapeAttr(shotPath)}" aria-label="Open debug screenshot in VS Code editor" data-tooltip="Open debug screenshot: ${escapeAttr(shotPath)}"><span class="codicon codicon-file-media" aria-hidden="true"></span><span>Open Screenshot</span></button>`
++                : '';
++            const errBtns = [];
++            if (isKo) {
++                errBtns.push(`<button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button>`);
++                errBtns.push(`<button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button>`);
 +            }
-             const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
-             this.panel.webview.postMessage({
-                 command: 'aiChatRunError',
-                 error: isCancelled ? errorInfo.message : `${errorInfo.message} (Prompt copied to clipboard as fallback.)`,
-                 errorInfo,
-+                ...(errorInfo.screenshotPath ? { screenshotPath: errorInfo.screenshotPath } : {}),
-                 cancelled: isCancelled,
-@@ -1833,7 +1857,44 @@
-         } catch (err: unknown) {
-             const msg = err instanceof Error ? err.message : String(err);
-             vscode.window.showErrorMessage(`Failed to open session URL: ${msg}`);
-         }
-     }
-
-+    private async handleOpenDebugScreenshot(message: any): Promise<void> {
-+        const rawPath = String(message?.path || '').trim();
-+        if (!rawPath) {
-+            vscode.window.showWarningMessage('No debug screenshot path available.');
-+            return;
-+        }
-+        const resolvedInput = path.resolve(rawPath);
-+        const ext = path.extname(resolvedInput).toLowerCase();
-+        if (!['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) {
-+            vscode.window.showWarningMessage('Debug screenshot must be an image file (.png, .jpg, .jpeg, .webp, .gif).');
-+            return;
-+        }
-+        if (!fs.existsSync(resolvedInput)) {
-+            vscode.window.showWarningMessage(`Debug screenshot not found on disk: ${resolvedInput}`);
-+            return;
-+        }
-+        try {
-+            const stat = fs.statSync(resolvedInput);
-+            if (!stat.isFile()) {
-+                vscode.window.showWarningMessage(`Debug screenshot path is not a file: ${resolvedInput}`);
-+                return;
++            if (shotBtnHtml) {
++                errBtns.push(shotBtnHtml);
 +            }
-+            const debugDir = path.resolve(this.getDebugDir());
-+            const realDebugDir = fs.existsSync(debugDir) ? fs.realpathSync(debugDir) : debugDir;
-+            const realFilePath = fs.realpathSync(resolvedInput);
-+            const rel = path.relative(realDebugDir, realFilePath);
-+            if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-+                vscode.window.showWarningMessage('Refused to open screenshot outside the AI Chat debug directory.');
-+                return;
-+            }
-+            await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(realFilePath));
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            vscode.window.showErrorMessage(`Failed to open debug screenshot: ${msg}`);
-+        }
-+    }
++            const actionsHtml = errBtns.length > 0
++                ? `<div class="ai-chat-err-actions">${errBtns.join('')}</div>`
+                 : '';
+             errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${escapeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
+@@ -468,6 +497,10 @@
+             const errMsgSnippet = primaryErr?.message
+                 ? `<span class="ai-chat-collapsed-err-msg" title="${escapeAttr(primaryErr.message)}">${escapeHtml(primaryErr.message.slice(0, 64))}</span>`
+                 : '';
++            const collapsedShotPath = primaryErr ? resolveEntryScreenshotPath(entry, primaryErr) : '';
++            const collapsedShotIcon = collapsedShotPath
++                ? '<span class="codicon codicon-file-media ai-chat-collapsed-shot-icon" title="Debug screenshot attached" aria-label="Debug screenshot attached"></span>'
++                : '';
+             const ratingIcon = liked
+                 ? '<span class="codicon codicon-thumbsup ai-chat-collapsed-rating is-like" title="Liked" aria-label="Liked"></span>'
+                 : (disliked ? '<span class="codicon codicon-thumbsdown ai-chat-collapsed-rating is-dislike" title="Disliked" aria-label="Disliked"></span>' : '');
+@@ -483,6 +516,7 @@
+                             <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
+                             ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
++                            ${collapsedShotIcon}
+                             ${ratingIcon}
+                         </span>
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-history.css b/src/webview/components/ai-chat-tab/ai-chat-history.css
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-history.css
++++ b/src/webview/components/ai-chat-tab/ai-chat-history.css
+@@ -429,7 +429,7 @@
+ .ai-chat-hist-time {
+     display: flex;
+     flex-direction: column;
+     gap: 1px;
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 11px;
+ }
+@@ -489,7 +489,7 @@
+     border-radius: 4px;
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 10.5px;
+     background: var(--ai-tint-stone-soft);
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-thread.css b/src/webview/components/ai-chat-tab/ai-chat-thread.css
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-thread.css
++++ b/src/webview/components/ai-chat-tab/ai-chat-thread.css
+@@ -1,4 +1,20 @@
+ /* Conversational Chat Thread Restitution — User (Left) & LLM (Right) Speech-Tail Bubbles */
++body {
++    --vscode-editor-font-family: var(--vscode-font-family);
++}
 +
-     private formatDisplayPath(absPath: string): string {
++.ai-chat-root .ai-chat-textarea,
++.ai-chat-root .ai-chat-file-chip,
++.ai-chat-root .ai-chat-progress-step {
++    font-family: var(--vscode-font-family);
++}
++
++.ai-chat-root .ai-chat-pane-left {
++    width: min(1250px, 75%, calc(100% - 290px));
++}
++
+ .ai-chat-root {
+     --ai-msg-user-justify: flex-start;
+@@ -308,7 +324,7 @@
+ .ai-chat-prompt-tag {
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 10.5px;
+     font-weight: 700;
+@@ -323,7 +339,7 @@
+ .ai-chat-prompt-body {
+     margin: 0;
+     padding: 6px 8px;
+     border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 11px;
+     white-space: pre-wrap;
+@@ -357,7 +373,7 @@
+     border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
+     background: var(--vscode-editor-background);
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 11px;
+     overflow-x: auto;
+@@ -478,7 +494,7 @@
+ .ai-chat-collapsed-err-chip {
+     padding: 1px 6px;
+     border-radius: 999px;
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 9.5px;
+     font-weight: 700;
+@@ -514,14 +530,14 @@
+ .ai-chat-msg-badge.is-err-badge {
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     background: color-mix(in srgb, #ef4444 14%, transparent);
+     border-color: color-mix(in srgb, #ef4444 38%, transparent);
+     color: #991b1b;
+ }
+
+ .ai-chat-msg-badge.is-cancelled-badge {
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     background: color-mix(in srgb, #f59e0b 14%, transparent);
+     border-color: color-mix(in srgb, #f59e0b 38%, transparent);
+     color: #92400e;
+@@ -563,7 +579,7 @@
+ .ai-chat-err-id {
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 10.5px;
+ }
+
+@@ -573,7 +589,7 @@
+     padding: 0 5px;
+     border-radius: 4px;
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 9.5px;
+     font-weight: 600;
+@@ -596,7 +612,7 @@
+     border-radius: 5px;
+     background: var(--vscode-editor-background);
+-    font-family: var(--vscode-editor-font-family, monospace);
++    font-family: var(--vscode-font-family);
+     font-size: 10.5px;
+     white-space: pre-wrap;
+@@ -626,3 +642,40 @@
+ body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-ctx { color: #a5b4fc; }
+ body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-fork { color: #c4b5fd; }
++
++/* Debug Screenshot Actions */
++.ai-chat-progress-shot-btn,
++.ai-chat-banner-shot-btn {
++    display: inline-flex;
++    align-items: center;
++    gap: 4px;
++    padding: 1px 7px;
++    border-radius: 999px;
++    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
++    background: var(--ai-surface, var(--vscode-editor-background));
++    color: var(--vscode-foreground);
++    font-family: var(--vscode-font-family);
++    font-size: 10.5px;
++    font-weight: 600;
++    cursor: pointer;
++    flex-shrink: 0;
++}
++
++.ai-chat-progress-shot-btn[hidden] {
++    display: none !important;
++}
++
++.ai-chat-progress-shot-btn:hover,
++.ai-chat-progress-shot-btn:focus-visible,
++.ai-chat-banner-shot-btn:hover,
++.ai-chat-banner-shot-btn:focus-visible {
++    border-color: var(--vscode-focusBorder);
++    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
++    outline: none;
++}
++
++.ai-chat-bubble-inline-btn.is-screenshot {
++    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
++}
++
++.ai-chat-collapsed-shot-icon {
++    font-size: 12px;
++    color: var(--vscode-descriptionForeground);
++    flex-shrink: 0;
++}
+ body.vscode-high-contrast .ai-chat-root .ai-chat-bubble { border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)); }
