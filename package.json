@@ -196,6 +196,12 @@
         "configuration": {
             "title": "Files Exporter",
             "properties": {
+                "filesExporter.rag.allowWriteTriggers": {
+                    "type": "boolean",
+                    "default": false,
+                    "scope": "machine",
+                    "markdownDescription": "Let MCP agents run `rag_trigger_sync` to re-index sources already in the index. Restart the MCP server after changing it."
+                },
                 "filesExporter.rag.pgBinDir": {
                     "type": "string",
                     "default": "",

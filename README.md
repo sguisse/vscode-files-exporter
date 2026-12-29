@@ -97,6 +97,24 @@ Besides calls and imports, the index links:
 
 Links come from syntax alone: values built at run time (a URL or topic held in a variable), chained calls and inferred types are missed.
 
+### Architecture rules
+Put `.rag/arch-rules.yaml` in the workspace and ask an agent to run `rag_query_arch_rules`. Each rule selects symbols with `from` (`source`, `path`, `name` globs and `kind`) and sets exactly one constraint:
+
+```yaml
+rules:
+  - id: front-not-on-database
+    from: { source: front }
+    mustNotUse: [READS_TABLE, WRITES_TABLE]   # link kinds
+  - id: api-not-on-shared
+    from: { path: "orders-api/*" }
+    mustNotDependOn: { source: shared }       # direct dependencies only
+  - id: handlers-tested
+    from: { path: "src/handlers/*", kind: [function] }
+    mustBeTested: true                        # a test calls it directly
+```
+
+Agents cannot change the index unless you enable `filesExporter.rag.allowWriteTriggers`, which adds `rag_trigger_sync`.
+
 1. Command Palette → **RAG: Initialize Instance**, then **RAG: Sync** (run it again after changes).
 2. Optional: **RAG: Add External Source**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.
 3. Use it:

@@ -17,6 +17,8 @@ export interface SourceFreshness {
     readonly changedFiles: number;
     readonly addedFiles: number;
     readonly removedFiles: number;
+    /** Files moved without any change to their content. */
+    readonly renamedFiles: ReadonlyArray<{ readonly from: string; readonly to: string }>;
     readonly redactionDrift: boolean;
     readonly staleT2Runs: number;
     readonly unmatchedKeys: number;
@@ -37,28 +39,58 @@ interface IndexedRow {
     readonly fingerprint: string;
 }
 
-async function compareDisk(source: SourceRow, indexed: readonly IndexedRow[]): Promise<{
+interface DiskChanges {
     readonly changedFiles: number;
     readonly addedFiles: number;
     readonly removedFiles: number;
-}> {
-    const known = new Map(indexed.map((row) => [row.rel_path, row]));
+    readonly renamedFiles: Array<{ readonly from: string; readonly to: string }>;
+}
+
+async function compareDisk(source: SourceRow, indexed: readonly IndexedRow[]): Promise<DiskChanges> {
+    const missing = new Map(indexed.map((row) => [row.rel_path, row]));
+    const added: string[] = [];
     let changedFiles = 0;
-    let addedFiles = 0;
-    let matched = 0;
     for (const file of await listSourceFiles(source.root_path)) {
-        const row = known.get(file.relPath);
+        const row = missing.get(file.relPath);
         if (!row) {
-            addedFiles += 1;
+            added.push(file.relPath);
             continue;
         }
-        matched += 1;
+        missing.delete(file.relPath);
         const touched = Number(row.mtime_ms) !== file.mtimeMs || Number(row.size_bytes) !== file.sizeBytes;
         if (touched && await isStale(source.root_path, file.relPath, row.content_sha)) {
             changedFiles += 1;
         }
     }
-    return { changedFiles, addedFiles, removedFiles: known.size - matched };
+    const renamedFiles = await findRenames(source.root_path, added, [...missing.values()]);
+    return {
+        changedFiles,
+        addedFiles: added.length - renamedFiles.length,
+        removedFiles: missing.size - renamedFiles.length,
+        renamedFiles
+    };
+}
+
+/** A missing file whose exact content now lives under a new path. */
+async function findRenames(
+    root: string,
+    added: readonly string[],
+    missing: readonly IndexedRow[]
+): Promise<Array<{ from: string; to: string }>> {
+    if (missing.length === 0) {
+        return [];
+    }
+    const bySha = new Map(missing.map((row) => [row.content_sha, row.rel_path]));
+    const renames: Array<{ from: string; to: string }> = [];
+    for (const to of added) {
+        const content = await readFile(join(root, to), 'utf8').catch(() => null);
+        const from = content === null ? undefined : bySha.get(sha256(content));
+        if (from !== undefined) {
+            bySha.delete(sha256(content ?? ''));
+            renames.push({ from, to });
+        }
+    }
+    return renames;
 }
 
 /** Link keys that no definition in any source satisfies: recorded as gaps, never guessed. */

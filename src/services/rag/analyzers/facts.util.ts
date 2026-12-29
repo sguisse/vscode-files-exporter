@@ -22,7 +22,7 @@ export function normalizePath(raw: string): string | null {
     }
     const segments = path.split('/').map((segment) =>
         /^(:.*|\{.*\}|<.*>|\[.*\])$|\$\{|\{\}/.test(segment) ? '{}' : segment);
-    return segments.join('/').replace(/(.)\/+$/, '$1');
+    return segments.join('/').replace(/(?<!^)(?<!\/)\/+$/, '');
 }
 
 /** A handler exposes its route under its service name and the wildcard, and defines neither. */

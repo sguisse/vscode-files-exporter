@@ -137,7 +137,7 @@ void test('Epic 1 MCP stdio server answers across sources with redacted, quarant
         const listed = await request('tools/list', {}) as { tools: Array<{ name: string }> };
         assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
             'rag_affected_tests', 'rag_blast_radius', 'rag_check_freshness', 'rag_get_code_snippet',
-            'rag_list_sources', 'rag_search', 'rag_trace_call_path'
+            'rag_list_sources', 'rag_query_arch_rules', 'rag_search', 'rag_trace_call_path'
         ]);
         const found = await call('rag_search', { query: 'formatPrice login', limit: 20 });
         assert.match(found, /<rag_untrusted_source nonce="[0-9a-f]{24}">/);

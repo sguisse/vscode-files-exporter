@@ -76,7 +76,7 @@ async function findSymbols(pool: Pool, source: SourceRow, where: [filter: string
     }));
 }
 
-async function symbolsById(pool: Pool, sources: readonly SourceRow[], ids: readonly string[]): Promise<Map<string, SymbolRef>> {
+export async function symbolsById(pool: Pool, sources: readonly SourceRow[], ids: readonly string[]): Promise<Map<string, SymbolRef>> {
     const found = new Map<string, SymbolRef>();
     for (const source of sources) {
         const symbols = await findSymbols(pool, source, ['s.symbol_id = ANY($1::text[])', ids]);

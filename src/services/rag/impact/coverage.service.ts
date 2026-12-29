@@ -47,15 +47,26 @@ function parseCoveragePy(report: Report): FileCoverage[] {
     }));
 }
 
+/** Text of each `<tag name="…">…</tag>` element, found by splitting so that unclosed tags stay linear. */
+function elements(text: string, tag: string): Array<[name: string, body: string]> {
+    return text.split(`</${tag}>`).slice(0, -1).flatMap((part): Array<[string, string]> => {
+        const start = part.lastIndexOf(`<${tag} name="`);
+        if (start < 0) {
+            return [];
+        }
+        const open = start + tag.length + 8;
+        return [[part.slice(open, part.indexOf('"', open)), part.slice(open)]];
+    });
+}
+
 /** JaCoCo XML names files by package, so they are matched by the end of their path. */
 function parseJacoco(report: Report): FileCoverage[] {
-    return [...report.text.matchAll(/<package name="([^"]*)">([\s\S]*?)<\/package>/g)].flatMap(([, pkg, body]) =>
-        [...body.matchAll(/<sourcefile name="([^"]+)">([\s\S]*?)<\/sourcefile>/g)].map(([, name, lines]) => ({
-            file: `${pkg}/${name}`,
-            suffix: true,
-            covered: new Set([...lines.matchAll(/<line nr="(\d+)"[^>]*\bci="[1-9]\d*"/g)].map((match) => Number(match[1]))),
-            reportedAt: report.reportedAt
-        })));
+    return elements(report.text, 'package').flatMap(([pkg, body]) => elements(body, 'sourcefile').map(([name, lines]) => ({
+        file: `${pkg}/${name}`,
+        suffix: true,
+        covered: new Set([...lines.matchAll(/<line nr="(\d+)"[^>]*?\bci="[1-9]\d*"/g)].map((match) => Number(match[1]))),
+        reportedAt: report.reportedAt
+    })));
 }
 
 const REPORTS: ReadonlyArray<readonly [path: string, parse: (report: Report) => FileCoverage[]]> = [

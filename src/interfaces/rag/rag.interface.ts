@@ -16,6 +16,18 @@ export interface ConnectionProfile {
     readonly databaseName: string;
 }
 
+/** Written by the extension for the MCP server. */
+export interface McpProfile extends ConnectionProfile {
+    readonly sync?: {
+        /** Off by default: an agent may then not change the index. */
+        readonly allowWriteTriggers: boolean;
+        readonly workerPath: string;
+        readonly assetsDir: string;
+        /** Workspace folders and external sources approved on this machine. */
+        readonly sources: readonly SourceRequest[];
+    };
+}
+
 export interface SyncSummary {
     readonly sourceId: string;
     readonly files: number;

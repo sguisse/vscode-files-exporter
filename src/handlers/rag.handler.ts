@@ -2,19 +2,18 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { Worker } from 'worker_threads';
 import { Pool } from 'pg';
-import type { ConnectionProfile, SourceRequest, SyncJob, SyncSummary } from '../interfaces/rag/rag.interface';
+import type { ConnectionProfile, McpProfile, SourceRequest } from '../interfaces/rag/rag.interface';
 import { buildAttachedContext, type AttachedContext } from '../services/rag/context.service';
 import { scopedId } from '../services/rag/identity.util';
 import { git } from '../services/rag/inventory.service';
+import { readProposals } from '../services/rag/proposals.util';
 import { createReadOnlyPool, loadSources } from '../services/rag/query.repository';
 import { PgCtlServerController } from '../services/rag/server/pg-ctl-server.controller';
 import { resolveSources } from '../services/rag/source.service';
 import { suggestFiles } from '../services/rag/suggest.service';
 import { removeSource } from '../services/rag/sync.service';
-
-const PROPOSALS_FILE = path.join('.vscode', 'files-exporter.rag.json');
+import { runSyncWorker } from '../services/rag/worker.util';
 
 let extensionContext: vscode.ExtensionContext | undefined;
 const mcpDefinitionsChanged = new vscode.EventEmitter<void>();
@@ -99,16 +98,16 @@ async function approve(profile: ConnectionProfile, candidate: string): Promise<b
 
 /** External paths listed by the repository are proposals: each needs approval on this machine. */
 async function reviewProposals(profile: ConnectionProfile): Promise<void> {
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? '';
-    const file = path.join(folder, PROPOSALS_FILE);
-    if (!fs.existsSync(file)) {
-        return;
-    }
-    const proposals = (JSON.parse(fs.readFileSync(file, 'utf8')) as { externalSources?: unknown }).externalSources;
-    for (const proposal of Array.isArray(proposals) ? proposals.map(String) : []) {
-        const candidate = path.resolve(folder, proposal);
-        if (fs.existsSync(candidate) && !approvedSources(profile).includes(fs.realpathSync(candidate))) {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    for (const candidate of folder ? await readProposals(folder) : []) {
+        if (approvedSources(profile).includes(candidate)) {
+            continue;
+        }
+        // An unsafe proposal is reported and skipped; it must not block the sync
+        try {
             await approve(profile, candidate);
+        } catch (error) {
+            vscode.window.showWarningMessage(`RAG: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 }
@@ -117,37 +116,53 @@ function profilePath(profile: ConnectionProfile): string {
     return path.join(extensionContext?.globalStorageUri.fsPath ?? '', 'rag', `${profile.databaseName}.json`);
 }
 
-function runWorker(job: SyncJob): Promise<SyncSummary[]> {
-    const script = path.join(extensionContext?.extensionPath ?? '', 'dist', 'rag-parser-worker.js');
-    return new Promise((resolve, reject) => {
-        const worker = new Worker(script, { workerData: job });
-        worker.once('message', (message: { summaries?: SyncSummary[]; error?: string }) => {
-            if (message.summaries) {
-                resolve(message.summaries);
-            } else {
-                reject(new Error(message.error));
-            }
-        });
-        worker.once('error', reject);
-        worker.once('exit', (code) => reject(new Error(`RAG worker exited with code ${code}`)));
-    });
+function extensionFile(...parts: string[]): string {
+    return path.join(extensionContext?.extensionPath ?? '', ...parts);
+}
+
+/** Workspace folders, then the external sources approved on this machine. */
+function syncSources(profile: ConnectionProfile): SourceRequest[] {
+    return [
+        ...(vscode.workspace.workspaceFolders ?? []).map(
+            (folder): SourceRequest => ({ rootPath: folder.uri.fsPath, kind: 'workspace' })),
+        ...approvedSources(profile).filter((root) => fs.existsSync(root)).map(
+            (rootPath): SourceRequest => ({ rootPath, kind: 'external' }))
+    ];
+}
+
+/** What the MCP server reads: no secret, and write triggers only when the user opted in. */
+function writeProfile(profile: ConnectionProfile): void {
+    const content: McpProfile = {
+        ...profile,
+        sync: {
+            allowWriteTriggers: vscode.workspace.getConfiguration('filesExporter.rag').get('allowWriteTriggers', false),
+            workerPath: extensionFile('dist', 'rag-parser-worker.js'),
+            assetsDir: extensionFile('dist', 'rag'),
+            sources: syncSources(profile)
+        }
+    };
+    fs.mkdirSync(path.dirname(profilePath(profile)), { recursive: true });
+    fs.writeFileSync(profilePath(profile), JSON.stringify(content));
+    mcpDefinitionsChanged.fire();
+}
+
+/** Applies a settings or source change to an existing profile. */
+async function refreshProfile(): Promise<void> {
+    const profile = await connectionProfile();
+    if (fs.existsSync(profilePath(profile))) {
+        writeProfile(profile);
+    }
 }
 
 async function sync(): Promise<void> {
     const profile = await connectionProfile();
     await reviewProposals(profile);
-    const sources: SourceRequest[] = [
-        ...(vscode.workspace.workspaceFolders ?? []).map((folder): SourceRequest => ({ rootPath: folder.uri.fsPath, kind: 'workspace' })),
-        ...approvedSources(profile).filter((root) => fs.existsSync(root)).map((rootPath): SourceRequest => ({ rootPath, kind: 'external' }))
-    ];
-    const assetsDir = path.join(extensionContext?.extensionPath ?? '', 'dist', 'rag');
+    const job = { ...profile, assetsDir: extensionFile('dist', 'rag'), sources: syncSources(profile) };
     const summaries = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'RAG: indexing sources…' },
-        () => runWorker({ ...profile, assetsDir, sources })
+        () => runSyncWorker(extensionFile('dist', 'rag-parser-worker.js'), job)
     );
-    fs.mkdirSync(path.dirname(profilePath(profile)), { recursive: true });
-    fs.writeFileSync(profilePath(profile), JSON.stringify(profile));
-    mcpDefinitionsChanged.fire();
+    writeProfile(profile);
     const total = (key: 'files' | 'parsed' | 'errors'): number => summaries.reduce((sum, item) => sum + item[key], 0);
     vscode.window.showInformationMessage(
         `RAG: ${summaries.length} source(s), ${total('files')} files, ${total('parsed')} parsed, ${total('errors')} errors.`
@@ -189,6 +204,7 @@ async function removeExternalSource(): Promise<void> {
     await extensionContext?.globalState.update(
         approvedKey(profile), approvedSources(profile).filter((root) => root !== picked.source.root_path)
     );
+    await refreshProfile();
 }
 
 function mcpArguments(profile: ConnectionProfile): string[] {
@@ -267,4 +283,11 @@ export function registerRag(context: vscode.ExtensionContext): void {
     if (provider) {
         context.subscriptions.push(provider);
     }
+    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
+        if (event.affectsConfiguration('filesExporter.rag.allowWriteTriggers')) {
+            refreshProfile().catch((error: unknown) => {
+                vscode.window.showErrorMessage(`RAG: ${error instanceof Error ? error.message : String(error)}`);
+            });
+        }
+    }));
 }
