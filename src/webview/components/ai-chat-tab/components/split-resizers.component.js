@@ -81,11 +81,11 @@ export function initHistoryVerticalSplit() {
         if (!dragging) return;
         const panelRect = panel.getBoundingClientRect();
         const stageRect = stage.getBoundingClientRect();
-        const minHeight = 140;
-        const maxHeight = Math.max(minHeight, stageRect.height - 24);
+        const minHeight = 200;
+        const maxHeight = Math.max(minHeight, stageRect.height - 8);
         const desiredHeight = e.clientY - panelRect.top;
         const clamped = Math.max(minHeight, Math.min(maxHeight, desiredHeight));
-        panel.style.maxHeight = 'none';
+        panel.style.maxHeight = 'calc(100% - 8px)';
         panel.style.height = `${Math.round(clamped)}px`;
     });
     const stopDrag = () => {
