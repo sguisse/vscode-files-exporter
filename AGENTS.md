@@ -19,7 +19,7 @@ This file provides guidance to LLM when working with code in this repository.
   - Production bundle build: `npm run package` (uses `nosources-source-map` in production)
   - Round-trip & deduplication tests: `python3 scripts/tests/files_importer_roundtrip_test.py`
   - `npm test` also runs `src/**/*.spec.ts`, which needs local PostgreSQL 19 + pgvector (temporary Unix-socket cluster; `PG19_BIN_DIR` overrides detection); RAG lint: `npm run lint`
-- **RAG Invariants**: everything stored or returned passes `redaction.util.ts`; `rag-mcp` AI Chat references are never read or uploaded from disk; RAG core (`src/services/rag`, `src/mcp`) imports no `vscode` and uses `.ts` import extensions; bump `TS_ANALYZER_VERSION` when extraction changes.
+- **RAG Invariants**: everything stored or returned passes `redaction.util.ts`; `rag-mcp` AI Chat references are never read or uploaded from disk; RAG core (`src/services/rag`, `src/mcp`) imports no `vscode` and uses `.ts` import extensions; bump `ANALYZER_VERSION` when extraction changes; T2 (running repository indexers) is deferred: no staging-folder deletion exception has been approved.
 <!-- /bmad:context -->
 
 ## Project Overview

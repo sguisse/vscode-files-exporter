@@ -48,10 +48,12 @@ export class ExternalFilesCardComponent {
         el('btn-ai-chat-ref-add-git-diff')?.addEventListener('click', () => {
             bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'git-diff' });
         });
-        el('btn-ai-chat-ref-add-rag')?.addEventListener('click', () => {
+        const findWithRag = () => {
             const prompt = ['ai-chat-context-text', 'ai-chat-expected-text'].map((id) => el(id)?.value || '').join('\n');
             bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'rag', prompt });
-        });
+        };
+        el('btn-ai-chat-ref-add-rag')?.addEventListener('click', findWithRag);
+        el('btn-ai-chat-ref-files-rag')?.addEventListener('click', findWithRag);
         el('btn-ai-chat-ref-remove-missing-files')?.addEventListener('click', () => {
             this.removeMissing();
         });

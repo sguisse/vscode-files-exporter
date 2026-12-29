@@ -1,0 +1,56 @@
+{
+    "comment": "Golden Corpus v1: Java, Python, TS, TSX and JS across two sources. `expected` lists every symbol impacted by changing the seed: misses and false hits both fail.",
+    "sources": ["money", "orders"],
+    "impacts": [
+        {
+            "seed": "money:src/main/java/com/acme/money/Money.java#Money.format",
+            "expected": [
+                "orders:api/src/main/java/com/acme/orders/OrderController.java#OrderController.get",
+                "orders:api/src/main/java/com/acme/orders/OrderService.java#OrderService.describe"
+            ]
+        },
+        {
+            "seed": "money:src/main/java/com/acme/money/Money.java#Money.of",
+            "expected": [
+                "orders:api/src/main/java/com/acme/orders/OrderController.java#OrderController.get",
+                "orders:api/src/main/java/com/acme/orders/OrderService.java#OrderService.describe"
+            ]
+        },
+        {
+            "seed": "orders:persistence/src/main/java/com/acme/orders/JpaOrderRepository.java#JpaOrderRepository.find",
+            "expected": [
+                "orders:api/src/main/java/com/acme/orders/OrderController.java#OrderController.get",
+                "orders:api/src/main/java/com/acme/orders/OrderService.java#OrderService.describe"
+            ]
+        },
+        {
+            "seed": "orders:persistence/src/main/java/com/acme/orders/OrderRepository.java#OrderRepository",
+            "expected": [
+                "orders:api/src/main/java/com/acme/orders/OrderController.java#OrderController.get",
+                "orders:api/src/main/java/com/acme/orders/OrderService.java#OrderService",
+                "orders:api/src/main/java/com/acme/orders/OrderService.java#OrderService.OrderService",
+                "orders:persistence/src/main/java/com/acme/orders/JpaOrderRepository.java#JpaOrderRepository"
+            ]
+        },
+        {
+            "seed": "money:acme_money/price.py#format_price",
+            "expected": [
+                "money:acme_money/__init__.py#acme_money/__init__.py",
+                "orders:jobs/billing/invoice.py#Invoice.render",
+                "orders:jobs/billing/invoice.py#Invoice.total",
+                "orders:jobs/billing/invoice.py#jobs/billing/invoice.py",
+                "orders:jobs/billing/run.py#jobs/billing/run.py",
+                "orders:jobs/billing/run.py#main",
+                "orders:jobs/report.py#report"
+            ]
+        },
+        {
+            "seed": "money:src/format.ts#Formatter.format",
+            "expected": [
+                "orders:web/src/Price.tsx#Price",
+                "orders:web/src/label.js#label",
+                "orders:web/src/view.ts#PriceView.render"
+            ]
+        }
+    ]
+}

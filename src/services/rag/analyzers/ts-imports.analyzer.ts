@@ -1,5 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import { importedModuleKey, type ModuleContext } from './module-key.util.ts';
+import { children } from './symbol.util.ts';
 
 /** A local name bound to another module. `name` is null for a namespace or whole-module object. */
 export interface Binding {
@@ -23,10 +24,6 @@ export interface Imports {
 interface ModuleRef {
     readonly context: ModuleContext;
     readonly imports: Imports;
-}
-
-export function children(node: Node): Node[] {
-    return node.namedChildren.filter((child): child is Node => child !== null);
 }
 
 function stringValue(node: Node | null | undefined): string | null {

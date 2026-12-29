@@ -28,6 +28,8 @@ export interface Snippet {
 export interface SearchRequest {
     readonly query: string;
     readonly sources?: readonly string[];
+    /** Module directory, as listed by `rag_list_sources`. */
+    readonly module?: string;
     readonly limit?: number;
 }
 
@@ -56,6 +58,13 @@ export async function loadSources(pool: Pool, sourceIds?: readonly string[]): Pr
         [sourceIds?.length ? [...sourceIds] : null]
     );
     return result.rows.filter((row) => SCHEMA_PATTERN.test(row.schema_name));
+}
+
+export async function loadModules(pool: Pool): Promise<Array<{ source_id: string; module: string; build_tool: string }>> {
+    const result = await pool.query<{ source_id: string; module: string; build_tool: string }>(
+        'SELECT source_id, module, build_tool FROM rag_catalog.modules ORDER BY source_id, module'
+    );
+    return result.rows;
 }
 
 export function searchTerms(text: string): string[] {
@@ -87,16 +96,19 @@ function searchSql(schema: string): string {
     )
     SELECT s.symbol_id, s.kind, s.name, s.qualified_name, s.signature, u.rel_path, s.start_line, s.end_line, u.content_sha,
         (ts_rank(s.search_tsv, q.query) * 10
+         -- query words found in the identifier count most
+         + (SELECT count(*) FROM unnest($2::text[]) AS term WHERE strpos(s.search_tokens, lower(term)) > 0)
          + (SELECT max(similarity(s.name, term)) FROM unnest($2::text[]) AS term) * 2
          + coalesce((SELECT max(ts_rank(c.search_tsv, q.query)) FROM ${schema}.symbol_chunks sc
                      JOIN ${schema}.chunks c ON c.chunk_sha = sc.chunk_sha
                      WHERE sc.symbol_id = s.symbol_id AND s.kind <> 'file'), 0)
-         -- ponytail: centrality counts readers in the same source only
-         + ln(1 + (SELECT count(*) FROM ${schema}.defs d JOIN ${schema}.links l ON l.key = d.key
-                   WHERE d.symbol_id = s.symbol_id)))::float8 AS score
+         -- ponytail: centrality only breaks ties, and counts readers in the same source only
+         + 0.2 * ln(1 + (SELECT count(*) FROM ${schema}.defs d JOIN ${schema}.links l ON l.key = d.key
+                         WHERE d.symbol_id = s.symbol_id)))::float8 AS score
     FROM candidates
     JOIN ${schema}.symbols s ON s.symbol_id = candidates.symbol_id
     JOIN ${schema}.units u ON u.unit_id = s.unit_id, q
+    WHERE $4::text IS NULL OR u.module = $4
     ORDER BY score DESC, s.symbol_id LIMIT $3`;
 }
 
@@ -109,7 +121,9 @@ export async function search(pool: Pool, request: SearchRequest): Promise<Search
     const limit = Math.min(Math.max(request.limit ?? 10, 1), 50);
     const hits: SearchHit[] = [];
     for (const source of await loadSources(pool, request.sources)) {
-        const result = await pool.query<HitRow>(searchSql(source.schema_name), [terms.join(' | '), terms, limit]);
+        const result = await pool.query<HitRow>(
+            searchSql(source.schema_name), [terms.join(' | '), terms, limit, request.module ?? null]
+        );
         hits.push(...result.rows.map((row) => toHit(source, row)));
     }
     return hits.sort((a, b) => b.score - a.score || a.symbolId.localeCompare(b.symbolId)).slice(0, limit);

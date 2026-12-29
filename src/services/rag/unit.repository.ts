@@ -8,6 +8,7 @@ const CHUNK_LIMIT = 32000;
 export interface UnitRecord {
     readonly unitId: string;
     readonly relPath: string;
+    readonly module: string;
     readonly contentSha: string;
     readonly fingerprint: string;
     readonly language: string;
@@ -43,9 +44,10 @@ export function splitChunks(text: string, limit: number = CHUNK_LIMIT): string[]
 export async function writeUnit(client: PoolClient, parsed: ParsedUnit): Promise<void> {
     const { unit } = parsed;
     await client.query(
-        `INSERT INTO units(unit_id, rel_path, content_sha, fingerprint, language, parse_status, parse_error)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [unit.unitId, unit.relPath, unit.contentSha, unit.fingerprint, unit.language, unit.parseStatus, unit.parseError]
+        `INSERT INTO units(unit_id, rel_path, content_sha, fingerprint, language, parse_status, parse_error, module)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [unit.unitId, unit.relPath, unit.contentSha, unit.fingerprint, unit.language, unit.parseStatus,
+            unit.parseError, unit.module]
     );
     if (parsed.symbols.length === 0) {
         return;

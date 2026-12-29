@@ -2,9 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 import type { ConnectionProfile, RagSource, SyncJob, SyncSummary } from '../../interfaces/rag/rag.interface.ts';
-import { createTsAnalyzer, TS_ANALYZER_VERSION, type Analyzer } from './analyzers/ts.analyzer.ts';
+import { createAnalyzer, ANALYZER_VERSION, type Analyzer } from './analyzers/analyzer.service.ts';
+import type { ModuleContext } from './analyzers/module-key.util.ts';
 import { sha256 } from './identity.util.ts';
 import { git, listSourceFiles, readOptional, type InventoryFile } from './inventory.service.ts';
+import { detectModules, moduleOf, pythonLayout, type ModuleInfo, type PythonLayout } from './module.service.ts';
 import { redact, REDACTION_RULESET_SHA } from './redaction.util.ts';
 import { resolveSources } from './source.service.ts';
 import { writeUnit, type ParsedUnit, type UnitRecord } from './unit.repository.ts';
@@ -32,6 +34,10 @@ interface FileRun {
     readonly source: RagSource;
     readonly previous: ReadonlyMap<string, Previous>;
     readonly packageNames: Map<string, string>;
+    readonly modules: readonly ModuleInfo[];
+    readonly python: PythonLayout;
+    /** Changes when a top-level Python name appears, which moves import keys between local and global. */
+    readonly pythonRootsSha: string;
     readonly summary: { files: number; parsed: number; reused: number; errors: number };
 }
 
@@ -83,7 +89,7 @@ export async function runSync(job: SyncJob): Promise<SyncSummary[]> {
     await provisionDatabase(job, job.assetsDir);
     const context: SyncContext = {
         pool: new Pool({ host: job.socketDir, database: job.databaseName, max: 1 }),
-        analyzer: await createTsAnalyzer(job.assetsDir),
+        analyzer: await createAnalyzer(job.assetsDir),
         sourceSql: await readFile(join(job.assetsDir, 'source.sql'), 'utf8'),
         gcSql: await readFile(join(job.assetsDir, 'gc.sql'), 'utf8')
     };
@@ -155,16 +161,23 @@ async function syncSource(client: PoolClient, context: SyncContext, source: RagS
          FROM snapshot_units su JOIN units u USING (unit_id) WHERE su.snapshot_id = $1`,
         [snapshotId]
     );
+    const files = await listSourceFiles(source.rootPath);
+    const relPaths = files.map((file) => file.relPath);
+    const python = pythonLayout(relPaths);
     const run: FileRun = {
         client,
         analyzer: context.analyzer,
         source,
         previous: new Map(existing.rows.map((row) => [row.rel_path, row])),
         packageNames: new Map(),
+        modules: detectModules(relPaths),
+        python,
+        pythonRootsSha: sha256([...python.localRoots].sort()),
         summary: { files: 0, parsed: 0, reused: 0, errors: 0 }
     };
+    await writeModules(client, source, run.modules);
     const rows: UnitRow[] = [];
-    for (const file of await listSourceFiles(source.rootPath)) {
+    for (const file of files) {
         const unitId = await indexFile(run, file);
         if (unitId) {
             rows.push({ unitId, file });
@@ -178,6 +191,15 @@ async function syncSource(client: PoolClient, context: SyncContext, source: RagS
         [rulesetKey(source.sourceId), REDACTION_RULESET_SHA]
     );
     return { sourceId: source.sourceId, ...run.summary, files: rows.length };
+}
+
+async function writeModules(client: PoolClient, source: RagSource, modules: readonly ModuleInfo[]): Promise<void> {
+    await client.query('DELETE FROM rag_catalog.modules WHERE source_id = $1', [source.sourceId]);
+    await client.query(
+        `INSERT INTO rag_catalog.modules(source_id, module, rel_path, build_tool)
+         SELECT $1, path, path, tool FROM unnest($2::text[], $3::text[]) AS found(path, tool)`,
+        [source.sourceId, modules.map((module) => module.path), modules.map((module) => module.buildTool)]
+    );
 }
 
 async function publishSnapshot(client: PoolClient, source: RagSource, rows: readonly UnitRow[]): Promise<void> {
@@ -225,7 +247,14 @@ async function packageName(run: FileRun, directory: string): Promise<string> {
 /** Returns the unit for a file, parsing it only when its content or analyzer changed. */
 async function indexFile(run: FileRun, file: InventoryFile): Promise<string | null> {
     const published = await packageName(run, posix.dirname(file.relPath));
-    const fingerprint = sha256(TS_ANALYZER_VERSION, REDACTION_RULESET_SHA, published, file.language);
+    const module = moduleOf(run.modules, file.relPath);
+    const python = file.language === 'python'
+        ? { ...run.python.moduleName(file.relPath), localRoots: run.python.localRoots }
+        : undefined;
+    const fingerprint = sha256(
+        ANALYZER_VERSION, REDACTION_RULESET_SHA, published, file.language, module,
+        python ? [python.module, python.packaged, run.pythonRootsSha] : null
+    );
     const previous = run.previous.get(file.relPath);
     const unchanged = previous?.fingerprint === fingerprint
         && Number(previous.mtime_ms) === file.mtimeMs && Number(previous.size_bytes) === file.sizeBytes;
@@ -245,16 +274,19 @@ async function indexFile(run: FileRun, file: InventoryFile): Promise<string | nu
         return unitId;
     }
     const record: UnitRecord = {
-        unitId, relPath: file.relPath, contentSha, fingerprint,
+        unitId, relPath: file.relPath, module, contentSha, fingerprint,
         language: file.language, parseStatus: 'skipped', parseError: null
     };
-    await writeUnit(run.client, parseFile(run, { record, content, packageName: published }));
+    const context: ModuleContext = {
+        sourceId: run.source.sourceId, relPath: file.relPath, packageName: published, python
+    };
+    await writeUnit(run.client, parseFile(run, { record, content, context }));
     return unitId;
 }
 
 function parseFile(
     run: FileRun,
-    input: { readonly record: UnitRecord; readonly content: string; readonly packageName: string }
+    input: { readonly record: UnitRecord; readonly content: string; readonly context: ModuleContext }
 ): ParsedUnit {
     const { record, content } = input;
     // A NUL byte means binary; PostgreSQL text cannot hold it either
@@ -263,8 +295,7 @@ function parseFile(
     }
     run.summary.parsed += 1;
     try {
-        const context = { sourceId: run.source.sourceId, relPath: record.relPath, packageName: input.packageName };
-        const analysis = run.analyzer.analyze(content, record.language, context);
+        const analysis = run.analyzer.analyze(content, record.language, input.context);
         const parseStatus = analysis.partial ? 'partial' : 'ok';
         return { unit: { ...record, parseStatus }, content, symbols: analysis.symbols };
     } catch (error) {

@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { Pool } from 'pg';
 import * as z from 'zod';
 import { checkFreshness, isStale } from '../services/rag/freshness.service.ts';
-import { loadSources, search, symbolSnippet } from '../services/rag/query.repository.ts';
+import { loadModules, loadSources, search, symbolSnippet } from '../services/rag/query.repository.ts';
 import { quarantine, REDACTION_RULESET_SHA } from '../services/rag/redaction.util.ts';
 
 const sourcesInput = z.array(z.string()).optional().describe('Source ids from rag_list_sources. Default: all.');
@@ -23,11 +23,20 @@ async function respond(produce: () => Promise<object>): Promise<{
 export function createRagMcpServer(pool: Pool): McpServer {
     const server = new McpServer({ name: 'files-exporter-rag', version: '1.0.0' });
     server.registerTool('rag_list_sources', {
-        description: 'List the indexed sources.',
+        description: 'List the indexed sources and their monorepo modules.',
         inputSchema: z.object({})
-    }, () => respond(async () => ({
-        sources: (await loadSources(pool)).map((row) => ({ sourceId: row.source_id, rootPath: row.root_path, kind: row.kind }))
-    })));
+    }, () => respond(async () => {
+        const modules = await loadModules(pool);
+        return {
+            sources: (await loadSources(pool)).map((row) => ({
+                sourceId: row.source_id,
+                rootPath: row.root_path,
+                kind: row.kind,
+                modules: modules.filter((item) => item.source_id === row.source_id)
+                    .map((item) => ({ module: item.module, buildTool: item.build_tool }))
+            }))
+        };
+    }));
     server.registerTool('rag_check_freshness', {
         description: 'Report drift between the index and the files on disk.',
         inputSchema: z.object({ sources: sourcesInput })
@@ -39,7 +48,9 @@ export function createRagMcpServer(pool: Pool): McpServer {
 function registerSearchTools(server: McpServer, pool: Pool): void {
     server.registerTool('rag_search', {
         description: 'Find symbols and files by name or content. `stale` marks a file changed since indexing.',
-        inputSchema: z.object({ query: z.string(), sources: sourcesInput, limit: z.number().int().optional() })
+        inputSchema: z.object({
+            query: z.string(), sources: sourcesInput, module: z.string().optional(), limit: z.number().int().optional()
+        })
     }, (args) => respond(async () => {
         const hits = await search(pool, args);
         return {

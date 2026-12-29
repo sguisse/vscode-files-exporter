@@ -9,9 +9,9 @@ yarn.lock
 # Ignore source TypeScript files (Webpack bundles these into dist/extension.js)
 src/**/*.ts
 
-# Explicitly KEEP Webview HTML/JS/CSS assets and Python Scripts
+# Explicitly KEEP Webview HTML/JS/CSS assets (Python scripts ship by default;
+# a `!scripts/**` rule would override the test exclusions below)
 !src/webview/**
-!scripts/**
 
 # Exclude webview HTML build sources and generator script from VSIX
 src/webview/webview.template.html
@@ -19,8 +19,9 @@ src/webview/components/webview/**
 dev-tools/webview-builder/build-webview-html.js
 dev-tools/rag/**
 
-# RAG runtime files are copied to dist/rag; test fixtures stay out of the VSIX
-scripts/tests/fixtures/**
+# RAG runtime files are copied to dist/rag; tests and local test workspaces stay out of the VSIX
+scripts/tests/**
+**/__pycache__/**
 
 # Ignore config and build maps
 webpack.config.js

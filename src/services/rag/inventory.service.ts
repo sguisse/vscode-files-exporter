@@ -10,9 +10,12 @@ const LANGUAGES: Readonly<Record<string, string>> = {
     '.ts': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '.tsx': 'tsx',
     '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript',
     '.java': 'java', '.py': 'python', '.json': 'config', '.yaml': 'config', '.yml': 'config',
-    '.xml': 'config', '.toml': 'config', '.sql': 'sql', '.md': 'docs', '.mmd': 'docs', '.tf': 'iac'
+    '.xml': 'config', '.toml': 'config', '.gradle': 'config', '.kts': 'config',
+    '.sql': 'sql', '.md': 'docs', '.mmd': 'docs', '.tf': 'iac'
 };
 const SENSITIVE_NAME = /^(\.env.*|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|p12|pfx|jks|keystore))$/i;
+/** Minified bundles drown search results and carry no readable symbols. */
+const MINIFIED_NAME = /\.min\.[cm]?js$/i;
 
 export interface InventoryFile {
     readonly relPath: string;
@@ -50,7 +53,8 @@ export async function listSourceFiles(root: string): Promise<InventoryFile[]> {
 
 async function describeFile(root: string, relPath: string): Promise<InventoryFile | null> {
     const language = LANGUAGES[extname(relPath).toLowerCase()];
-    if (!language || SENSITIVE_NAME.test(basename(relPath))) {
+    const name = basename(relPath);
+    if (!language || SENSITIVE_NAME.test(name) || MINIFIED_NAME.test(name)) {
         return null;
     }
     // lstat: a symlink could point outside the approved source

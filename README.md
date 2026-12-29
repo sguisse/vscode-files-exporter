@@ -87,12 +87,12 @@ Open your editor settings (`settings.json`) and search for `filesExporter`:
 * `filesExporter.tooltipDelay`: Delay in milliseconds before tooltips appear on hover.
 
 ## 🧠 Local RAG Index (macOS / Linux)
-Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance that listens on a Unix socket only. TypeScript, TSX and JavaScript get symbols and call/import links; other files are inventoried.
+Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance that listens on a Unix socket only. TypeScript, TSX, JavaScript, Java and Python get symbols and call/import links; other files are inventoried. Monorepo modules are detected from `pom.xml`, Gradle build files, `package.json` and `pyproject.toml`. Links come from syntax alone, so calls through chained expressions or inferred types can be missed; minified `*.min.js` files are skipped.
 
 1. Command Palette → **RAG: Initialize Instance**, then **RAG: Sync** (run it again after changes).
 2. Optional: **RAG: Add External Source**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.
 3. Use it:
-   * **AI Chat → References → + RAG** attaches files matching the prompt, as redacted text.
+   * **AI Chat → References → External Files → + RAG** (or the ✨ search icon on that card) attaches files matching the prompt, as redacted text.
    * Agents in VS Code get the `rag_*` MCP tools. For other agents, run **RAG: Copy MCP Server Configuration**.
 
 Secrets are redacted by known formats and secret-named assignments; other shapes are not detected. The instance keeps running until **RAG: Stop Instance**. To retire it, stop it and delete its data directory yourself.

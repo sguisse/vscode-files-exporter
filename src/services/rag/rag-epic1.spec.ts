@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
-import { appendFile, cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { after, before, test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { Worker } from 'node:worker_threads';
 import { Pool } from 'pg';
-import type { SyncJob, SyncSummary } from '../../interfaces/rag/rag.interface.ts';
+import type { SyncJob } from '../../interfaces/rag/rag.interface.ts';
+import { assertGoldenImpacts, copyRagAssets, syncInWorker } from './corpus.util.ts';
 import { checkFreshness } from './freshness.service.ts';
-import { createImpactTransactionRunner } from './impact/impact.repository.ts';
-import { buildImpactStepSql, computeImpact } from './impact/impact.ts';
 import { createReadOnlyPool, fileSnippet, loadSources, search, symbolSnippet } from './query.repository.ts';
 import { redact } from './redaction.util.ts';
 import { resolveSources } from './source.service.ts';
@@ -34,21 +31,6 @@ const SECRETS = [
 let cluster: TestCluster;
 let pool: Pool;
 let job: SyncJob;
-
-interface Expected {
-    readonly sources: readonly string[];
-    readonly impacts: ReadonlyArray<{ readonly seed: string; readonly expected: readonly string[] }>;
-}
-
-async function syncInWorker(): Promise<Map<string, SyncSummary>> {
-    const message = await new Promise<{ summaries?: SyncSummary[]; error?: string }>((resolve, reject) => {
-        const worker = new Worker(pathToFileURL(join(process.cwd(), 'src/services/rag/rag-worker.ts')), { workerData: job });
-        worker.once('message', resolve);
-        worker.once('error', reject);
-    });
-    assert.equal(message.error, undefined);
-    return new Map((message.summaries ?? []).map((summary) => [summary.sourceId.replace(/_[0-9a-f]{8}$/, ''), summary]));
-}
 
 async function seedSecrets(backend: string): Promise<void> {
     await writeFile(join(backend, 'src/config.js'), [
@@ -73,7 +55,7 @@ before(async () => {
     await writeFile(join(corpus, 'web', '.gitignore'), 'generated/\n');
     await cp(join(corpus, 'web/packages/app/src/api.ts'), join(corpus, 'web/generated/api.ts'), { recursive: true });
     const assetsDir = join(cluster.root, 'assets');
-    await execFileAsync(process.execPath, ['dev-tools/rag/copy-rag-assets.mjs', assetsDir]);
+    await copyRagAssets(assetsDir);
     job = {
         socketDir: cluster.socketDir,
         databaseName,
@@ -96,22 +78,8 @@ async function sourceId(name: string): Promise<string> {
     return found.source_id;
 }
 
-/** `source:path#qualifiedName` for each symbol id. */
-async function labels(): Promise<Map<string, string>> {
-    const all = new Map<string, string>();
-    for (const source of await loadSources(pool)) {
-        const rows = await pool.query<{ symbol_id: string; rel_path: string; qualified_name: string }>(
-            `SELECT s.symbol_id, u.rel_path, s.qualified_name FROM ${source.schema_name}.symbols s
-             JOIN ${source.schema_name}.units u USING (unit_id)`
-        );
-        const name = source.source_id.replace(/_[0-9a-f]{8}$/, '');
-        rows.rows.forEach((row) => all.set(row.symbol_id, `${name}:${row.rel_path}#${row.qualified_name}`));
-    }
-    return all;
-}
-
 void test('Epic 1 sync indexes two external sources and a Git monorepo', async () => {
-    const summaries = await syncInWorker();
+    const summaries = await syncInWorker(job);
     assert.equal(summaries.get('web')?.errors, 0);
     assert.equal(summaries.get('web')?.parsed, 3);
     // orders.js, server.js, config.js; package.json is inventory only and .env is never read
@@ -127,23 +95,7 @@ void test('Epic 1 sync indexes two external sources and a Git monorepo', async (
 });
 
 void test('Golden Corpus v0 impacts match exactly', async () => {
-    const corpus = JSON.parse(await readFile('scripts/tests/fixtures/rag-corpus/expected.json', 'utf8')) as Expected;
-    const sources = await loadSources(pool);
-    const snapshotIds: string[] = [];
-    for (const source of sources) {
-        const rows = await pool.query<{ snapshot_id: string }>(`SELECT snapshot_id FROM ${source.schema_name}.snapshots`);
-        snapshotIds.push(rows.rows[0].snapshot_id);
-    }
-    const names = await labels();
-    const sql = buildImpactStepSql(sources.map((source) => source.schema_name));
-    for (const impact of corpus.impacts) {
-        const seed = [...names].find(([, label]) => label === impact.seed)?.[0];
-        assert.ok(seed, `seed ${impact.seed}`);
-        const result = await computeImpact(createImpactTransactionRunner(pool), sql, {
-            snapshotIds, seedSymbolIds: [seed], seedKeys: [], maxDepth: 6, maxNodes: 100, timeBudgetMs: 5000
-        });
-        assert.deepEqual(result.hits.map((hit) => names.get(hit.symbolId)).sort(), [...impact.expected].sort(), impact.seed);
-    }
+    await assertGoldenImpacts(pool, 'scripts/tests/fixtures/rag-corpus/expected.json');
 });
 
 void test('Epic 1 seeded secrets never reach the index or any query exit', async () => {
@@ -246,7 +198,7 @@ void test('Epic 1 MCP stdio server answers across sources with redacted, quarant
 
 void test('Epic 1 incremental sync re-parses only what changed and reports drift first', async () => {
     const [web, backend, shared] = job.sources.map((source) => source.rootPath);
-    const unchanged = await syncInWorker();
+    const unchanged = await syncInWorker(job);
     assert.deepEqual([...unchanged.values()].map((summary) => summary.parsed), [0, 0, 0]);
 
     await appendFile(join(shared, 'src/price.ts'), 'export const CURRENCY = 1;\n');
@@ -257,7 +209,7 @@ void test('Epic 1 incremental sync re-parses only what changed and reports drift
     assert.equal(drift.get(await sourceId('web'))?.addedFiles, 1);
     assert.equal(drift.get(await sourceId('backend'))?.removedFiles, 1);
 
-    const changed = await syncInWorker();
+    const changed = await syncInWorker(job);
     assert.deepEqual(['web', 'backend', 'shared'].map((name) => changed.get(name)?.parsed), [1, 0, 1]);
     assert.equal((await search(pool, { query: 'CURRENCY' }))[0]?.relPath, 'src/price.ts');
     assert.equal(await fileSnippet(pool, await sourceId('backend'), 'src/server.js'), null);

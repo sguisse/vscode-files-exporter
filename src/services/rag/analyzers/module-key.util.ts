@@ -1,9 +1,19 @@
 import { posix } from 'node:path';
 
+export interface PythonModule {
+    /** Dotted module name, e.g. `acme.price`. */
+    readonly module: string;
+    /** True inside a directory with `__init__.py`, so other sources can import it. */
+    readonly packaged: boolean;
+    /** Top-level names importable from this source. */
+    readonly localRoots: ReadonlySet<string>;
+}
+
 export interface ModuleContext {
     readonly sourceId: string;
     readonly relPath: string;
     readonly packageName: string;
+    readonly python?: PythonModule;
 }
 
 export function stripExtension(path: string): string {

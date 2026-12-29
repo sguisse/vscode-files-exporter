@@ -12,7 +12,9 @@ const assets = [
     require.resolve('web-tree-sitter/web-tree-sitter.wasm'),
     require.resolve('tree-sitter-javascript/tree-sitter-javascript.wasm'),
     require.resolve('tree-sitter-typescript/tree-sitter-typescript.wasm'),
-    require.resolve('tree-sitter-typescript/tree-sitter-tsx.wasm')
+    require.resolve('tree-sitter-typescript/tree-sitter-tsx.wasm'),
+    require.resolve('tree-sitter-java/tree-sitter-java.wasm'),
+    require.resolve('tree-sitter-python/tree-sitter-python.wasm')
 ];
 
 mkdirSync(outDir, { recursive: true });

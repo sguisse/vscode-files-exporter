@@ -1,5 +1,5 @@
 import type { Node } from 'web-tree-sitter';
-import { children } from './ts-imports.analyzer.ts';
+import { children } from './symbol.util.ts';
 
 export interface Declaration {
     readonly node: Node;
