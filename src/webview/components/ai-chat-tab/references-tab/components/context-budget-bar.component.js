@@ -1,10 +1,18 @@
 import { el, estimateTokens, formatFileSize } from '../../ai-chat-state.js';
 
 export class ContextBudgetBarComponent {
-    constructor(state, { getNotebooksForCurrentTarget, getExtraSkills, onOpenReferencesTab } = {}) {
+    constructor(state, {
+        getNotebooksForCurrentTarget,
+        getExtraSkills,
+        getActiveCapabilities,
+        getActiveMaxTokens,
+        onOpenReferencesTab
+    } = {}) {
         this.state = state;
         this.getNotebooksForCurrentTarget = getNotebooksForCurrentTarget;
         this.getExtraSkills = getExtraSkills;
+        this.getActiveCapabilities = getActiveCapabilities;
+        this.getActiveMaxTokens = getActiveMaxTokens;
         this.onOpenReferencesTab = onOpenReferencesTab;
     }
 
@@ -44,29 +52,36 @@ export class ContextBudgetBarComponent {
         const totalTokens = promptTokens + extraSkillTokens;
         const fileBytes = this.state.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
             + (this.state.includeLatestExport ? (Number(this.state.latestExportInfo?.totalSizeBytes) || 0) : 0);
+        const supportsNotebooks = this.getActiveCapabilities?.()?.supportsNotebooks !== false;
         const availableNbIds = new Set((this.getNotebooksForCurrentTarget?.() || []).map((nb) => nb.id));
-        const missingNotebookCount = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length;
+        const missingNotebookCount = supportsNotebooks
+            ? this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length
+            : 0;
         const missingCount = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
             + (this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length) ? 1 : 0)
             + missingNotebookCount;
-        const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
+        const maxTokens = Math.max(4096, Number(this.getActiveMaxTokens?.()) || 32000);
+        const warnTokens = Math.round(maxTokens * 0.55);
+        const highTokens = Math.round(maxTokens * 0.80);
+        const pct = Math.min(100, Math.round((totalTokens / maxTokens) * 100));
+        const limitLabel = maxTokens >= 1000 ? `${Math.round(maxTokens / 1000)}k` : String(maxTokens);
 
         fillEl.style.width = `${pct}%`;
-        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= 24000 ? ' is-error' : (totalTokens >= 12000 ? ' is-warn' : '')}`;
+        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= highTokens ? ' is-error' : (totalTokens >= warnTokens ? ' is-warn' : '')}`;
         if (missingCount > 0) {
             statusEl.textContent = `${missingCount} Missing`;
             statusEl.className = 'ai-chat-pill ai-chat-pill-error';
-        } else if (totalTokens >= 24000) {
+        } else if (totalTokens >= highTokens) {
             statusEl.textContent = 'High Budget';
             statusEl.className = 'ai-chat-pill ai-chat-pill-error';
-        } else if (totalTokens >= 12000) {
+        } else if (totalTokens >= warnTokens) {
             statusEl.textContent = 'Moderate';
             statusEl.className = 'ai-chat-pill ai-chat-pill-warn';
         } else {
             statusEl.textContent = 'Healthy';
             statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
         }
-        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)}`;
+        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)} • Ctx: ${limitLabel} tok`;
 
         const sendHealthPill = el('ai-chat-send-health-pill');
         if (sendHealthPill) {
@@ -75,12 +90,12 @@ export class ContextBudgetBarComponent {
                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
                 sendHealthPill.textContent = `${missingCount} missing ref`;
                 sendHealthPill.setAttribute('data-tooltip', 'Missing reference(s) detected — click to review in References');
-            } else if (totalTokens >= 24000) {
+            } else if (totalTokens >= highTokens) {
                 sendHealthPill.hidden = false;
                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
                 sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
                 sendHealthPill.setAttribute('data-tooltip', 'High prompt token budget — click to review References');
-            } else if (totalTokens >= 12000) {
+            } else if (totalTokens >= warnTokens) {
                 sendHealthPill.hidden = false;
                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill';
                 sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;

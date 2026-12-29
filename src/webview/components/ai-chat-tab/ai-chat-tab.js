@@ -32,8 +32,10 @@ export class AiChatTab {
         this.headerToolbar = new HeaderToolbarComponent(this.state, {
             onTargetChanged: (targetId) => {
                 this.leftFooter.populateModelsForTarget(targetId);
+                this.applyActiveTargetCapabilities();
                 this.referencesTab.renderNotebooks();
                 this.syncActiveRefsDisplay();
+                bridge.postMessage('aiChatProbeTarget', { targetId });
             },
             onToggleHistory: () => this.historyDrawer.toggle()
         });
@@ -71,7 +73,9 @@ export class AiChatTab {
             onOpenSkillModal: (skillId) => this.skillModal.open(skillId),
             onOpenReferencesTab: () => this.leftTabsNav.switchTo('references'),
             onStatus: (text) => this.sessionBar.setStatus(text),
-            onRefsChanged: () => this.leftFooter.renderActiveRefsBar()
+            onRefsChanged: () => this.leftFooter.renderActiveRefsBar(),
+            getActiveCapabilities: () => this.getActiveCapabilities(),
+            getActiveMaxTokens: () => this.getActiveMaxTokens()
         });
 
         this.skillModal = new SkillModalComponent(this.state, {
@@ -98,10 +102,11 @@ export class AiChatTab {
             referencesTab: this.referencesTab,
             onFetchModels: () => {
                 if (this.state.isBusy) return;
+                const target = this.headerToolbar.getSelectedTarget();
                 this.llmResultPane.hideErrorBanner();
                 this.leftTabsNav.switchTo('terminal');
-                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
-                this.setBusy(true, 'Fetching models from web chat...');
+                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Discovering models', detail: target?.name || 'AI Chat', state: 'running' });
+                this.setBusy(true, `Discovering available models from ${target?.name || 'target'}...`);
                 bridge.postMessage('aiChatFetchModelsFromTarget', {
                     targetId: this.headerToolbar.getSelectedTargetId(),
                     headless: this.sessionBar.isHeadless()
@@ -114,7 +119,8 @@ export class AiChatTab {
             onQuickOpenRefs: () => {
                 this.leftTabsNav.switchTo('references');
                 el('ai-chat-ref-notebooks-search')?.focus();
-            }
+            },
+            onModelChanged: () => this.referencesTab.renderContextBudgetBar()
         });
 
         this.llmResultPane = new LlmResultPane(this.state, {
@@ -150,6 +156,54 @@ export class AiChatTab {
         initTextareaCopyButtons();
         this.llmResultPane.refreshActionButtons();
         bridge.postMessage('aiChatLoadConfig');
+    }
+
+    getActiveCapabilities(targetId) {
+        const id = targetId || this.headerToolbar.getSelectedTargetId();
+        const fromBundle = this.state.providerCapabilitiesByTarget?.[id];
+        if (fromBundle) {
+            return fromBundle;
+        }
+        const target = this.headerToolbar.getSelectedTarget();
+        const transport = target?.transport || 'playwright-web';
+        const isWeb = transport === 'playwright-web';
+        return {
+            category: target?.category || (isWeb ? 'web-chat' : (transport === 'ollama' || transport === 'openai-compatible' ? 'local' : 'sdk')),
+            transport,
+            referenceInjection: isWeb ? 'dom-upload' : 'inline-envelope',
+            sessionMemory: isWeb ? 'remote-tab' : 'client-replay',
+            supportsNotebooks: isWeb,
+            supportsFileAttachments: true,
+            supportsHeadlessToggle: isWeb,
+            supportsSessionUrl: isWeb,
+            supportsSkillSync: isWeb,
+            supportsModelDiscovery: true,
+            supportsRuntimeDisconnect: isWeb || transport === 'ollama',
+            supportsContextWindowControl: transport === 'ollama' || transport === 'openai-compatible',
+            supportsThinkingToggle: transport === 'ollama',
+            sendButtonLabel: transport === 'ollama'
+                ? 'Send (Ollama)'
+                : (transport === 'vscode-lm' ? 'Send (Copilot)' : 'Send (Playwright)')
+        };
+    }
+
+    getActiveMaxTokens() {
+        const targetId = this.headerToolbar.getSelectedTargetId();
+        const modelOpt = this.leftFooter.getSelectedModelOption(targetId);
+        if (modelOpt?.maxInputTokens) {
+            return Number(modelOpt.maxInputTokens);
+        }
+        const target = this.headerToolbar.getSelectedTarget();
+        return Number(target?.defaultContextLength) || 32000;
+    }
+
+    applyActiveTargetCapabilities() {
+        const caps = this.getActiveCapabilities();
+        this.headerToolbar.applyCapabilities(caps);
+        this.sessionBar.applyCapabilities(caps);
+        this.leftFooter.applyCapabilities(caps);
+        this.referencesTab.applyCapabilities(caps);
+        this.skillModal.applyCapabilities(caps);
     }
 
     syncActiveRefsDisplay() {
@@ -198,10 +252,11 @@ export class AiChatTab {
             });
             return;
         }
+        const target = this.headerToolbar.getSelectedTarget();
         this.llmResultPane.startStreaming();
         this.leftTabsNav.switchTo('terminal');
-        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
-        this.setBusy(true, 'Launching Playwright prompt run...');
+        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
+        this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
         bridge.postMessage('aiChatRunPrompt', { request });
     }
 
@@ -245,6 +300,8 @@ export class AiChatTab {
         if (entry.targetId) {
             this.headerToolbar.setSelectedTargetId(entry.targetId);
             this.leftFooter.populateModelsForTarget(entry.targetId, entry.modelId);
+            this.applyActiveTargetCapabilities();
+            bridge.postMessage('aiChatProbeTarget', { targetId: entry.targetId });
         }
         this.contextPromptTab.restoreFromHistory(entry);
         this.llmResultPane.restoreFromHistory(entry);
@@ -275,6 +332,7 @@ export class AiChatTab {
             case 'aiChatConfigLoaded': {
                 const firstLoad = !this.state.bundle;
                 this.state.bundle = message.bundle;
+                this.state.providerCapabilitiesByTarget = message.providerCapabilitiesByTarget || {};
                 this.state.currentRepo = message.currentRepo || '';
                 this.state.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
                 if (message.latestExport) {
@@ -303,6 +361,10 @@ export class AiChatTab {
                 }
                 this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                this.applyActiveTargetCapabilities();
+                if (message.runtimeStatus) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
                 if (message.activeSession) {
                     this.sessionBar.updateActiveSession(message.activeSession);
                 }
@@ -317,6 +379,22 @@ export class AiChatTab {
                 this.llmResultPane.refreshActionButtons();
                 break;
             }
+            case 'aiChatTargetProbed':
+                if (message.targetId && message.capabilities) {
+                    this.state.providerCapabilitiesByTarget[message.targetId] = message.capabilities;
+                }
+                if (!message.targetId || message.targetId === this.headerToolbar.getSelectedTargetId()) {
+                    this.applyActiveTargetCapabilities();
+                    if (message.runtimeStatus) {
+                        this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                    }
+                }
+                break;
+            case 'aiChatRuntimeStatus':
+                if (!message.targetId || message.targetId === this.headerToolbar.getSelectedTargetId()) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
+                break;
             case 'aiChatTerminalLog':
                 this.terminalTab.appendLog(message.text, message.level, message.timestamp);
                 break;
@@ -350,6 +428,9 @@ export class AiChatTab {
                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
                 this.state.activeHistoryId = message.historyEntry?.id || '';
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                if (message.runtimeStatus) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
                 this.sessionBar.updateActiveSession(message.activeSession);
                 this.sessionBar.setNewSession(false);
                 if (message.sessionLedger) {
@@ -367,10 +448,13 @@ export class AiChatTab {
             case 'aiChatRunError':
                 this.state.pendingContinueAfterApply = false;
                 this.llmResultPane.stopStreaming();
-                this.setBusy(false, 'Playwright run failed.');
+                this.setBusy(false, 'AI Chat run failed.');
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                if (message.runtimeStatus) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
                 this.leftTabsNav.switchTo('terminal');
-                this.llmResultPane.showErrorBanner(message.error || 'Playwright execution failed.');
+                this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
                 break;
             case 'aiChatResponseParsed':
                 if (message.historyEntry?.id) {
@@ -419,6 +503,9 @@ export class AiChatTab {
             case 'aiChatSkillSynced':
                 this.setBusy(false, `Synced local skill "${message.skill?.name || ''}" from Gemini Skills.`);
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                if (message.runtimeStatus) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
                 this.skillModal.updateSyncedSkill(message.skill);
                 break;
             case 'aiChatYamlSyncPreview': {
@@ -428,6 +515,9 @@ export class AiChatTab {
                     : `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`;
                 this.setBusy(false, statusText);
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                if (message.runtimeStatus) {
+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                }
                 this.leftTabsNav.switchTo(isNotebooks ? 'references' : 'prompt');
                 this.modelsSyncBar.show(message);
                 break;

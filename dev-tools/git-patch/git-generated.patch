@@ -1,504 +1,572 @@
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
+diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
 index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-@@ -1,12 +1,22 @@
- <div class="ai-chat-header-shell">
-     <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
-     <div class="ai-chat-toolbar">
-         <div class="ai-chat-toolbar-group">
--            <label class="ai-chat-inline-label" for="ai-chat-target-select">
--                <span class="codicon codicon-globe"></span> Target
-+            <label class="ai-chat-inline-label" for="btn-ai-chat-target-trigger">
-+                <span id="ai-chat-target-label-icon" class="codicon codicon-globe"></span> Target
-             </label>
--            <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
-+            <div id="ai-chat-target-combobox" class="ai-chat-target-combobox">
-+                <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Target" hidden></select>
-+                <button id="btn-ai-chat-target-trigger" type="button" class="ai-chat-target-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-target-menu" data-tooltip="Select AI Chat provider (Web Chat, SDK, or Local LLM)">
-+                    <span id="ai-chat-target-trigger-icon" class="codicon codicon-globe ai-chat-target-trigger-icon" aria-hidden="true"></span>
-+                    <span id="ai-chat-target-trigger-name" class="ai-chat-target-trigger-name">Google Gemini</span>
-+                    <span id="ai-chat-target-trigger-badge" class="ai-chat-cat-pill is-cat-web-chat">Web Chat</span>
-+                    <span class="codicon codicon-chevron-down ai-chat-target-trigger-chevron" aria-hidden="true"></span>
-+                </button>
-+                <div id="ai-chat-target-menu" class="ai-chat-target-menu" role="listbox" aria-label="AI Chat Providers by Category" hidden></div>
-+            </div>
-             <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
-                 <span class="codicon codicon-go-to-file"></span>
-             </vscode-button>
-@@ -51,7 +61,7 @@
-             <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
-                 <input id="ai-chat-new-session" type="checkbox" />
-                 <span>New chat session</span>
-             </label>
--            <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
-+            <label id="ai-chat-headless-wrap" class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
-                 <input id="ai-chat-headless" type="checkbox" />
-                 <span>Headless</span>
-             </label>
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-state.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
-@@ -37,6 +37,8 @@ export function createAiChatState() {
-         attachPolicy: 'new-session-or-changed',
-         sessionLedger: { sessionUrl: '', notebooks: {}, files: {} },
-         pendingContinueAfterApply: false,
-+        providerCapabilitiesByTarget: {},
-+        runtimeStatus: null,
-         isBusy: false,
-         initialized: false
-     };
-diff --git a/src/webview/components/ai-chat-tab/components/target-combobox.component.js b/src/webview/components/ai-chat-tab/components/target-combobox.component.js
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/components/target-combobox.component.js
-@@ -0,0 +1,260 @@
-+import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
-+import { el } from '../ai-chat-state.js';
-+
-+export const TARGET_CATEGORY_META = {
-+    'web-chat': {
-+        id: 'web-chat',
-+        label: 'Web Chat',
-+        icon: 'codicon-globe',
-+        badgeClass: 'is-cat-web-chat',
-+        order: 0
-+    },
-+    sdk: {
-+        id: 'sdk',
-+        label: 'SDK',
-+        icon: 'codicon-plug',
-+        badgeClass: 'is-cat-sdk',
-+        order: 1
-+    },
-+    local: {
-+        id: 'local',
-+        label: 'Local',
-+        icon: 'codicon-server-environment',
-+        badgeClass: 'is-cat-local',
-+        order: 2
-+    }
-+};
-+
-+const TRANSPORT_BADGE_LABELS = {
-+    'playwright-web': 'Playwright',
-+    'vscode-lm': 'VS Code LM',
-+    'copilot-sdk': 'Copilot SDK',
-+    'claude-agent-sdk': 'Claude SDK',
-+    ollama: 'Ollama API',
-+    'openai-compatible': 'OpenAI API'
-+};
-+
-+export function inferTargetCategory(target) {
-+    const explicit = String(target?.category || '').trim();
-+    if (TARGET_CATEGORY_META[explicit]) {
-+        return explicit;
-+    }
-+    const transport = String(target?.transport || '').trim();
-+    if (transport === 'vscode-lm' || transport === 'copilot-sdk' || transport === 'claude-agent-sdk') {
-+        return 'sdk';
-+    }
-+    if (transport === 'ollama' || transport === 'openai-compatible') {
-+        return 'local';
-+    }
-+    return 'web-chat';
-+}
-+
-+export class TargetComboboxComponent {
-+    constructor({ onTargetChanged } = {}) {
-+        this.onTargetChanged = onTargetChanged;
-+        this.targets = [];
-+        this.selectedId = '';
-+        this.isOpen = false;
-+    }
-+
-+    init() {
-+        const trigger = el('btn-ai-chat-target-trigger');
-+        const menu = el('ai-chat-target-menu');
-+        const root = el('ai-chat-target-combobox');
-+        const hiddenSelect = el('ai-chat-target-select');
-+
-+        trigger?.addEventListener('click', (e) => {
-+            e.preventDefault();
-+            e.stopPropagation();
-+            this.setOpen(!this.isOpen);
-+        });
-+
-+        trigger?.addEventListener('keydown', (e) => {
-+            if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
-+                e.preventDefault();
-+                this.setOpen(true);
-+                this.focusActiveOrFirstOption();
-+            } else if (e.key === 'Escape' && this.isOpen) {
-+                e.preventDefault();
-+                this.setOpen(false);
-+            }
-+        });
-+
-+        menu?.addEventListener('keydown', (e) => {
-+            const options = Array.from(menu.querySelectorAll('.ai-chat-target-option'));
-+            if (options.length === 0) return;
-+            const currentIdx = options.indexOf(document.activeElement);
-+            if (e.key === 'ArrowDown') {
-+                e.preventDefault();
-+                const next = options[(currentIdx + 1 + options.length) % options.length];
-+                next?.focus();
-+            } else if (e.key === 'ArrowUp') {
-+                e.preventDefault();
-+                const prev = options[(currentIdx - 1 + options.length) % options.length];
-+                prev?.focus();
-+            } else if (e.key === 'Home') {
-+                e.preventDefault();
-+                options[0]?.focus();
-+            } else if (e.key === 'End') {
-+                e.preventDefault();
-+                options[options.length - 1]?.focus();
-+            } else if (e.key === 'Escape') {
-+                e.preventDefault();
-+                this.setOpen(false);
-+                trigger?.focus();
-+            } else if (e.key === 'Enter' || e.key === ' ') {
-+                const focused = document.activeElement;
-+                if (focused?.classList?.contains('ai-chat-target-option')) {
-+                    e.preventDefault();
-+                    this.selectTarget(focused.dataset.targetId, true);
-+                    this.setOpen(false);
-+                    trigger?.focus();
-+                }
-+            }
-+        });
-+
-+        hiddenSelect?.addEventListener('change', (e) => {
-+            const nextId = String(e.target?.value || '');
-+            if (nextId && nextId !== this.selectedId) {
-+                this.selectTarget(nextId, true);
-+            }
-+        });
-+
-+        document.addEventListener('click', (e) => {
-+            if (!this.isOpen) return;
-+            const target = e.target;
-+            if (root && target instanceof Node && root.contains(target)) {
-+                return;
-+            }
-+            this.setOpen(false);
-+        });
-+
-+        document.addEventListener('keydown', (e) => {
-+            if (e.key === 'Escape' && this.isOpen) {
-+                this.setOpen(false);
-+                trigger?.focus();
-+            }
-+        });
-+    }
-+
-+    setOpen(open) {
-+        this.isOpen = Boolean(open);
-+        const trigger = el('btn-ai-chat-target-trigger');
-+        const menu = el('ai-chat-target-menu');
-+        const root = el('ai-chat-target-combobox');
-+        if (menu) menu.hidden = !this.isOpen;
-+        if (root) root.classList.toggle('is-open', this.isOpen);
-+        if (trigger) trigger.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
-+    }
-+
-+    focusActiveOrFirstOption() {
-+        const menu = el('ai-chat-target-menu');
-+        if (!menu) return;
-+        const selected = menu.querySelector('.ai-chat-target-option.is-selected');
-+        const first = menu.querySelector('.ai-chat-target-option');
-+        (selected || first)?.focus();
-+    }
-+
-+    populate(targets, preferredId) {
-+        this.targets = Array.isArray(targets) ? targets : [];
-+        const current = preferredId || this.selectedId || el('ai-chat-target-select')?.value || '';
-+        const matched = this.targets.find((t) => t.id === current) || this.targets[0];
-+        this.selectedId = matched?.id || '';
-+
-+        this.syncHiddenSelect();
-+        this.renderMenu();
-+        this.renderTrigger();
-+    }
-+
-+    getGroupedTargets() {
-+        const buckets = new Map([
-+            ['web-chat', []],
-+            ['sdk', []],
-+            ['local', []]
-+        ]);
-+        for (const t of this.targets) {
-+            const cat = inferTargetCategory(t);
-+            if (!buckets.has(cat)) {
-+                buckets.set(cat, []);
-+            }
-+            buckets.get(cat).push(t);
-+        }
-+        return ['web-chat', 'sdk', 'local']
-+            .map((catId) => ({
-+                meta: TARGET_CATEGORY_META[catId],
-+                items: buckets.get(catId) || []
-+            }))
-+            .filter((group) => group.items.length > 0);
-+    }
-+
-+    syncHiddenSelect() {
-+        const selectEl = el('ai-chat-target-select');
-+        if (!selectEl) return;
-+        selectEl.innerHTML = '';
-+        for (const group of this.getGroupedTargets()) {
-+            const optgroup = document.createElement('optgroup');
-+            optgroup.label = group.meta.label;
-+            for (const item of group.items) {
-+                const opt = document.createElement('option');
-+                opt.value = item.id;
-+                opt.textContent = item.name || item.id;
-+                if (item.id === this.selectedId) {
-+                    opt.selected = true;
-+                }
-+                optgroup.appendChild(opt);
-+            }
-+            selectEl.appendChild(optgroup);
-+        }
-+        if (this.selectedId) {
-+            selectEl.value = this.selectedId;
-+        }
-+    }
-+
-+    renderTrigger() {
-+        const target = this.getSelectedTarget();
-+        const cat = inferTargetCategory(target);
-+        const meta = TARGET_CATEGORY_META[cat] || TARGET_CATEGORY_META['web-chat'];
-+        const iconEl = el('ai-chat-target-trigger-icon');
-+        const nameEl = el('ai-chat-target-trigger-name');
-+        const badgeEl = el('ai-chat-target-trigger-badge');
-+        const labelIconEl = el('ai-chat-target-label-icon');
-+
-+        if (iconEl) iconEl.className = `codicon ${meta.icon} ai-chat-target-trigger-icon`;
-+        if (labelIconEl) labelIconEl.className = `codicon ${meta.icon}`;
-+        if (nameEl) nameEl.textContent = target?.name || this.selectedId || 'Select Target';
-+        if (badgeEl) {
-+            badgeEl.textContent = meta.label;
-+            badgeEl.className = `ai-chat-cat-pill ${meta.badgeClass}`;
-+        }
-+    }
-+
-+    renderMenu() {
-+        const menu = el('ai-chat-target-menu');
-+        if (!menu) return;
-+        const groups = this.getGroupedTargets();
-+        if (groups.length === 0) {
-+            menu.innerHTML = '<div class="ai-chat-empty-hint">No AI Chat targets configured in targets.yaml.</div>';
-+            return;
-+        }
-+
-+        const html = groups.map((group) => {
-+            const itemsHtml = group.items.map((item) => {
-+                const isSelected = item.id === this.selectedId;
-+                const transportLabel = TRANSPORT_BADGE_LABELS[item.transport] || item.transport || 'Web';
-+                const desc = item.description || (item.baseUrl ? item.baseUrl : '');
-+                return `
-+                    <button type="button" class="ai-chat-target-option ${group.meta.badgeClass}${isSelected ? ' is-selected' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-target-id="${escapeAttr(item.id)}" tabindex="-1">
-+                        <span class="codicon ${isSelected ? 'codicon-check' : group.meta.icon} ai-chat-target-option-icon" aria-hidden="true"></span>
-+                        <span class="ai-chat-target-option-main">
-+                            <span class="ai-chat-target-option-top">
-+                                <span class="ai-chat-target-option-name">${escapeHtml(item.name || item.id)}</span>
-+                                <span class="ai-chat-target-option-transport">${escapeHtml(transportLabel)}</span>
-+                            </span>
-+                            ${desc ? `<span class="ai-chat-target-option-desc">${escapeHtml(desc)}</span>` : ''}
-+                        </span>
-+                    </button>
-+                `;
-+            }).join('');
-+
-+            return `
-+                <div class="ai-chat-target-group ${group.meta.badgeClass}" role="group" aria-label="${escapeAttr(group.meta.label)}">
-+                    <div class="ai-chat-target-group-header">
-+                        <span class="codicon ${group.meta.icon}" aria-hidden="true"></span>
-+                        <span>${escapeHtml(group.meta.label)}</span>
-+                        <span class="ai-chat-target-group-count">${group.items.length}</span>
-+                    </div>
-+                    <div class="ai-chat-target-group-items">${itemsHtml}</div>
-+                </div>
-+            `;
-+        }).join('');
-+
-+        menu.innerHTML = html;
-+        menu.querySelectorAll('.ai-chat-target-option').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                this.selectTarget(btn.dataset.targetId, true);
-+                this.setOpen(false);
-+                el('btn-ai-chat-target-trigger')?.focus();
-+            });
-+        });
-+    }
-+
-+    selectTarget(targetId, notify = false) {
-+        const id = String(targetId || '').trim();
-+        if (!id) return;
-+        const changed = id !== this.selectedId;
-+        this.selectedId = id;
-+        const selectEl = el('ai-chat-target-select');
-+        if (selectEl) {
-+            selectEl.value = id;
-+        }
-+        this.renderTrigger();
-+        this.renderMenu();
-+        if (notify && changed) {
-+            this.onTargetChanged?.(id);
-+        }
-+    }
-+
-+    getSelectedTargetId() {
-+        return this.selectedId || el('ai-chat-target-select')?.value || 'google-gemini';
-+    }
-+
-+    setSelectedTargetId(targetId) {
-+        this.selectTarget(targetId, false);
-+    }
-+
-+    getSelectedTarget() {
-+        const id = this.getSelectedTargetId();
-+        return this.targets.find((t) => t.id === id) || this.targets[0] || null;
-+    }
-+}
-diff --git a/src/webview/components/ai-chat-tab/components/header-toolbar.component.js b/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
-+++ b/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
-@@ -1,25 +1,27 @@
- import { bridge } from '../../../js/core/vscode.bridge.js';
--import { el, populateSelect } from '../ai-chat-state.js';
-+import { el } from '../ai-chat-state.js';
-+import { TargetComboboxComponent } from './target-combobox.component.js';
-
- export class HeaderToolbarComponent {
-     constructor(state, { onTargetChanged, onToggleHistory } = {}) {
+--- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
++++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+@@ -7,17 +7,20 @@ export class LeftFooterComponent {
+         referencesTab,
+         onFetchModels,
+         onCopyPrompt,
+         onRunPrompt,
+-        onQuickOpenRefs
++        onQuickOpenRefs,
++        onModelChanged
+     } = {}) {
          this.state = state;
-         this.onTargetChanged = onTargetChanged;
-         this.onToggleHistory = onToggleHistory;
-+        this.targetCombobox = new TargetComboboxComponent({
-+            onTargetChanged: (targetId) => this.onTargetChanged?.(targetId)
-+        });
+         this.referencesTab = referencesTab;
+         this.onFetchModels = onFetchModels;
+         this.onCopyPrompt = onCopyPrompt;
+         this.onRunPrompt = onRunPrompt;
+         this.onQuickOpenRefs = onQuickOpenRefs;
++        this.onModelChanged = onModelChanged;
++        this.activeCapabilities = null;
      }
 
      init() {
-+        this.targetCombobox.init();
-         el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
++        el('ai-chat-model-select')?.addEventListener('change', () => {
++            this.onModelChanged?.();
++        });
+         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenModelsConfig');
          });
--        el('ai-chat-target-select')?.addEventListener('change', (e) => {
--            this.onTargetChanged?.(e.target.value);
--        });
-         el('btn-ai-chat-reload-config')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatReloadConfig');
-         });
-         el('btn-ai-chat-close-browser')?.addEventListener('click', () => {
--            bridge.postMessage('aiChatCloseBrowser');
-+            bridge.postMessage('aiChatDisconnectRuntime', { targetId: this.getSelectedTargetId() });
-         });
-         el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
-@@ -35,23 +37,59 @@ export class HeaderToolbarComponent {
-     }
-
-     populateTargets(targets, defaultTargetId) {
--        const selectEl = el('ai-chat-target-select');
--        populateSelect(selectEl, targets || [], selectEl?.value || defaultTargetId, 'name');
-+        const preferred = this.targetCombobox.getSelectedTargetId();
-+        const hasPreferred = (targets || []).some((t) => t.id === preferred);
-+        this.targetCombobox.populate(targets || [], hasPreferred ? preferred : defaultTargetId);
-     }
-
-     getSelectedTargetId() {
--        return el('ai-chat-target-select')?.value || 'google-gemini';
-+        return this.targetCombobox.getSelectedTargetId();
-     }
-
-     setSelectedTargetId(targetId) {
--        const selectEl = el('ai-chat-target-select');
--        if (selectEl && targetId) {
--            selectEl.value = targetId;
--        }
-+        this.targetCombobox.setSelectedTargetId(targetId);
-+    }
-+
-+    getSelectedTarget() {
-+        return this.targetCombobox.getSelectedTarget();
-+    }
-+
-+    applyCapabilities(capabilities) {
-+        const disconnectBtn = el('btn-ai-chat-close-browser');
-+        if (disconnectBtn && capabilities) {
-+            disconnectBtn.hidden = !capabilities.supportsRuntimeDisconnect;
-+            disconnectBtn.setAttribute(
-+                'data-tooltip',
-+                capabilities.disconnectTooltip || 'Disconnect active AI Chat runtime'
-+            );
-+        }
-+    }
-+
-+    updateRuntimeStatus(runtimeStatus) {
-+        if (!runtimeStatus) return;
-+        this.state.runtimeStatus = runtimeStatus;
-+        const pill = el('ai-chat-daemon-pill');
-+        const disconnectBtn = el('btn-ai-chat-close-browser');
-+        if (pill) {
-+            pill.textContent = runtimeStatus.label || 'Idle';
-+            const cls = runtimeStatus.state === 'warm' || runtimeStatus.state === 'ready'
-+                ? 'ai-chat-pill-warm'
-+                : (runtimeStatus.state === 'error'
-+                    ? 'ai-chat-pill-error'
-+                    : (runtimeStatus.state === 'offline' ? 'ai-chat-pill-warn' : 'ai-chat-pill-idle'));
-+            pill.className = `ai-chat-pill ${cls}`;
-+            if (runtimeStatus.detail) {
-+                pill.setAttribute('data-tooltip', runtimeStatus.detail);
-+            }
-+        }
-+        if (disconnectBtn && typeof runtimeStatus.canDisconnect === 'boolean') {
-+            disconnectBtn.disabled = !runtimeStatus.canDisconnect;
-+        }
-     }
-
-     updateDaemonStatus(daemonStatus) {
-+        const activeTarget = this.getSelectedTarget();
-+        if (activeTarget && activeTarget.transport && activeTarget.transport !== 'playwright-web') {
+@@ -39,20 +42,61 @@ export class LeftFooterComponent {
+     populateModelsForTarget(targetId, preferredOptionId) {
+         const selectEl = el('ai-chat-model-select');
+         if (!selectEl) return;
+         const targets = this.state.bundle?.modelsDoc?.targets || [];
+-        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
++        const targetCfg = targetId
++            ? targets.find((t) => t.targetId === targetId)
++            : targets[0];
+         const options = targetCfg?.options || [];
++        if (options.length === 0) {
++            selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
++            selectEl.disabled = true;
 +            return;
 +        }
-         const pill = el('ai-chat-daemon-pill');
-         if (!pill || !daemonStatus) return;
-         if (daemonStatus.running) {
-diff --git a/src/webview/components/ai-chat-tab/components/session-bar.component.js b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+         const currentVal = preferredOptionId || selectEl.value;
+         const selectedId = options.some((o) => o.id === currentVal)
+             ? currentVal
+             : (targetCfg?.defaultOptionId || options[0]?.id || '');
+         populateSelect(selectEl, options, selectedId, 'label');
+-        selectEl.disabled = options.length === 0;
++        selectEl.disabled = false;
+     }
+
+     getSelectedModelId() {
+         return el('ai-chat-model-select')?.value || '';
+     }
+
++    getSelectedModelOption(targetId) {
++        const targets = this.state.bundle?.modelsDoc?.targets || [];
++        const targetCfg = targetId
++            ? targets.find((t) => t.targetId === targetId)
++            : targets[0];
++        const options = targetCfg?.options || [];
++        const selectedId = this.getSelectedModelId();
++        return options.find((o) => o.id === selectedId)
++            || options.find((o) => o.id === targetCfg?.defaultOptionId)
++            || options[0]
++            || null;
++    }
++
++    applyCapabilities(capabilities) {
++        if (!capabilities) return;
++        this.activeCapabilities = capabilities;
++        const sendBtn = el('btn-ai-chat-run-playwright');
++        const sendLabel = sendBtn?.querySelector('span:not(.codicon)');
++        if (sendLabel) {
++            sendLabel.textContent = capabilities.sendButtonLabel || 'Send';
++        }
++        if (sendBtn) {
++            const tip = capabilities.category === 'sdk'
++                ? 'Send prompt via selected local SDK / VS Code Language Model'
++                : (capabilities.category === 'local'
++                    ? 'Send prompt to local LLM server and stream response'
++                    : 'Send prompt via warm Playwright Chrome session and capture response');
++            sendBtn.setAttribute('data-tooltip', tip);
++        }
++        const fetchModelsBtn = el('btn-ai-chat-fetch-models');
++        if (fetchModelsBtn) {
++            fetchModelsBtn.hidden = capabilities.supportsModelDiscovery === false;
++            const fetchTip = capabilities.transport === 'ollama'
++                ? 'Query installed Ollama models (/api/tags) and preview models.yaml diff'
++                : (capabilities.transport === 'vscode-lm'
++                    ? 'Discover available VS Code LM / GitHub Copilot models and preview models.yaml diff'
++                    : 'Fetch available models from target and preview models.yaml diff');
++            fetchModelsBtn.setAttribute('data-tooltip', fetchTip);
++        }
++        const fetchNotebooksBtn = el('btn-ai-chat-fetch-notebooks');
++        if (fetchNotebooksBtn) {
++            fetchNotebooksBtn.disabled = this.state.isBusy || capabilities.supportsNotebooks === false;
++        }
++    }
++
+     getResponseTimeoutSeconds() {
+@@ -81,7 +125,8 @@ export class LeftFooterComponent {
+             stopBtn.disabled = !busy;
+         }
+         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
+-        if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy;
++        const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
++        if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
+     }
+
+     renderActiveRefsBar() {
+@@ -100,19 +145,22 @@ export class LeftFooterComponent {
+         if (!chipsEl) return;
+
++        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
+         const notebooks = this.referencesTab.getNotebooksForCurrentTarget();
+         const byId = new Map(notebooks.map((nb) => [nb.id, nb]));
+         const chips = this.state.selectedNotebookIds.map((id) => {
+             const nb = byId.get(id);
+             const title = nb?.title || id;
+-            const isMissing = !nb;
+-            const st = !isMissing ? this.referencesTab.getNotebookAttachStatus(id) : null;
+-            const details = nb
+-                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
+-                : `${id} (missing in notebooks.yaml)`;
++            const isMissing = notebooksSupported && !nb;
++            const st = (notebooksSupported && !isMissing) ? this.referencesTab.getNotebookAttachStatus(id) : null;
++            const details = !notebooksSupported
++                ? `${title} — Web Chat only (ignored by active SDK/Local target)`
++                : (nb
++                    ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
++                    : `${id} (missing in notebooks.yaml)`);
+             return `
+-                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
++                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}${!notebooksSupported ? ' is-unsupported' : ''}" data-tooltip="${escapeAttr(details)}">
+                     <span class="codicon codicon-book"></span>
+                     ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
+                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
+diff --git a/src/webview/components/ai-chat-tab/components/skill-modal.component.js b/src/webview/components/ai-chat-tab/components/skill-modal.component.js
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/session-bar.component.js
-+++ b/src/webview/components/ai-chat-tab/components/session-bar.component.js
-@@ -18,6 +18,22 @@ export class SessionBarComponent {
+--- a/src/webview/components/ai-chat-tab/components/skill-modal.component.js
++++ b/src/webview/components/ai-chat-tab/components/skill-modal.component.js
+@@ -37,6 +37,13 @@ export class SkillModalComponent {
+             this.onSyncSkill?.(this.state.activeSkillModalId);
+         });
+     }
++
++    applyCapabilities(capabilities) {
++        const syncBtn = el('btn-ai-chat-skill-sync');
++        if (syncBtn && capabilities) {
++            syncBtn.hidden = !capabilities.supportsSkillSync;
++        }
++    }
+
+     open(skillId) {
+         const skill = this.state.bundle?.skills?.[skillId] || this.findExtraSkillById?.(skillId);
+diff --git a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
++++ b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
+@@ -15,6 +15,7 @@ export class NotebooksCardComponent {
+         this.state = state;
+         this.getNotebookAttachStatus = getNotebookAttachStatus;
+         this.onFetchNotebooks = onFetchNotebooks;
+         this.onSelectionChanged = onSelectionChanged;
++        this.supportsNotebooks = true;
+     }
+
+     init() {
+@@ -46,6 +47,20 @@ export class NotebooksCardComponent {
          });
      }
 
 +    applyCapabilities(capabilities) {
-+        if (!capabilities) return;
-+        const headlessWrap = el('ai-chat-headless-wrap');
-+        const openSessionBtn = el('btn-ai-chat-open-session');
-+        const nameEl = el('ai-chat-session-name');
-+
-+        if (headlessWrap) {
-+            headlessWrap.hidden = !capabilities.supportsHeadlessToggle;
++        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : true;
++        this.supportsNotebooks = supported;
++        const card = el('ai-chat-ref-notebooks-card');
++        const fetchBtn = el('btn-ai-chat-fetch-notebooks');
++        if (card) {
++            card.classList.toggle('is-unsupported', !supported);
 +        }
-+        if (openSessionBtn) {
-+            openSessionBtn.hidden = !capabilities.supportsSessionUrl;
++        if (fetchBtn) {
++            fetchBtn.disabled = this.state.isBusy || !supported;
 +        }
-+        if (nameEl) {
-+            nameEl.placeholder = capabilities.supportsSessionUrl
-+                ? 'Session name (auto-detected from Gemini)'
-+                : 'Session name (optional, tracks multi-turn context)';
++        if (!supported) {
++            this.setCollapsed(true);
 +        }
++        this.render();
 +    }
 +
-     setStatus(text) {
-         const statusEl = el('ai-chat-status-text');
-         if (statusEl) {
+     setCollapsed(collapsed) {
+@@ -191,6 +206,20 @@ export class NotebooksCardComponent {
+         const metaEl = el('ai-chat-ref-notebooks-meta');
+         const clearBtn = el('btn-ai-chat-clear-notebooks');
+         if (!listEl) return;
++
++        if (!this.supportsNotebooks) {
++            if (countEl) {
++                countEl.textContent = 'Web Chat only';
++                countEl.className = 'ai-chat-pill ai-chat-pill-muted';
++            }
++            if (metaEl) {
++                metaEl.textContent = 'Unavailable for SDK / Local targets';
++            }
++            if (clearBtn) {
++                clearBtn.disabled = this.state.selectedNotebookIds.length === 0;
++            }
++            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are supported for <strong>Web Chat</strong> targets (e.g., Google Gemini). For SDK and Local targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
++            return;
++        }
+
+         const allNotebooks = this.getNotebooksForCurrentTarget();
+diff --git a/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js b/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
++++ b/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
+@@ -1,11 +1,19 @@
+ import { el, estimateTokens, formatFileSize } from '../../ai-chat-state.js';
+
+ export class ContextBudgetBarComponent {
+-    constructor(state, { getNotebooksForCurrentTarget, getExtraSkills, onOpenReferencesTab } = {}) {
++    constructor(state, {
++        getNotebooksForCurrentTarget,
++        getExtraSkills,
++        getActiveCapabilities,
++        getActiveMaxTokens,
++        onOpenReferencesTab
++    } = {}) {
+         this.state = state;
+         this.getNotebooksForCurrentTarget = getNotebooksForCurrentTarget;
+         this.getExtraSkills = getExtraSkills;
++        this.getActiveCapabilities = getActiveCapabilities;
++        this.getActiveMaxTokens = getActiveMaxTokens;
+         this.onOpenReferencesTab = onOpenReferencesTab;
+     }
+
+@@ -44,30 +52,37 @@ export class ContextBudgetBarComponent {
+         const fileBytes = this.state.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
+             + (this.state.includeLatestExport ? (Number(this.state.latestExportInfo?.totalSizeBytes) || 0) : 0);
++        const supportsNotebooks = this.getActiveCapabilities?.()?.supportsNotebooks !== false;
+         const availableNbIds = new Set((this.getNotebooksForCurrentTarget?.() || []).map((nb) => nb.id));
+-        const missingNotebookCount = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length;
++        const missingNotebookCount = supportsNotebooks
++            ? this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length
++            : 0;
+         const missingCount = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
+             + (this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length) ? 1 : 0)
+             + missingNotebookCount;
+-        const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
++        const maxTokens = Math.max(4096, Number(this.getActiveMaxTokens?.()) || 32000);
++        const warnTokens = Math.round(maxTokens * 0.55);
++        const highTokens = Math.round(maxTokens * 0.80);
++        const pct = Math.min(100, Math.round((totalTokens / maxTokens) * 100));
++        const limitLabel = maxTokens >= 1000 ? `${Math.round(maxTokens / 1000)}k` : String(maxTokens);
+
+         fillEl.style.width = `${pct}%`;
+-        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= 24000 ? ' is-error' : (totalTokens >= 12000 ? ' is-warn' : '')}`;
++        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= highTokens ? ' is-error' : (totalTokens >= warnTokens ? ' is-warn' : '')}`;
+         if (missingCount > 0) {
+             statusEl.textContent = `${missingCount} Missing`;
+             statusEl.className = 'ai-chat-pill ai-chat-pill-error';
+-        } else if (totalTokens >= 24000) {
++        } else if (totalTokens >= highTokens) {
+             statusEl.textContent = 'High Budget';
+             statusEl.className = 'ai-chat-pill ai-chat-pill-error';
+-        } else if (totalTokens >= 12000) {
++        } else if (totalTokens >= warnTokens) {
+             statusEl.textContent = 'Moderate';
+             statusEl.className = 'ai-chat-pill ai-chat-pill-warn';
+         } else {
+             statusEl.textContent = 'Healthy';
+             statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
+         }
+-        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)}`;
++        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)} • Ctx: ${limitLabel} tok`;
+
+         const sendHealthPill = el('ai-chat-send-health-pill');
+         if (sendHealthPill) {
+             if (missingCount > 0) {
+                 sendHealthPill.hidden = false;
+                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
+                 sendHealthPill.textContent = `${missingCount} missing ref`;
+                 sendHealthPill.setAttribute('data-tooltip', 'Missing reference(s) detected — click to review in References');
+-            } else if (totalTokens >= 24000) {
++            } else if (totalTokens >= highTokens) {
+                 sendHealthPill.hidden = false;
+                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
+                 sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
+                 sendHealthPill.setAttribute('data-tooltip', 'High prompt token budget — click to review References');
+-            } else if (totalTokens >= 12000) {
++            } else if (totalTokens >= warnTokens) {
+                 sendHealthPill.hidden = false;
+                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill';
+                 sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
+diff --git a/src/webview/components/ai-chat-tab/references-tab/references-tab.js b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/references-tab/references-tab.js
++++ b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
+@@ -7,10 +7,19 @@ import { ExtraSkillsCardComponent } from './components/extra-skills-card.compone
+ import { ContextBudgetBarComponent } from './components/context-budget-bar.component.js';
+
+ export class ReferencesTab {
+-    constructor(state, { onFetchNotebooks, onOpenSkillModal, onOpenReferencesTab, onStatus, onRefsChanged } = {}) {
++    constructor(state, {
++        onFetchNotebooks,
++        onOpenSkillModal,
++        onOpenReferencesTab,
++        onStatus,
++        onRefsChanged,
++        getActiveCapabilities,
++        getActiveMaxTokens
++    } = {}) {
+         this.state = state;
+         this.onStatus = onStatus;
+         this.onRefsChanged = onRefsChanged;
++        this.getActiveCapabilities = getActiveCapabilities;
+
+         this.attachPolicyBar = new AttachPolicyBarComponent(state, {
+             onPolicyChanged: () => {
+@@ -39,6 +48,8 @@ export class ReferencesTab {
+         this.contextBudgetBar = new ContextBudgetBarComponent(state, {
+             getNotebooksForCurrentTarget: () => this.notebooksCard.getNotebooksForCurrentTarget(),
+             getExtraSkills: () => this.extraSkillsCard.getExtraSkills(),
++            getActiveCapabilities,
++            getActiveMaxTokens,
+             onOpenReferencesTab
+         });
+         this.referenceKitsBar = new ReferenceKitsBarComponent(state, {
+@@ -69,6 +80,11 @@ export class ReferencesTab {
+         this.referenceKitsBar.refreshButtons();
+     }
+
++    applyCapabilities(capabilities) {
++        this.notebooksCard.applyCapabilities(capabilities);
++        this.contextBudgetBar.render();
++    }
++
+     syncControls() {
+         this.attachPolicyBar.syncControl();
+         this.notebooksCard.syncSortControl();
+@@ -171,10 +187,13 @@ export class ReferencesTab {
+     }
+
+     countBrokenReferences() {
++        const supportsNotebooks = this.getActiveCapabilities?.()?.supportsNotebooks !== false;
+         const missingExt = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
+         const exportMissing = this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length);
+         const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
+-        const missingNotebooks = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id));
++        const missingNotebooks = supportsNotebooks
++            ? this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id))
++            : [];
+         return missingExt.length + (exportMissing ? 1 : 0) + missingNotebooks.length;
+     }
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -32,8 +32,10 @@ export class AiChatTab {
+         this.headerToolbar = new HeaderToolbarComponent(this.state, {
+             onTargetChanged: (targetId) => {
+                 this.leftFooter.populateModelsForTarget(targetId);
++                this.applyActiveTargetCapabilities();
+                 this.referencesTab.renderNotebooks();
+                 this.syncActiveRefsDisplay();
++                bridge.postMessage('aiChatProbeTarget', { targetId });
+             },
+             onToggleHistory: () => this.historyDrawer.toggle()
+         });
+@@ -71,7 +73,9 @@ export class AiChatTab {
+             onOpenSkillModal: (skillId) => this.skillModal.open(skillId),
+             onOpenReferencesTab: () => this.leftTabsNav.switchTo('references'),
+             onStatus: (text) => this.sessionBar.setStatus(text),
+-            onRefsChanged: () => this.leftFooter.renderActiveRefsBar()
++            onRefsChanged: () => this.leftFooter.renderActiveRefsBar(),
++            getActiveCapabilities: () => this.getActiveCapabilities(),
++            getActiveMaxTokens: () => this.getActiveMaxTokens()
+         });
+
+         this.skillModal = new SkillModalComponent(this.state, {
+@@ -98,10 +102,11 @@ export class AiChatTab {
+             referencesTab: this.referencesTab,
+             onFetchModels: () => {
+                 if (this.state.isBusy) return;
++                const target = this.headerToolbar.getSelectedTarget();
+                 this.llmResultPane.hideErrorBanner();
+                 this.leftTabsNav.switchTo('terminal');
+-                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
+-                this.setBusy(true, 'Fetching models from web chat...');
++                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Discovering models', detail: target?.name || 'AI Chat', state: 'running' });
++                this.setBusy(true, `Discovering available models from ${target?.name || 'target'}...`);
+                 bridge.postMessage('aiChatFetchModelsFromTarget', {
+                     targetId: this.headerToolbar.getSelectedTargetId(),
+                     headless: this.sessionBar.isHeadless()
+@@ -114,7 +119,8 @@ export class AiChatTab {
+             onQuickOpenRefs: () => {
+                 this.leftTabsNav.switchTo('references');
+                 el('ai-chat-ref-notebooks-search')?.focus();
+-            }
++            },
++            onModelChanged: () => this.referencesTab.renderContextBudgetBar()
+         });
+
+         this.llmResultPane = new LlmResultPane(this.state, {
+@@ -152,6 +158,52 @@ export class AiChatTab {
+         bridge.postMessage('aiChatLoadConfig');
+     }
+
++    getActiveCapabilities(targetId) {
++        const id = targetId || this.headerToolbar.getSelectedTargetId();
++        const fromBundle = this.state.providerCapabilitiesByTarget?.[id];
++        if (fromBundle) {
++            return fromBundle;
++        }
++        const target = this.headerToolbar.getSelectedTarget();
++        const transport = target?.transport || 'playwright-web';
++        const isWeb = transport === 'playwright-web';
++        return {
++            category: target?.category || (isWeb ? 'web-chat' : (transport === 'ollama' || transport === 'openai-compatible' ? 'local' : 'sdk')),
++            transport,
++            referenceInjection: isWeb ? 'dom-upload' : 'inline-envelope',
++            sessionMemory: isWeb ? 'remote-tab' : 'client-replay',
++            supportsNotebooks: isWeb,
++            supportsFileAttachments: true,
++            supportsHeadlessToggle: isWeb,
++            supportsSessionUrl: isWeb,
++            supportsSkillSync: isWeb,
++            supportsModelDiscovery: true,
++            supportsRuntimeDisconnect: isWeb || transport === 'ollama',
++            supportsContextWindowControl: transport === 'ollama' || transport === 'openai-compatible',
++            supportsThinkingToggle: transport === 'ollama',
++            sendButtonLabel: transport === 'ollama'
++                ? 'Send (Ollama)'
++                : (transport === 'vscode-lm' ? 'Send (Copilot)' : 'Send (Playwright)')
++        };
++    }
++
++    getActiveMaxTokens() {
++        const targetId = this.headerToolbar.getSelectedTargetId();
++        const modelOpt = this.leftFooter.getSelectedModelOption(targetId);
++        if (modelOpt?.maxInputTokens) {
++            return Number(modelOpt.maxInputTokens);
++        }
++        const target = this.headerToolbar.getSelectedTarget();
++        return Number(target?.defaultContextLength) || 32000;
++    }
++
++    applyActiveTargetCapabilities() {
++        const caps = this.getActiveCapabilities();
++        this.headerToolbar.applyCapabilities(caps);
++        this.sessionBar.applyCapabilities(caps);
++        this.leftFooter.applyCapabilities(caps);
++        this.referencesTab.applyCapabilities(caps);
++        this.skillModal.applyCapabilities(caps);
++    }
++
+     syncActiveRefsDisplay() {
+         this.leftFooter.renderActiveRefsBar();
+         this.referencesTab.renderContextBudgetBar();
+@@ -198,10 +250,11 @@ export class AiChatTab {
+             return;
+         }
++        const target = this.headerToolbar.getSelectedTarget();
+         this.llmResultPane.startStreaming();
+         this.leftTabsNav.switchTo('terminal');
+-        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
+-        this.setBusy(true, 'Launching Playwright prompt run...');
++        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
++        this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
+         bridge.postMessage('aiChatRunPrompt', { request });
+     }
+
+@@ -244,6 +297,8 @@ export class AiChatTab {
+         if (entry.targetId) {
+             this.headerToolbar.setSelectedTargetId(entry.targetId);
+             this.leftFooter.populateModelsForTarget(entry.targetId, entry.modelId);
++            this.applyActiveTargetCapabilities();
++            bridge.postMessage('aiChatProbeTarget', { targetId: entry.targetId });
+         }
+         this.contextPromptTab.restoreFromHistory(entry);
+         this.llmResultPane.restoreFromHistory(entry);
+@@ -275,6 +330,7 @@ export class AiChatTab {
+             case 'aiChatConfigLoaded': {
+                 const firstLoad = !this.state.bundle;
+                 this.state.bundle = message.bundle;
++                this.state.providerCapabilitiesByTarget = message.providerCapabilitiesByTarget || {};
+                 this.state.currentRepo = message.currentRepo || '';
+                 this.state.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
+                 if (message.latestExport) {
+@@ -303,6 +359,10 @@ export class AiChatTab {
+                 }
+                 this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
+                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
++                this.applyActiveTargetCapabilities();
++                if (message.runtimeStatus) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
+                 if (message.activeSession) {
+                     this.sessionBar.updateActiveSession(message.activeSession);
+                 }
+@@ -317,6 +377,22 @@ export class AiChatTab {
+                 this.llmResultPane.refreshActionButtons();
+                 break;
+             }
++            case 'aiChatTargetProbed':
++                if (message.targetId && message.capabilities) {
++                    this.state.providerCapabilitiesByTarget[message.targetId] = message.capabilities;
++                }
++                if (!message.targetId || message.targetId === this.headerToolbar.getSelectedTargetId()) {
++                    this.applyActiveTargetCapabilities();
++                    if (message.runtimeStatus) {
++                        this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                    }
++                }
++                break;
++            case 'aiChatRuntimeStatus':
++                if (!message.targetId || message.targetId === this.headerToolbar.getSelectedTargetId()) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
++                break;
+             case 'aiChatTerminalLog':
+                 this.terminalTab.appendLog(message.text, message.level, message.timestamp);
+                 break;
+@@ -349,6 +425,9 @@ export class AiChatTab {
+                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
+                 this.state.activeHistoryId = message.historyEntry?.id || '';
+                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
++                if (message.runtimeStatus) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
+                 this.sessionBar.updateActiveSession(message.activeSession);
+                 this.sessionBar.setNewSession(false);
+                 if (message.sessionLedger) {
+@@ -365,10 +444,13 @@ export class AiChatTab {
+             case 'aiChatRunError':
+                 this.state.pendingContinueAfterApply = false;
+                 this.llmResultPane.stopStreaming();
+-                this.setBusy(false, 'Playwright run failed.');
++                this.setBusy(false, 'AI Chat run failed.');
+                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
++                if (message.runtimeStatus) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
+                 this.leftTabsNav.switchTo('terminal');
+-                this.llmResultPane.showErrorBanner(message.error || 'Playwright execution failed.');
++                this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
+                 break;
+             case 'aiChatResponseParsed':
+                 if (message.historyEntry?.id) {
+@@ -416,6 +498,9 @@ export class AiChatTab {
+             case 'aiChatSkillSynced':
+                 this.setBusy(false, `Synced local skill "${message.skill?.name || ''}" from Gemini Skills.`);
+                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
++                if (message.runtimeStatus) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
+                 this.skillModal.updateSyncedSkill(message.skill);
+                 break;
+             case 'aiChatYamlSyncPreview': {
+@@ -425,6 +510,9 @@ export class AiChatTab {
+                     : `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`;
+                 this.setBusy(false, statusText);
+                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
++                if (message.runtimeStatus) {
++                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                }
+                 this.leftTabsNav.switchTo(isNotebooks ? 'references' : 'prompt');
+                 this.modelsSyncBar.show(message);
+                 break;

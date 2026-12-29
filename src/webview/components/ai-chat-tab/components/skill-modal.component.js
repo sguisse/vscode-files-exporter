@@ -39,6 +39,13 @@ export class SkillModalComponent {
         });
     }
 
+    applyCapabilities(capabilities) {
+        const syncBtn = el('btn-ai-chat-skill-sync');
+        if (syncBtn && capabilities) {
+            syncBtn.hidden = !capabilities.supportsSkillSync;
+        }
+    }
+
     open(skillId) {
         const skill = this.state.bundle?.skills?.[skillId] || this.findExtraSkillById?.(skillId);
         if (!skill) {

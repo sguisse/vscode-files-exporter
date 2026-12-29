@@ -8,7 +8,8 @@ export class LeftFooterComponent {
         onFetchModels,
         onCopyPrompt,
         onRunPrompt,
-        onQuickOpenRefs
+        onQuickOpenRefs,
+        onModelChanged
     } = {}) {
         this.state = state;
         this.referencesTab = referencesTab;
@@ -16,9 +17,14 @@ export class LeftFooterComponent {
         this.onCopyPrompt = onCopyPrompt;
         this.onRunPrompt = onRunPrompt;
         this.onQuickOpenRefs = onQuickOpenRefs;
+        this.onModelChanged = onModelChanged;
+        this.activeCapabilities = null;
     }
 
     init() {
+        el('ai-chat-model-select')?.addEventListener('change', () => {
+            this.onModelChanged?.();
+        });
         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenModelsConfig');
         });
@@ -40,18 +46,70 @@ export class LeftFooterComponent {
         const selectEl = el('ai-chat-model-select');
         if (!selectEl) return;
         const targets = this.state.bundle?.modelsDoc?.targets || [];
-        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
+        const targetCfg = targetId
+            ? targets.find((t) => t.targetId === targetId)
+            : targets[0];
         const options = targetCfg?.options || [];
+        if (options.length === 0) {
+            selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
+            selectEl.disabled = true;
+            return;
+        }
         const currentVal = preferredOptionId || selectEl.value;
         const selectedId = options.some((o) => o.id === currentVal)
             ? currentVal
             : (targetCfg?.defaultOptionId || options[0]?.id || '');
         populateSelect(selectEl, options, selectedId, 'label');
-        selectEl.disabled = options.length === 0;
+        selectEl.disabled = false;
     }
 
     getSelectedModelId() {
         return el('ai-chat-model-select')?.value || '';
+    }
+
+    getSelectedModelOption(targetId) {
+        const targets = this.state.bundle?.modelsDoc?.targets || [];
+        const targetCfg = targetId
+            ? targets.find((t) => t.targetId === targetId)
+            : targets[0];
+        const options = targetCfg?.options || [];
+        const selectedId = this.getSelectedModelId();
+        return options.find((o) => o.id === selectedId)
+            || options.find((o) => o.id === targetCfg?.defaultOptionId)
+            || options[0]
+            || null;
+    }
+
+    applyCapabilities(capabilities) {
+        if (!capabilities) return;
+        this.activeCapabilities = capabilities;
+        const sendBtn = el('btn-ai-chat-run-playwright');
+        const sendLabel = sendBtn?.querySelector('span:not(.codicon)');
+        if (sendLabel) {
+            sendLabel.textContent = capabilities.sendButtonLabel || 'Send';
+        }
+        if (sendBtn) {
+            const tip = capabilities.category === 'sdk'
+                ? 'Send prompt via selected local SDK / VS Code Language Model'
+                : (capabilities.category === 'local'
+                    ? 'Send prompt to local LLM server and stream response'
+                    : 'Send prompt via warm Playwright Chrome session and capture response');
+            sendBtn.setAttribute('data-tooltip', tip);
+        }
+        const fetchModelsBtn = el('btn-ai-chat-fetch-models');
+        if (fetchModelsBtn) {
+            fetchModelsBtn.hidden = capabilities.supportsModelDiscovery === false;
+            const fetchTip = capabilities.transport === 'ollama'
+                ? 'Query installed Ollama models (/api/tags) and preview models.yaml diff'
+                : (capabilities.transport === 'vscode-lm'
+                    ? 'Discover available VS Code LM / GitHub Copilot models and preview models.yaml diff'
+                    : 'Fetch available models from target and preview models.yaml diff');
+            fetchModelsBtn.setAttribute('data-tooltip', fetchTip);
+        }
+        const fetchNotebooksBtn = el('btn-ai-chat-fetch-notebooks');
+        if (fetchNotebooksBtn) {
+            fetchNotebooksBtn.disabled = this.state.isBusy || capabilities.supportsNotebooks === false;
+        }
     }
 
     getResponseTimeoutSeconds() {
@@ -83,7 +141,8 @@ export class LeftFooterComponent {
             stopBtn.disabled = !busy;
         }
         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
-        if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy;
+        const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
+        if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
     }
 
     renderActiveRefsBar() {
@@ -100,18 +159,21 @@ export class LeftFooterComponent {
         }
         if (!chipsEl) return;
 
+        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
         const notebooks = this.referencesTab.getNotebooksForCurrentTarget();
         const byId = new Map(notebooks.map((nb) => [nb.id, nb]));
         const chips = this.state.selectedNotebookIds.map((id) => {
             const nb = byId.get(id);
             const title = nb?.title || id;
-            const isMissing = !nb;
-            const st = !isMissing ? this.referencesTab.getNotebookAttachStatus(id) : null;
-            const details = nb
-                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
-                : `${id} (missing in notebooks.yaml)`;
+            const isMissing = notebooksSupported && !nb;
+            const st = (notebooksSupported && !isMissing) ? this.referencesTab.getNotebookAttachStatus(id) : null;
+            const details = !notebooksSupported
+                ? `${title} — Web Chat only (ignored by active SDK/Local target)`
+                : (nb
+                    ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
+                    : `${id} (missing in notebooks.yaml)`);
             return `
-                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}${!notebooksSupported ? ' is-unsupported' : ''}" data-tooltip="${escapeAttr(details)}">
                     <span class="codicon codicon-book"></span>
                     ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>

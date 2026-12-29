@@ -7,10 +7,19 @@ import { ExtraSkillsCardComponent } from './components/extra-skills-card.compone
 import { ContextBudgetBarComponent } from './components/context-budget-bar.component.js';
 
 export class ReferencesTab {
-    constructor(state, { onFetchNotebooks, onOpenSkillModal, onOpenReferencesTab, onStatus, onRefsChanged } = {}) {
+    constructor(state, {
+        onFetchNotebooks,
+        onOpenSkillModal,
+        onOpenReferencesTab,
+        onStatus,
+        onRefsChanged,
+        getActiveCapabilities,
+        getActiveMaxTokens
+    } = {}) {
         this.state = state;
         this.onStatus = onStatus;
         this.onRefsChanged = onRefsChanged;
+        this.getActiveCapabilities = getActiveCapabilities;
 
         this.attachPolicyBar = new AttachPolicyBarComponent(state, {
             onPolicyChanged: () => {
@@ -39,6 +48,8 @@ export class ReferencesTab {
         this.contextBudgetBar = new ContextBudgetBarComponent(state, {
             getNotebooksForCurrentTarget: () => this.notebooksCard.getNotebooksForCurrentTarget(),
             getExtraSkills: () => this.extraSkillsCard.getExtraSkills(),
+            getActiveCapabilities,
+            getActiveMaxTokens,
             onOpenReferencesTab
         });
         this.referenceKitsBar = new ReferenceKitsBarComponent(state, {
@@ -67,6 +78,11 @@ export class ReferencesTab {
         this.onRefsChanged?.();
         this.contextBudgetBar.render();
         this.referenceKitsBar.refreshButtons();
+    }
+
+    applyCapabilities(capabilities) {
+        this.notebooksCard.applyCapabilities(capabilities);
+        this.contextBudgetBar.render();
     }
 
     syncControls() {
@@ -172,10 +188,13 @@ export class ReferencesTab {
     }
 
     countBrokenReferences() {
+        const supportsNotebooks = this.getActiveCapabilities?.()?.supportsNotebooks !== false;
         const missingExt = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
         const exportMissing = this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length);
         const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
-        const missingNotebooks = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id));
+        const missingNotebooks = supportsNotebooks
+            ? this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id))
+            : [];
         return missingExt.length + (exportMissing ? 1 : 0) + missingNotebooks.length;
     }
 

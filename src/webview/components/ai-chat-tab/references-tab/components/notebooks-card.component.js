@@ -16,6 +16,7 @@ export class NotebooksCardComponent {
         this.getNotebookAttachStatus = getNotebookAttachStatus;
         this.onFetchNotebooks = onFetchNotebooks;
         this.onSelectionChanged = onSelectionChanged;
+        this.supportsNotebooks = true;
     }
 
     init() {
@@ -44,6 +45,23 @@ export class NotebooksCardComponent {
             savePersistedReferencesForRepo(this.state);
             this.render();
         });
+    }
+
+    applyCapabilities(capabilities) {
+        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : true;
+        this.supportsNotebooks = supported;
+        const card = el('ai-chat-ref-notebooks-card');
+        const fetchBtn = el('btn-ai-chat-fetch-notebooks');
+        if (card) {
+            card.classList.toggle('is-unsupported', !supported);
+        }
+        if (fetchBtn) {
+            fetchBtn.disabled = this.state.isBusy || !supported;
+        }
+        if (!supported) {
+            this.setCollapsed(true);
+        }
+        this.render();
     }
 
     setCollapsed(collapsed) {
@@ -192,6 +210,21 @@ export class NotebooksCardComponent {
         const metaEl = el('ai-chat-ref-notebooks-meta');
         const clearBtn = el('btn-ai-chat-clear-notebooks');
         if (!listEl) return;
+
+        if (!this.supportsNotebooks) {
+            if (countEl) {
+                countEl.textContent = 'Web Chat only';
+                countEl.className = 'ai-chat-pill ai-chat-pill-muted';
+            }
+            if (metaEl) {
+                metaEl.textContent = 'Unavailable for SDK / Local targets';
+            }
+            if (clearBtn) {
+                clearBtn.disabled = this.state.selectedNotebookIds.length === 0;
+            }
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are supported for <strong>Web Chat</strong> targets (e.g., Google Gemini). For SDK and Local targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
+            return;
+        }
 
         const allNotebooks = this.getNotebooksForCurrentTarget();
         const byId = new Map(allNotebooks.map((nb) => [nb.id, nb]));
