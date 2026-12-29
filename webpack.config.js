@@ -39,17 +39,25 @@ module.exports = (_env, argv) => {
   const extensionConfig = {
     target: 'node',
     mode: isProduction ? 'production' : 'development',
-    entry: './src/extension.ts',
+    entry: {
+      extension: './src/extension.ts',
+      'rag-parser-worker': './src/services/rag/rag-worker.ts',
+      'rag-mcp-stdio': './src/mcp/rag-mcp-stdio.ts'
+    },
     output: {
       path: path.resolve(__dirname, 'dist'),
-      filename: 'extension.js',
+      filename: '[name].js',
       libraryTarget: 'commonjs2'
     },
     externals: {
-      vscode: 'commonjs vscode'
+      vscode: 'commonjs vscode',
+      // Optional native binding that `pg` only loads on request
+      'pg-native': 'commonjs pg-native'
     },
     resolve: {
-      extensions: ['.ts', '.js']
+      extensions: ['.ts', '.js'],
+      // TypeScript rewrites `./x.ts` imports to `./x.js` on emit
+      extensionAlias: { '.js': ['.ts', '.js'] }
     },
     module: {
       rules: [

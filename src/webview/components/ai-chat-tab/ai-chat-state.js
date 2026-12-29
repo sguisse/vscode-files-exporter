@@ -194,6 +194,7 @@ export function formatFileSourceLabel(source) {
         case 'open-tabs': return 'Open Tabs';
         case 'git-diff': return 'Git Diff';
         case 'missing-files': return 'Missing Files';
+        case 'rag-mcp': return 'RAG (redacted)';
         default: return 'Disk';
     }
 }

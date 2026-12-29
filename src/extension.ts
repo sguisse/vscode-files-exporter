@@ -7,6 +7,7 @@ import { DiffPreviewProvider } from './services/diff-preview.provider';
 import { ExporterWebviewPanel } from './webview/webview.panel';
 import { ExtensionState } from './interfaces/export.interface';
 import { registerCommands } from './commands/extension-commands';
+import { registerRag } from './handlers/rag.handler';
 import { WorkspaceKitsTreeProvider } from './views/workspace-kits-tree.provider';
 import { StatusBarManager } from './views/status-bar.manager';
 import { getOutputChannel } from './services/output-log.service';
@@ -40,6 +41,7 @@ export function activate(context: vscode.ExtensionContext) {
     );
 
     registerCommands(context, webviewPanelManager, state, configService, processRunner);
+    registerRag(context);
 
     const kitsTreeProvider = new WorkspaceKitsTreeProvider(
         context.extensionPath,

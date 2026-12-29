@@ -17,6 +17,10 @@ src/**/*.ts
 src/webview/webview.template.html
 src/webview/components/webview/**
 dev-tools/webview-builder/build-webview-html.js
+dev-tools/rag/**
+
+# RAG runtime files are copied to dist/rag; test fixtures stay out of the VSIX
+scripts/tests/fixtures/**
 
 # Ignore config and build maps
 webpack.config.js

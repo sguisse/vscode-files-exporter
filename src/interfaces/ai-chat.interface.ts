@@ -204,7 +204,7 @@ export type AiChatAttachPolicy = 'new-session-or-changed' | 'always';
 export interface AiChatExternalFileRef {
     path: string;
     label?: string;
-    source: 'latest-export' | 'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files';
+    source: 'latest-export' | 'disk' | 'active-editor' | 'open-tabs' | 'git-diff' | 'missing-files' | 'rag-mcp';
 }
 
 export interface AiChatExternalFileInspection {

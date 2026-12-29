@@ -227,7 +227,8 @@ export class PgCtlServerController implements IRagServerController {
             await this.execute(join(binDir, 'pg_ctl'), ['-D', this.options.dataDir, 'status']);
             return true;
         } catch (error) {
-            if (this.isErrorCode(error, 3)) {
+            // 3: not running; 4: no accessible data directory, e.g. before initialize
+            if (this.isErrorCode(error, 3) || this.isErrorCode(error, 4)) {
                 return false;
             }
             throw error;

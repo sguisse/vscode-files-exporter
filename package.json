@@ -78,6 +78,57 @@
             {
                 "command": "files-exporter.separator-03",
                 "title": "Files - 12 - -------------------------------------"
+            },
+            {
+                "command": "files-exporter.rag.initialize",
+                "title": "RAG: Initialize Instance",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.start",
+                "title": "RAG: Start Instance",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.stop",
+                "title": "RAG: Stop Instance",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.restart",
+                "title": "RAG: Restart Instance",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.status",
+                "title": "RAG: Instance Status",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.sync",
+                "title": "RAG: Sync",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.addSource",
+                "title": "RAG: Add External Source",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.removeSource",
+                "title": "RAG: Remove Source Index",
+                "category": "Files Exporter"
+            },
+            {
+                "command": "files-exporter.rag.copyMcpConfig",
+                "title": "RAG: Copy MCP Server Configuration",
+                "category": "Files Exporter"
+            }
+        ],
+        "mcpServerDefinitionProviders": [
+            {
+                "id": "files-exporter.rag",
+                "label": "Files Exporter RAG"
             }
         ],
         "menus": {
@@ -145,6 +196,24 @@
         "configuration": {
             "title": "Files Exporter",
             "properties": {
+                "filesExporter.rag.pgBinDir": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "description": "PostgreSQL 19 bin directory for the local RAG instance. Empty: auto-detect."
+                },
+                "filesExporter.rag.dataDir": {
+                    "type": "string",
+                    "default": "~/.vfe-rag/pg19/data",
+                    "scope": "machine",
+                    "description": "Data directory of the dedicated RAG PostgreSQL instance."
+                },
+                "filesExporter.rag.socketDir": {
+                    "type": "string",
+                    "default": "~/.vfe-rag/s",
+                    "scope": "machine",
+                    "description": "Unix socket directory of the RAG instance. Keep it short (under 90 characters)."
+                },
                 "filesExporter.scriptPythonPath": {
                     "type": "string",
                     "default": "",
@@ -835,10 +904,11 @@
     "scripts": {
         "copy-webview-assets": "node -e \"const fs=require('fs'),p=require('path');const cp=(s,d)=>{if(!fs.existsSync(s))throw new Error('Missing asset: '+s);fs.mkdirSync(p.dirname(d),{recursive:true});fs.copyFileSync(s,d);};cp('node_modules/@vscode/webview-ui-toolkit/dist/toolkit.min.js','src/webview/vendor/toolkit/toolkit.min.js');cp('node_modules/@vscode/codicons/dist/codicon.css','src/webview/vendor/codicons/codicon.css');cp('node_modules/@vscode/codicons/dist/codicon.ttf','src/webview/vendor/codicons/codicon.ttf');cp('node_modules/chart.js/dist/chart.umd.min.js','src/webview/vendor/chartjs/chart.umd.min.js');\"",
         "build:webview": "node dev-tools/webview-builder/build-webview-html.js",
+        "build:rag-assets": "node dev-tools/rag/copy-rag-assets.mjs",
         "watch:webview": "node dev-tools/webview-builder/build-webview-html.js --watch",
-        "compile": "npm run copy-webview-assets && npm run build:webview && webpack",
-        "watch": "npm run copy-webview-assets && npm run build:webview && webpack --watch",
-        "package": "npm run copy-webview-assets && npm run build:webview && webpack --mode production",
+        "compile": "npm run copy-webview-assets && npm run build:webview && npm run build:rag-assets && webpack",
+        "watch": "npm run copy-webview-assets && npm run build:webview && npm run build:rag-assets && webpack --watch",
+        "package": "npm run copy-webview-assets && npm run build:webview && npm run build:rag-assets && webpack --mode production",
         "vscode:prepublish": "npm run package",
         "test": "bash scripts/tests/run-tests.sh",
         "lint": "eslint --no-error-on-unmatched-pattern src/interfaces/rag src/services/rag src/mcp",
@@ -855,6 +925,8 @@
         "chart.js": "^4.4.7",
         "emojibase-data": "^18.0.0",
         "eslint": "^10.17.0",
+        "tree-sitter-javascript": "^0.25.0",
+        "tree-sitter-typescript": "^0.23.2",
         "ts-loader": "^9.4.3",
         "typescript": "^5.9.3",
         "typescript-eslint": "^8.79.0",
@@ -862,7 +934,11 @@
         "webpack-cli": "^5.1.4"
     },
     "dependencies": {
+        "@modelcontextprotocol/server": "^2.6.0",
+        "ignore": "^7.0.18",
         "pg": "^8.23.1",
-        "playwright-core": "^1.65.2"
+        "playwright-core": "^1.65.2",
+        "web-tree-sitter": "^0.27.3",
+        "zod": "^4.6.7"
     }
 }

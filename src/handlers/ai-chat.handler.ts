@@ -34,6 +34,7 @@ import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
 import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/providers/ai-chat-provider.interface';
 import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
 import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
+import { buildRagContext, findRagReferences } from './rag.handler';
 import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
 import { ProviderSecretsService } from '../services/ai-chat/providers/provider-secrets.service';
 import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
@@ -1482,6 +1483,10 @@ export class AiChatHandler {
             });
         }
         (refs?.externalFiles || []).forEach((f) => {
+            // rag-mcp references are sent as redacted index text, never uploaded or read from disk
+            if (f.source === 'rag-mcp') {
+                return;
+            }
             const inspected = this.inspectExternalFile(f.path, f.source, f.label);
             if (inspected.exists && inspected.isFile) {
                 candidateFiles.push({
@@ -1505,6 +1510,7 @@ export class AiChatHandler {
         const filesToAttach = delta.filesToAttach;
 
         const injectedSkills = this.loadRequestedSkills(request);
+        const ragEnvelope = await this.buildRagEnvelope(refs);
         const injection = this.referenceInjectionService.prepare({
             mode: capabilities.referenceInjection,
             contextText: request.contextText || '',
@@ -1515,7 +1521,7 @@ export class AiChatHandler {
             notebooksToAttach,
             workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
             maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength,
-            exchangeContextXml: exchangeBuild.xml
+            exchangeContextXml: [exchangeBuild.xml, ragEnvelope].filter(Boolean).join('\n')
         });
         const assembledPrompt = injection.assembledPrompt;
         if (!assembledPrompt.trim()) {
@@ -2480,7 +2486,8 @@ export class AiChatHandler {
             'active-editor',
             'open-tabs',
             'git-diff',
-            'missing-files'
+            'missing-files',
+            'rag-mcp'
         ];
         return allowed.includes(raw as AiChatExternalFileRef['source'])
             ? (raw as AiChatExternalFileRef['source'])
@@ -2769,6 +2776,10 @@ export class AiChatHandler {
         const candidatePaths: string[] = [];
         let source: AiChatExternalFileRef['source'] = 'disk';
 
+        if (mode === 'rag') {
+            await this.addRagExternalFiles(String(message?.prompt || ''));
+            return;
+        }
         if (mode === 'active-editor') {
             source = 'active-editor';
             const uri = vscode.window.activeTextEditor?.document?.uri;
@@ -2872,6 +2883,41 @@ export class AiChatHandler {
             files,
             source
         });
+    }
+
+    private async addRagExternalFiles(prompt: string): Promise<void> {
+        try {
+            const found = await findRagReferences(prompt);
+            if (found.length === 0) {
+                vscode.window.showInformationMessage('RAG found no file for this prompt. Name a symbol or file, and run "RAG: Sync".');
+                return;
+            }
+            this.panel.webview.postMessage({
+                command: 'aiChatExternalFilesAdded',
+                files: found.map((item) => this.inspectExternalFile(item.path, 'rag-mcp', item.label)),
+                source: 'rag-mcp'
+            });
+        } catch (err: unknown) {
+            vscode.window.showWarningMessage(`RAG search failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+    }
+
+    /** Redacted index text for `rag-mcp` references. On failure nothing is attached, never the raw file. */
+    private async buildRagEnvelope(refs: AiChatPromptRequest['references']): Promise<string> {
+        const paths = (refs?.externalFiles || []).filter((f) => f.source === 'rag-mcp').map((f) => f.path);
+        if (paths.length === 0) {
+            return '';
+        }
+        try {
+            const context = await buildRagContext(paths);
+            for (const skipped of context.skipped) {
+                this.postTerminal(`Skipped RAG reference "${skipped.path}": ${skipped.reason}`, 'warn');
+            }
+            return context.text;
+        } catch (err: unknown) {
+            this.postTerminal(`RAG references not attached: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+            return '';
+        }
     }
 
     private async handleInspectExternalFiles(message: any): Promise<void> {

@@ -1,0 +1,114 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Pool } from 'pg';
+import { sha256 } from './identity.util.ts';
+import { git, listSourceFiles } from './inventory.service.ts';
+import { loadSources, type SourceRow } from './query.repository.ts';
+import { REDACTION_RULESET_SHA } from './redaction.util.ts';
+import { rulesetKey } from './sync.service.ts';
+
+export interface SourceFreshness {
+    readonly sourceId: string;
+    readonly rootPath: string;
+    readonly kind: string;
+    readonly syncedAt: string | null;
+    readonly indexedCommit: string;
+    readonly headCommit: string;
+    readonly changedFiles: number;
+    readonly addedFiles: number;
+    readonly removedFiles: number;
+    readonly redactionDrift: boolean;
+    readonly staleT2Runs: number;
+    readonly unmatchedKeys: number;
+    readonly files: ReadonlyArray<{ readonly language: string; readonly status: string; readonly count: number }>;
+}
+
+/** True when a cited file no longer has the content that was indexed. */
+export async function isStale(rootPath: string, relPath: string, contentSha: string): Promise<boolean> {
+    const content = await readFile(join(rootPath, relPath), 'utf8').catch(() => null);
+    return content === null || sha256(content) !== contentSha;
+}
+
+interface IndexedRow {
+    readonly rel_path: string;
+    readonly content_sha: string;
+    readonly mtime_ms: string;
+    readonly size_bytes: string;
+    readonly fingerprint: string;
+}
+
+async function compareDisk(source: SourceRow, indexed: readonly IndexedRow[]): Promise<{
+    readonly changedFiles: number;
+    readonly addedFiles: number;
+    readonly removedFiles: number;
+}> {
+    const known = new Map(indexed.map((row) => [row.rel_path, row]));
+    let changedFiles = 0;
+    let addedFiles = 0;
+    let matched = 0;
+    for (const file of await listSourceFiles(source.root_path)) {
+        const row = known.get(file.relPath);
+        if (!row) {
+            addedFiles += 1;
+            continue;
+        }
+        matched += 1;
+        const touched = Number(row.mtime_ms) !== file.mtimeMs || Number(row.size_bytes) !== file.sizeBytes;
+        if (touched && await isStale(source.root_path, file.relPath, row.content_sha)) {
+            changedFiles += 1;
+        }
+    }
+    return { changedFiles, addedFiles, removedFiles: known.size - matched };
+}
+
+/** Link keys that no definition in any source satisfies: recorded as gaps, never guessed. */
+async function unmatchedKeys(pool: Pool, schema: string, all: readonly SourceRow[]): Promise<number> {
+    const defs = all.map((source) => `SELECT key FROM ${source.schema_name}.defs`).join(' UNION ALL ');
+    const result = await pool.query<{ count: string }>(
+        `SELECT count(DISTINCT key) AS count FROM ${schema}.links WHERE key NOT IN (${defs})`
+    );
+    return Number(result.rows[0].count);
+}
+
+async function describe(pool: Pool, source: SourceRow, all: readonly SourceRow[]): Promise<SourceFreshness> {
+    const schema = source.schema_name;
+    const snapshot = await pool.query<{ created_at: Date; commit_sha: string }>(
+        `SELECT created_at, commit_sha FROM ${schema}.snapshots WHERE kind = 'working' LIMIT 1`
+    );
+    const indexed = await pool.query<IndexedRow>(
+        `SELECT su.rel_path, u.content_sha, su.mtime_ms, su.size_bytes, u.fingerprint
+         FROM ${schema}.snapshot_units su JOIN ${schema}.units u ON u.unit_id = su.unit_id`
+    );
+    const languages = await pool.query<{ language: string; status: string; count: string }>(
+        `SELECT language, parse_status AS status, count(*) AS count FROM ${schema}.units GROUP BY 1, 2 ORDER BY 1, 2`
+    );
+    const stale = await pool.query<{ count: string }>(
+        `SELECT count(*) AS count FROM ${schema}.analysis_runs
+         WHERE run_id NOT IN (SELECT run_id FROM ${schema}.live_runs)`
+    );
+    const ruleset = await pool.query<{ value: string }>(
+        'SELECT value FROM rag_catalog.metadata WHERE key = $1', [rulesetKey(source.source_id)]
+    );
+    return {
+        sourceId: source.source_id,
+        rootPath: source.root_path,
+        kind: source.kind,
+        syncedAt: snapshot.rows[0]?.created_at.toISOString() ?? null,
+        indexedCommit: snapshot.rows[0]?.commit_sha ?? '',
+        headCommit: (await git(source.root_path, ['rev-parse', 'HEAD']))?.trim() ?? '',
+        ...await compareDisk(source, indexed.rows),
+        redactionDrift: ruleset.rows[0]?.value !== REDACTION_RULESET_SHA,
+        staleT2Runs: Number(stale.rows[0].count),
+        unmatchedKeys: await unmatchedKeys(pool, schema, all),
+        files: languages.rows.map((row) => ({ language: row.language, status: row.status, count: Number(row.count) }))
+    };
+}
+
+export async function checkFreshness(pool: Pool, sourceIds?: readonly string[]): Promise<SourceFreshness[]> {
+    const all = await loadSources(pool);
+    const report: SourceFreshness[] = [];
+    for (const source of all.filter((row) => !sourceIds?.length || sourceIds.includes(row.source_id))) {
+        report.push(await describe(pool, source, all));
+    }
+    return report;
+}

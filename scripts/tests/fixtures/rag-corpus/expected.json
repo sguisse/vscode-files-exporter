@@ -1,0 +1,28 @@
+{
+    "comment": "Golden Corpus v0. `expected` lists every symbol impacted by changing the seed: misses and false hits both fail. Items are source:path#qualifiedName; a file symbol's qualified name is its path.",
+    "sources": ["web", "backend", "shared"],
+    "impacts": [
+        {
+            "seed": "shared:src/price.ts#formatPrice",
+            "expected": [
+                "backend:src/orders.js#describeOrder",
+                "backend:src/orders.js#src/orders.js",
+                "backend:src/server.js#handle",
+                "shared:src/index.ts#src/index.ts",
+                "web:packages/app/src/Cart.tsx#Cart",
+                "web:packages/app/src/Cart.tsx#packages/app/src/Cart.tsx",
+                "web:packages/app/src/api.ts#packages/app/src/api.ts",
+                "web:packages/ui/src/PriceTag.tsx#PriceTag",
+                "web:packages/ui/src/PriceTag.tsx#packages/ui/src/PriceTag.tsx"
+            ]
+        },
+        {
+            "seed": "backend:src/orders.js#describeOrder",
+            "expected": ["backend:src/server.js#handle"]
+        },
+        {
+            "seed": "web:packages/app/src/api.ts#CartService.build",
+            "expected": ["web:packages/app/src/api.ts#CartService.render"]
+        }
+    ]
+}
