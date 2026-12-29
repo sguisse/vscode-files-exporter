@@ -445,6 +445,10 @@ export class AiChatHandler {
             const runtimeStatus = activeTarget
                 ? await this.providerRegistry.getRuntimeStatusSafe(activeTarget)
                 : undefined;
+            this.postTerminal(
+                `Loaded ${bundle.targetsDoc.targets.length} target(s) [${bundle.targetsDoc.targets.map((t) => `${t.id}:${t.category}`).join(', ')}] from ${bundle.paths.targetsConfigPath}`,
+                'debug'
+            );
             this.panel.webview.postMessage({
                 command: 'aiChatConfigLoaded',
                 bundle,

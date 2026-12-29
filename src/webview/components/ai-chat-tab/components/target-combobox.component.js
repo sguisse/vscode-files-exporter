@@ -126,6 +126,9 @@ export class TargetComboboxComponent {
             if (root && target instanceof Node && root.contains(target)) {
                 return;
             }
+            if (menu && target instanceof Node && menu.contains(target)) {
+                return;
+            }
             this.setOpen(false);
         });
 
@@ -153,6 +156,9 @@ export class TargetComboboxComponent {
         const trigger = el('btn-ai-chat-target-trigger');
         const menu = el('ai-chat-target-menu');
         const root = el('ai-chat-target-combobox');
+        if (menu && this.isOpen && menu.parentElement !== document.body) {
+            document.body.appendChild(menu);
+        }
         if (menu) menu.hidden = !this.isOpen;
         if (root) root.classList.toggle('is-open', this.isOpen);
         if (trigger) trigger.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
