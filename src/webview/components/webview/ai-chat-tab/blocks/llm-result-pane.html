@@ -3,6 +3,17 @@
     <div class="ai-chat-block-header ai-chat-result-header">
         <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
         <div class="ai-chat-block-controls">
+            <div class="ai-chat-view-switch" role="group" aria-label="Response view mode">
+                <button id="btn-ai-chat-view-thread" type="button" class="ai-chat-view-switch-btn is-active" aria-pressed="true" data-tooltip="Conversational chat thread view">
+                    <span class="codicon codicon-comment-discussion" aria-hidden="true"></span><span>Thread</span>
+                </button>
+                <button id="btn-ai-chat-view-raw" type="button" class="ai-chat-view-switch-btn" aria-pressed="false" data-tooltip="Raw editor and manual paste dock">
+                    <span class="codicon codicon-edit" aria-hidden="true"></span><span>Raw / Paste</span>
+                </button>
+            </div>
+            <vscode-button id="btn-ai-chat-collapse-older" appearance="icon" class="icon-btn" hidden aria-label="Toggle older diffs" data-tooltip="Expand diffs in older turns">
+                <span class="codicon codicon-expand-all"></span>
+            </vscode-button>
             <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
                 <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
             </vscode-button>
@@ -43,8 +54,13 @@
         <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
     </div>
 
+    <!-- Conversational Thread View (Default) -->
+    <div id="ai-chat-thread-wrap" class="ai-chat-thread-wrap">
+        <div id="ai-chat-thread-list" class="ai-chat-thread-list" role="log" aria-live="polite" aria-relevant="additions" aria-label="AI Chat conversation history"></div>
+    </div>
+
     <!-- Main Result Block: Git Patch -->
-    <div class="ai-chat-patch-wrapper">
+    <div id="ai-chat-patch-wrapper" class="ai-chat-patch-wrapper" hidden>
         <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
         <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
             <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>

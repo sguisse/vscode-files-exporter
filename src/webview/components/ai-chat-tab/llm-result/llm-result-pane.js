@@ -4,16 +4,35 @@ import { ResultHeaderComponent } from './components/result-header.component.js';
 import { ContextualBannersComponent } from './components/contextual-banners.component.js';
 import { MetaStripComponent } from './components/meta-strip.component.js';
 import { ResponseViewerComponent } from './components/response-viewer.component.js';
+import { ConversationThreadComponent } from './components/conversation-thread.component.js';
 import { CommitFooterComponent } from './components/commit-footer.component.js';
 
 export class LlmResultPane {
-    constructor(state, { onCollectPromptRequest, onApplyPatch, onSendErrorBackToChat } = {}) {
+    constructor(state, {
+        onCollectPromptRequest,
+        onApplyPatch,
+        onSendErrorBackToChat,
+        onRateEntry,
+        onForkEntry,
+        onSelectEntry
+    } = {}) {
         this.state = state;
         this.onCollectPromptRequest = onCollectPromptRequest;
         this.onApplyPatch = onApplyPatch;
         this.onSendErrorBackToChat = onSendErrorBackToChat;
+        this.onRateEntry = onRateEntry;
+        this.onForkEntry = onForkEntry;
+        this.onSelectEntry = onSelectEntry;
+        this.streamingEntryId = '';
+        this.collapseOlderTurns = true;
 
         this.header = new ResultHeaderComponent({
+            onSwitchViewMode: (mode) => this.setViewMode(mode),
+            onToggleCollapseOlder: () => {
+                this.collapseOlderTurns = !this.collapseOlderTurns;
+                this.thread.setCollapseOlder(this.collapseOlderTurns);
+                this.renderThread(this.state.sessionEntries, this.getSelectedEntryId());
+            },
             onToggleRaw: () => {
                 if (this.state.resultMode !== 'text') return;
                 this.state.rawViewOverride = !this.state.rawViewOverride;
@@ -64,6 +83,21 @@ export class LlmResultPane {
             onPasteParse: () => this.parseCurrentResponse(true),
             onClearRequested: () => this.clearOutput(false)
         });
+        this.thread = new ConversationThreadComponent(state, {
+            renderMarkdown: (md) => this.viewer.renderMarkdownToSafeHtml(md),
+            onSelectEntry: (entry) => this.selectThreadEntry(entry),
+            onRateEntry: (entryId, rating) => this.onRateEntry?.(entryId, rating),
+            onForkEntry: (entryId) => this.onForkEntry?.(entryId),
+            onOpenInDock: (entry) => {
+                this.selectThreadEntry(entry);
+                this.setViewMode('raw');
+                this.viewer.focusRaw();
+            },
+            onOpenPasteDock: () => {
+                this.setViewMode('raw');
+                this.viewer.focusRaw();
+            }
+        });
         this.commitFooter = new CommitFooterComponent({
             onInputChanged: () => this.refreshActionButtons(),
             onApplyOnly: () => this.onApplyPatch?.(false),
@@ -75,7 +109,9 @@ export class LlmResultPane {
         this.header.init();
         this.banners.init();
         this.viewer.init();
+        this.thread.init();
         this.commitFooter.init();
+        this.setViewMode(this.state.resultViewMode || 'thread');
     }
 
     parseCurrentResponse(saveToHistory) {
@@ -86,6 +122,71 @@ export class LlmResultPane {
             historyId: this.state.activeHistoryId || undefined,
             request: this.onCollectPromptRequest?.()
         });
+    }
+
+    getSelectedEntryId() {
+        return this.state.activeSelectedHistoryId || this.state.activeHistoryId || '';
+    }
+
+    setViewMode(mode) {
+        const viewMode = mode === 'raw' ? 'raw' : 'thread';
+        this.state.resultViewMode = viewMode;
+        const threadWrap = el('ai-chat-thread-wrap');
+        const patchWrap = el('ai-chat-patch-wrapper');
+        const rightPane = el('ai-chat-split-right');
+        if (threadWrap) {
+            threadWrap.hidden = viewMode !== 'thread';
+        }
+        if (patchWrap) {
+            patchWrap.hidden = viewMode === 'thread';
+        }
+        if (rightPane) {
+            rightPane.classList.toggle('is-thread-view', viewMode === 'thread');
+            rightPane.classList.toggle('is-raw-dock', viewMode === 'raw');
+        }
+        const hasMultipleTurns = Array.isArray(this.state.sessionEntries) && this.state.sessionEntries.length > 1;
+        this.header.updateViewMode(viewMode, { collapseOlder: this.collapseOlderTurns, hasMultipleTurns });
+        this.header.updateMode({
+            isStdResponse: this.state.resultMode === 'text',
+            showRaw: this.state.resultMode === 'text' && this.state.rawViewOverride,
+            inThreadView: viewMode === 'thread'
+        });
+    }
+
+    selectThreadEntry(entry) {
+        if (!entry || !entry.id) return;
+        this.state.activeSelectedHistoryId = entry.id;
+        this.state.activeHistoryId = entry.id;
+        this.onSelectEntry?.(entry.id);
+        this.restoreFromHistory(entry);
+        this.thread.setSelectedId(entry.id);
+        this.refreshActionButtons();
+    }
+
+    renderThread(entries, selectedId) {
+        const list = Array.isArray(entries) ? entries : [];
+        this.thread.render(list, selectedId ?? this.getSelectedEntryId(), {
+            streamingEntryId: this.streamingEntryId,
+            streamingText: this.streamingEntryId ? this.viewer.getValue() : '',
+            collapseOlder: this.collapseOlderTurns
+        });
+        this.header.updateViewMode(this.state.resultViewMode || 'thread', {
+            collapseOlder: this.collapseOlderTurns,
+            hasMultipleTurns: list.length > 1
+        });
+    }
+
+    setStreamingEntry(entry) {
+        if (!entry || !entry.id) return;
+        this.streamingEntryId = entry.id;
+        this.state.activeSelectedHistoryId = entry.id;
+        this.state.isStreamingResponse = true;
+        this.setViewMode('thread');
+        this.renderThread(this.state.sessionEntries, entry.id);
+    }
+
+    updateEntryRating(entryId, rating) {
+        this.thread.updateEntryRating(entryId, rating);
     }
 
     setResultMode(mode) {
@@ -103,7 +204,8 @@ export class LlmResultPane {
             rightPane.classList.toggle('is-raw-view', showRaw);
         }
 
-        this.header.updateMode({ isStdResponse, showRaw });
+        const inThreadView = (this.state.resultViewMode || 'thread') === 'thread';
+        this.header.updateMode({ isStdResponse, showRaw, inThreadView });
         this.viewer.updateMode({ isStdResponse, showHtml });
         this.commitFooter.updateMode({ isStdResponse });
         if (isStdResponse) {
@@ -149,6 +251,7 @@ export class LlmResultPane {
         this.banners.clearAll();
         this.metaStrip.clear();
         this.setResultMode('patch');
+        this.renderThread(this.state.sessionEntries, this.getSelectedEntryId());
         this.refreshActionButtons();
     }
 
@@ -157,6 +260,7 @@ export class LlmResultPane {
         this.state.isStreamingResponse = true;
         this.viewer.renderHtml('', true);
         this.setResultMode('text');
+        this.setViewMode('thread');
     }
 
     handleStreamChunk(rawText) {
@@ -170,18 +274,25 @@ export class LlmResultPane {
         if (!looksLikeDiff && !this.state.rawViewOverride) {
             this.viewer.renderHtml(text, true);
         }
+        if (this.streamingEntryId) {
+            this.thread.updateStreamingContent(text, looksLikeDiff);
+        }
         this.refreshActionButtons();
     }
 
     stopStreaming() {
         this.state.isStreamingResponse = false;
+        this.streamingEntryId = '';
         this.viewer.stopStreamingIndicator();
+        this.thread.stopStreamingIndicator();
     }
 
-    renderParsedOutput(parsed) {
+    renderParsedOutput(parsed, historyEntry) {
         if (!parsed) return;
         this.state.lastParsed = parsed;
         this.state.isStreamingResponse = false;
+        this.streamingEntryId = '';
+        this.thread.stopStreamingIndicator();
 
         const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
         this.viewer.setValue(isPatch ? parsed.patchText : (parsed.rawResponse || ''));
@@ -193,6 +304,9 @@ export class LlmResultPane {
         this.banners.renderMissingFiles(parsed.missingFiles);
         this.banners.renderPhaseMarker(isPatch, parsed.phaseMarker);
         this.metaStrip.renderAffectedFiles(isPatch ? (parsed.affectedFiles || []) : []);
+        if (Array.isArray(this.state.sessionEntries) && this.state.sessionEntries.length > 0) {
+            this.renderThread(this.state.sessionEntries, historyEntry?.id || this.getSelectedEntryId());
+        }
         this.refreshActionButtons();
     }
 
