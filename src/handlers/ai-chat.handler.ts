@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import * as crypto from 'crypto';
 import { execFileSync } from 'child_process';
 import {
     AiChatExchangeContextMode,
@@ -46,7 +47,7 @@ import {
     serializeSessionAttachmentLedger,
     SessionAttachmentLedgerEntry
 } from '../services/ai-chat-references.util';
-import { assembleAiChatPrompt, buildExchangeContextXml, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
+import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
 import { postTerminalLog } from '../services/output-log.service';
 
@@ -422,6 +423,10 @@ export class AiChatHandler {
     private estimateTokens(text: string): number {
         const len = String(text || '').length;
         return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
+    }
+
+    private createIncidentId(): string {
+        return `err_${crypto.randomBytes(2).toString('hex')}`;
     }
 
     private countResolvedReferenceFiles(refs?: AiChatPromptRequest['references']): number {
@@ -1663,21 +1668,40 @@ export class AiChatHandler {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             const elapsedMs = Math.max(0, Date.now() - runStartedAt);
-            await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
-            const updatedErr = await this.aiHistoryService.update(historyEntry.id, {
-                status: 'error',
-                errorMessage: msg,
+            const errorInfo = classifyAiChatError({
+                message: msg,
+                detail: err instanceof Error ? (err.stack || err.message) : msg,
+                stage: 'send',
+                incidentId: this.createIncidentId()
+            });
+            const isCancelled = errorInfo.category === 'provider-cancelled';
+            const nextStatus = isCancelled ? 'cancelled' : 'error';
+            if (!isCancelled) {
+                await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
+            }
+            const updatedErr = await this.aiHistoryService.appendError(historyEntry.id, errorInfo, {
+                status: nextStatus,
                 durationMs: elapsedMs
             });
-            postTerminalLog(this.panel, `\n❌ [AI Chat] ${target.name} execution failed: ${msg}\n`);
-            this.postTerminal(`${target.name} execution failed: ${msg}`, 'error');
-            this.postProgress(0, 5, `${target.name} failed`, msg, 'error');
+            const logPrefix = isCancelled ? 'cancelled' : 'failed';
+            postTerminalLog(this.panel, `\n${isCancelled ? '⚠️' : '❌'} [AI Chat] ${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}\n`);
+            this.postTerminal(`${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, isCancelled ? 'warn' : 'error');
+            this.postProgress(0, 5, isCancelled ? `${target.name} cancelled` : `${target.name} failed`, errorInfo.message, 'error');
             const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
             this.panel.webview.postMessage({
                 command: 'aiChatRunError',
-                error: `${msg} (Prompt copied to clipboard as fallback.)`,
+                error: isCancelled ? errorInfo.message : `${errorInfo.message} (Prompt copied to clipboard as fallback.)`,
+                errorInfo,
+                cancelled: isCancelled,
                 historyId: historyEntry.id,
-                historyEntry: updatedErr || { ...historyEntry, status: 'error', errorMessage: msg, durationMs: elapsedMs },
+                historyEntry: updatedErr || {
+                    ...historyEntry,
+                    status: nextStatus,
+                    error: errorInfo,
+                    errors: [...(historyEntry.errors || []), errorInfo],
+                    errorMessage: errorInfo.message,
+                    durationMs: elapsedMs
+                },
                 daemonStatus: this.browserDaemon.getStatus(),
                 runtimeStatus
             });
@@ -1758,6 +1782,7 @@ export class AiChatHandler {
     }
 
     private async handleApplyPatch(message: any): Promise<void> {
+        const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
         try {
             const workspaceRoot = this.configService.getWorkspaceRootPath();
             const { doc: validatorsDoc } = this.aiConfigService.loadValidators();
@@ -1765,7 +1790,6 @@ export class AiChatHandler {
             const commitAfterValidation = message.commitAfterValidation !== false;
             const patchText = String(message.patchText || '');
             const commitMessage = String(message.commitMessage || '');
-            const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
 
             const totalSteps = commitAfterValidation ? 4 : 3;
             this.postTerminal(`--- ${commitAfterValidation ? 'Apply, Validate & Commit' : 'Apply & Validate'} ---`, 'info');
@@ -1805,19 +1829,38 @@ export class AiChatHandler {
             const validationSummary = result.validators
                 .map((v) => `${v.label}:${v.status}`)
                 .join(', ');
+            const isFailure = Boolean(result.error) || !result.applied || !result.allValidatorsPassed;
 
             let updatedHistoryEntry: AiChatHistoryEntry | undefined;
             if (historyId) {
-                updatedHistoryEntry = await this.aiHistoryService.update(historyId, {
-                    patchText,
-                    commitMessage,
-                    validationSummary,
-                    commitSha: result.commitSha,
-                    status: result.committed
-                        ? 'committed'
-                        : (result.applied && result.allValidatorsPassed ? 'validated' : 'error'),
-                    errorMessage: result.error
-                });
+                if (isFailure) {
+                    const stage = !result.applied ? 'apply' : (!result.allValidatorsPassed ? 'validate' : 'commit');
+                    const explicitCategory = result.applied && !result.allValidatorsPassed ? 'validator-failed' : 'patch-apply';
+                    const errorInfo = classifyAiChatError({
+                        message: result.error || (result.applied ? 'Patch validation failed.' : 'Patch apply failed.'),
+                        detail: result.errorContextForChat || result.error || '',
+                        stage,
+                        explicitCategory,
+                        incidentId: this.createIncidentId()
+                    });
+                    updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
+                        patchText,
+                        commitMessage,
+                        validationSummary,
+                        commitSha: result.commitSha,
+                        status: 'error'
+                    });
+                } else {
+                    updatedHistoryEntry = await this.aiHistoryService.update(historyId, {
+                        patchText,
+                        commitMessage,
+                        validationSummary,
+                        commitSha: result.commitSha,
+                        status: result.committed ? 'committed' : 'validated',
+                        error: undefined,
+                        errorMessage: undefined
+                    });
+                }
             }
 
             this.panel.webview.postMessage({
@@ -1844,8 +1887,21 @@ export class AiChatHandler {
             }
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
-            this.postProgress(1, 4, 'Patch failed', msg, 'error');
-            this.postTerminal(`Patch action failed: ${msg}`, 'error');
+            const errorInfo = classifyAiChatError({
+                message: msg,
+                detail: err instanceof Error ? (err.stack || err.message) : msg,
+                stage: 'apply',
+                explicitCategory: 'patch-apply',
+                incidentId: this.createIncidentId()
+            });
+            let updatedHistoryEntry: AiChatHistoryEntry | undefined;
+            if (historyId) {
+                updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
+                    status: 'error'
+                });
+            }
+            this.postProgress(1, 4, 'Patch failed', errorInfo.message, 'error');
+            this.postTerminal(`Patch action failed [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, 'error');
             this.panel.webview.postMessage({
                 command: 'aiChatPatchResult',
                 result: {
@@ -1854,11 +1910,12 @@ export class AiChatHandler {
                     affectedFiles: [],
                     validators: [],
                     allValidatorsPassed: false,
-                    error: msg
+                    error: errorInfo.message
                 },
+                historyEntry: updatedHistoryEntry,
                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
             });
-            vscode.window.showErrorMessage(`Patch action failed: ${msg}`);
+            vscode.window.showErrorMessage(`Patch action failed [${errorInfo.id}]: ${errorInfo.message}`);
         }
     }
 

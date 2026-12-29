@@ -1,4 +1,6 @@
 import {
+    AiChatErrorCategory,
+    AiChatErrorInfo,
     AiChatExchangeContextMode,
     AiChatHistoryEntry,
     AiChatParsedResponse,
@@ -87,12 +89,14 @@ export interface BuildExchangeContextOptions {
     excludeDisliked?: boolean;
     compactMaxResponseChars?: number;
     maxExchanges?: number;
+    includeTransientErrors?: boolean;
 }
 
 export interface ExchangeContextBuildResult {
     xml: string;
     includedCount: number;
     excludedDislikedCount: number;
+    omittedTransientCount?: number;
 }
 
 function escapeXmlText(value: string): string {
@@ -135,6 +139,108 @@ function summarizeResponseForCompactMode(entry: AiChatHistoryEntry, maxChars: nu
     return truncateText(entry.rawResponse || entry.errorMessage || '', maxChars);
 }
 
+export function redactErrorSecrets(input: string): string {
+    return String(input || '')
+        .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+        .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, 'sk-[REDACTED]')
+        .replace(/((?:ANTHROPIC|OPENAI|GEMINI|GOOGLE|API|ACCESS|AUTH)[A-Z0-9_]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*)['"]?[^\s'",;]+['"]?/gi, '$1[REDACTED]')
+        .replace(/(Authorization\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]');
+}
+
+export function classifyAiChatError(params: {
+    message: string;
+    detail?: string;
+    stage?: AiChatErrorInfo['stage'];
+    incidentId?: string;
+    explicitCategory?: AiChatErrorCategory;
+}): AiChatErrorInfo {
+    const cleanMsg = redactErrorSecrets(String(params.message || 'Unknown AI Chat error.')).replace(/\r\n/g, '\n').trim();
+    const firstLine = truncateText(cleanMsg.split('\n')[0] || cleanMsg, 400);
+    const detailSource = params.detail !== undefined ? params.detail : (cleanMsg.includes('\n') ? cleanMsg : '');
+    const cleanDetail = detailSource ? truncateText(redactErrorSecrets(detailSource), 2000) : '';
+    const hay = `${cleanMsg}\n${cleanDetail}`.toLowerCase();
+
+    let category: AiChatErrorCategory = params.explicitCategory || 'unknown';
+    if (!params.explicitCategory) {
+        if (/\bstopped by user\b|\baborted by user\b|\bcancelled\b|\bcanceled\b/.test(hay)) {
+            category = 'provider-cancelled';
+        } else if (/\btimed out\b|\btimeout\b|\betimedout\b/.test(hay)) {
+            category = 'provider-timeout';
+        } else if (/\bempty response\b|\bno response\b/.test(hay)) {
+            category = 'provider-empty';
+        } else if (params.stage === 'validate' || /\bvalidator\b|\bvalidation failed\b/.test(hay)) {
+            category = 'validator-failed';
+        } else if (params.stage === 'apply' || /\bgit apply\b|\bpatch failed\b|\bpatch action failed\b/.test(hay)) {
+            category = 'patch-apply';
+        } else if (params.stage === 'parse') {
+            category = 'patch-parse';
+        } else if (params.stage === 'send' || params.stage === 'stream') {
+            category = 'provider-runtime';
+        }
+    }
+
+    const idMap: Record<AiChatErrorCategory, string> = {
+        'provider-timeout': 'ERR_PROVIDER_TIMEOUT',
+        'provider-runtime': 'ERR_PROVIDER_RUNTIME',
+        'provider-empty': 'ERR_EMPTY_RESPONSE',
+        'provider-cancelled': 'ERR_CANCELLED',
+        'patch-parse': 'ERR_PATCH_PARSE',
+        'patch-apply': 'ERR_PATCH_APPLY',
+        'validator-failed': 'ERR_VALIDATOR_FAIL',
+        unknown: 'ERR_UNKNOWN'
+    };
+    const retryable = category === 'provider-timeout'
+        || category === 'provider-runtime'
+        || category === 'provider-empty'
+        || category === 'provider-cancelled';
+
+    return {
+        id: idMap[category] || 'ERR_UNKNOWN',
+        ...(params.incidentId ? { incidentId: params.incidentId } : {}),
+        category,
+        ...(params.stage ? { stage: params.stage } : {}),
+        message: firstLine || 'Unknown AI Chat error.',
+        ...(cleanDetail ? { detail: cleanDetail } : {}),
+        retryable,
+        timestamp: new Date().toISOString()
+    };
+}
+
+function resolveEntryPrimaryError(entry: AiChatHistoryEntry): AiChatErrorInfo | undefined {
+    if (entry.error?.id && entry.error?.message) {
+        return entry.error;
+    }
+    if (Array.isArray(entry.errors) && entry.errors.length > 0) {
+        return entry.errors[entry.errors.length - 1];
+    }
+    if (entry.errorMessage?.trim()) {
+        return classifyAiChatError({
+            message: entry.errorMessage,
+            explicitCategory: entry.status === 'cancelled' ? 'provider-cancelled' : undefined
+        });
+    }
+    return undefined;
+}
+
+function isTransientExchangeError(err: AiChatErrorInfo | undefined, entry: AiChatHistoryEntry): boolean {
+    return entry.status === 'cancelled'
+        || err?.category === 'provider-cancelled'
+        || err?.category === 'provider-timeout'
+        || err?.id === 'ERR_CANCELLED'
+        || err?.id === 'ERR_PROVIDER_TIMEOUT';
+}
+
+function formatExchangeErrorLines(err: AiChatErrorInfo): string[] {
+    const idText = escapeXmlText(err.id || 'ERR_UNKNOWN');
+    const msgText = escapeXmlText(truncateText(redactErrorSecrets(err.message || ''), 400));
+    return [
+        '    <error>',
+        `      <id>${idText}</id>`,
+        `      <message>${msgText}</message>`,
+        '    </error>'
+    ];
+}
+
 export function buildExchangeContextXml(
     entries: AiChatHistoryEntry[],
     options: BuildExchangeContextOptions = {}
@@ -143,6 +249,7 @@ export function buildExchangeContextXml(
     const excludeDisliked = options.excludeDisliked !== false;
     const compactMaxChars = Math.max(200, Number(options.compactMaxResponseChars) || 1200);
     const maxExchanges = Math.max(1, Number(options.maxExchanges) || 20);
+    const includeTransientErrors = Boolean(options.includeTransientErrors);
 
     const eligible = (entries || []).filter((entry) => {
         if (!entry) return false;
@@ -150,6 +257,8 @@ export function buildExchangeContextXml(
             (entry.rawResponse || '').trim()
             || (entry.patchText || '').trim()
             || (entry.errorMessage || '').trim()
+            || Boolean(entry.error?.message)
+            || Boolean(Array.isArray(entry.errors) && entry.errors.length > 0)
         );
         const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
         return hasReq && (hasReply || entry.rating === 'dislike');
@@ -157,10 +266,11 @@ export function buildExchangeContextXml(
 
     const sliced = eligible.slice(-maxExchanges);
     if (sliced.length === 0) {
-        return { xml: '', includedCount: 0, excludedDislikedCount: 0 };
+        return { xml: '', includedCount: 0, excludedDislikedCount: 0, omittedTransientCount: 0 };
     }
 
     let excludedDislikedCount = 0;
+    let omittedTransientCount = 0;
     const blocks: string[] = [];
 
     sliced.forEach((entry, idx) => {
@@ -184,11 +294,21 @@ export function buildExchangeContextXml(
             || (entry.commitMessage || '').trim();
         const reqBody = indentBlock(escapeXmlText(mode === 'compact' ? truncateText(rawReq, 1600) : rawReq), '      ');
 
+        const primaryError = resolveEntryPrimaryError(entry);
+        if (primaryError && isTransientExchangeError(primaryError, entry) && !includeTransientErrors) {
+            omittedTransientCount += 1;
+            return;
+        }
+        if (entry.status === 'cancelled' && !includeTransientErrors) {
+            omittedTransientCount += 1;
+            return;
+        }
+
         if (entry.rating === 'dislike' && excludeDisliked) {
             excludedDislikedCount += 1;
             attrs.push('omitted="true"');
-            const note = entry.errorMessage
-                ? `Excluded (disliked): ${truncateText(entry.errorMessage.split('\n')[0], 200)}`
+            const note = primaryError
+                ? `Excluded (disliked): ${truncateText(redactErrorSecrets(primaryError.message), 200)}`
                 : 'Excluded (disliked by user).';
             blocks.push([
                 `  <exchange ${attrs.join(' ')}>`,
@@ -196,27 +316,37 @@ export function buildExchangeContextXml(
                 reqBody,
                 '    </request>',
                 `    <note>${escapeXmlText(note)}</note>`,
+                ...(primaryError ? formatExchangeErrorLines(primaryError) : []),
                 '  </exchange>'
             ].join('\n'));
             return;
         }
 
         const rawResp = mode === 'compact'
-            ? summarizeResponseForCompactMode(entry, compactMaxChars)
-            : String(entry.rawResponse || entry.patchText || entry.errorMessage || '').trim();
-        const respBody = indentBlock(escapeXmlText(rawResp), '      ');
+            ? (primaryError ? '' : summarizeResponseForCompactMode(entry, compactMaxChars))
+            : String(entry.rawResponse || entry.patchText || '').trim();
+        const responseLines = rawResp
+            ? [
+                '    <response>',
+                indentBlock(escapeXmlText(rawResp), '      '),
+                '    </response>'
+            ]
+            : [];
 
         blocks.push([
             `  <exchange ${attrs.join(' ')}>`,
             '    <request>',
             reqBody,
             '    </request>',
-            '    <response>',
-            respBody,
-            '    </response>',
+            ...responseLines,
+            ...(primaryError ? formatExchangeErrorLines(primaryError) : []),
             '  </exchange>'
         ].join('\n'));
     });
+
+    if (blocks.length === 0) {
+        return { xml: '', includedCount: 0, excludedDislikedCount, omittedTransientCount };
+    }
 
     const rootAttrs: string[] = [`mode="${mode}"`];
     if (options.sourceSession?.trim()) {
@@ -229,7 +359,8 @@ export function buildExchangeContextXml(
     return {
         xml: `<exchange-context ${rootAttrs.join(' ')}>\n${blocks.join('\n')}\n</exchange-context>`,
         includedCount: blocks.length,
-        excludedDislikedCount
+        excludedDislikedCount,
+        omittedTransientCount
     };
 }
 

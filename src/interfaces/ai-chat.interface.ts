@@ -380,7 +380,28 @@ export interface AiChatPatchApplyResult {
     errorContextForChat?: string;
 }
 
-export type AiChatHistoryStatus = 'copied' | 'sent' | 'received' | 'validated' | 'committed' | 'error';
+export type AiChatErrorCategory =
+    | 'provider-timeout'
+    | 'provider-runtime'
+    | 'provider-empty'
+    | 'provider-cancelled'
+    | 'patch-parse'
+    | 'patch-apply'
+    | 'validator-failed'
+    | 'unknown';
+
+export interface AiChatErrorInfo {
+    id: string;
+    incidentId?: string;
+    category: AiChatErrorCategory;
+    stage?: 'send' | 'stream' | 'parse' | 'apply' | 'validate' | 'commit';
+    message: string;
+    detail?: string;
+    retryable?: boolean;
+    timestamp?: string;
+}
+
+export type AiChatHistoryStatus = 'copied' | 'sent' | 'received' | 'validated' | 'committed' | 'cancelled' | 'error';
 
 export interface AiChatHistoryEntry {
     id: string;
@@ -411,6 +432,8 @@ export interface AiChatHistoryEntry {
     validationSummary?: string;
     commitSha?: string;
     errorMessage?: string;
+    error?: AiChatErrorInfo;
+    errors?: AiChatErrorInfo[];
     turnNumber?: number;
     durationMs?: number;
     usage?: AiChatTokenUsageBreakdown;

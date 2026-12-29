@@ -3,6 +3,7 @@ import { existsSync } from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import {
+    AiChatErrorInfo,
     AiChatHistoryEntry,
     AiChatHistorySearchFilter,
     AiChatResponseRating,
@@ -142,6 +143,33 @@ export class AiChatHistoryService {
     ): Promise<AiChatHistoryEntry | undefined> {
         const normalized: AiChatResponseRating = rating === 'like' || rating === 'dislike' ? rating : null;
         return this.update(id, { rating: normalized });
+    }
+
+    public async appendError(
+        id: string,
+        error: AiChatErrorInfo,
+        patch: Partial<AiChatHistoryEntry> = {}
+    ): Promise<AiChatHistoryEntry | undefined> {
+        return this.enqueueWrite(async () => {
+            const entries = await this.readAllEntries();
+            const index = entries.findIndex((e) => e.id === id);
+            if (index === -1) {
+                return undefined;
+            }
+            const current = entries[index];
+            const nextErrors = [...(Array.isArray(current.errors) ? current.errors : []), error];
+            const updated: AiChatHistoryEntry = {
+                ...current,
+                ...patch,
+                id: current.id,
+                error,
+                errors: nextErrors,
+                errorMessage: error.message
+            };
+            entries[index] = updated;
+            await this.writeAllEntries(entries);
+            return updated;
+        });
     }
 
     public async forkSessionUpTo(params: {
@@ -296,7 +324,11 @@ export class AiChatHistoryService {
                     entry.commitMessage,
                     entry.patchText,
                     entry.rawResponse,
-                    entry.commitSha || ''
+                    entry.commitSha || '',
+                    entry.errorMessage || '',
+                    entry.error?.id || '',
+                    entry.error?.message || '',
+                    ...(Array.isArray(entry.errors) ? entry.errors.map((err) => `${err.id || ''} ${err.incidentId || ''} ${err.message || ''}`) : [])
                 ].join('\n').toLowerCase();
                 return haystack.includes(query);
             }

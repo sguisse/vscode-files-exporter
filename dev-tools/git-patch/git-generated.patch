@@ -1,533 +1,513 @@
-diff --git a/src/webview/components/ai-chat-tab/components/history-drawer.component.js b/src/webview/components/ai-chat-tab/components/history-drawer.component.js
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/history-drawer.component.js
-+++ b/src/webview/components/ai-chat-tab/components/history-drawer.component.js
-@@ -42,5 +42,7 @@
- export class HistoryDrawerComponent {
--    constructor(state, { onRestoreEntry } = {}) {
-+    constructor(state, { onRestoreEntry, onRateEntry, onForkEntry } = {}) {
-         this.state = state;
-         this.onRestoreEntry = onRestoreEntry;
-+        this.onRateEntry = onRateEntry;
-+        this.onForkEntry = onForkEntry;
-         this.lastEntries = [];
-@@ -68,4 +70,12 @@
-         el('ai-chat-history-status')?.addEventListener('change', () => {
-             this.renderCurrent();
-         });
-+        el('ai-chat-history-rating')?.addEventListener('change', () => {
-+            this.renderCurrent();
-+            triggerSearch();
-+        });
-+        el('ai-chat-history-forked-only')?.addEventListener('change', () => {
-+            this.renderCurrent();
-+            triggerSearch();
-+        });
-         el('btn-ai-chat-history-group-session')?.addEventListener('click', () => {
-@@ -130,3 +140,3 @@
-             if (toggleBtn && toggleBtn.contains(target)) return;
--            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
-+            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-hist-like, .ai-chat-hist-dislike, .ai-chat-hist-fork, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
-             this.setOpen(false);
-@@ -144,4 +154,6 @@
-             timeTo: el('ai-chat-history-time-to')?.value || '',
-             repo: repoChoice === 'all' ? 'all' : this.state.currentRepo,
-+            rating: el('ai-chat-history-rating')?.value || 'all',
-+            forkedOnly: Boolean(el('ai-chat-history-forked-only')?.checked),
-             limit: 150
-         };
-@@ -426,8 +438,12 @@
-         const committed = entries.filter((e) => e.status === 'committed' || e.status === 'validated').length;
-         const errors = entries.filter((e) => e.status === 'error').length;
-+        const liked = entries.filter((e) => e.rating === 'like').length;
-+        const forked = entries.filter((e) => Boolean(e.isForked)).length;
-         kpisEl.innerHTML = [
-             `<span class="ai-chat-history-kpi"><span class="codicon codicon-list-flat" aria-hidden="true"></span>${total} run${total === 1 ? '' : 's'}</span>`,
-             `<span class="ai-chat-history-kpi is-sessions"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span>${sessionKeys.size} session${sessionKeys.size === 1 ? '' : 's'}</span>`,
-             committed > 0 ? `<span class="ai-chat-history-kpi is-committed"><span class="codicon codicon-git-commit" aria-hidden="true"></span>${committed} ok</span>` : '',
-+            liked > 0 ? `<span class="ai-chat-history-kpi is-liked"><span class="codicon codicon-thumbsup" aria-hidden="true"></span>${liked} liked</span>` : '',
-+            forked > 0 ? `<span class="ai-chat-history-kpi is-forked"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>${forked} forked</span>` : '',
-             errors > 0 ? `<span class="ai-chat-history-kpi is-error"><span class="codicon codicon-error" aria-hidden="true"></span>${errors} err</span>` : ''
-         ].filter(Boolean).join('');
-@@ -446,3 +462,6 @@
-         const shaBadge = entry.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : '';
-         const modelLabel = entry.modelLabel || entry.modelId || entry.executionMode || '';
-+        const liked = entry.rating === 'like';
-+        const disliked = entry.rating === 'dislike';
-+        const forkBadge = entry.isForked ? '<span class="ai-chat-hist-fork-chip" title="Forked session turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : '';
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -380,5 +380,25 @@
+ }
 
-@@ -462,3 +481,4 @@
-                     <span class="ai-chat-hist-truncate">${escapeHtml(entry.sessionName || entry.targetName || 'Session')}</span>
-+                    ${forkBadge}
-                 </span>
-@@ -484,3 +504,6 @@
-             <div class="ai-chat-history-item-actions">
-+                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-like${liked ? ' is-active' : ''}" data-id="${escapeAttr(entry.id)}" aria-pressed="${liked ? 'true' : 'false'}" aria-label="Like response" data-tooltip="Like response"><span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
-+                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-dislike${disliked ? ' is-active' : ''}" data-id="${escapeAttr(entry.id)}" aria-pressed="${disliked ? 'true' : 'false'}" aria-label="Dislike response" data-tooltip="Dislike response (excluded from future exchange-context)"><span class="codicon codicon-thumbsdown" aria-hidden="true"></span></button>
-+                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-fork" data-id="${escapeAttr(entry.id)}" aria-label="Fork session from this turn" data-tooltip="Fork session from this turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span></button>
-                 <vscode-button appearance="icon" class="icon-btn ai-chat-hist-copy-prompt" data-id="${escapeAttr(entry.id)}" title="Copy assembled prompt"><span class="codicon codicon-copy"></span></vscode-button>
-@@ -495,12 +518,32 @@
-     renderList(entries) {
-         this.lastEntries = Array.isArray(entries) ? entries : [];
-         this.renderCurrent();
+-export type AiChatHistoryStatus = 'copied' | 'sent' | 'received' | 'validated' | 'committed' | 'error';
++export type AiChatErrorCategory =
++    | 'provider-timeout'
++    | 'provider-runtime'
++    | 'provider-empty'
++    | 'provider-cancelled'
++    | 'patch-parse'
++    | 'patch-apply'
++    | 'validator-failed'
++    | 'unknown';
++
++export interface AiChatErrorInfo {
++    id: string;
++    incidentId?: string;
++    category: AiChatErrorCategory;
++    stage?: 'send' | 'stream' | 'parse' | 'apply' | 'validate' | 'commit';
++    message: string;
++    detail?: string;
++    retryable?: boolean;
++    timestamp?: string;
++}
++
++export type AiChatHistoryStatus = 'copied' | 'sent' | 'received' | 'validated' | 'committed' | 'cancelled' | 'error';
+
+ export interface AiChatHistoryEntry {
+@@ -411,4 +431,6 @@
+     commitSha?: string;
+     errorMessage?: string;
++    error?: AiChatErrorInfo;
++    errors?: AiChatErrorInfo[];
+     turnNumber?: number;
+     durationMs?: number;
+diff --git a/src/services/ai-chat-response-parser.util.ts b/src/services/ai-chat-response-parser.util.ts
+index 0000000..0000000
+--- a/src/services/ai-chat-response-parser.util.ts
++++ b/src/services/ai-chat-response-parser.util.ts
+@@ -1,6 +1,8 @@
+ import {
++    AiChatErrorCategory,
++    AiChatErrorInfo,
+     AiChatExchangeContextMode,
+     AiChatHistoryEntry,
+     AiChatParsedResponse,
+     AiChatPhaseMarker,
+     AiChatSkillDefinition
+@@ -88,10 +90,12 @@
+     compactMaxResponseChars?: number;
+     maxExchanges?: number;
++    includeTransientErrors?: boolean;
+ }
+
+ export interface ExchangeContextBuildResult {
+     xml: string;
+     includedCount: number;
+     excludedDislikedCount: number;
++    omittedTransientCount?: number;
+ }
+
+@@ -135,5 +139,107 @@
+     return truncateText(entry.rawResponse || entry.errorMessage || '', maxChars);
+ }
+
++export function redactErrorSecrets(input: string): string {
++    return String(input || '')
++        .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
++        .replace(/\bsk-[A-Za-z0-9_-]{12,}\b/g, 'sk-[REDACTED]')
++        .replace(/((?:ANTHROPIC|OPENAI|GEMINI|GOOGLE|API|ACCESS|AUTH)[A-Z0-9_]*(?:KEY|TOKEN|SECRET)\s*[:=]\s*)['"]?[^\s'",;]+['"]?/gi, '$1[REDACTED]')
++        .replace(/(Authorization\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]');
++}
++
++export function classifyAiChatError(params: {
++    message: string;
++    detail?: string;
++    stage?: AiChatErrorInfo['stage'];
++    incidentId?: string;
++    explicitCategory?: AiChatErrorCategory;
++}): AiChatErrorInfo {
++    const cleanMsg = redactErrorSecrets(String(params.message || 'Unknown AI Chat error.')).replace(/\r\n/g, '\n').trim();
++    const firstLine = truncateText(cleanMsg.split('\n')[0] || cleanMsg, 400);
++    const detailSource = params.detail !== undefined ? params.detail : (cleanMsg.includes('\n') ? cleanMsg : '');
++    const cleanDetail = detailSource ? truncateText(redactErrorSecrets(detailSource), 2000) : '';
++    const hay = `${cleanMsg}\n${cleanDetail}`.toLowerCase();
++
++    let category: AiChatErrorCategory = params.explicitCategory || 'unknown';
++    if (!params.explicitCategory) {
++        if (/\bstopped by user\b|\baborted by user\b|\bcancelled\b|\bcanceled\b/.test(hay)) {
++            category = 'provider-cancelled';
++        } else if (/\btimed out\b|\btimeout\b|\betimedout\b/.test(hay)) {
++            category = 'provider-timeout';
++        } else if (/\bempty response\b|\bno response\b/.test(hay)) {
++            category = 'provider-empty';
++        } else if (params.stage === 'validate' || /\bvalidator\b|\bvalidation failed\b/.test(hay)) {
++            category = 'validator-failed';
++        } else if (params.stage === 'apply' || /\bgit apply\b|\bpatch failed\b|\bpatch action failed\b/.test(hay)) {
++            category = 'patch-apply';
++        } else if (params.stage === 'parse') {
++            category = 'patch-parse';
++        } else if (params.stage === 'send' || params.stage === 'stream') {
++            category = 'provider-runtime';
++        }
++    }
++
++    const idMap: Record<AiChatErrorCategory, string> = {
++        'provider-timeout': 'ERR_PROVIDER_TIMEOUT',
++        'provider-runtime': 'ERR_PROVIDER_RUNTIME',
++        'provider-empty': 'ERR_EMPTY_RESPONSE',
++        'provider-cancelled': 'ERR_CANCELLED',
++        'patch-parse': 'ERR_PATCH_PARSE',
++        'patch-apply': 'ERR_PATCH_APPLY',
++        'validator-failed': 'ERR_VALIDATOR_FAIL',
++        unknown: 'ERR_UNKNOWN'
++    };
++    const retryable = category === 'provider-timeout'
++        || category === 'provider-runtime'
++        || category === 'provider-empty'
++        || category === 'provider-cancelled';
++
++    return {
++        id: idMap[category] || 'ERR_UNKNOWN',
++        ...(params.incidentId ? { incidentId: params.incidentId } : {}),
++        category,
++        ...(params.stage ? { stage: params.stage } : {}),
++        message: firstLine || 'Unknown AI Chat error.',
++        ...(cleanDetail ? { detail: cleanDetail } : {}),
++        retryable,
++        timestamp: new Date().toISOString()
++    };
++}
++
++function resolveEntryPrimaryError(entry: AiChatHistoryEntry): AiChatErrorInfo | undefined {
++    if (entry.error?.id && entry.error?.message) {
++        return entry.error;
++    }
++    if (Array.isArray(entry.errors) && entry.errors.length > 0) {
++        return entry.errors[entry.errors.length - 1];
++    }
++    if (entry.errorMessage?.trim()) {
++        return classifyAiChatError({
++            message: entry.errorMessage,
++            explicitCategory: entry.status === 'cancelled' ? 'provider-cancelled' : undefined
++        });
++    }
++    return undefined;
++}
++
++function isTransientExchangeError(err: AiChatErrorInfo | undefined, entry: AiChatHistoryEntry): boolean {
++    return entry.status === 'cancelled'
++        || err?.category === 'provider-cancelled'
++        || err?.category === 'provider-timeout'
++        || err?.id === 'ERR_CANCELLED'
++        || err?.id === 'ERR_PROVIDER_TIMEOUT';
++}
++
++function formatExchangeErrorLines(err: AiChatErrorInfo): string[] {
++    const idText = escapeXmlText(err.id || 'ERR_UNKNOWN');
++    const msgText = escapeXmlText(truncateText(redactErrorSecrets(err.message || ''), 400));
++    return [
++        '    <error>',
++        `      <id>${idText}</id>`,
++        `      <message>${msgText}</message>`,
++        '    </error>'
++    ];
++}
++
+ export function buildExchangeContextXml(
+     entries: AiChatHistoryEntry[],
+@@ -144,20 +250,24 @@
+     const maxExchanges = Math.max(1, Number(options.maxExchanges) || 20);
++    const includeTransientErrors = Boolean(options.includeTransientErrors);
+
+     const eligible = (entries || []).filter((entry) => {
+         if (!entry) return false;
+         const hasReply = Boolean(
+             (entry.rawResponse || '').trim()
+             || (entry.patchText || '').trim()
+             || (entry.errorMessage || '').trim()
++            || Boolean(entry.error?.message)
++            || Boolean(Array.isArray(entry.errors) && entry.errors.length > 0)
+         );
+         const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
+         return hasReq && (hasReply || entry.rating === 'dislike');
+     });
+
+     const sliced = eligible.slice(-maxExchanges);
+     if (sliced.length === 0) {
+-        return { xml: '', includedCount: 0, excludedDislikedCount: 0 };
++        return { xml: '', includedCount: 0, excludedDislikedCount: 0, omittedTransientCount: 0 };
      }
 
-+    updateEntryRating(entryId, rating) {
-+        if (!entryId) return;
-+        const entry = this.lastEntries.find((item) => item && item.id === entryId);
-+        if (entry) {
-+            entry.rating = rating;
-+        }
-+        this.renderCurrent();
-+    }
-+
-     renderCurrent() {
-         const listEl = el('ai-chat-history-list');
-         if (!listEl) return;
-         this.syncViewControls();
+     let excludedDislikedCount = 0;
++    let omittedTransientCount = 0;
+     const blocks: string[] = [];
+@@ -183,35 +293,54 @@
+         const reqBody = indentBlock(escapeXmlText(mode === 'compact' ? truncateText(rawReq, 1600) : rawReq), '      ');
 
-         const statusFilter = String(el('ai-chat-history-status')?.value || 'all').toLowerCase();
--        const filtered = statusFilter === 'all'
--            ? this.lastEntries
--            : this.lastEntries.filter((e) => String(e?.status || '').toLowerCase() === statusFilter);
-+        const ratingFilter = String(el('ai-chat-history-rating')?.value || 'all').toLowerCase();
-+        const forkedOnly = Boolean(el('ai-chat-history-forked-only')?.checked);
-+        const filtered = this.lastEntries.filter((e) => {
-+            if (statusFilter !== 'all' && String(e?.status || '').toLowerCase() !== statusFilter) {
-+                return false;
-+            }
-+            if (ratingFilter === 'like' && e?.rating !== 'like') return false;
-+            if (ratingFilter === 'dislike' && e?.rating !== 'dislike') return false;
-+            if (ratingFilter === 'unrated' && (e?.rating === 'like' || e?.rating === 'dislike')) return false;
-+            if (forkedOnly && !e?.isForked) return false;
-+            return true;
-+        });
-
-@@ -554,3 +597,4 @@
-                             <span class="ai-chat-cat-pill ${catMeta.cls}">${escapeHtml(lead.targetName || catMeta.label)}</span>
-+                            ${lead.isForked ? '<span class="ai-chat-hist-fork-chip" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
-                             <span class="ai-chat-history-kpi">${group.entries.length} turn${group.entries.length === 1 ? '' : 's'}</span>
-@@ -596,4 +640,7 @@
-                 if (
-                     e.target.closest('.ai-chat-hist-open-url')
-                     || e.target.closest('.ai-chat-hist-delete')
-                     || e.target.closest('.ai-chat-hist-copy-prompt')
-+                    || e.target.closest('.ai-chat-hist-like')
-+                    || e.target.closest('.ai-chat-hist-dislike')
-+                    || e.target.closest('.ai-chat-hist-fork')
-                 ) {
-@@ -606,3 +653,27 @@
-         });
-+        listEl.querySelectorAll('.ai-chat-hist-like').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.stopPropagation();
-+                const selected = entryMap.get(btn.dataset.id);
-+                if (!selected) return;
-+                const nextRating = selected.rating === 'like' ? null : 'like';
-+                this.onRateEntry?.(selected.id, nextRating);
-+            });
-+        });
-+        listEl.querySelectorAll('.ai-chat-hist-dislike').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.stopPropagation();
-+                const selected = entryMap.get(btn.dataset.id);
-+                if (!selected) return;
-+                const nextRating = selected.rating === 'dislike' ? null : 'dislike';
-+                this.onRateEntry?.(selected.id, nextRating);
-+            });
-+        });
-+        listEl.querySelectorAll('.ai-chat-hist-fork').forEach((btn) => {
-+            btn.addEventListener('click', (e) => {
-+                e.stopPropagation();
-+                const selected = entryMap.get(btn.dataset.id);
-+                if (selected) {
-+                    this.onForkEntry?.(selected);
-+                }
-+            });
-+        });
-         listEl.querySelectorAll('.ai-chat-hist-copy-prompt').forEach((btn) => {
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-@@ -40,4 +40,14 @@
-             <option value="sent">Sent</option>
-             <option value="error">Error</option>
-         </select>
-+        <select id="ai-chat-history-rating" class="ai-chat-select ai-chat-input-compact" aria-label="Filter by rating">
-+            <option value="all">All Ratings</option>
-+            <option value="like">Liked</option>
-+            <option value="dislike">Disliked</option>
-+            <option value="unrated">Unrated</option>
-+        </select>
-+        <label class="ai-chat-history-check-filter" data-tooltip="Show forked session turns only">
-+            <input id="ai-chat-history-forked-only" type="checkbox" />
-+            <span>Forked</span>
-+        </label>
-         <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
-diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
-+++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-@@ -2,4 +2,4 @@
- import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
--import { el, formatFileSize, formatFileSourceLabel, populateSelect } from '../ai-chat-state.js';
-+import { el, estimateTokens, formatFileSize, formatFileSourceLabel, formatTokenCount, populateSelect } from '../ai-chat-state.js';
-
- const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
-@@ -13,12 +13,16 @@
-         onModelChanged,
--        onSetDefaultModel
-+        onSetDefaultModel,
-+        onToggleExchangeContext,
-+        onExchangeContextModeChanged
-     } = {}) {
-         this.state = state;
-         this.referencesTab = referencesTab;
-         this.onFetchModels = onFetchModels;
-         this.onCopyPrompt = onCopyPrompt;
-         this.onRunPrompt = onRunPrompt;
-         this.onQuickOpenRefs = onQuickOpenRefs;
-         this.onModelChanged = onModelChanged;
-         this.onSetDefaultModel = onSetDefaultModel;
-+        this.onToggleExchangeContext = onToggleExchangeContext;
-+        this.onExchangeContextModeChanged = onExchangeContextModeChanged;
-         this.activeCapabilities = null;
-@@ -52,9 +56,95 @@
-         });
-+        el('btn-ai-chat-toggle-exchange-ctx')?.addEventListener('click', () => {
-+            this.onToggleExchangeContext?.();
-+        });
-+        el('ai-chat-exchange-ctx-mode')?.addEventListener('change', (e) => {
-+            const mode = e.target?.value === 'full' ? 'full' : 'compact';
-+            this.onExchangeContextModeChanged?.(mode);
-+        });
-         el('btn-ai-chat-copy-prompt')?.addEventListener('click', () => {
-             this.onCopyPrompt?.();
-         });
-         el('btn-ai-chat-run-playwright')?.addEventListener('click', () => {
-             this.onRunPrompt?.();
-         });
-         el('btn-ai-chat-stop-run')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatStopRun');
-         });
-+        this.refreshExchangeContextControls();
-+    }
-+
-+    getEligibleExchangeEntries() {
-+        const entries = Array.isArray(this.state.sessionEntries) ? this.state.sessionEntries : [];
-+        return entries.filter((entry) => {
-+            if (!entry) return false;
-+            const hasReply = Boolean(
-+                (entry.rawResponse || '').trim()
-+                || (entry.patchText || '').trim()
-+                || (entry.errorMessage || '').trim()
-+            );
-+            const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
-+            return hasReq && (hasReply || entry.rating === 'dislike');
-+        });
-+    }
-+
-+    estimateExchangeContextTokens(entries, mode) {
-+        if (!Array.isArray(entries) || entries.length === 0) {
-+            return { tokens: 0, excludedDisliked: 0 };
-+        }
-+        let chars = 60;
-+        let excludedDisliked = 0;
-+        entries.slice(-20).forEach((entry) => {
-+            const reqText = String(entry.expectedText || '').trim()
-+                || (mode === 'full' ? String(entry.assembledPrompt || '').trim() : '')
-+                || String(entry.commitMessage || '').trim();
-+            const clampedReq = mode === 'compact' ? Math.min(reqText.length, 1600) : reqText.length;
-+            chars += clampedReq + 80;
-+            if (entry.rating === 'dislike') {
-+                excludedDisliked += 1;
-+                chars += 48;
-+                return;
-+            }
-+            if (mode === 'compact') {
-+                const patch = String(entry.patchText || '').trim();
-+                const respLen = patch
-+                    ? Math.min(1200, (entry.commitMessage || '').length + 180)
-+                    : Math.min(1200, String(entry.rawResponse || entry.errorMessage || '').length);
-+                chars += respLen;
-+            } else {
-+                chars += String(entry.rawResponse || entry.patchText || entry.errorMessage || '').length;
-+            }
-+        });
-+        return { tokens: estimateTokens('x'.repeat(chars)), excludedDisliked };
-+    }
-+
-+    refreshExchangeContextControls() {
-+        const group = el('ai-chat-exchange-ctx-group');
-+        const toggleBtn = el('btn-ai-chat-toggle-exchange-ctx');
-+        const labelEl = el('ai-chat-exchange-ctx-label');
-+        const modeEl = el('ai-chat-exchange-ctx-mode');
-+        const copyBtn = el('btn-ai-chat-copy-prompt');
-+        const eligible = this.getEligibleExchangeEntries();
-+        const enabled = Boolean(this.state.includeExchangeContext);
-+        const mode = this.state.exchangeContextMode === 'full' ? 'full' : 'compact';
-+        const { tokens, excludedDisliked } = this.estimateExchangeContextTokens(eligible, mode);
-+
-+        if (group) {
-+            group.hidden = eligible.length === 0 && !enabled;
-+        }
-+        if (toggleBtn) {
-+            toggleBtn.classList.toggle('is-active', enabled);
-+            toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-+            const tokStr = tokens > 0 ? formatTokenCount(tokens) : '0';
-+            const excludedStr = excludedDisliked > 0 ? `, ${excludedDisliked} disliked excluded` : '';
-+            const tip = enabled
-+                ? `Will inject ${eligible.length} prior exchange(s) as <exchange-context mode="${mode}"> (~${tokStr} tok${excludedStr})`
-+                : `Include ${eligible.length} prior exchange(s) as <exchange-context mode="${mode}"> (~${tokStr} tok${excludedStr}) in Copy Prompt / fork boot`;
-+            toggleBtn.setAttribute('data-tooltip', tip);
-+        }
-+        if (labelEl) {
-+            const tokStr = enabled && tokens > 0 ? ` · ~${formatTokenCount(tokens)}` : '';
-+            labelEl.textContent = `+ History (${eligible.length}${tokStr})`;
-+        }
-+        if (modeEl) {
-+            modeEl.value = mode;
-+            modeEl.disabled = !enabled;
-+        }
-+        if (copyBtn) {
-+            const tip = enabled && eligible.length > 0
-+                ? `Assemble <exchange-context mode="${mode}"> (${eligible.length} turn(s)) + 3 prompt blocks and copy to OS clipboard`
-+                : 'Assemble the 3 blocks and copy to OS clipboard';
-+            copyBtn.setAttribute('data-tooltip', tip);
-+        }
-     }
-
-     populateModelsForTarget(targetId, preferredOptionId) {
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-@@ -27,5 +27,16 @@
-         <div class="ai-chat-run-send-group">
-+            <div id="ai-chat-exchange-ctx-group" class="ai-chat-exchange-ctx-group" hidden>
-+                <button id="btn-ai-chat-toggle-exchange-ctx" type="button" class="ai-chat-exchange-ctx-toggle" aria-pressed="false" data-tooltip="Include prior exchanges as &lt;exchange-context&gt; XML in Copy Prompt / fork boot">
-+                    <span class="codicon codicon-history" aria-hidden="true"></span>
-+                    <span id="ai-chat-exchange-ctx-label">+ History (0)</span>
-+                </button>
-+                <select id="ai-chat-exchange-ctx-mode" class="ai-chat-select ai-chat-exchange-ctx-mode" aria-label="Exchange context mode" data-tooltip="Compact summarizes diffs; Full embeds verbatim responses">
-+                    <option value="compact">Compact</option>
-+                    <option value="full">Full</option>
-+                </select>
-+            </div>
-             <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
-                 <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-             </vscode-button>
-             <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
-diff --git a/src/webview/components/ai-chat-tab/components/session-bar.component.js b/src/webview/components/ai-chat-tab/components/session-bar.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/session-bar.component.js
-+++ b/src/webview/components/ai-chat-tab/components/session-bar.component.js
-@@ -194,4 +194,35 @@
-                 turnBadge.hidden = true;
-             }
-         }
-+        this.updateForkBadge(turnBadge, session);
-         this.syncComboboxState();
-     }
-+
-+    ensureForkBadge(turnBadge) {
-+        let badge = el('ai-chat-fork-badge');
-+        if (!badge && turnBadge && turnBadge.parentElement) {
-+            badge = document.createElement('span');
-+            badge.id = 'ai-chat-fork-badge';
-+            badge.className = 'ai-chat-pill ai-chat-pill-fork';
-+            badge.hidden = true;
-+            turnBadge.insertAdjacentElement('afterend', badge);
-+        }
-+        return badge;
-+    }
-+
-+    updateForkBadge(turnBadge, session) {
-+        const badge = this.ensureForkBadge(turnBadge);
-+        if (!badge) return;
-+        if (!session?.isForked) {
-+            badge.hidden = true;
-+            badge.textContent = '';
++        const primaryError = resolveEntryPrimaryError(entry);
++        if (primaryError && isTransientExchangeError(primaryError, entry) && !includeTransientErrors) {
++            omittedTransientCount += 1;
 +            return;
 +        }
-+        const parentMatch = session.parentSessionKey
-+            ? this.sessions.find((s) => s.sessionKey === session.parentSessionKey)
-+            : null;
-+        const fallbackBase = String(session.sessionName || '').replace(/\s*\(fork T\d+(?:-\d+)?\)$/i, '').trim() || 'parent';
-+        const parentLabel = parentMatch?.sessionName || fallbackBase;
-+        const turnSuffix = typeof session.forkPointTurn === 'number' && session.forkPointTurn > 0
-+            ? ` @ T${session.forkPointTurn}`
-+            : '';
-+        badge.hidden = false;
-+        badge.innerHTML = `<span class="codicon codicon-repo-forked" aria-hidden="true"></span><span>Forked from ${escapeHtml(parentLabel)}${escapeHtml(turnSuffix)}</span>`;
-+        badge.setAttribute('data-tooltip', `Branched from "${parentLabel}"${turnSuffix}`);
++        if (entry.status === 'cancelled' && !includeTransientErrors) {
++            omittedTransientCount += 1;
++            return;
++        }
++
+         if (entry.rating === 'dislike' && excludeDisliked) {
+             excludedDislikedCount += 1;
+             attrs.push('omitted="true"');
+-            const note = entry.errorMessage
+-                ? `Excluded (disliked): ${truncateText(entry.errorMessage.split('\n')[0], 200)}`
++            const note = primaryError
++                ? `Excluded (disliked): ${truncateText(redactErrorSecrets(primaryError.message), 200)}`
+                 : 'Excluded (disliked by user).';
+             blocks.push([
+                 `  <exchange ${attrs.join(' ')}>`,
+                 '    <request>',
+                 reqBody,
+                 '    </request>',
+                 `    <note>${escapeXmlText(note)}</note>`,
++                ...(primaryError ? formatExchangeErrorLines(primaryError) : []),
+                 '  </exchange>'
+             ].join('\n'));
+             return;
+         }
+
+         const rawResp = mode === 'compact'
+-            ? summarizeResponseForCompactMode(entry, compactMaxChars)
+-            : String(entry.rawResponse || entry.patchText || entry.errorMessage || '').trim();
+-        const respBody = indentBlock(escapeXmlText(rawResp), '      ');
++            ? (primaryError ? '' : summarizeResponseForCompactMode(entry, compactMaxChars))
++            : String(entry.rawResponse || entry.patchText || '').trim();
++        const responseLines = rawResp
++            ? [
++                '    <response>',
++                indentBlock(escapeXmlText(rawResp), '      '),
++                '    </response>'
++            ]
++            : [];
+
+         blocks.push([
+             `  <exchange ${attrs.join(' ')}>`,
+             '    <request>',
+             reqBody,
+             '    </request>',
+-            '    <response>',
+-            respBody,
+-            '    </response>',
++            ...responseLines,
++            ...(primaryError ? formatExchangeErrorLines(primaryError) : []),
+             '  </exchange>'
+         ].join('\n'));
+     });
+
++    if (blocks.length === 0) {
++        return { xml: '', includedCount: 0, excludedDislikedCount, omittedTransientCount };
 +    }
-
-     isNewSession() {
-@@ -403,3 +434,4 @@
-                         <span class="ai-chat-session-option-top">
-                             <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
-+                            ${s.isForked ? '<span class="ai-chat-session-fork-tag" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
-                             <span class="ai-chat-cat-pill ${catMeta.badgeClass}">${escapeHtml(targetLabel)}</span>
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-history.css b/src/webview/components/ai-chat-tab/ai-chat-history.css
++
+     const rootAttrs: string[] = [`mode="${mode}"`];
+@@ -225,5 +354,6 @@
+     return {
+         xml: `<exchange-context ${rootAttrs.join(' ')}>\n${blocks.join('\n')}\n</exchange-context>`,
+         includedCount: blocks.length,
+-        excludedDislikedCount
++        excludedDislikedCount,
++        omittedTransientCount
+     };
+ }
+diff --git a/src/services/ai-chat-history.service.ts b/src/services/ai-chat-history.service.ts
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-history.css
-+++ b/src/webview/components/ai-chat-tab/ai-chat-history.css
-@@ -261,7 +261,7 @@
- .ai-chat-history-col-header,
- .ai-chat-history-item {
-     display: grid !important;
--    grid-template-columns: 96px minmax(200px, 2.2fr) minmax(110px, 1fr) minmax(130px, 1.1fr) minmax(100px, 0.9fr) 104px 82px;
-+    grid-template-columns: 92px minmax(170px, 2fr) minmax(105px, 1fr) minmax(120px, 1.05fr) minmax(90px, 0.85fr) 98px 156px;
-     align-items: center;
-     gap: 8px;
- }
-@@ -630,10 +630,141 @@
- body.vscode-high-contrast .ai-chat-root .ai-chat-history-panel,
- body.vscode-high-contrast .ai-chat-root .ai-chat-history-group {
-     border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
- }
-
-+.ai-chat-history-check-filter {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    height: 24px;
-+    padding: 0 8px;
-+    border-radius: 4px;
-+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
-+    background: var(--ai-surface, var(--vscode-editor-background));
-+    color: var(--vscode-foreground);
-+    font-size: 11px;
-+    font-weight: 600;
-+    cursor: pointer;
-+    user-select: none;
-+}
-+
-+.ai-chat-history-check-filter input {
-+    margin: 0;
-+}
-+
-+.ai-chat-history-kpi.is-liked {
-+    border-color: color-mix(in srgb, #10b981 26%, transparent);
-+    background: color-mix(in srgb, #10b981 10%, var(--vscode-editor-background));
-+    color: color-mix(in srgb, #047857 78%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-history-kpi.is-forked,
-+.ai-chat-hist-fork-chip,
-+.ai-chat-session-fork-tag,
-+.ai-chat-pill-fork {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 3px;
-+    border: 1px solid color-mix(in srgb, #8b5cf6 30%, transparent);
-+    background: color-mix(in srgb, #8b5cf6 10%, var(--vscode-editor-background));
-+    color: color-mix(in srgb, #6d28d9 82%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-hist-fork-chip,
-+.ai-chat-session-fork-tag {
-+    padding: 1px 5px;
-+    border-radius: 999px;
-+    font-size: 9.5px;
-+    font-weight: 700;
-+    flex-shrink: 0;
-+}
-+
-+.ai-chat-hist-action-btn {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    width: 22px;
-+    height: 22px;
-+    padding: 0;
-+    border-radius: 4px;
-+    border: 1px solid transparent;
-+    background: transparent;
-+    color: var(--vscode-descriptionForeground);
-+    cursor: pointer;
-+    transition: all 0.12s ease;
-+}
-+
-+.ai-chat-hist-action-btn:hover,
-+.ai-chat-hist-action-btn:focus-visible {
-+    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
-+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
-+    color: var(--vscode-foreground);
-+    outline: none;
-+}
-+
-+.ai-chat-hist-action-btn.is-like.is-active {
-+    color: var(--vscode-testing-iconPassed, #059669);
-+    background: color-mix(in srgb, #10b981 14%, transparent);
-+    border-color: color-mix(in srgb, #10b981 36%, transparent);
-+}
-+
-+.ai-chat-hist-action-btn.is-dislike.is-active {
-+    color: var(--vscode-errorForeground, #dc2626);
-+    background: color-mix(in srgb, #ef4444 14%, transparent);
-+    border-color: color-mix(in srgb, #ef4444 36%, transparent);
-+}
-+
-+.ai-chat-exchange-ctx-group {
-+    display: inline-flex;
-+    align-items: stretch;
-+    border-radius: 4px;
-+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
-+    background: var(--ai-surface, var(--vscode-editor-background));
-+    overflow: hidden;
-+}
-+
-+.ai-chat-exchange-ctx-group[hidden] {
-+    display: none !important;
-+}
-+
-+.ai-chat-exchange-ctx-toggle {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    height: 24px;
-+    padding: 0 8px;
-+    border: none;
-+    background: transparent;
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    font-size: 11px;
-+    font-weight: 600;
-+    cursor: pointer;
-+}
-+
-+.ai-chat-exchange-ctx-toggle:hover {
-+    background: var(--vscode-list-hoverBackground);
-+}
-+
-+.ai-chat-exchange-ctx-toggle.is-active {
-+    background: var(--ai-tint-sky-strong, color-mix(in srgb, #3b82f6 16%, transparent));
-+    color: var(--vscode-textLink-foreground, #2563eb);
-+}
-+
-+.ai-chat-exchange-ctx-mode {
-+    height: 24px !important;
-+    padding: 0 4px !important;
-+    border: none !important;
-+    border-left: 1px solid var(--ai-border-subtle, var(--vscode-panel-border)) !important;
-+    border-radius: 0 !important;
-+    font-size: 11px !important;
-+}
-+
-+body.vscode-dark .ai-chat-history-kpi.is-liked { color: #6ee7b7; }
-+body.vscode-dark .ai-chat-history-kpi.is-forked,
-+body.vscode-dark .ai-chat-hist-fork-chip,
-+body.vscode-dark .ai-chat-session-fork-tag,
-+body.vscode-dark .ai-chat-pill-fork { color: #c4b5fd; }
-+
- @media (max-width: 960px) {
-     .ai-chat-history-col-header,
-     .ai-chat-history-item {
--        grid-template-columns: 92px minmax(160px, 2fr) minmax(95px, 1fr) minmax(100px, 1fr) 98px 72px;
-+        grid-template-columns: 88px minmax(130px, 2fr) minmax(90px, 1fr) minmax(95px, 1fr) 90px 140px;
+--- a/src/services/ai-chat-history.service.ts
++++ b/src/services/ai-chat-history.service.ts
+@@ -5,6 +5,7 @@
+ import {
++    AiChatErrorInfo,
+     AiChatHistoryEntry,
+     AiChatHistorySearchFilter,
+     AiChatResponseRating,
+     AiChatSessionSummary
+ } from '../interfaces/ai-chat.interface';
+@@ -143,7 +144,32 @@
+     public async rateEntry(
+         id: string,
+         rating: AiChatResponseRating
+     ): Promise<AiChatHistoryEntry | undefined> {
+         const normalized: AiChatResponseRating = rating === 'like' || rating === 'dislike' ? rating : null;
+         return this.update(id, { rating: normalized });
      }
-     .ai-chat-history-col-btn.is-col-repo,
-     .ai-chat-hist-cell.is-col-repo {
+
++    public async appendError(
++        id: string,
++        error: AiChatErrorInfo,
++        patch: Partial<AiChatHistoryEntry> = {}
++    ): Promise<AiChatHistoryEntry | undefined> {
++        return this.enqueueWrite(async () => {
++            const entries = await this.readAllEntries();
++            const index = entries.findIndex((e) => e.id === id);
++            if (index === -1) {
++                return undefined;
++            }
++            const current = entries[index];
++            const nextErrors = [...(Array.isArray(current.errors) ? current.errors : []), error];
++            const updated: AiChatHistoryEntry = {
++                ...current,
++                ...patch,
++                id: current.id,
++                error,
++                errors: nextErrors,
++                errorMessage: error.message
++            };
++            entries[index] = updated;
++            await this.writeAllEntries(entries);
++            return updated;
++        });
++    }
++
+     public async forkSessionUpTo(params: {
+@@ -300,5 +326,9 @@
+                     entry.patchText,
+                     entry.rawResponse,
+-                    entry.commitSha || ''
++                    entry.commitSha || '',
++                    entry.errorMessage || '',
++                    entry.error?.id || '',
++                    entry.error?.message || '',
++                    ...(Array.isArray(entry.errors) ? entry.errors.map((err) => `${err.id || ''} ${err.incidentId || ''} ${err.message || ''}`) : [])
+                 ].join('\n').toLowerCase();
+                 return haystack.includes(query);
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -1,6 +1,7 @@
+ import * as vscode from 'vscode';
+ import * as fs from 'fs';
+ import * as os from 'os';
+ import * as path from 'path';
++import * as crypto from 'crypto';
+ import { execFileSync } from 'child_process';
+ import {
+@@ -47,4 +48,4 @@
+     SessionAttachmentLedgerEntry
+ } from '../services/ai-chat-references.util';
+-import { assembleAiChatPrompt, buildExchangeContextXml, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
++import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
+ import { PathResolverService } from '../services/path-resolver.service';
+@@ -400,6 +401,10 @@
+     private estimateTokens(text: string): number {
+         const len = String(text || '').length;
+         return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
+     }
+
++    private createIncidentId(): string {
++        return `err_${crypto.randomBytes(2).toString('hex')}`;
++    }
++
+     private countResolvedReferenceFiles(refs?: AiChatPromptRequest['references']): number {
+@@ -1382,22 +1387,41 @@
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             const elapsedMs = Math.max(0, Date.now() - runStartedAt);
+-            await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
+-            const updatedErr = await this.aiHistoryService.update(historyEntry.id, {
+-                status: 'error',
+-                errorMessage: msg,
++            const errorInfo = classifyAiChatError({
++                message: msg,
++                detail: err instanceof Error ? (err.stack || err.message) : msg,
++                stage: 'send',
++                incidentId: this.createIncidentId()
++            });
++            const isCancelled = errorInfo.category === 'provider-cancelled';
++            const nextStatus = isCancelled ? 'cancelled' : 'error';
++            if (!isCancelled) {
++                await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
++            }
++            const updatedErr = await this.aiHistoryService.appendError(historyEntry.id, errorInfo, {
++                status: nextStatus,
+                 durationMs: elapsedMs
+             });
+-            postTerminalLog(this.panel, `\n❌ [AI Chat] ${target.name} execution failed: ${msg}\n`);
+-            this.postTerminal(`${target.name} execution failed: ${msg}`, 'error');
+-            this.postProgress(0, 5, `${target.name} failed`, msg, 'error');
++            const logPrefix = isCancelled ? 'cancelled' : 'failed';
++            postTerminalLog(this.panel, `\n${isCancelled ? '⚠️' : '❌'} [AI Chat] ${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}\n`);
++            this.postTerminal(`${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, isCancelled ? 'warn' : 'error');
++            this.postProgress(0, 5, isCancelled ? `${target.name} cancelled` : `${target.name} failed`, errorInfo.message, 'error');
+             const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
+             this.panel.webview.postMessage({
+                 command: 'aiChatRunError',
+-                error: `${msg} (Prompt copied to clipboard as fallback.)`,
++                error: isCancelled ? errorInfo.message : `${errorInfo.message} (Prompt copied to clipboard as fallback.)`,
++                errorInfo,
++                cancelled: isCancelled,
+                 historyId: historyEntry.id,
+-                historyEntry: updatedErr || { ...historyEntry, status: 'error', errorMessage: msg, durationMs: elapsedMs },
++                historyEntry: updatedErr || {
++                    ...historyEntry,
++                    status: nextStatus,
++                    error: errorInfo,
++                    errors: [...(historyEntry.errors || []), errorInfo],
++                    errorMessage: errorInfo.message,
++                    durationMs: elapsedMs
++                },
+                 daemonStatus: this.browserDaemon.getStatus(),
+                 runtimeStatus
+             });
+         } finally {
+@@ -1470,11 +1494,11 @@
+     private async handleApplyPatch(message: any): Promise<void> {
++        const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
+         try {
+             const workspaceRoot = this.configService.getWorkspaceRootPath();
+             const { doc: validatorsDoc } = this.aiConfigService.loadValidators();
+             const tempPatchPath = this.configService.getAiChatPatchTempFilePath();
+             const commitAfterValidation = message.commitAfterValidation !== false;
+             const patchText = String(message.patchText || '');
+             const commitMessage = String(message.commitMessage || '');
+-            const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
+
+             const totalSteps = commitAfterValidation ? 4 : 3;
+@@ -1521,18 +1545,37 @@
+             const validationSummary = result.validators
+                 .map((v) => `${v.label}:${v.status}`)
+                 .join(', ');
++            const isFailure = Boolean(result.error) || !result.applied || !result.allValidatorsPassed;
+
+             let updatedHistoryEntry: AiChatHistoryEntry | undefined;
+             if (historyId) {
+-                updatedHistoryEntry = await this.aiHistoryService.update(historyId, {
+-                    patchText,
+-                    commitMessage,
+-                    validationSummary,
+-                    commitSha: result.commitSha,
+-                    status: result.committed
+-                        ? 'committed'
+-                        : (result.applied && result.allValidatorsPassed ? 'validated' : 'error'),
+-                    errorMessage: result.error
+-                });
++                if (isFailure) {
++                    const stage = !result.applied ? 'apply' : (!result.allValidatorsPassed ? 'validate' : 'commit');
++                    const explicitCategory = result.applied && !result.allValidatorsPassed ? 'validator-failed' : 'patch-apply';
++                    const errorInfo = classifyAiChatError({
++                        message: result.error || (result.applied ? 'Patch validation failed.' : 'Patch apply failed.'),
++                        detail: result.errorContextForChat || result.error || '',
++                        stage,
++                        explicitCategory,
++                        incidentId: this.createIncidentId()
++                    });
++                    updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
++                        patchText,
++                        commitMessage,
++                        validationSummary,
++                        commitSha: result.commitSha,
++                        status: 'error'
++                    });
++                } else {
++                    updatedHistoryEntry = await this.aiHistoryService.update(historyId, {
++                        patchText,
++                        commitMessage,
++                        validationSummary,
++                        commitSha: result.commitSha,
++                        status: result.committed ? 'committed' : 'validated',
++                        error: undefined,
++                        errorMessage: undefined
++                    });
++                }
+             }
+
+@@ -1556,19 +1599,33 @@
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+-            this.postProgress(1, 4, 'Patch failed', msg, 'error');
+-            this.postTerminal(`Patch action failed: ${msg}`, 'error');
++            const errorInfo = classifyAiChatError({
++                message: msg,
++                detail: err instanceof Error ? (err.stack || err.message) : msg,
++                stage: 'apply',
++                explicitCategory: 'patch-apply',
++                incidentId: this.createIncidentId()
++            });
++            let updatedHistoryEntry: AiChatHistoryEntry | undefined;
++            if (historyId) {
++                updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
++                    status: 'error'
++                });
++            }
++            this.postProgress(1, 4, 'Patch failed', errorInfo.message, 'error');
++            this.postTerminal(`Patch action failed [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, 'error');
+             this.panel.webview.postMessage({
+                 command: 'aiChatPatchResult',
+                 result: {
+                     applied: false,
+                     committed: false,
+                     affectedFiles: [],
+                     validators: [],
+                     allValidatorsPassed: false,
+-                    error: msg
++                    error: errorInfo.message
+                 },
++                historyEntry: updatedHistoryEntry,
+                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
+             });
+-            vscode.window.showErrorMessage(`Patch action failed: ${msg}`);
++            vscode.window.showErrorMessage(`Patch action failed [${errorInfo.id}]: ${errorInfo.message}`);
+         }
+     }
