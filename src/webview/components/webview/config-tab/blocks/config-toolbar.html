@@ -1,0 +1,15 @@
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
+    <div style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;">
+        <span class="codicon codicon-settings-gear"></span>
+        <span>Plugin Settings &amp; Configuration</span>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+        <vscode-dropdown id="cfg-saveScope" style="width: 130px;">
+            <vscode-option value="workspace">Workspace</vscode-option>
+            <vscode-option value="global">Global (User)</vscode-option>
+        </vscode-dropdown>
+        <vscode-button id="btn-config-save" appearance="primary"><span class="codicon codicon-save" style="margin-right: 4px;"></span>Save Settings</vscode-button>
+        <vscode-button id="btn-config-refresh" appearance="icon" class="icon-btn" title="Reload settings"><span class="codicon codicon-refresh"></span></vscode-button>
+        <vscode-button id="btn-config-open-vscode" appearance="secondary" title="Open native VS Code Settings">Open in VS Code Settings</vscode-button>
+    </div>
+</div>

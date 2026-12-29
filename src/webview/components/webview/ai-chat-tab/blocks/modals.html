@@ -1,0 +1,72 @@
+<!-- Reusable Skill Preset Modal -->
+<dialog id="ai-chat-skill-modal" class="vfe-modal ai-chat-skill-modal" aria-labelledby="ai-chat-skill-modal-title">
+    <div class="ai-chat-modal-header">
+        <div>
+            <div id="ai-chat-skill-modal-title" class="ai-chat-modal-title">Skill Preset</div>
+            <div id="ai-chat-skill-modal-path" class="ai-chat-modal-subtitle"></div>
+        </div>
+        <vscode-button id="btn-ai-chat-skill-close" appearance="icon" class="icon-btn" aria-label="Close skill dialog">
+            <span class="codicon codicon-close"></span>
+        </vscode-button>
+    </div>
+    <div class="ai-chat-modal-body">
+        <label class="field-label" for="ai-chat-skill-name"><strong>name</strong></label>
+        <input id="ai-chat-skill-name" type="text" class="ai-chat-input full-width" />
+
+        <label class="field-label" for="ai-chat-skill-description" style="margin-top: 8px;"><strong>description</strong></label>
+        <textarea id="ai-chat-skill-description" class="ai-chat-textarea full-width" rows="3"></textarea>
+
+        <label class="field-label" for="ai-chat-skill-instructions" style="margin-top: 8px;"><strong>instructions</strong></label>
+        <textarea id="ai-chat-skill-instructions" class="ai-chat-textarea ai-chat-textarea-code full-width" rows="14"></textarea>
+    </div>
+    <div class="ai-chat-modal-actions">
+        <vscode-button id="btn-ai-chat-skill-sync" appearance="secondary" data-tooltip="Pull latest name, description, and instructions from Google Gemini Skills (not Gems) into local YAML">
+            <span class="codicon codicon-cloud-download" style="margin-right: 4px;"></span>Sync from Gemini Skill
+        </vscode-button>
+        <vscode-button id="btn-ai-chat-skill-copy" appearance="secondary" data-tooltip="Copy skill blocks to clipboard for manual paste">
+            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Skill
+        </vscode-button>
+        <vscode-button id="btn-ai-chat-skill-open" appearance="secondary" data-tooltip="Open local YAML skill file in VS Code editor">
+            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open YAML
+        </vscode-button>
+        <div class="ai-chat-toolbar-spacer"></div>
+        <vscode-button id="btn-ai-chat-skill-save" appearance="primary">
+            <span class="codicon codicon-save" style="margin-right: 4px;"></span>Save YAML
+        </vscode-button>
+    </div>
+</dialog>
+
+<!-- Add Context / Output Preset Modal -->
+<dialog id="ai-chat-preset-modal" class="vfe-modal ai-chat-preset-modal" aria-labelledby="ai-chat-preset-modal-title">
+    <div class="ai-chat-modal-header">
+        <div>
+            <div id="ai-chat-preset-modal-title" class="ai-chat-modal-title">Add Preset</div>
+            <div id="ai-chat-preset-modal-subtitle" class="ai-chat-modal-subtitle">Saved directly to YAML configuration</div>
+        </div>
+        <vscode-button id="btn-ai-chat-preset-close" appearance="icon" class="icon-btn" aria-label="Close preset dialog">
+            <span class="codicon codicon-close"></span>
+        </vscode-button>
+    </div>
+    <div class="ai-chat-modal-body">
+        <label class="field-label" for="ai-chat-preset-label"><strong>Label</strong></label>
+        <input id="ai-chat-preset-label" type="text" class="ai-chat-input full-width" placeholder="e.g. Code Review + Unified Patch" />
+
+        <label class="field-label" for="ai-chat-preset-id" style="margin-top: 8px;"><strong>ID (optional, auto-generated from label)</strong></label>
+        <input id="ai-chat-preset-id" type="text" class="ai-chat-input full-width" placeholder="e.g. code-review-unified-patch" />
+
+        <label class="field-label" for="ai-chat-preset-content" style="margin-top: 8px;"><strong>Content</strong></label>
+        <textarea id="ai-chat-preset-content" class="ai-chat-textarea full-width" rows="8" placeholder="Enter preset block content..."></textarea>
+
+        <label class="ai-chat-checkbox-label" style="margin-top: 8px;">
+            <input id="ai-chat-preset-default" type="checkbox" />
+            <span>Set as default preset</span>
+        </label>
+    </div>
+    <div class="ai-chat-modal-actions">
+        <vscode-button id="btn-ai-chat-preset-cancel" appearance="secondary">Cancel</vscode-button>
+        <div class="ai-chat-toolbar-spacer"></div>
+        <vscode-button id="btn-ai-chat-preset-save" appearance="primary">
+            <span class="codicon codicon-add" style="margin-right: 4px;"></span>Add Preset
+        </vscode-button>
+    </div>
+</dialog>

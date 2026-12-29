@@ -1,287 +1,674 @@
-diff --git a/src/webview/components/webview/ai-chat-tab/ai-chat-tab.html b/src/webview/components/webview/ai-chat-tab/ai-chat-tab.html
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/references-tab.html b/src/webview/components/webview/ai-chat-tab/blocks/references-tab.html
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/webview/ai-chat-tab/ai-chat-tab.html
-@@ -0,0 +1,48 @@
-+<vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
-+    <div class="ai-chat-root">
-+        <!-- @include ./blocks/header-shell.html -->
-+
-+        <!-- @include ./blocks/models-sync-bar.html -->
-+
-+        <div class="ai-chat-body-stage">
-+            <!-- @include ./blocks/history-drawer.html -->
-+
-+            <!-- Main Split-Pane Workspace -->
-+            <div class="ai-chat-workspace">
-+                <!-- Left Pane: Context & Prompt + References + Terminal Tabs -->
-+                <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
-+                    <div class="ai-chat-left-tabs" role="tablist" aria-label="AI Chat Left Panel Tabs">
-+                        <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
-+                            <span class="codicon codicon-edit"></span>
-+                            <span>Context &amp; Prompt</span>
-+                        </button>
-+                        <button id="btn-ai-chat-left-tab-references" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-references">
-+                            <span class="codicon codicon-references"></span>
-+                            <span>References</span>
-+                            <span id="ai-chat-references-badge" class="ai-chat-tab-badge" hidden>0</span>
-+                        </button>
-+                        <button id="btn-ai-chat-left-tab-terminal" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-terminal">
-+                            <span class="codicon codicon-terminal"></span>
-+                            <span>Terminal</span>
-+                            <span id="ai-chat-terminal-badge" class="ai-chat-tab-badge" hidden>0</span>
-+                        </button>
-+                    </div>
-+
-+                    <!-- @include ./blocks/context-prompt-tab.html -->
-+
-+                    <!-- @include ./blocks/references-tab.html -->
-+
-+                    <!-- @include ./blocks/terminal-tab.html -->
-+
-+                    <!-- @include ./blocks/left-footer.html -->
-+                </div>
-+
-+                <div id="ai-chat-split-resizer" class="ai-chat-split-resizer" role="separator" aria-orientation="vertical"></div>
-+
-+                <!-- @include ./blocks/llm-result-pane.html -->
++++ b/src/webview/components/webview/ai-chat-tab/blocks/references-tab.html
+@@ -0,0 +1,158 @@
++<div id="ai-chat-left-panel-references" class="ai-chat-left-tabpanel ai-chat-references-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-references" hidden>
++    <div class="ai-chat-ref-controls-strip">
++        <div id="ai-chat-ref-kits-bar" class="ai-chat-ref-kits-bar">
++            <label class="ai-chat-inline-label" for="ai-chat-ref-kit-select">
++                <span class="codicon codicon-package"></span> Kit
++            </label>
++            <select id="ai-chat-ref-kit-select" class="ai-chat-select ai-chat-ref-kit-select" aria-label="Reference Kit preset" data-tooltip="Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy">
++                <option value="">— Select Reference Kit —</option>
++            </select>
++            <vscode-button id="btn-ai-chat-ref-kit-save" appearance="icon" class="icon-btn" data-tooltip="Save current References selection as a Reference Kit in reference-kits.yaml">
++                <span class="codicon codicon-save"></span>
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-ref-kit-delete" appearance="icon" class="icon-btn" data-tooltip="Delete selected Reference Kit from reference-kits.yaml" disabled>
++                <span class="codicon codicon-trash"></span>
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-ref-kit-open-yaml" appearance="icon" class="icon-btn" data-tooltip="Open reference-kits.yaml in VS Code">
++                <span class="codicon codicon-go-to-file"></span>
++            </vscode-button>
++        </div>
++        <div id="ai-chat-ref-policy-bar" class="ai-chat-ref-policy-bar">
++            <label class="ai-chat-inline-label" for="ai-chat-ref-attach-policy">
++                <span class="codicon codicon-cloud-upload"></span> Attach
++            </label>
++            <select id="ai-chat-ref-attach-policy" class="ai-chat-select ai-chat-ref-policy-select" aria-label="Attachment policy for multi-turn sessions">
++                <option value="new-session-or-changed">New session or changed only (delta)</option>
++                <option value="always">Always attach on every turn</option>
++            </select>
++            <vscode-button id="btn-ai-chat-ref-force-reattach" appearance="secondary" data-tooltip="Clear current session attachment ledger so all selected references upload on next send">
++                <span class="codicon codicon-sync" style="margin-right: 4px;"></span>Force re-attach
++            </vscode-button>
++        </div>
++    </div>
++    <div id="ai-chat-ref-notebooks-card" class="ai-chat-ref-card is-notebooks is-collapsed">
++        <div class="ai-chat-ref-card-header">
++            <button id="btn-ai-chat-ref-notebooks-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-notebooks-body">
++                <span id="ai-chat-ref-notebooks-chevron" class="codicon codicon-chevron-right"></span>
++                <span class="codicon codicon-book"></span>
++                <span class="ai-chat-ref-card-title">Notebooks</span>
++                <span id="ai-chat-ref-notebooks-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
++            </button>
++            <div class="ai-chat-ref-card-actions">
++                <vscode-button id="btn-ai-chat-fetch-notebooks" appearance="icon" class="icon-btn" data-tooltip="Fetch available notebooks from web chat and review notebooks.yaml in VS Code Diff">
++                    <span class="codicon codicon-cloud-download"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-open-notebooks-yaml" appearance="icon" class="icon-btn" data-tooltip="Open notebooks.yaml in VS Code">
++                    <span class="codicon codicon-go-to-file"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-clear-notebooks" appearance="icon" class="icon-btn" data-tooltip="Clear selected notebooks" disabled>
++                    <span class="codicon codicon-clear-all"></span>
++                </vscode-button>
++            </div>
++        </div>
++        <div id="ai-chat-ref-notebooks-body" class="ai-chat-ref-card-body" hidden>
++            <div class="ai-chat-ref-search-row">
++                <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
++                <select id="ai-chat-ref-notebooks-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort notebooks" data-tooltip="Sort cached notebooks by name, creation date, or latest modification">
++                    <option value="alpha-asc">Name (A→Z)</option>
++                    <option value="alpha-desc">Name (Z→A)</option>
++                    <option value="created-desc">Created (Newest)</option>
++                    <option value="created-asc">Created (Oldest)</option>
++                    <option value="modified-desc">Modified (Latest)</option>
++                    <option value="modified-asc">Modified (Oldest)</option>
++                </select>
++                <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • A→Z</span>
++            </div>
++            <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
++        </div>
++    </div>
++    <div id="ai-chat-ref-files-card" class="ai-chat-ref-card is-files is-collapsed">
++        <div class="ai-chat-ref-card-header">
++            <button id="btn-ai-chat-ref-files-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-files-body">
++                <span id="ai-chat-ref-files-chevron" class="codicon codicon-chevron-right"></span>
++                <span class="codicon codicon-files"></span>
++                <span class="ai-chat-ref-card-title">External Files</span>
++                <span id="ai-chat-ref-files-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
++            </button>
++            <div class="ai-chat-ref-card-actions">
++                <vscode-button id="btn-ai-chat-ref-inspect-files" appearance="icon" class="icon-btn" data-tooltip="Re-check Latest Export freshness and external file health">
++                    <span class="codicon codicon-refresh"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-ref-add-disk" appearance="icon" class="icon-btn" data-tooltip="Attach file(s) from disk">
++                    <span class="codicon codicon-folder-opened"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-ref-remove-missing-files" appearance="icon" class="icon-btn" hidden data-tooltip="Remove all missing external files">
++                    <span class="codicon codicon-warning"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-clear-files" appearance="icon" class="icon-btn" data-tooltip="Clear all external files and Latest Export" disabled>
++                    <span class="codicon codicon-clear-all"></span>
++                </vscode-button>
++            </div>
++        </div>
++        <div id="ai-chat-ref-files-body" class="ai-chat-ref-card-body" hidden>
++            <div class="ai-chat-ref-smart-add-row">
++                <button id="btn-ai-chat-ref-toggle-latest-export" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Toggle dynamic Latest Export (auto) attachment">
++                    <span class="codicon codicon-zap"></span><span>+ Latest Export</span>
++                </button>
++                <button id="btn-ai-chat-ref-quick-disk" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Pick arbitrary files from disk">
++                    <span class="codicon codicon-file-add"></span><span>+ Disk…</span>
++                </button>
++                <button id="btn-ai-chat-ref-add-active" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach the currently active VS Code editor file">
++                    <span class="codicon codicon-file-code"></span><span>+ Active</span>
++                </button>
++                <button id="btn-ai-chat-ref-add-open-tabs" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach all open editor file tabs">
++                    <span class="codicon codicon-files"></span><span>+ Open Tabs</span>
++                </button>
++                <button id="btn-ai-chat-ref-add-git-diff" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Attach modified and untracked Git files">
++                    <span class="codicon codicon-git-compare"></span><span>+ Git Diff</span>
++                </button>
++            </div>
++            <div id="ai-chat-ref-files-health" class="ai-chat-ref-health-bar" hidden>
++                <span id="ai-chat-ref-files-health-text" class="ai-chat-ref-health-text"></span>
++                <button id="btn-ai-chat-ref-clean-broken" type="button" class="ai-chat-ref-sync-btn" hidden data-tooltip="Remove all missing external file references">Remove Missing</button>
++            </div>
++            <div id="ai-chat-ref-files-list" class="ai-chat-ref-list" aria-label="Selected External Files"></div>
++            <div id="ai-chat-ref-files-dropzone" class="ai-chat-ref-dropzone" tabindex="0" role="region" aria-label="Drop files to attach to External Files">
++                <span class="codicon codicon-cloud-upload"></span>
++                <span>Drop files here (VS Code Explorer / Finder) or use shortcuts above</span>
 +            </div>
 +        </div>
 +    </div>
-+
-+    <!-- @include ./blocks/modals.html -->
-+</vscode-panel-view>
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
++    <div id="ai-chat-ref-skills-card" class="ai-chat-ref-card is-skills is-collapsed">
++        <div class="ai-chat-ref-card-header">
++            <button id="btn-ai-chat-ref-skills-toggle" type="button" class="ai-chat-ref-card-toggle" aria-expanded="false" aria-controls="ai-chat-ref-skills-body">
++                <span id="ai-chat-ref-skills-chevron" class="codicon codicon-chevron-right"></span>
++                <span class="codicon codicon-sparkle"></span>
++                <span class="ai-chat-ref-card-title">Extra Skills</span>
++                <span id="ai-chat-ref-skills-count" class="ai-chat-pill ai-chat-pill-idle">0 selected</span>
++            </button>
++            <div class="ai-chat-ref-card-actions">
++                <vscode-button id="btn-ai-chat-ref-skills-new" appearance="icon" class="icon-btn" data-tooltip="Create a new Extra Skill YAML file in skills directory">
++                    <span class="codicon codicon-add"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-ref-skills-open-dir" appearance="icon" class="icon-btn" data-tooltip="Reveal AI Chat skills directory in OS">
++                    <span class="codicon codicon-folder-opened"></span>
++                </vscode-button>
++                <vscode-button id="btn-ai-chat-ref-skills-clear" appearance="icon" class="icon-btn" data-tooltip="Clear selected Extra Skills" disabled>
++                    <span class="codicon codicon-clear-all"></span>
++                </vscode-button>
++            </div>
++        </div>
++        <div id="ai-chat-ref-skills-body" class="ai-chat-ref-card-body" hidden>
++            <div class="ai-chat-ref-search-row">
++                <input id="ai-chat-ref-skills-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Filter extra skills (excludes patch &amp; missing-files)..." aria-label="Filter Extra Skills" />
++                <select id="ai-chat-ref-skills-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort extra skills" data-tooltip="Sort extra skills by name, creation date, or latest modification">
++                    <option value="alpha-asc">Name (A→Z)</option>
++                    <option value="alpha-desc">Name (Z→A)</option>
++                    <option value="created-desc">Created (Newest)</option>
++                    <option value="created-asc">Created (Oldest)</option>
++                    <option value="modified-desc">Modified (Latest)</option>
++                    <option value="modified-asc">Modified (Oldest)</option>
++                </select>
++                <span id="ai-chat-ref-skills-meta" class="ai-chat-hint-inline">0 available • A→Z</span>
++            </div>
++            <div id="ai-chat-ref-skills-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Extra Skills"></div>
++        </div>
++    </div>
++    <div id="ai-chat-ref-budget-bar" class="ai-chat-ref-budget-bar">
++        <div class="ai-chat-ref-budget-header">
++            <span class="ai-chat-block-title"><span class="codicon codicon-dashboard"></span> Pre-flight Context Budget</span>
++            <span id="ai-chat-ref-budget-status" class="ai-chat-pill ai-chat-pill-warm">Healthy</span>
++        </div>
++        <div class="ai-chat-ref-budget-track">
++            <div id="ai-chat-ref-budget-fill" class="ai-chat-ref-budget-fill"></div>
++        </div>
++        <div id="ai-chat-ref-budget-text" class="ai-chat-hint-inline">Prompt: ~0 tok • Extra Skills: ~0 tok • Files: 0 B</div>
++    </div>
++</div>
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/terminal-tab.html b/src/webview/components/webview/ai-chat-tab/blocks/terminal-tab.html
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-@@ -0,0 +1,63 @@
-+<div class="ai-chat-header-shell">
-+    <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
-+    <div class="ai-chat-toolbar">
-+        <div class="ai-chat-toolbar-group">
-+            <label class="ai-chat-inline-label" for="ai-chat-target-select">
-+                <span class="codicon codicon-globe"></span> Target
-+            </label>
-+            <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
-+            <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
++++ b/src/webview/components/webview/ai-chat-tab/blocks/terminal-tab.html
+@@ -0,0 +1,14 @@
++<div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
++    <div class="ai-chat-block-header">
++        <span class="ai-chat-block-title"><span class="codicon codicon-terminal"></span> Background Task Logs</span>
++        <div class="ai-chat-block-controls">
++            <vscode-button id="btn-ai-chat-terminal-copy" appearance="secondary" data-tooltip="Copy terminal log content to clipboard">
++                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-terminal-clear" appearance="icon" class="icon-btn" data-tooltip="Clear AI Chat terminal logs">
++                <span class="codicon codicon-clear-all"></span>
++            </vscode-button>
++        </div>
++    </div>
++    <div id="ai-chat-terminal-output" class="terminal ai-chat-terminal-output" role="log" aria-live="polite"></div>
++</div>
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
+@@ -0,0 +1,39 @@
++<div class="ai-chat-left-footer">
++    <div id="ai-chat-active-refs-bar" class="ai-chat-active-refs-bar" aria-label="Active references">
++        <span class="ai-chat-active-refs-label" data-tooltip="References attached to this prompt">
++            <span class="codicon codicon-references"></span>
++        </span>
++        <div id="ai-chat-active-refs-chips" class="ai-chat-active-refs-chips">
++            <span class="ai-chat-hint-inline">No active references</span>
++        </div>
++    </div>
++    <div class="ai-chat-run-actions">
++        <div class="ai-chat-run-model-group">
++            <label class="ai-chat-inline-label" for="ai-chat-model-select">Model</label>
++            <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
++            <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
++                <span class="codicon codicon-cloud-download"></span>
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-open-models-yaml" appearance="icon" class="icon-btn" data-tooltip="Open models.yaml in VS Code">
 +                <span class="codicon codicon-go-to-file"></span>
 +            </vscode-button>
-+            <vscode-button id="btn-ai-chat-reload-config" appearance="icon" class="icon-btn" data-tooltip="Reload all AI Chat YAML configuration files">
-+                <span class="codicon codicon-refresh"></span>
-+            </vscode-button>
 +        </div>
-+
-+        <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
-+            <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
-+            <div class="ai-chat-progress-track">
-+                <div id="ai-chat-progress-bar" class="ai-chat-progress-bar"></div>
-+            </div>
-+            <span id="ai-chat-progress-label" class="ai-chat-progress-label"></span>
-+        </div>
-+
-+        <div class="ai-chat-toolbar-spacer"></div>
-+
-+        <div class="ai-chat-toolbar-group">
-+            <span id="ai-chat-daemon-pill" class="ai-chat-pill ai-chat-pill-idle" data-tooltip="Warm persistent Chrome daemon status">Chrome: Idle</span>
-+            <vscode-button id="btn-ai-chat-close-browser" appearance="icon" class="icon-btn" data-tooltip="Close warm persistent Chrome browser daemon">
-+                <span class="codicon codicon-debug-disconnect"></span>
++        <div class="ai-chat-run-send-group">
++            <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
++                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
 +            </vscode-button>
-+            <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
-+                <span class="codicon codicon-checklist"></span>
-+            </vscode-button>
-+            <button id="btn-ai-chat-toggle-history" type="button" class="ai-chat-toggle-btn" aria-pressed="false" aria-expanded="false" aria-controls="ai-chat-history-panel" data-tooltip="Search and replay previous AI Chat prompt executions">
-+                <span class="codicon codicon-history"></span><span>History</span>
++            <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
++                <span class="codicon codicon-watch"></span>
++                <input id="ai-chat-timeout-seconds" type="number" class="ai-chat-input ai-chat-timeout-input" min="5" max="600" step="5" value="60" aria-label="LLM response timeout in seconds" />
++                <span class="ai-chat-timeout-unit">s</span>
++            </label>
++            <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
++            <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
++                <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
++            </button>
++            <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
++                <span class="codicon codicon-debug-stop"></span><span>Stop</span>
 +            </button>
 +        </div>
 +    </div>
-+
-+    <!-- Session Control Bar -->
-+    <div class="ai-chat-session-bar">
-+        <div class="ai-chat-session-left">
-+            <span class="codicon codicon-comment"></span>
-+            <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
-+            <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
-+                <span class="codicon codicon-link-external"></span>
++</div>
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html b/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html
+@@ -0,0 +1,79 @@
++<!-- Right Pane: Captured / Pasted LLM Result (Patch Block + Locked Commit Footer) -->
++<div id="ai-chat-split-right" class="ai-chat-pane ai-chat-pane-right">
++    <div class="ai-chat-block-header ai-chat-result-header">
++        <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
++        <div class="ai-chat-block-controls">
++            <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
++                <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
 +            </vscode-button>
-+            <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
++            <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
++                <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-preview-diff" appearance="secondary" data-tooltip="Dry-run patch and preview changes in VS Code native Diff Editor">
++                <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Preview Diff
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-revert-patch" appearance="secondary" data-tooltip="Restore files from the last pre-apply recovery snapshot" disabled>
++                <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Revert
++            </vscode-button>
++            <vscode-button id="btn-ai-chat-fix-error" appearance="secondary" class="ai-chat-fix-btn" hidden data-tooltip="Send the apply/validation error back to the active chat session for a fix patch">
++                <span class="codicon codicon-wrench" style="margin-right: 4px;"></span>Fix in Chat
++            </vscode-button>
 +        </div>
-+        <div class="ai-chat-session-right">
-+            <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
-+                <input id="ai-chat-new-session" type="checkbox" />
-+                <span>New chat session</span>
-+            </label>
-+            <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
-+                <input id="ai-chat-headless" type="checkbox" />
-+                <span>Headless</span>
-+            </label>
-+            <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
++    </div>
++
++    <!-- Smart Contextual Banners -->
++    <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
++        <span id="ai-chat-missing-files-text"></span>
++        <div class="ai-chat-banner-actions">
++            <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
++            <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
++            <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
++            <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
++        </div>
++    </div>
++    <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
++        <span id="ai-chat-phase-text"></span>
++        <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
++    </div>
++    <div id="ai-chat-error-banner" class="ai-chat-banner ai-chat-banner-error" hidden></div>
++
++    <!-- Affected Files & Polyglot Validation Pills -->
++    <div id="ai-chat-meta-strip" class="ai-chat-meta-strip" hidden>
++        <div id="ai-chat-affected-files" class="ai-chat-affected-files"></div>
++        <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
++    </div>
++
++    <!-- Main Result Block: Git Patch -->
++    <div class="ai-chat-patch-wrapper">
++        <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
++        <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
++            <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>
++            <div class="ai-chat-textarea-actions">
++                <button id="btn-ai-chat-clear-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-clear-btn" aria-label="Clear LLM Response" data-tooltip="Clear LLM Response">
++                    <span class="codicon codicon-trash"></span>
++                </button>
++                <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
++                    <span class="codicon codicon-copy"></span>
++                </button>
++            </div>
++        </div>
++    </div>
++
++    <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize Git Patch and Git Commit Message blocks"></div>
++
++    <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
++    <div id="ai-chat-commit-footer" class="ai-chat-commit-footer">
++        <div class="ai-chat-commit-footer-header">
++            <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
++            <span id="ai-chat-commit-hint" class="ai-chat-hint-inline">Required to commit (kept uncommitted on validation error)</span>
++        </div>
++        <div class="ai-chat-commit-footer-body">
++            <textarea id="ai-chat-commit-message" class="ai-chat-textarea ai-chat-textarea-commit" rows="3" placeholder="feat(scope): concise Conventional Commit message..."></textarea>
++            <div class="ai-chat-commit-actions">
++                <vscode-button id="btn-ai-chat-apply-only" appearance="secondary" data-tooltip="Apply patch to disk and run polyglot validators without committing">
++                    <span class="codicon codicon-check" style="margin-right: 4px;"></span>Apply &amp; Validate
++                </vscode-button>
++                <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
++                    <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
++                </button>
++            </div>
 +        </div>
 +    </div>
 +</div>
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/models-sync-bar.html b/src/webview/components/webview/ai-chat-tab/blocks/models-sync-bar.html
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/modals.html b/src/webview/components/webview/ai-chat-tab/blocks/modals.html
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/models-sync-bar.html
-@@ -0,0 +1,38 @@
-+<!-- Pending Models Sync Review Bar (Native VS Code Diff Editor) -->
-+<div id="ai-chat-models-sync-bar" class="ai-chat-models-sync-bar" hidden>
-+    <div class="ai-chat-models-sync-info">
-+        <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> <span id="ai-chat-models-sync-title">Models Sync Pending</span></span>
-+        <span id="ai-chat-models-sync-summary" class="ai-chat-models-summary"></span>
-+        <span id="ai-chat-models-sync-error" class="ai-chat-models-sync-error" hidden></span>
-+    </div>
-+    <div class="ai-chat-models-sync-actions">
-+        <label id="ai-chat-yaml-ignore-counts-wrap" class="ai-chat-checkbox-label ai-chat-ignore-counts-toggle" hidden data-tooltip="Ignore sourcesCount/createdLabel-only changes so VS Code Diff shows only added, removed, or renamed notebooks">
-+            <input id="ai-chat-yaml-ignore-counts" type="checkbox" />
-+            <span>Ignore counts only</span>
-+        </label>
-+        <vscode-button id="btn-ai-chat-models-open-diff" appearance="secondary" data-tooltip="Open or focus the native VS Code Diff Editor (aligned scroll &amp; editable right pane)">
-+            <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Open VS Code Diff
-+        </vscode-button>
-+        <vscode-button id="btn-ai-chat-models-copy-diff" appearance="secondary" data-tooltip="Copy unified diff vs current models.yaml to clipboard">
-+            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Diff
-+        </vscode-button>
-+        <vscode-button id="btn-ai-chat-models-download-diff" appearance="icon" class="icon-btn" data-tooltip="Download unified diff vs current models.yaml to Downloads folder">
-+            <span class="codicon codicon-desktop-download"></span>
-+        </vscode-button>
-+        <div class="vertical-divider"></div>
-+        <vscode-button id="btn-ai-chat-models-copy-yaml" appearance="secondary" data-tooltip="Copy live Proposed models.yaml to clipboard">
-+            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy YAML
-+        </vscode-button>
-+        <vscode-button id="btn-ai-chat-models-download-yaml" appearance="icon" class="icon-btn" data-tooltip="Download live Proposed models.yaml to Downloads folder">
-+            <span class="codicon codicon-desktop-download"></span>
-+        </vscode-button>
-+        <div class="vertical-divider"></div>
-+        <vscode-button id="btn-ai-chat-models-reset" appearance="icon" class="icon-btn" data-tooltip="Reset Proposed models.yaml in VS Code Diff back to fetched models">
-+            <span class="codicon codicon-discard"></span>
-+        </vscode-button>
-+        <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary" data-tooltip="Discard pending models.yaml update and close diff">Cancel</vscode-button>
-+        <vscode-button id="btn-ai-chat-models-save" appearance="primary" data-tooltip="Validate edited Proposed models.yaml from VS Code Diff and update models.yaml">
-+            <span class="codicon codicon-check" style="margin-right: 4px;"></span><span id="ai-chat-models-save-label">Validate &amp; Update models.yaml</span>
-+        </vscode-button>
-+    </div>
-+</div>
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-@@ -0,0 +1,29 @@
-+<!-- Searchable History Drawer -->
-+<section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
-+    <div class="ai-chat-history-filters">
-+        <input id="ai-chat-history-query" type="text" class="ai-chat-input" placeholder="Search text, prompt, commit, patch, SHA..." />
-+        <input id="ai-chat-history-session" type="text" class="ai-chat-input" placeholder="Session name..." />
-+        <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
-+        <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
-+        <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />
-+        <select id="ai-chat-history-repo" class="ai-chat-select ai-chat-input-compact" aria-label="Repository scope">
-+            <option value="current">Current Repo</option>
-+            <option value="all">All Repos</option>
-+        </select>
-+        <vscode-button id="btn-ai-chat-history-search" appearance="secondary">Search</vscode-button>
-+        <vscode-button id="btn-ai-chat-history-open-file" appearance="icon" class="icon-btn" data-tooltip="Open JSONL history file in VS Code">
-+            <span class="codicon codicon-go-to-file"></span>
-+        </vscode-button>
-+        <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
-+            <span class="codicon codicon-trash"></span>
-+        </vscode-button>
-+        <div class="ai-chat-toolbar-spacer"></div>
-+        <vscode-button id="btn-ai-chat-history-close" appearance="icon" class="icon-btn" aria-label="Close history drawer" data-tooltip="Close history drawer (Esc)">
++++ b/src/webview/components/webview/ai-chat-tab/blocks/modals.html
+@@ -0,0 +1,72 @@
++<!-- Reusable Skill Preset Modal -->
++<dialog id="ai-chat-skill-modal" class="vfe-modal ai-chat-skill-modal" aria-labelledby="ai-chat-skill-modal-title">
++    <div class="ai-chat-modal-header">
++        <div>
++            <div id="ai-chat-skill-modal-title" class="ai-chat-modal-title">Skill Preset</div>
++            <div id="ai-chat-skill-modal-path" class="ai-chat-modal-subtitle"></div>
++        </div>
++        <vscode-button id="btn-ai-chat-skill-close" appearance="icon" class="icon-btn" aria-label="Close skill dialog">
 +            <span class="codicon codicon-close"></span>
 +        </vscode-button>
 +    </div>
-+    <div id="ai-chat-history-list" class="ai-chat-history-list">
-+        <div class="ai-chat-empty-hint">No AI Chat execution history recorded yet.</div>
++    <div class="ai-chat-modal-body">
++        <label class="field-label" for="ai-chat-skill-name"><strong>name</strong></label>
++        <input id="ai-chat-skill-name" type="text" class="ai-chat-input full-width" />
++
++        <label class="field-label" for="ai-chat-skill-description" style="margin-top: 8px;"><strong>description</strong></label>
++        <textarea id="ai-chat-skill-description" class="ai-chat-textarea full-width" rows="3"></textarea>
++
++        <label class="field-label" for="ai-chat-skill-instructions" style="margin-top: 8px;"><strong>instructions</strong></label>
++        <textarea id="ai-chat-skill-instructions" class="ai-chat-textarea ai-chat-textarea-code full-width" rows="14"></textarea>
 +    </div>
-+    <div id="ai-chat-history-resizer" class="ai-chat-history-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize history panel height"></div>
-+</section>
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/context-prompt-tab.html b/src/webview/components/webview/ai-chat-tab/blocks/context-prompt-tab.html
++    <div class="ai-chat-modal-actions">
++        <vscode-button id="btn-ai-chat-skill-sync" appearance="secondary" data-tooltip="Pull latest name, description, and instructions from Google Gemini Skills (not Gems) into local YAML">
++            <span class="codicon codicon-cloud-download" style="margin-right: 4px;"></span>Sync from Gemini Skill
++        </vscode-button>
++        <vscode-button id="btn-ai-chat-skill-copy" appearance="secondary" data-tooltip="Copy skill blocks to clipboard for manual paste">
++            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Skill
++        </vscode-button>
++        <vscode-button id="btn-ai-chat-skill-open" appearance="secondary" data-tooltip="Open local YAML skill file in VS Code editor">
++            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open YAML
++        </vscode-button>
++        <div class="ai-chat-toolbar-spacer"></div>
++        <vscode-button id="btn-ai-chat-skill-save" appearance="primary">
++            <span class="codicon codicon-save" style="margin-right: 4px;"></span>Save YAML
++        </vscode-button>
++    </div>
++</dialog>
++
++<!-- Add Context / Output Preset Modal -->
++<dialog id="ai-chat-preset-modal" class="vfe-modal ai-chat-preset-modal" aria-labelledby="ai-chat-preset-modal-title">
++    <div class="ai-chat-modal-header">
++        <div>
++            <div id="ai-chat-preset-modal-title" class="ai-chat-modal-title">Add Preset</div>
++            <div id="ai-chat-preset-modal-subtitle" class="ai-chat-modal-subtitle">Saved directly to YAML configuration</div>
++        </div>
++        <vscode-button id="btn-ai-chat-preset-close" appearance="icon" class="icon-btn" aria-label="Close preset dialog">
++            <span class="codicon codicon-close"></span>
++        </vscode-button>
++    </div>
++    <div class="ai-chat-modal-body">
++        <label class="field-label" for="ai-chat-preset-label"><strong>Label</strong></label>
++        <input id="ai-chat-preset-label" type="text" class="ai-chat-input full-width" placeholder="e.g. Code Review + Unified Patch" />
++
++        <label class="field-label" for="ai-chat-preset-id" style="margin-top: 8px;"><strong>ID (optional, auto-generated from label)</strong></label>
++        <input id="ai-chat-preset-id" type="text" class="ai-chat-input full-width" placeholder="e.g. code-review-unified-patch" />
++
++        <label class="field-label" for="ai-chat-preset-content" style="margin-top: 8px;"><strong>Content</strong></label>
++        <textarea id="ai-chat-preset-content" class="ai-chat-textarea full-width" rows="8" placeholder="Enter preset block content..."></textarea>
++
++        <label class="ai-chat-checkbox-label" style="margin-top: 8px;">
++            <input id="ai-chat-preset-default" type="checkbox" />
++            <span>Set as default preset</span>
++        </label>
++    </div>
++    <div class="ai-chat-modal-actions">
++        <vscode-button id="btn-ai-chat-preset-cancel" appearance="secondary">Cancel</vscode-button>
++        <div class="ai-chat-toolbar-spacer"></div>
++        <vscode-button id="btn-ai-chat-preset-save" appearance="primary">
++            <span class="codicon codicon-add" style="margin-right: 4px;"></span>Add Preset
++        </vscode-button>
++    </div>
++</dialog>
+diff --git a/src/webview/components/webview/import-tab/import-tab.html b/src/webview/components/webview/import-tab/import-tab.html
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/context-prompt-tab.html
-@@ -0,0 +1,79 @@
-+<div id="ai-chat-left-panel-prompt" class="ai-chat-left-tabpanel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-prompt">
-+    <div class="ai-chat-block">
-+        <div class="ai-chat-block-header">
-+            <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
-+            <div class="ai-chat-block-controls">
-+                <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
-+                <vscode-button id="btn-ai-chat-add-context-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new context preset to contexts.yaml">
-+                    <span class="codicon codicon-add"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
-+                    <span class="codicon codicon-save"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-delete-context-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected context preset from contexts.yaml">
-+                    <span class="codicon codicon-trash"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
-+                    <span class="codicon codicon-go-to-file"></span>
-+                </vscode-button>
-+            </div>
-+        </div>
-+        <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
-+    </div>
++++ b/src/webview/components/webview/import-tab/import-tab.html
+@@ -0,0 +1,11 @@
++<vscode-panel-view id="view-main-import">
++    <div class="import-root">
++        <!-- @include ./blocks/path-toolbar.html -->
 +
-+    <div class="ai-chat-block ai-chat-block-grow">
-+        <div class="ai-chat-block-header">
-+            <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
-+            <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
++        <div class="import-layout">
++            <!-- @include ./blocks/reports-sidebar.html -->
++            <div id="import-split-resizer" class="import-split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize Export Reports list and Detail pane"></div>
++            <!-- @include ./blocks/report-detail-shell.html -->
 +        </div>
-+        <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
 +    </div>
-+
-+    <div class="ai-chat-block">
-+        <div class="ai-chat-block-header">
-+            <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
-+            <div class="ai-chat-block-controls">
-+                <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
-+                <vscode-button id="btn-ai-chat-add-output-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new output preset to outputs.yaml">
-+                    <span class="codicon codicon-add"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
-+                    <span class="codicon codicon-save"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-delete-output-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected output preset from outputs.yaml">
-+                    <span class="codicon codicon-trash"></span>
-+                </vscode-button>
-+                <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
-+                    <span class="codicon codicon-go-to-file"></span>
-+                </vscode-button>
-+            </div>
-+        </div>
-+        <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
-+    </div>
-+
-+    <div class="ai-chat-inject-skills">
-+        <span class="ai-chat-inline-label" data-tooltip="Dedicated output skills: check to embed in prompt, or click edit to view, update, copy, or sync from Gemini Skills">
-+            <span class="codicon codicon-sparkle"></span> Output Skills
++</vscode-panel-view>
+diff --git a/src/webview/components/webview/import-tab/blocks/path-toolbar.html b/src/webview/components/webview/import-tab/blocks/path-toolbar.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/import-tab/blocks/path-toolbar.html
+@@ -0,0 +1,8 @@
++<div class="import-top-bar">
++    <vscode-button id="btn-import-toggle-dir" appearance="icon" class="tooltip-right icon-btn" data-scope="workspace" data-tooltip="Switch between local workspace export folder and USER_HOME/.exported-files/save"><span class="codicon codicon-home"></span></vscode-button>
++    <span class="field-label import-top-bar-label">Export Reports Path</span>
++    <vscode-text-field id="importDestDir" class="full-width" placeholder="Default target export directory..."></vscode-text-field>
++    <vscode-button id="btn-import-refresh" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Refresh reports list" aria-label="Refresh reports list"><span class="codicon codicon-refresh"></span></vscode-button>
++    <vscode-button id="btn-import-reveal-dir" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal folder in VS Code Explorer" aria-label="Reveal folder in VS Code Explorer"><span class="codicon codicon-folder-active"></span></vscode-button>
++    <vscode-button id="btn-import-open-dir" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Reveal folder in OS Explorer" aria-label="Reveal folder in OS Explorer"><span class="codicon codicon-folder-opened"></span></vscode-button>
++</div>
+diff --git a/src/webview/components/webview/import-tab/blocks/reports-sidebar.html b/src/webview/components/webview/import-tab/blocks/reports-sidebar.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/import-tab/blocks/reports-sidebar.html
+@@ -0,0 +1,15 @@
++<div id="import-split-left" class="import-sidebar">
++    <div class="import-sidebar-header">
++        <span class="import-sidebar-title">
++            <span class="codicon codicon-file-submodule"></span>
++            <span>Export Reports <span id="import-reports-count">(0)</span></span>
 +        </span>
-+        <div class="ai-chat-output-skill-pill">
-+            <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
-+                <input id="ai-chat-inject-skill-patch" type="checkbox" />
-+                <span class="codicon codicon-diff"></span>
-+                <span>git-patch-manifest-builder</span>
-+            </label>
-+            <button id="btn-ai-chat-skill-patch" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync git-patch-manifest-builder" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
-+                <span class="codicon codicon-edit"></span>
-+            </button>
-+        </div>
-+        <div class="ai-chat-output-skill-pill">
-+            <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed missing-files-list-builder instructions directly inside the prompt">
-+                <input id="ai-chat-inject-skill-missing" type="checkbox" />
-+                <span class="codicon codicon-list-selection"></span>
-+                <span>missing-files-list-builder</span>
-+            </label>
-+            <button id="btn-ai-chat-skill-missing" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync missing-files-list-builder" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
-+                <span class="codicon codicon-edit"></span>
-+            </button>
++    </div>
++    <div class="import-sidebar-toolbar">
++        <vscode-text-field id="importReportsSearchInput" class="full-width" placeholder="Search configurations..."></vscode-text-field>
++        <vscode-button id="btn-import-sort-reports" appearance="icon" class="tooltip-left icon-btn" data-dir="desc" data-tooltip="Sort by timestamp: Newest first (DESC) — click for Oldest first (ASC)" aria-label="Sort reports by timestamp">
++            <span class="codicon codicon-arrow-down"></span>
++        </vscode-button>
++    </div>
++    <div id="import-reports-list" class="import-reports-list"></div>
++</div>
+diff --git a/src/webview/components/webview/import-tab/blocks/report-detail-shell.html b/src/webview/components/webview/import-tab/blocks/report-detail-shell.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/import-tab/blocks/report-detail-shell.html
+@@ -0,0 +1,9 @@
++<div id="import-report-detail" class="import-detail-pane">
++    <div class="import-empty-state">
++        <span class="codicon codicon-cloud-download import-empty-state-icon" aria-hidden="true"></span>
++        <div class="import-empty-state-title">No Export Report Selected</div>
++        <div class="import-empty-state-hint">
++            Select an export report on the left to inspect its summary, generated files, lazy-loaded tree view, and terminal import command.
 +        </div>
 +    </div>
 +</div>
+diff --git a/src/webview/components/webview/config-tab/config-tab.html b/src/webview/components/webview/config-tab/config-tab.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/config-tab/config-tab.html
+@@ -0,0 +1,13 @@
++<vscode-panel-view id="view-main-config">
++    <div style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 8px;">
++        <!-- @include ./blocks/config-toolbar.html -->
++
++        <div id="config-status-msg" style="font-size: 12px; color: var(--vscode-descriptionForeground); min-height: 16px;"></div>
++
++        <div class="options-groups-grid">
++            <!-- @include ./blocks/general-defaults.html -->
++
++            <!-- @include ./blocks/default-regex-filters.html -->
++        </div>
++    </div>
++</vscode-panel-view>
+diff --git a/src/webview/components/webview/config-tab/blocks/config-toolbar.html b/src/webview/components/webview/config-tab/blocks/config-toolbar.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/config-tab/blocks/config-toolbar.html
+@@ -0,0 +1,15 @@
++<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--vscode-panel-border); padding-bottom: 8px;">
++    <div style="display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600;">
++        <span class="codicon codicon-settings-gear"></span>
++        <span>Plugin Settings &amp; Configuration</span>
++    </div>
++    <div style="display: flex; gap: 8px; align-items: center;">
++        <vscode-dropdown id="cfg-saveScope" style="width: 130px;">
++            <vscode-option value="workspace">Workspace</vscode-option>
++            <vscode-option value="global">Global (User)</vscode-option>
++        </vscode-dropdown>
++        <vscode-button id="btn-config-save" appearance="primary"><span class="codicon codicon-save" style="margin-right: 4px;"></span>Save Settings</vscode-button>
++        <vscode-button id="btn-config-refresh" appearance="icon" class="icon-btn" title="Reload settings"><span class="codicon codicon-refresh"></span></vscode-button>
++        <vscode-button id="btn-config-open-vscode" appearance="secondary" title="Open native VS Code Settings">Open in VS Code Settings</vscode-button>
++    </div>
++</div>
+diff --git a/src/webview/components/webview/config-tab/blocks/general-defaults.html b/src/webview/components/webview/config-tab/blocks/general-defaults.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/config-tab/blocks/general-defaults.html
+@@ -0,0 +1,54 @@
++<div class="options-group-card">
++    <div class="options-group-title"><span class="codicon codicon-settings" style="vertical-align: middle; margin-right: 4px;"></span>General &amp; Import Defaults</div>
++    <div class="options-fields-row">
++        <div>
++            <span class="field-label">Default Output Format</span>
++            <vscode-dropdown id="cfg-defaultFormat" class="full-width">
++                <vscode-option value="yaml">YAML</vscode-option>
++                <vscode-option value="json">JSON</vscode-option>
++                <vscode-option value="xml">XML</vscode-option>
++                <vscode-option value="toml">TOML</vscode-option>
++                <vscode-option value="txt">TXT</vscode-option>
++                <vscode-option value="md">Markdown (MD)</vscode-option>
++            </vscode-dropdown>
++        </div>
++        <div>
++            <span class="field-label">Max File Size (KB)</span>
++            <vscode-text-field id="cfg-maxFileSizeKb" class="full-width" value="50"></vscode-text-field>
++        </div>
++    </div>
++    <div class="options-fields-row">
++        <div>
++            <span class="field-label">Default Import Target Path</span>
++            <vscode-text-field id="cfg-defaultImportPath" class="full-width" placeholder="${workspaceFolder}/import"></vscode-text-field>
++        </div>
++        <div>
++            <span class="field-label">Max Parent Exclusion Level (0–10)</span>
++            <vscode-text-field id="cfg-maxParentExclusionLevel" class="full-width" value="0"></vscode-text-field>
++        </div>
++    </div>
++    <div class="options-fields-row">
++        <div>
++            <span class="field-label">Tooltip Delay (ms)</span>
++            <vscode-text-field id="cfg-tooltipDelay" class="full-width" value="400"></vscode-text-field>
++        </div>
++        <div>
++            <span class="field-label">Clipboard Timeout (ms)</span>
++            <vscode-text-field id="cfg-copyFilesToClipboardTimeout" class="full-width" value="10000"></vscode-text-field>
++        </div>
++    </div>
++    <div>
++        <span class="field-label">History File Path (<code>filesExporter.historyYamlPath</code>)</span>
++        <vscode-text-field id="cfg-historyYamlPath" class="full-width" placeholder="~/files-exporter/.files-exporter-history.yaml"></vscode-text-field>
++    </div>
++    <div>
++        <span class="field-label">Notebook Base URL</span>
++        <vscode-text-field id="cfg-notebookBaseUrl" class="full-width" placeholder="https://notebook.google.com/notebook/"></vscode-text-field>
++    </div>
++    <div>
++        <span class="field-label">Toggled Config Search Paths (one path per line)</span>
++        <vscode-text-area id="cfg-toggledConfigSearchPaths" class="full-width" rows="3" resize="vertical" placeholder="${workspaceFolder}/${targetWorkspaceFolderName}&#10;~/.exported-files/save"></vscode-text-area>
++        <div class="field-hint">Directories scanned for reports with <code>enable_toggled_config_in_workspace</code> enabled. Supports <code>${workspaceFolder}</code>, <code>${targetWorkspaceFolderName}</code>, and <code>~</code>.</div>
++    </div>
++</div>
+diff --git a/src/webview/components/webview/config-tab/blocks/default-regex-filters.html b/src/webview/components/webview/config-tab/blocks/default-regex-filters.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/config-tab/blocks/default-regex-filters.html
+@@ -0,0 +1,37 @@
++<div class="options-group-card">
++    <div class="options-group-title"><span class="codicon codicon-filter" style="vertical-align: middle; margin-right: 4px;"></span>Default Regex Filters</div>
++    <div>
++        <div class="filter-actions-header">
++            <span class="field-label">Include Paths Regex</span>
++            <div class="filter-btn-group">
++                <vscode-button id="btn-explode-cfg-includePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
++            </div>
++        </div>
++        <vscode-text-area id="cfg-includePathsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
++    </div>
++    <div>
++        <div class="filter-actions-header">
++            <span class="field-label">Exclude Paths Regex</span>
++            <div class="filter-btn-group">
++                <vscode-button id="btn-explode-cfg-excludePathsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
++            </div>
++        </div>
++        <vscode-text-area id="cfg-excludePathsRegex" class="full-width" rows="3" resize="vertical"></vscode-text-area>
++    </div>
++    <div>
++        <div class="filter-actions-header">
++            <span class="field-label">Include Extensions Regex</span>
++            <div class="filter-btn-group">
++                <vscode-button id="btn-explode-cfg-includeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
++            </div>
++        </div>
++        <vscode-text-area id="cfg-includeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
++    </div>
++    <div>
++        <div class="filter-actions-header">
++            <span class="field-label">Exclude Extensions Regex</span>
++            <div class="filter-btn-group">
++                <vscode-button id="btn-explode-cfg-excludeExtensionsRegex" appearance="icon" style="height: 18px; width: 18px;" data-tooltip="Explode unified expressions block layout to individual lines components"><span class="codicon codicon-unfold"></span></vscode-button>
++            </div>
++        </div>
++        <vscode-text-area id="cfg-excludeExtensionsRegex" class="full-width" rows="2" resize="vertical"></vscode-text-area>
++    </div>
++</div>
+diff --git a/src/webview/components/webview/export-tab/export-tab.html b/src/webview/components/webview/export-tab/export-tab.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/export-tab/export-tab.html
+@@ -0,0 +1,23 @@
++<vscode-panel-view id="view-main-export">
++    <div class="export-tab-layout" style="width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px;">
++        <!-- @include ./blocks/history.html -->
++
++        <!-- @include ./blocks/source-paths.html -->
++
++        <!-- @include ./blocks/filters.html -->
++
++        <!-- @include ./blocks/destination.html -->
++
++        <!-- @include ./blocks/options.html -->
++
++        <div style="display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; margin: 10px 0;">
++            <button id="btn-run" class="btn-run-custom" style="width: 200px; flex-shrink: 0;">
++                <span class="codicon codicon-play"></span> RUN <br/> EXPORT
++            </button>
++            <div id="exchange-buttons-container" style="display: flex; gap: 6px; align-items: center; flex-shrink: 0;"></div>
++        </div>
++
++        <!-- @include ./blocks/results-tabs.html -->
++    </div>
++</vscode-panel-view>
+diff --git a/src/webview/components/webview/help-tab/help-tab.html b/src/webview/components/webview/help-tab/help-tab.html
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/webview/help-tab/help-tab.html
+@@ -0,0 +1 @@
++<vscode-panel-view id="view-main-help"></vscode-panel-view>
+diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
+index 0000000..0000000
+--- a/src/webview/webview.template.html
++++ b/src/webview/webview.template.html
+@@ -17,14 +17,14 @@
+         <vscode-panels id="main-mode-panels">
+             <!-- @include ./components/webview/header-bar.html -->
+
+-            <!-- @include ./components/webview/tabs/export-tab.html -->
++            <!-- @include ./components/webview/export-tab/export-tab.html -->
+
+-            <!-- @include ./components/webview/tabs/ai-chat-tab.html -->
++            <!-- @include ./components/webview/ai-chat-tab/ai-chat-tab.html -->
+
+-            <!-- @include ./components/webview/tabs/import-tab.html -->
++            <!-- @include ./components/webview/import-tab/import-tab.html -->
+
+-            <!-- @include ./components/webview/tabs/config-tab.html -->
++            <!-- @include ./components/webview/config-tab/config-tab.html -->
+
+-            <!-- @include ./components/webview/tabs/help-tab.html -->
++            <!-- @include ./components/webview/help-tab/help-tab.html -->
+         </vscode-panels>
+     </div>

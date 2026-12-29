@@ -1,0 +1,82 @@
+<!-- Right Pane: Captured / Pasted LLM Result (Patch Block + Locked Commit Footer) -->
+<div id="ai-chat-split-right" class="ai-chat-pane ai-chat-pane-right">
+    <div class="ai-chat-block-header ai-chat-result-header">
+        <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
+        <div class="ai-chat-block-controls">
+            <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
+                <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
+                <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-preview-diff" appearance="secondary" data-tooltip="Dry-run patch and preview changes in VS Code native Diff Editor">
+                <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Preview Diff
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-revert-patch" appearance="secondary" data-tooltip="Restore files from the last pre-apply recovery snapshot" disabled>
+                <span class="codicon codicon-discard" style="margin-right: 4px;"></span>Revert
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-fix-error" appearance="secondary" class="ai-chat-fix-btn" hidden data-tooltip="Send the apply/validation error back to the active chat session for a fix patch">
+                <span class="codicon codicon-wrench" style="margin-right: 4px;"></span>Fix in Chat
+            </vscode-button>
+        </div>
+    </div>
+
+    <!-- Smart Contextual Banners -->
+    <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+        <span id="ai-chat-missing-files-text"></span>
+        <div class="ai-chat-banner-actions">
+            <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
+            <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
+            <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
+            <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
+        </div>
+    </div>
+    <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+        <span id="ai-chat-phase-text"></span>
+        <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
+    </div>
+    <div id="ai-chat-error-banner" class="ai-chat-banner ai-chat-banner-error" hidden></div>
+
+    <!-- Affected Files & Polyglot Validation Pills -->
+    <div id="ai-chat-meta-strip" class="ai-chat-meta-strip" hidden>
+        <div id="ai-chat-affected-files" class="ai-chat-affected-files"></div>
+        <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
+    </div>
+
+    <!-- Main Result Block: Git Patch -->
+    <div class="ai-chat-patch-wrapper">
+        <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
+        <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
+            <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>
+            <div class="ai-chat-textarea-actions">
+                <button id="btn-ai-chat-clear-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-clear-btn" aria-label="Clear LLM Response" data-tooltip="Clear LLM Response">
+                    <span class="codicon codicon-trash"></span>
+                </button>
+                <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
+                    <span class="codicon codicon-copy"></span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize Git Patch and Git Commit Message blocks"></div>
+
+    <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
+    <div id="ai-chat-commit-footer" class="ai-chat-commit-footer">
+        <div class="ai-chat-commit-footer-header">
+            <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
+            <span id="ai-chat-commit-hint" class="ai-chat-hint-inline">Required to commit (kept uncommitted on validation error)</span>
+        </div>
+        <div class="ai-chat-commit-footer-body">
+            <textarea id="ai-chat-commit-message" class="ai-chat-textarea ai-chat-textarea-commit" rows="3" placeholder="feat(scope): concise Conventional Commit message..."></textarea>
+            <div class="ai-chat-commit-actions">
+                <vscode-button id="btn-ai-chat-apply-only" appearance="secondary" data-tooltip="Apply patch to disk and run polyglot validators without committing">
+                    <span class="codicon codicon-check" style="margin-right: 4px;"></span>Apply &amp; Validate
+                </vscode-button>
+                <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
+                    <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

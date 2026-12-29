@@ -1,0 +1,14 @@
+<div id="ai-chat-left-panel-terminal" class="ai-chat-left-tabpanel ai-chat-terminal-panel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-terminal" hidden>
+    <div class="ai-chat-block-header">
+        <span class="ai-chat-block-title"><span class="codicon codicon-terminal"></span> Background Task Logs</span>
+        <div class="ai-chat-block-controls">
+            <vscode-button id="btn-ai-chat-terminal-copy" appearance="secondary" data-tooltip="Copy terminal log content to clipboard">
+                <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-terminal-clear" appearance="icon" class="icon-btn" data-tooltip="Clear AI Chat terminal logs">
+                <span class="codicon codicon-clear-all"></span>
+            </vscode-button>
+        </div>
+    </div>
+    <div id="ai-chat-terminal-output" class="terminal ai-chat-terminal-output" role="log" aria-live="polite"></div>
+</div>
