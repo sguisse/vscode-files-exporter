@@ -29,7 +29,7 @@ const renderOverviewPanel = () => `
                 <span>Files Exporter — User Guide &amp; Quick Reference</span>
             </div>
             <div class="help-tab-intro-desc">
-                Aggregate workspace slices into LLM-ready chunks, drive automated Playwright AI Chat patch/commit loops, inspect or restore export archives, and share reusable workspace kits.
+                Aggregate workspace slices into LLM-ready chunks, drive multi-provider AI Chat patch/commit loops (Web Chat, SDK, and Local LLMs), inspect or restore export archives, and share reusable workspace kits.
             </div>
         </div>
     </div>
@@ -47,7 +47,7 @@ const renderOverviewPanel = () => `
                 </div>
                 <div class="help-step-card">
                     <div class="help-step-num">2. AI Chat</div>
-                    <div class="help-step-text">Compose <code>&lt;context&gt;</code>, <code>&lt;expected&gt;</code>, and <code>&lt;output&gt;</code> blocks, attach Notebooks or Latest Export, send via warm Chrome Playwright, then preview, validate, and commit patches.</div>
+                    <div class="help-step-text">Compose <code>&lt;context&gt;</code>, <code>&lt;expected&gt;</code>, and <code>&lt;output&gt;</code> blocks, attach Notebooks or Latest Export, run via Web Chat (Gemini), SDK (Copilot / Claude Agent), or Local LLM (Ollama / OpenAI API), then preview, validate, and commit patches.</div>
                 </div>
                 <div class="help-step-card">
                     <div class="help-step-num">3. Import</div>
@@ -333,7 +333,7 @@ const renderAiChatPanel = () => `
                 <span>AI Chat Tab — User Guide</span>
             </div>
             <div class="help-tab-intro-desc">
-                Automate Google Gemini web sessions with warm Playwright Chrome, manage reusable prompt presets and Reference Kits, preview unified Git patches in VS Code Diff, validate, and commit safely.
+                Run multi-provider AI Chat sessions across Web Chat (Google Gemini), SDK (GitHub Copilot / Claude Agent), and Local LLMs (Ollama / OpenAI-compatible APIs), manage prompt presets and Reference Kits, and preview, validate, and commit Git patches safely.
             </div>
         </div>
         <vscode-button appearance="secondary" class="help-jump-btn" data-jump-tab="tab-main-ai-chat">
@@ -344,13 +344,40 @@ const renderAiChatPanel = () => `
     ${renderCard({
         id: 'help-aichat-header',
         icon: 'codicon-globe',
-        title: '1. Target Toolbar, Warm Chrome Daemon & Floating History',
+        title: '1. Multi-Provider Target Combobox, Runtime Status & History',
         accentClass: 'is-lavender',
         bodyHtml: `
+            <table class="help-table" style="margin-bottom: 10px;">
+                <thead>
+                    <tr>
+                        <th style="width: 18%;">Category</th>
+                        <th style="width: 30%;">Built-in Targets</th>
+                        <th>Transport, Model Discovery &amp; Session Behavior</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><strong>Web Chat</strong></td>
+                        <td>Google Gemini (<code>playwright-web</code>)</td>
+                        <td>Warm persistent Chrome tab, NotebookLM modal, Gemini Skills sync, Headless/SSO toggle, and browser file uploads.</td>
+                    </tr>
+                    <tr>
+                        <td><strong>SDK</strong></td>
+                        <td>GitHub Copilot (<code>vscode-lm</code>), Claude Agent (<code>claude-agent-sdk</code>)</td>
+                        <td>Native VS Code LM streaming &amp; token counting, or out-of-process Claude CLI bridge (<code>Patch Only</code> read-only tools + <code>--resume</code>).</td>
+                    </tr>
+                    <tr>
+                        <td><strong>Local</strong></td>
+                        <td>Ollama (<code>ollama</code>), LM Studio / OpenAI API (<code>openai-compatible</code>)</td>
+                        <td>Native Ollama REST (<code>/api/tags</code>, <code>/api/show</code>, <code>/api/ps</code>, NDJSON <code>/api/chat</code> with <code>num_ctx</code> &amp; Thinking, VRAM unload) or <code>/v1</code> HTTP SSE endpoints.</td>
+                    </tr>
+                </tbody>
+            </table>
             <ul class="help-list">
-                <li><strong>Target &amp; YAML Configs:</strong> Pick an AI web target (<code>targets.yaml</code>), reload all AI Chat YAML configurations (<span class="codicon codicon-refresh"></span>), or open <code>validators.yaml</code> (<span class="codicon codicon-checklist"></span>) to configure polyglot pre-commit checks.</li>
-                <li><strong>Warm Chrome Daemon:</strong> Keeps an authenticated Chrome tab ready for fast multi-turn runs. Click <span class="codicon codicon-debug-disconnect"></span> to close the daemon cleanly when needed.</li>
-                <li><strong>Session Bar:</strong> Displays the auto-detected chat session name, Turn counter, and external link (<span class="codicon codicon-link-external"></span>). Check <strong>New chat session</strong> to start fresh, or uncheck <strong>Headless</strong> for interactive Google SSO sign-in.</li>
+                <li><strong>Target Combobox &amp; YAML Configs:</strong> Switch between <strong>Web Chat</strong>, <strong>SDK</strong>, and <strong>Local</strong> providers (<code>targets.yaml</code>), reload all AI Chat YAML files (<span class="codicon codicon-refresh"></span>), or open <code>validators.yaml</code> (<span class="codicon codicon-checklist"></span>) for polyglot pre-commit checks.</li>
+                <li><strong>Runtime Pill &amp; Disconnect:</strong> Displays live status (<code>Chrome: Warm</code>, <code>Copilot: Ready</code>, <code>Ollama: N loaded</code>, <code>Claude Agent: Active</code>). Click <span class="codicon codicon-debug-disconnect"></span> to close Chrome, unload Ollama models from VRAM (<code>keep_alive: 0</code>), or reset an active CLI session.</li>
+                <li><strong>Encrypted API Keys (<span class="codicon codicon-key"></span>):</strong> Shown whenever the active target defines <code>secretRef</code> in <code>targets.yaml</code>. Stores tokens encrypted in VS Code <code>SecretStorage</code> (or reads <code>env:VAR_NAME</code>) without writing secrets to YAML.</li>
+                <li><strong>Capability-Aware Session Bar:</strong> Shows session title, Turn counter, and <strong>New chat session</strong> (replays multi-turn transcript automatically for stateless SDK/Local APIs). Browser URL (<span class="codicon codicon-link-external"></span>) and <strong>Headless</strong> toggle appear only for Web Chat targets.</li>
                 <li><strong>Floating History Drawer:</strong> Toggle <strong>History</strong> to search previous runs by text, prompt, commit, patch, SHA, session, date, time range, or repo scope. Drag the bottom pill grip to resize or press <kbd class="help-kbd">Esc</kbd> to close.</li>
             </ul>
         `
@@ -365,8 +392,8 @@ const renderAiChatPanel = () => `
             <ul class="help-list">
                 <li><strong><code>&lt;context&gt;</code> &amp; <code>&lt;output&gt;</code> Presets:</strong> Load, add (<span class="codicon codicon-add"></span>), save (<span class="codicon codicon-save"></span>), delete (<span class="codicon codicon-trash"></span>), or edit presets directly in <code>contexts.yaml</code> and <code>outputs.yaml</code>.</li>
                 <li><strong><code>&lt;expected&gt;</code> Prompt Box:</strong> Automatically fills all remaining vertical space as you resize <code>&lt;context&gt;</code> or <code>&lt;output&gt;</code>. Press <kbd class="help-kbd">Ctrl</kbd>/<kbd class="help-kbd">Cmd</kbd> + <kbd class="help-kbd">Enter</kbd> to send immediately.</li>
-                <li><strong>Output Skills:</strong> Check <code>git-patch-manifest-builder</code> or <code>missing-files-list-builder</code> to embed instructions directly, or click <span class="codicon codicon-edit"></span> to inspect, edit YAML, or sync live from Gemini Skills.</li>
-                <li><strong>Pinned Footer:</strong> Review <strong>Active Refs</strong> chips, choose the <strong>Model</strong> (click <span class="codicon codicon-cloud-download"></span> to fetch models and review <code>models.yaml</code> in VS Code Diff), adjust response <strong>Timeout (s)</strong>, copy the assembled prompt, or run via <strong>Send (Playwright)</strong> / <strong>Stop</strong>.</li>
+                <li><strong>Output Skills:</strong> Check <code>git-patch-manifest-builder</code> or <code>missing-files-list-builder</code> to embed instructions (mapped to the system role on SDK/Local targets), or click <span class="codicon codicon-edit"></span> to inspect, edit YAML, or sync live from Gemini Skills (Web Chat only).</li>
+                <li><strong>Pinned Footer &amp; Model Discovery:</strong> Review <strong>Active Refs</strong> chips, pick a target-scoped <strong>Model</strong> (click <span class="codicon codicon-cloud-download"></span> to discover models from Gemini, VS Code LM, Ollama <code>/api/tags</code>, or <code>/v1/models</code> and review <code>models.yaml</code> in VS Code Diff), adjust <strong>Timeout (s)</strong>, copy the prompt, or run via the dynamic <strong>Send (...)</strong> / <strong>Stop</strong> button.</li>
             </ul>
         `
     })}
@@ -388,9 +415,9 @@ const renderAiChatPanel = () => `
                 <div class="help-subcard">
                     <div class="help-subcard-title">Sources, Health &amp; Context Budget</div>
                     <ul class="help-list">
-                        <li><strong>Notebooks:</strong> Search/sort cached notebooks or fetch updates with VS Code Diff review (<code>notebooks.yaml</code>).</li>
-                        <li><strong>External Files:</strong> Toggle <strong>+ Latest Export</strong>, attach from Disk, Active Editor, Open Tabs, Git Diff, or drag-and-drop directly onto the dropzone.</li>
-                        <li><strong>Extra Skills &amp; Budget:</strong> Inject domain skills and watch the <strong>Pre-flight Context Budget</strong> gauge and <strong>Terminal</strong> sub-tab for real-time Playwright diagnostics.</li>
+                        <li><strong>Notebooks (Web Chat only):</strong> Search/sort cached notebooks or fetch updates with VS Code Diff review (<code>notebooks.yaml</code>). Automatically collapses on SDK/Local targets — use <strong>+ Latest Export</strong> or <strong>External Files</strong> instead.</li>
+                        <li><strong>Polymorphic File Injection:</strong> Toggle <strong>+ Latest Export</strong>, attach from Disk, Active Editor, Open Tabs, Git Diff, or drag-and-drop. Web Chat uploads files to the browser (<code>dom-upload</code>); VS Code LM, Ollama, and OpenAI-compatible targets pack text files into budget-guarded <code>&lt;attached_file&gt;</code> envelopes (skipping binaries); Claude Agent receives a workspace path manifest.</li>
+                        <li><strong>Extra Skills &amp; Dynamic Budget:</strong> Inject domain skills and watch the <strong>Pre-flight Context Budget</strong> gauge (scaled automatically to the active model&apos;s <code>maxInputTokens</code> / <code>num_ctx</code>) and <strong>Terminal</strong> sub-tab for real-time provider logs.</li>
                     </ul>
                 </div>
             </div>
@@ -404,7 +431,7 @@ const renderAiChatPanel = () => `
         accentClass: 'is-mint',
         bodyHtml: `
             <ul class="help-list">
-                <li><strong>Git Patch / LLM Response:</strong> Auto-populates after Playwright finishes (or paste any manual reply and click <strong>Parse</strong> to split patch, commit message, and missing files). Use <strong>Raw</strong> to switch between streamed HTML and editable text on standard responses.</li>
+                <li><strong>Git Patch / LLM Response:</strong> Streams live from any Web Chat, SDK, or Local provider (or paste any manual reply and click <strong>Parse</strong> to split patch, commit message, and missing files). Use <strong>Raw</strong> to switch between rendered HTML and editable text on standard responses.</li>
                 <li><strong>Smart Recovery Banners:</strong> When the LLM requests missing files, click <strong>Attach to References</strong>, <strong>Attach &amp; Re-send</strong>, or <strong>Add to Export</strong>. Multi-phase patches offer <strong>Apply &amp; Send &quot;Continue&quot;</strong>; apply/validator errors expose <strong>Fix in Chat</strong>.</li>
                 <li><strong>Safe Patch Pipeline:</strong> Click <strong>Preview Diff</strong> for a non-destructive VS Code Diff dry-run, <strong>Apply &amp; Validate</strong> to write files and run polyglot validators without committing, <strong>Revert</strong> to restore the pre-apply snapshot, or <strong>Apply &amp; Commit</strong> (requires a Git Commit Message and passing validators).</li>
             </ul>
