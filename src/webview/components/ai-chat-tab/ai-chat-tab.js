@@ -156,17 +156,60 @@ export class AiChatTab {
                 const targetId = this.headerToolbar.getSelectedTargetId();
                 if (!targetId || !modelId) return;
                 bridge.postMessage('aiChatSetDefaultModel', { targetId, modelId });
-            }
+                },
+                onToggleExchangeContext: () => {
+                    this.state.includeExchangeContext = !this.state.includeExchangeContext;
+                    this.leftFooter.refreshExchangeContextControls?.();
+                },
+                onExchangeContextModeChanged: (mode) => {
+                    this.state.exchangeContextMode = mode === 'full' ? 'full' : 'compact';
+                    this.leftFooter.refreshExchangeContextControls?.();
+                }
         });
 
         this.llmResultPane = new LlmResultPane(this.state, {
             onCollectPromptRequest: () => this.collectPromptRequest(),
             onApplyPatch: (commitAfterValidation) => this.applyPatch(commitAfterValidation),
-            onSendErrorBackToChat: () => this.sendErrorBackToChat()
+                onSendErrorBackToChat: () => this.sendErrorBackToChat(),
+                onRateEntry: (entryId, rating) => {
+                    if (!entryId) return;
+                    bridge.postMessage('aiChatRateHistoryEntry', {
+                        id: entryId,
+                        rating,
+                        filter: this.historyDrawer.isOpen() ? this.historyDrawer.collectFilter() : undefined
+                    });
+                },
+                onForkEntry: (entryId) => {
+                    if (this.state.isBusy || !entryId) return;
+                    bridge.postMessage('aiChatForkSession', {
+                        sessionKey: this.state.activeSession?.sessionKey || undefined,
+                        upToEntryId: entryId
+                    });
+                },
+                onSelectEntry: (entryId) => {
+                    if (!entryId) return;
+                    this.state.activeSelectedHistoryId = entryId;
+                    this.state.activeHistoryId = entryId;
+                }
         });
 
         this.historyDrawer = new HistoryDrawerComponent(this.state, {
-            onRestoreEntry: (entry) => this.restoreHistoryEntry(entry)
+                onRestoreEntry: (entry) => this.restoreHistoryEntry(entry),
+                onRateEntry: (entryId, rating) => {
+                    if (!entryId) return;
+                    bridge.postMessage('aiChatRateHistoryEntry', {
+                        id: entryId,
+                        rating,
+                        filter: this.historyDrawer.collectFilter()
+                    });
+                },
+                onForkEntry: (entry) => {
+                    if (this.state.isBusy || !entry?.id) return;
+                    this.historyDrawer.setOpen(false);
+                    bridge.postMessage('aiChatForkSession', {
+                        upToEntryId: entry.id
+                    });
+                }
         });
     }
 
@@ -285,7 +328,10 @@ export class AiChatTab {
             sessionName: this.sessionBar.getSessionName(),
             sessionUrl: this.state.activeSession?.sessionUrl || '',
             headless: this.sessionBar.isHeadless(),
-            references: this.referencesTab.collectSelection()
+                references: this.referencesTab.collectSelection(),
+                includeExchangeContext: Boolean(this.state.includeExchangeContext),
+                exchangeContextMode: this.state.exchangeContextMode === 'full' ? 'full' : 'compact',
+                isForkedSession: Boolean(this.state.activeSession?.isForked)
         };
     }
 
@@ -348,10 +394,25 @@ export class AiChatTab {
         this.runPrompt(this.state.lastErrorContextForChat);
     }
 
+        upsertSessionEntry(entry) {
+            if (!entry || !entry.id) return;
+            const list = Array.isArray(this.state.sessionEntries) ? [...this.state.sessionEntries] : [];
+            const idx = list.findIndex((item) => item && item.id === entry.id);
+            if (idx >= 0) {
+                list[idx] = { ...list[idx], ...entry };
+            } else {
+                list.push(entry);
+            }
+            this.state.sessionEntries = list;
+        }
+
     resetAllFieldsToDefaults(preserveSessionName = '', notifyBackend = true) {
         this.state.activeHistoryId = '';
+            this.state.activeSelectedHistoryId = '';
         this.state.pendingContinueAfterApply = false;
         this.state.activeSession = null;
+            this.state.sessionEntries = [];
+            this.state.includeExchangeContext = false;
         this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
         if (notifyBackend) {
             bridge.postMessage('aiChatResetActiveSession');
@@ -365,11 +426,13 @@ export class AiChatTab {
         this.referencesTab.renderNotebooks();
         this.referencesTab.renderExternalFiles();
         this.syncActiveRefsDisplay();
+            this.leftFooter.refreshExchangeContextControls?.();
         this.llmResultPane.refreshActionButtons();
     }
 
     restoreHistoryEntry(entry) {
         this.state.activeHistoryId = entry.id || '';
+            this.state.activeSelectedHistoryId = entry.id || '';
         if (entry.targetId) {
             this.headerToolbar.setSelectedTargetId(entry.targetId);
             this.leftFooter.populateModelsForTarget(entry.targetId, entry.modelId);
@@ -394,6 +457,11 @@ export class AiChatTab {
         if (entry.references) {
             this.referencesTab.restoreFromHistory(entry.references);
         }
+            if (!Array.isArray(this.state.sessionEntries) || !this.state.sessionEntries.some((item) => item && item.id === entry.id)) {
+                this.state.sessionEntries = [entry];
+            }
+            this.llmResultPane.renderThread?.(this.state.sessionEntries, entry.id);
+            this.leftFooter.refreshExchangeContextControls?.();
         this.historyDrawer.setOpen(false);
         this.sessionBar.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
         this.llmResultPane.refreshActionButtons();
@@ -446,6 +514,10 @@ export class AiChatTab {
                 if (message.activeSession) {
                     this.sessionBar.updateActiveSession(message.activeSession);
                 }
+                    if (Array.isArray(message.activeSessionEntries)) {
+                        this.state.sessionEntries = message.activeSessionEntries;
+                        this.llmResultPane.renderThread?.(this.state.sessionEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId);
+                    }
                 if (Array.isArray(message.history)) {
                     this.historyDrawer.renderList(message.history);
                 }
@@ -454,6 +526,7 @@ export class AiChatTab {
                 if (repoChanged && this.state.externalFiles.length > 0) {
                     this.referencesTab.inspectExternalFilesHealth();
                 }
+                    this.leftFooter.refreshExchangeContextControls?.();
                 this.llmResultPane.refreshActionButtons();
                 break;
             }
@@ -490,21 +563,51 @@ export class AiChatTab {
                 break;
             case 'aiChatPromptCopied': {
                 this.state.activeHistoryId = message.historyEntry?.id || '';
+                    this.state.activeSelectedHistoryId = this.state.activeHistoryId;
+                    if (message.historyEntry) {
+                        this.upsertSessionEntry(message.historyEntry);
+                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
+                    }
                 const nbCount = this.getActiveCapabilities().supportsNotebooks ? this.state.selectedNotebookIds.length : 0;
                 const fileCount = this.state.externalFiles.length + (this.state.includeLatestExport ? 1 : 0);
                 const refNote = (nbCount > 0 || fileCount > 0)
                     ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`
                     : '';
-                this.sessionBar.setStatus(`Prompt copied to clipboard.${refNote}`);
+                    const exNote = message.includedExchangeCount > 0
+                        ? ` Included ${message.includedExchangeCount} exchange(s)`
+                            + (message.excludedDislikedCount > 0 ? ` (${message.excludedDislikedCount} disliked excluded).` : '.')
+                        : '';
+                    this.sessionBar.setStatus(`Prompt copied to clipboard.${exNote}${refNote}`);
+                    this.leftFooter.refreshExchangeContextControls?.();
                 this.historyDrawer.searchIfOpen();
                 break;
             }
+                case 'aiChatRunStarted':
+                    if (message.historyEntry) {
+                        this.state.activeHistoryId = message.historyEntry.id || '';
+                        this.state.activeSelectedHistoryId = this.state.activeHistoryId;
+                        this.upsertSessionEntry(message.historyEntry);
+                        this.llmResultPane.setStreamingEntry?.(message.historyEntry);
+                        this.leftFooter.refreshExchangeContextControls?.();
+                    }
+                    break;
             case 'aiChatStreamChunk':
                 this.llmResultPane.handleStreamChunk(message.rawText);
                 break;
             case 'aiChatRunResult': {
                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
                 this.state.activeHistoryId = message.historyEntry?.id || '';
+                    this.state.activeSelectedHistoryId = this.state.activeHistoryId;
+                    if (message.reboundFromUrl && message.activeSession?.sessionUrl && Array.isArray(this.state.sessionEntries)) {
+                        this.state.sessionEntries = this.state.sessionEntries.map((item) => (
+                            item && item.sessionUrl === message.reboundFromUrl
+                                ? { ...item, sessionUrl: message.activeSession.sessionUrl }
+                                : item
+                        ));
+                    }
+                    if (message.historyEntry) {
+                        this.upsertSessionEntry(message.historyEntry);
+                    }
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
                 if (message.runtimeStatus) {
                     this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
@@ -517,8 +620,9 @@ export class AiChatTab {
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
                 this.syncActiveRefsDisplay();
-                this.llmResultPane.renderParsedOutput(message.result?.parsed);
+                    this.llmResultPane.renderParsedOutput(message.result?.parsed, message.historyEntry);
                 this.llmResultPane.renderValidators([]);
+                    this.leftFooter.refreshExchangeContextControls?.();
                 this.leftTabsNav.switchTo('prompt');
                 this.historyDrawer.searchIfOpen();
                 break;
@@ -526,6 +630,10 @@ export class AiChatTab {
             case 'aiChatRunError':
                 this.state.pendingContinueAfterApply = false;
                 this.llmResultPane.stopStreaming();
+                    if (message.historyEntry) {
+                        this.upsertSessionEntry(message.historyEntry);
+                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
+                    }
                 this.setBusy(false, 'AI Chat run failed.');
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
                 if (message.runtimeStatus) {
@@ -537,12 +645,19 @@ export class AiChatTab {
             case 'aiChatResponseParsed':
                 if (message.historyEntry?.id) {
                     this.state.activeHistoryId = message.historyEntry.id;
+                        this.state.activeSelectedHistoryId = message.historyEntry.id;
+                        this.upsertSessionEntry(message.historyEntry);
                 }
-                this.llmResultPane.renderParsedOutput(message.parsed);
+                    this.llmResultPane.renderParsedOutput(message.parsed, message.historyEntry);
+                    this.leftFooter.refreshExchangeContextControls?.();
                 this.sessionBar.setStatus(`Parsed response (${message.parsed?.responseKind || 'text'}).`);
                 break;
             case 'aiChatPatchResult': {
                 const res = message.result || {};
+                    if (message.historyEntry) {
+                        this.upsertSessionEntry(message.historyEntry);
+                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
+                    }
                 this.setBusy(false, res.committed
                     ? `Committed (${res.commitSha || 'HEAD'}).`
                     : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
@@ -641,6 +756,9 @@ export class AiChatTab {
                     this.state.sessionLedger = message.sessionLedger;
                 }
                 this.state.activeHistoryId = entry?.id || '';
+                    this.state.activeSelectedHistoryId = entry?.id || '';
+                    this.state.sessionEntries = Array.isArray(message.entries) ? message.entries : (entry ? [entry] : []);
+                    this.state.includeExchangeContext = Boolean(session?.isForked && /^fork:\/\//i.test(session?.sessionUrl || ''));
                 if (entry) {
                     this.contextPromptTab.restoreFromHistory(entry);
                     this.llmResultPane.restoreFromHistory(entry);
@@ -648,14 +766,65 @@ export class AiChatTab {
                         this.referencesTab.restoreFromHistory(entry.references);
                     }
                 }
+                    this.llmResultPane.renderThread?.(this.state.sessionEntries, entry?.id);
                 this.sessionBar.setNewSession(false);
                 this.sessionBar.updateActiveSession(session);
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
                 this.syncActiveRefsDisplay();
+                    this.leftFooter.refreshExchangeContextControls?.();
                 this.llmResultPane.refreshActionButtons();
                 break;
             }
+                case 'aiChatSessionForked': {
+                    const session = message.session || null;
+                    const entry = message.latestEntry || null;
+                    if (message.targetExists && session?.targetId) {
+                        this.headerToolbar.setSelectedTargetId(session.targetId);
+                        this.leftFooter.populateModelsForTarget(session.targetId, entry?.modelId || '');
+                        this.applyActiveTargetCapabilities();
+                        bridge.postMessage('aiChatProbeTarget', { targetId: session.targetId });
+                    }
+                    if (message.runtimeStatus) {
+                        this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                    }
+                    if (message.sessionLedger) {
+                        this.state.sessionLedger = message.sessionLedger;
+                    }
+                    this.state.activeHistoryId = entry?.id || '';
+                    this.state.activeSelectedHistoryId = entry?.id || '';
+                    this.state.sessionEntries = Array.isArray(message.entries) ? message.entries : (entry ? [entry] : []);
+                    this.state.includeExchangeContext = true;
+                    if (entry) {
+                        this.contextPromptTab.restoreFromHistory(entry);
+                        this.contextPromptTab.setExpectedText('');
+                        this.llmResultPane.restoreFromHistory(entry);
+                        if (entry.references) {
+                            this.referencesTab.restoreFromHistory(entry.references);
+                        }
+                    }
+                    this.llmResultPane.renderThread?.(this.state.sessionEntries, entry?.id);
+                    this.sessionBar.setNewSession(false);
+                    this.sessionBar.updateActiveSession(session);
+                    this.referencesTab.renderNotebooks();
+                    this.referencesTab.renderExternalFiles();
+                    this.syncActiveRefsDisplay();
+                    this.leftFooter.refreshExchangeContextControls?.();
+                    this.llmResultPane.refreshActionButtons();
+                    this.historyDrawer.searchIfOpen();
+                    this.leftTabsNav.switchTo('prompt');
+                    el('ai-chat-expected-text')?.focus();
+                    this.sessionBar.setStatus(`Forked "${session?.sessionName || 'Session'}" from turn ${session?.forkPointTurn || 1}. Ready for next turn.`);
+                    break;
+                }
+                case 'aiChatHistoryEntryRated':
+                    if (message.entry?.id) {
+                        this.upsertSessionEntry(message.entry);
+                        this.llmResultPane.updateEntryRating?.(message.entry.id, message.entry.rating);
+                        this.historyDrawer.updateEntryRating?.(message.entry.id, message.entry.rating);
+                        this.leftFooter.refreshExchangeContextControls?.();
+                    }
+                    break;
             case 'aiChatSessionDeleted':
                 this.resetAllFieldsToDefaults('', false);
                 if (message.sessionLedger) {

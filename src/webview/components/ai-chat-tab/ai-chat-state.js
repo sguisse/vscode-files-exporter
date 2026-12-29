@@ -9,7 +9,12 @@ export function createAiChatState() {
         repoGitInfo: { headTimestampMs: null, recentCommitTimestampsMs: [] },
         activeSession: null,
         sessions: [],
+        sessionEntries: [],
         activeHistoryId: '',
+        activeSelectedHistoryId: '',
+        resultViewMode: 'thread',
+        includeExchangeContext: false,
+        exchangeContextMode: 'compact',
         activeSkillModalId: '',
         activePresetModalKind: '',
         activeLeftTab: 'prompt',
@@ -196,6 +201,38 @@ export function formatFileSourceLabel(source) {
 export function estimateTokens(text) {
     const len = String(text || '').length;
     return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
+}
+
+export function formatDurationMs(durationMs) {
+    const num = Number(durationMs);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    const totalSec = Math.max(0, Math.round(num / 1000));
+    if (totalSec < 60) {
+        return `${totalSec}s`;
+    }
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}m:${String(secs).padStart(2, '0')}s`;
+}
+
+export function formatTokenCount(tokens) {
+    const num = Number(tokens);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    if (num >= 1000) {
+        return `${(num / 1000).toFixed(num >= 10000 ? 0 : 1)}k`;
+    }
+    return String(Math.round(num));
+}
+
+export function formatEntryDateTime(entry) {
+    if (entry?.dateKey && entry?.timeKey) {
+        return `${entry.dateKey} ${entry.timeKey}`;
+    }
+    const ts = Date.parse(entry?.timestamp || '');
+    if (!Number.isFinite(ts)) return '';
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 export function isDiffContent(text) {

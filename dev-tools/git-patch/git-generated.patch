@@ -1,723 +1,1211 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
 index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -294,6 +294,23 @@
-     responseKind: 'patch' | 'missing-files' | 'text';
- }
-
-+export type AiChatExchangeContextMode = 'compact' | 'full';
-+
-+export type AiChatResponseRating = 'like' | 'dislike' | null;
-+
-+export interface AiChatTokenUsageBreakdown {
-+    promptTokens?: number;
-+    completionTokens?: number;
-+    totalTokens?: number;
-+    estimatedPromptTokens?: number;
-+    estimatedResponseTokens?: number;
-+    estimatedBasePromptTokens?: number;
-+    estimatedSkillsTokens?: number;
-+    estimatedExchangeContextTokens?: number;
-+    estimatedFilesTokens?: number;
-+    isEstimated?: boolean;
-+}
-+
- export interface AiChatPromptRequest {
-     targetId: string;
-     modelId?: string;
-@@ -311,6 +328,10 @@
-     linkedExportDir?: string;
-     linkedNotebookId?: string;
-     references?: AiChatReferencesSelection;
-+    includeExchangeContext?: boolean;
-+    exchangeContextMode?: AiChatExchangeContextMode;
-+    exchangeContextXml?: string;
-+    isForkedSession?: boolean;
- }
-
- export interface AiChatPlaywrightRunResult {
-@@ -389,6 +410,19 @@
-     validationSummary?: string;
-     commitSha?: string;
-     errorMessage?: string;
-+    turnNumber?: number;
-+    durationMs?: number;
-+    usage?: AiChatTokenUsageBreakdown;
-+    attachedFileCount?: number;
-+    uploadedDeltaFileCount?: number;
-+    attachedNotebookCount?: number;
-+    attachedSkillCount?: number;
-+    includedExchangeCount?: number;
-+    rating?: AiChatResponseRating;
-+    isForked?: boolean;
-+    parentSessionKey?: string;
-+    forkPointTurn?: number;
-+    originEntryId?: string;
- }
-
- export interface AiChatSessionSummary {
-@@ -409,6 +443,9 @@
-     latestStatus: AiChatHistoryStatus;
-     modelId?: string;
-     modelLabel?: string;
-+    isForked?: boolean;
-+    parentSessionKey?: string;
-+    forkPointTurn?: number;
- }
-
- export interface AiChatHistorySearchFilter {
-@@ -420,3 +457,5 @@
-     repo?: string;
-     targetId?: string;
-+    rating?: 'all' | 'like' | 'dislike' | 'unrated';
-+    forkedOnly?: boolean;
-     limit?: number;
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
-index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -109,4 +109,6 @@
-   | { command: 'aiChatSearchHistory'; filter?: Record<string, unknown> }
-   | { command: 'aiChatDeleteHistoryEntry'; id: string; filter?: Record<string, unknown> }
-+  | { command: 'aiChatRateHistoryEntry'; id: string; rating: 'like' | 'dislike' | null; filter?: Record<string, unknown> }
-+  | { command: 'aiChatForkSession'; sessionKey?: string; upToEntryId: string; forkName?: string }
-   | { command: 'aiChatClearHistory' }
-   | { command: 'aiChatCloseBrowser' }
-diff --git a/src/services/ai-chat-response-parser.util.ts b/src/services/ai-chat-response-parser.util.ts
-index 0000000..0000000
---- a/src/services/ai-chat-response-parser.util.ts
-+++ b/src/services/ai-chat-response-parser.util.ts
-@@ -1,4 +1,6 @@
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -5,17 +5,21 @@
+ import { execFileSync } from 'child_process';
  import {
 +    AiChatExchangeContextMode,
+     AiChatExternalFileInspection,
+     AiChatExternalFileRef,
 +    AiChatHistoryEntry,
-     AiChatParsedResponse,
-     AiChatPhaseMarker,
-     AiChatSkillDefinition
-@@ -31,7 +33,8 @@
- export function assembleAiChatPrompt(params: {
-     contextText: string;
-     expectedText: string;
-     outputText: string;
-     injectedSkills?: AiChatSkillDefinition[];
-+    exchangeContextXml?: string;
- }): string {
-     const sections: string[] = [];
-@@ -55,6 +58,11 @@
-         sections.push(`<skills>\n${skillsBody}\n</skills>`);
-     }
+     AiChatHistorySearchFilter,
+     AiChatLatestExportInfo,
+     AiChatNotebookItem,
+     AiChatPresetsDocument,
+     AiChatPromptRequest,
+     AiChatProviderCategory,
++    AiChatResponseRating,
+     AiChatSessionSummary,
+     AiChatSkillDefinition,
+     AiChatSkillId,
+     AiChatTargetConfig,
++    AiChatTokenUsageBreakdown,
+     AiChatYamlSyncKind
+ } from '../interfaces/ai-chat.interface';
+@@ -42,13 +46,16 @@
+     serializeSessionAttachmentLedger,
+     SessionAttachmentLedgerEntry
+ } from '../services/ai-chat-references.util';
+-import { assembleAiChatPrompt, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
++import { assembleAiChatPrompt, buildExchangeContextXml, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
+ import { PathResolverService } from '../services/path-resolver.service';
+ import { postTerminalLog } from '../services/output-log.service';
 
-+    const exchangeXml = String(params.exchangeContextXml || '').trim();
-+    if (exchangeXml) {
-+        sections.push(exchangeXml);
-+    }
-+
-     const ctx = String(params.contextText || '').trim();
-     const exp = String(params.expectedText || '').trim();
-     const out = String(params.outputText || '').trim();
-@@ -68,9 +76,161 @@
-     if (out) {
-         sections.push(`<output>\n${out}\n</output>`);
-     }
-
-     return sections.join('\n\n');
+ interface ActiveSessionInfo {
+     targetId: string;
+     sessionUrl: string;
+     sessionName: string;
+     turnCount: number;
+     sessionKey?: string;
++    isForked?: boolean;
++    parentSessionKey?: string;
++    forkPointTurn?: number;
  }
+@@ -276,6 +283,12 @@
+             case 'aiChatDeleteHistoryEntry':
+                 await this.handleDeleteHistoryEntry(message);
+                 return true;
++            case 'aiChatRateHistoryEntry':
++                await this.handleRateHistoryEntry(message);
++                return true;
++            case 'aiChatForkSession':
++                await this.handleForkSession(message);
++                return true;
+             case 'aiChatClearHistory':
+                 await this.handleClearHistory();
+                 return true;
+@@ -376,12 +389,45 @@
+-    private buildAssembledPrompt(request: AiChatPromptRequest): string {
++    private buildAssembledPrompt(request: AiChatPromptRequest, exchangeContextXml?: string): string {
+         const injected = this.loadRequestedSkills(request);
+         return assembleAiChatPrompt({
+             contextText: request.contextText || '',
+             expectedText: request.expectedText || '',
+             outputText: request.outputText || '',
+-            injectedSkills: injected
++            injectedSkills: injected,
++            ...(exchangeContextXml ? { exchangeContextXml } : {})
+         });
+     }
 
-+export interface BuildExchangeContextOptions {
-+    mode?: AiChatExchangeContextMode;
-+    sourceSession?: string;
-+    forkedFromTurn?: number;
-+    excludeDisliked?: boolean;
-+    compactMaxResponseChars?: number;
-+    maxExchanges?: number;
-+}
-+
-+export interface ExchangeContextBuildResult {
-+    xml: string;
-+    includedCount: number;
-+    excludedDislikedCount: number;
-+}
-+
-+function escapeXmlText(value: string): string {
-+    return String(value || '')
-+        .replace(/&/g, '&amp;')
-+        .replace(/</g, '&lt;')
-+        .replace(/>/g, '&gt;');
-+}
-+
-+function truncateText(text: string, maxChars: number): string {
-+    const clean = String(text || '').replace(/\r\n/g, '\n').trim();
-+    if (clean.length <= maxChars) {
-+        return clean;
++    private estimateTokens(text: string): number {
++        const len = String(text || '').length;
++        return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
 +    }
-+    const keep = Math.max(80, maxChars - 24);
-+    return `${clean.slice(0, keep).trimEnd()}\n...[truncated ${clean.length - keep} chars]`;
-+}
 +
-+function summarizeResponseForCompactMode(entry: AiChatHistoryEntry, maxChars: number): string {
-+    const patch = String(entry.patchText || '').trim();
-+    if (patch) {
-+        const files = extractAffectedFilesFromPatch(patch);
-+        const parts: string[] = [];
-+        if (entry.commitMessage?.trim()) {
-+            parts.push(`Commit: ${entry.commitMessage.trim().split('\n')[0]}`);
++    private countResolvedReferenceFiles(refs?: AiChatPromptRequest['references']): number {
++        if (!refs) return 0;
++        let count = 0;
++        if (refs.includeLatestExport) {
++            count += this.resolveLatestExportInfo().files.filter((f) => f.exists && f.isFile).length;
 +        }
-+        if (entry.commitSha?.trim()) {
-+            parts.push(`SHA: ${entry.commitSha.trim()}`);
++        (refs.externalFiles || []).forEach((f) => {
++            const inspected = this.inspectExternalFile(f.path, f.source, f.label);
++            if (inspected.exists && inspected.isFile) {
++                count += 1;
++            }
++        });
++        return count;
++    }
++
++    private buildTranscriptFromEntries(
++        entries: AiChatHistoryEntry[]
++    ): Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> {
++        const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
++        for (const entry of entries) {
++            const ts = Date.parse(entry.timestamp || '') || Date.now();
++            const userText = (entry.expectedText || entry.assembledPrompt || '').trim();
++            const assistantText = (entry.rawResponse || entry.patchText || '').trim();
++            if (userText && assistantText) {
++                messages.push({ role: 'user', content: userText, timestamp: ts });
++                messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
++            }
 +        }
-+        if (files.length > 0) {
-+            parts.push(`Modified files (${files.length}): ${files.join(', ')}`);
++        return messages;
++    }
++
+     private buildProviderContext(
+@@ -435,6 +481,9 @@
+             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
+             const sessions = await this.listEnrichedSessions();
++            const activeSessionEntries = this.activeSession?.sessionKey
++                ? await this.aiHistoryService.getEntriesForSession(this.activeSession.sessionKey)
++                : [];
+             const providerCapabilitiesByTarget = this.providerRegistry.getCapabilitiesByTarget(bundle.targetsDoc.targets);
+@@ -457,6 +506,7 @@
+                 activeSession: this.activeSession || null,
++                activeSessionEntries,
+                 sessionLedger: this.getSerializedActiveSessionLedger(),
+                 history: recentHistory,
+                 sessions
+             });
+@@ -893,48 +943,89 @@
+     private async handleCopyPrompt(message: any): Promise<void> {
+         try {
+             const request = (message.request || {}) as AiChatPromptRequest;
+-            const assembledPrompt = this.buildAssembledPrompt(request);
++            const target = this.aiConfigService.getTargetById(request.targetId);
++            const targetModelsConfig = target ? this.aiConfigService.getTargetModelsConfig(target.id) : undefined;
++            const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
++                || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
++            const effectiveSessionUrl = request.sessionUrl?.trim() || this.activeSession?.sessionUrl || target?.baseUrl || '';
++            const effectiveSessionName = request.sessionName?.trim() || this.activeSession?.sessionName || 'Clipboard Prompt';
++            const reqSessionKey = (!request.newSession || this.activeSession?.isForked)
++                ? (this.activeSession?.sessionKey || buildAiChatSessionKey(target?.id || request.targetId || 'google-gemini', effectiveSessionUrl, effectiveSessionName))
++                : '';
++            const priorEntries = reqSessionKey
++                ? await this.aiHistoryService.getEntriesForSession(reqSessionKey)
++                : [];
++            const exchangeMode: AiChatExchangeContextMode = request.exchangeContextMode === 'full' ? 'full' : 'compact';
++            const exchangeBuild = (request.includeExchangeContext && priorEntries.length > 0)
++                ? buildExchangeContextXml(priorEntries, {
++                    mode: exchangeMode,
++                    sourceSession: effectiveSessionName,
++                    forkedFromTurn: this.activeSession?.forkPointTurn,
++                    excludeDisliked: true
++                })
++                : { xml: '', includedCount: 0, excludedDislikedCount: 0 };
++
++            const injectedSkills = this.loadRequestedSkills(request);
++            const coreOnlyPrompt = assembleAiChatPrompt({
++                contextText: request.contextText || '',
++                expectedText: request.expectedText || '',
++                outputText: request.outputText || ''
++            });
++            const assembledPrompt = assembleAiChatPrompt({
++                contextText: request.contextText || '',
++                expectedText: request.expectedText || '',
++                outputText: request.outputText || '',
++                injectedSkills,
++                ...(exchangeBuild.xml ? { exchangeContextXml: exchangeBuild.xml } : {})
++            });
+             if (!assembledPrompt.trim()) {
+                 vscode.window.showWarningMessage('Prompt is empty. Fill at least one block before copying.');
+                 return;
+             }
+             await vscode.env.clipboard.writeText(assembledPrompt);
+
+-            const target = this.aiConfigService.getTargetById(request.targetId);
++            const estimatedPromptTokens = this.estimateTokens(assembledPrompt);
++            const estimatedBasePromptTokens = this.estimateTokens(coreOnlyPrompt);
++            const estimatedExchangeContextTokens = this.estimateTokens(exchangeBuild.xml);
++            const estimatedSkillsTokens = Math.max(0, estimatedPromptTokens - estimatedBasePromptTokens - estimatedExchangeContextTokens);
++            const capabilities = target ? this.providerRegistry.getCapabilitiesForTarget(target) : undefined;
++            const attachedNotebookCount = capabilities?.supportsNotebooks && Array.isArray(request.references?.notebookIds)
++                ? request.references!.notebookIds.length
++                : 0;
++            const attachedFileCount = this.countResolvedReferenceFiles(request.references);
+             const repo = this.configService.getRepoName();
+             const entry = await this.aiHistoryService.append({
+                 repo,
+                 targetId: target?.id || request.targetId || 'google-gemini',
+                 targetName: target?.name || 'Google Gemini',
+-                sessionName: request.sessionName?.trim() || this.activeSession?.sessionName || 'Clipboard Prompt',
+-                sessionUrl: request.sessionUrl?.trim() || this.activeSession?.sessionUrl || target?.baseUrl || '',
++                transport: target?.transport,
++                modelId: selectedModelOption?.id,
++                modelLabel: selectedModelOption?.label,
++                sessionName: effectiveSessionName,
++                sessionUrl: effectiveSessionUrl,
+                 isNewSession: Boolean(request.newSession),
+                 executionMode: 'clipboard',
+                 contextPresetId: request.contextPresetId || '',
+                 contextText: request.contextText || '',
+                 expectedText: request.expectedText || '',
+                 outputPresetId: request.outputPresetId || '',
+                 outputText: request.outputText || '',
+                 assembledPrompt,
+                 rawResponse: '',
+                 patchText: '',
+                 commitMessage: '',
+                 references: request.references,
+-                status: 'copied'
++                status: 'copied',
++                turnNumber: priorEntries.length + 1,
++                attachedFileCount,
++                attachedNotebookCount,
++                attachedSkillCount: injectedSkills.length,
++                includedExchangeCount: exchangeBuild.includedCount,
++                usage: {
++                    estimatedPromptTokens,
++                    estimatedBasePromptTokens,
++                    estimatedSkillsTokens,
++                    estimatedExchangeContextTokens,
++                    estimatedFilesTokens: 0,
++                    isEstimated: true
++                },
++                ...(this.activeSession?.isForked ? { isForked: true } : {}),
++                ...(this.activeSession?.parentSessionKey ? { parentSessionKey: this.activeSession.parentSessionKey } : {}),
++                ...(typeof this.activeSession?.forkPointTurn === 'number' ? { forkPointTurn: this.activeSession.forkPointTurn } : {})
+             });
+
+             this.panel.webview.postMessage({
+                 command: 'aiChatPromptCopied',
+                 historyEntry: entry,
+-                assembledPrompt
++                assembledPrompt,
++                includedExchangeCount: exchangeBuild.includedCount,
++                excludedDislikedCount: exchangeBuild.excludedDislikedCount
+             });
+             this.panel.webview.postMessage({
+                 command: 'aiChatSessionsUpdated',
+                 sessions: await this.listEnrichedSessions()
+             });
+             vscode.window.showInformationMessage('Prompt copied to clipboard and saved to AI Chat history.');
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             vscode.window.showErrorMessage(`Failed to copy prompt: ${msg}`);
+         }
+     }
+@@ -942,163 +1033,240 @@
+     private async handleRunPrompt(message: any): Promise<void> {
+         if (this.busy) {
+             vscode.window.showWarningMessage('An AI Chat operation is already running.');
+             return;
+         }
+         this.busy = true;
+         const request = (message.request || {}) as AiChatPromptRequest;
+-        const assembledPrompt = this.buildAssembledPrompt(request);
+-        if (!assembledPrompt.trim()) {
+-            this.busy = false;
+-            vscode.window.showWarningMessage('Prompt is empty. Fill at least one block before sending.');
+-            return;
+-        }
+
+         const target = this.aiConfigService.getTargetById(request.targetId);
+         if (!target) {
+             this.busy = false;
+             vscode.window.showErrorMessage('No AI Chat target configured in targets.yaml.');
+             return;
+         }
+
+         let provider: IAiChatProvider;
+         try {
+             provider = this.providerRegistry.getForTarget(target);
+         } catch (err: unknown) {
+             this.busy = false;
+             const msg = err instanceof Error ? err.message : String(err);
+             vscode.window.showErrorMessage(msg);
+             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
+             return;
+         }
+         const capabilities = provider.getCapabilities(target);
+         const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
+         const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
+             || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
+         const executionMode = capabilities.category === 'sdk' ? 'sdk' : (capabilities.category === 'local' ? 'local' : 'playwright');
+
++        const headless = typeof request.headless === 'boolean' ? request.headless : this.configService.getAiChatHeadless();
++        const isNewSession = Boolean(request.newSession);
++        const reuseActive = !isNewSession && this.activeSession?.targetId === target.id && Boolean(this.activeSession?.sessionUrl);
++        const candidateUrl = String(request.sessionUrl || (reuseActive ? this.activeSession!.sessionUrl : '')).trim();
++        const isForkPlaceholder = !isNewSession && /^fork:\/\//i.test(candidateUrl);
++        const oldForkUrl = isForkPlaceholder ? candidateUrl : '';
++        const needsFreshRemoteOrSdk = isNewSession || (isForkPlaceholder && capabilities.sessionMemory !== 'client-replay');
++
++        let sessionKey = '';
++        if (capabilities.sessionMemory === 'remote-tab') {
++            sessionKey = needsFreshRemoteOrSdk ? `${target.id}:new:${Date.now()}` : (candidateUrl || `${target.id}:active`);
++        } else if (capabilities.sessionMemory === 'sdk-managed') {
++            sessionKey = needsFreshRemoteOrSdk ? `${target.id}:sdk:${Date.now()}` : (reuseActive ? this.activeSession!.sessionUrl : `${target.id}:${Date.now()}`);
 +        } else {
-+            parts.push(`Unified diff (${patch.split('\n').length} lines)`);
-+        }
-+        if (entry.validationSummary?.trim()) {
-+            parts.push(`Validation: ${entry.validationSummary.trim()}`);
-+        }
-+        return truncateText(parts.join('\n'), maxChars);
-+    }
-+    return truncateText(entry.rawResponse || entry.errorMessage || '', maxChars);
-+}
-+
-+export function buildExchangeContextXml(
-+    entries: AiChatHistoryEntry[],
-+    options: BuildExchangeContextOptions = {}
-+): ExchangeContextBuildResult {
-+    const mode: AiChatExchangeContextMode = options.mode === 'full' ? 'full' : 'compact';
-+    const excludeDisliked = options.excludeDisliked !== false;
-+    const compactMaxChars = Math.max(200, Number(options.compactMaxResponseChars) || 1200);
-+    const maxExchanges = Math.max(1, Number(options.maxExchanges) || 20);
-+
-+    const eligible = (entries || []).filter((entry) => {
-+        if (!entry) return false;
-+        const hasReply = Boolean(
-+            (entry.rawResponse || '').trim()
-+            || (entry.patchText || '').trim()
-+            || (entry.errorMessage || '').trim()
-+        );
-+        const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
-+        return hasReq && (hasReply || entry.rating === 'dislike');
-+    });
-+
-+    const sliced = eligible.slice(-maxExchanges);
-+    if (sliced.length === 0) {
-+        return { xml: '', includedCount: 0, excludedDislikedCount: 0 };
-+    }
-+
-+    let excludedDislikedCount = 0;
-+    const blocks: string[] = [];
-+
-+    sliced.forEach((entry, idx) => {
-+        const turnNum = Number(entry.turnNumber) > 0 ? Math.floor(Number(entry.turnNumber)) : (idx + 1);
-+        const attrs: string[] = [`turn="${turnNum}"`];
-+        if (entry.status) {
-+            attrs.push(`status="${escapeXmlAttribute(entry.status)}"`);
-+        }
-+        if (entry.commitSha) {
-+            attrs.push(`commit-sha="${escapeXmlAttribute(entry.commitSha)}"`);
-+        }
-+        if (entry.rating === 'like' || entry.rating === 'dislike') {
-+            attrs.push(`rating="${entry.rating}"`);
-+        }
-+        if (entry.isForked) {
-+            attrs.push('forked="true"');
++            sessionKey = reuseActive ? this.activeSession!.sessionUrl : `${target.id}:${Date.now()}`;
++            if (isNewSession && this.activeSession?.targetId === target.id && this.activeSession.sessionUrl) {
++                this.sessionTranscriptService.clearSession(this.activeSession.sessionUrl);
++            }
 +        }
 +
-+        const rawReq = (entry.expectedText || '').trim()
-+            || (mode === 'full' ? (entry.assembledPrompt || '').trim() : '')
-+            || (entry.commitMessage || '').trim();
-+        const reqBody = indentBlock(escapeXmlText(mode === 'compact' ? truncateText(rawReq, 1600) : rawReq), '      ');
++        const lookupSessionKey = !isNewSession
++            ? (reuseActive && this.activeSession?.sessionKey
++                ? this.activeSession.sessionKey
++                : buildAiChatSessionKey(target.id, candidateUrl, request.sessionName))
++            : '';
++        const priorEntries = lookupSessionKey
++            ? await this.aiHistoryService.getEntriesForSession(lookupSessionKey)
++            : [];
++        const shouldAutoInjectExchange = Boolean(oldForkUrl) && capabilities.sessionMemory !== 'client-replay';
++        const shouldInjectExchange = (
++            shouldAutoInjectExchange
++            || (Boolean(request.includeExchangeContext) && capabilities.sessionMemory !== 'client-replay')
++        ) && priorEntries.length > 0;
++        const exchangeMode: AiChatExchangeContextMode = request.exchangeContextMode === 'full' ? 'full' : 'compact';
++        const exchangeBuild = shouldInjectExchange
++            ? buildExchangeContextXml(priorEntries, {
++                mode: exchangeMode,
++                sourceSession: request.sessionName?.trim() || this.activeSession?.sessionName,
++                forkedFromTurn: this.activeSession?.forkPointTurn,
++                excludeDisliked: true
++            })
++            : { xml: '', includedCount: 0, excludedDislikedCount: 0 };
 +
-+        if (entry.rating === 'dislike' && excludeDisliked) {
-+            excludedDislikedCount += 1;
-+            attrs.push('omitted="true"');
-+            const note = entry.errorMessage
-+                ? `Excluded (disliked): ${truncateText(entry.errorMessage.split('\n')[0], 200)}`
-+                : 'Excluded (disliked by user).';
-+            blocks.push([
-+                `  <exchange ${attrs.join(' ')}>`,
-+                '    <request>',
-+                reqBody,
-+                '    </request>',
-+                `    <note>${escapeXmlText(note)}</note>`,
-+                '  </exchange>'
-+            ].join('\n'));
++        const effectiveRequest: AiChatPromptRequest = {
++            ...request,
++            newSession: needsFreshRemoteOrSdk,
++            sessionUrl: capabilities.sessionMemory === 'remote-tab'
++                ? (needsFreshRemoteOrSdk ? undefined : (candidateUrl || undefined))
++                : sessionKey
++        };
++
++        const reqTimeoutSec = Number(request.responseTimeoutSeconds);
++        const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
++            ? Math.min(600, Math.round(reqTimeoutSec))
++            : this.configService.getAiChatResponseTimeoutSeconds();
++
++        const refs = request.references;
++        const attachPolicy = refs?.attachPolicy || 'new-session-or-changed';
++        const prevLedger = needsFreshRemoteOrSdk ? undefined : this.sessionAttachmentLedger.get(sessionKey);
++
++        const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
++        const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
++        const selectedNotebookIds = capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
++        if (!capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) && refs.notebookIds.length > 0) {
++            this.postTerminal(
++                `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are only enabled for Google Gemini in Web Chat; attach External Files or Latest Export instead).`,
++                'warn'
++            );
++        }
++        const candidateFiles: AttachableFileCandidate[] = [];
++        if (refs?.includeLatestExport) {
++            const exportInfo = this.resolveLatestExportInfo();
++            exportInfo.files.forEach((f) => {
++                if (f.exists && f.isFile) {
++                    candidateFiles.push({ path: f.path, sizeBytes: f.sizeBytes, mtimeMs: f.mtimeMs });
++                }
++            });
++        }
++        (refs?.externalFiles || []).forEach((f) => {
++            const inspected = this.inspectExternalFile(f.path, f.source, f.label);
++            if (inspected.exists && inspected.isFile) {
++                candidateFiles.push({
++                    path: inspected.path,
++                    sizeBytes: inspected.sizeBytes,
++                    mtimeMs: inspected.mtimeMs
++                });
++            }
++        });
++
++        const delta = computeSessionAttachmentDelta({
++            isNewSession: needsFreshRemoteOrSdk,
++            attachPolicy,
++            previousLedger: prevLedger,
++            selectedNotebookIds,
++            candidateFiles
++        });
++        const notebooksToAttach: AiChatNotebookItem[] = delta.notebooksToAttach
++            .map((nbId) => notebookById.get(nbId))
++            .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
++        const filesToAttach = delta.filesToAttach;
++
++        const injectedSkills = this.loadRequestedSkills(request);
++        const injection = this.referenceInjectionService.prepare({
++            mode: capabilities.referenceInjection,
++            contextText: request.contextText || '',
++            expectedText: request.expectedText || '',
++            outputText: request.outputText || '',
++            injectedSkills,
++            filesToAttach,
++            notebooksToAttach,
++            workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
++            maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength,
++            exchangeContextXml: exchangeBuild.xml
++        });
++        const assembledPrompt = injection.assembledPrompt;
++        if (!assembledPrompt.trim()) {
++            this.busy = false;
++            vscode.window.showWarningMessage('Prompt is empty. Fill at least one block before sending.');
 +            return;
 +        }
-+
-+        const rawResp = mode === 'compact'
-+            ? summarizeResponseForCompactMode(entry, compactMaxChars)
-+            : String(entry.rawResponse || entry.patchText || entry.errorMessage || '').trim();
-+        const respBody = indentBlock(escapeXmlText(rawResp), '      ');
-+
-+        blocks.push([
-+            `  <exchange ${attrs.join(' ')}>`,
-+            '    <request>',
-+            reqBody,
-+            '    </request>',
-+            '    <response>',
-+            respBody,
-+            '    </response>',
-+            '  </exchange>'
-+        ].join('\n'));
-+    });
-+
-+    const rootAttrs: string[] = [`mode="${mode}"`];
-+    if (options.sourceSession?.trim()) {
-+        rootAttrs.push(`source-session="${escapeXmlAttribute(options.sourceSession.trim())}"`);
-+    }
-+    if (typeof options.forkedFromTurn === 'number' && Number.isFinite(options.forkedFromTurn) && options.forkedFromTurn > 0) {
-+        rootAttrs.push(`forked-from-turn="${Math.floor(options.forkedFromTurn)}"`);
-+    }
-+
-+    return {
-+        xml: `<exchange-context ${rootAttrs.join(' ')}>\n${blocks.join('\n')}\n</exchange-context>`,
-+        includedCount: blocks.length,
-+        excludedDislikedCount
-+    };
-+}
-+
- function extractFencedBlocks(markdown: string): FencedBlock[] {
-     const normalized = String(markdown || '').replace(/\r\n/g, '\n');
-diff --git a/src/services/ai-chat-history.service.ts b/src/services/ai-chat-history.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-history.service.ts
-+++ b/src/services/ai-chat-history.service.ts
-@@ -4,4 +4,9 @@
- import * as crypto from 'crypto';
--import { AiChatHistoryEntry, AiChatHistorySearchFilter, AiChatSessionSummary } from '../interfaces/ai-chat.interface';
-+import {
-+    AiChatHistoryEntry,
-+    AiChatHistorySearchFilter,
-+    AiChatResponseRating,
-+    AiChatSessionSummary
-+} from '../interfaces/ai-chat.interface';
-
- export function buildAiChatSessionKey(
-@@ -38,4 +43,16 @@
- export class AiChatHistoryService {
-+    private writeQueue: Promise<void> = Promise.resolve();
-+
-     constructor(private readonly getFilePath: () => string) {}
-
-+    private enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
-+        const run = this.writeQueue.then(task, task);
-+        this.writeQueue = run.then(
-+            () => undefined,
-+            () => undefined
-+        );
-+        return run;
-+    }
-+
-     public getHistoryFilePath(): string {
-@@ -73,6 +90,15 @@
-     private async writeAllEntries(entries: AiChatHistoryEntry[]): Promise<void> {
-         const filePath = this.getFilePath();
-         await fs.mkdir(path.dirname(filePath), { recursive: true });
-         const payload = entries.map((e) => JSON.stringify(e)).join('\n');
--        await fs.writeFile(filePath, payload ? `${payload}\n` : '', 'utf8');
-+        const tmpPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-+        try {
-+            await fs.writeFile(tmpPath, payload ? `${payload}\n` : '', 'utf8');
-+            await fs.rename(tmpPath, filePath);
-+        } catch (err) {
-+            await fs.unlink(tmpPath).catch(() => {});
-+            throw err;
++        for (const skipped of injection.injectedReferences.skippedFiles) {
++            this.postTerminal(`Skipped reference "${skipped.path}": ${skipped.reason}`, 'warn');
 +        }
-     }
-
-     public async append(
-@@ -94,20 +120,127 @@
-         const filePath = this.getFilePath();
--        await fs.mkdir(path.dirname(filePath), { recursive: true });
--        await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
-+        await this.enqueueWrite(async () => {
-+            await fs.mkdir(path.dirname(filePath), { recursive: true });
-+            await fs.appendFile(filePath, `${JSON.stringify(entry)}\n`, 'utf8');
-+        });
-         return entry;
-     }
-
-     public async update(id: string, patch: Partial<AiChatHistoryEntry>): Promise<AiChatHistoryEntry | undefined> {
--        const entries = await this.readAllEntries();
--        const index = entries.findIndex((e) => e.id === id);
--        if (index === -1) {
--            return undefined;
--        }
--        const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
--        entries[index] = updated;
--        await this.writeAllEntries(entries);
--        return updated;
-+        return this.enqueueWrite(async () => {
-+            const entries = await this.readAllEntries();
-+            const index = entries.findIndex((e) => e.id === id);
-+            if (index === -1) {
-+                return undefined;
-+            }
-+            const updated: AiChatHistoryEntry = { ...entries[index], ...patch, id: entries[index].id };
-+            entries[index] = updated;
-+            await this.writeAllEntries(entries);
-+            return updated;
-+        });
-     }
-
-+    public async rateEntry(
-+        id: string,
-+        rating: AiChatResponseRating
-+    ): Promise<AiChatHistoryEntry | undefined> {
-+        const normalized: AiChatResponseRating = rating === 'like' || rating === 'dislike' ? rating : null;
-+        return this.update(id, { rating: normalized });
-+    }
 +
-+    public async forkSessionUpTo(params: {
-+        sourceSessionKey?: string;
-+        upToEntryId: string;
-+        forkName?: string;
-+        newSessionUrl?: string;
-+    }): Promise<{
-+        forkedEntries: AiChatHistoryEntry[];
-+        sessionKey: string;
-+        sessionName: string;
-+        sessionUrl: string;
-+        targetId: string;
-+        parentSessionKey: string;
-+        forkPointTurn: number;
-+    } | undefined> {
-+        return this.enqueueWrite(async () => {
-+            const entries = await this.readAllEntries();
-+            const pivot = entries.find((e) => e.id === params.upToEntryId);
-+            if (!pivot) {
-+                return undefined;
-+            }
-+            const targetId = String(pivot.targetId || pivot.targetName || 'default').trim();
-+            const parentSessionKey = params.sourceSessionKey?.trim()
-+                || buildAiChatSessionKey(targetId, pivot.sessionUrl, pivot.sessionName);
-+            const sessionEntries = entries
-+                .filter((entry) => {
-+                    const entryTargetId = String(entry.targetId || entry.targetName || 'default').trim();
-+                    return buildAiChatSessionKey(entryTargetId, entry.sessionUrl, entry.sessionName) === parentSessionKey;
-+                })
-+                .sort((a, b) => parseEntryTimestampMs(a) - parseEntryTimestampMs(b));
-+            const pivotIndex = sessionEntries.findIndex((e) => e.id === pivot.id);
-+            const prefix = pivotIndex >= 0 ? sessionEntries.slice(0, pivotIndex + 1) : [pivot];
-+            const forkPointTurn = prefix.length;
-+            const rawBase = String(pivot.sessionName || pivot.targetName || 'Session').trim();
-+            const baseName = rawBase.replace(/\s*\(fork T\d+(?:-\d+)?\)$/i, '') || rawBase;
-+            const sessionName = params.forkName?.trim() || `${baseName} (fork T${forkPointTurn})`;
-+            const forkId = crypto.randomBytes(8).toString('hex');
-+            const sessionUrl = params.newSessionUrl?.trim() || `fork://${forkId}`;
++        const initialTurnNumber = isNewSession ? 1 : (priorEntries.length + 1);
++        const isForkedFlag = Boolean(oldForkUrl || this.activeSession?.isForked || request.isForkedSession);
++        const initialUsage: AiChatTokenUsageBreakdown = {
++            estimatedPromptTokens: injection.tokenBreakdown?.estimatedPromptTokens ?? injection.injectedReferences.estimatedTokens,
++            estimatedBasePromptTokens: injection.tokenBreakdown?.estimatedBasePromptTokens,
++            estimatedSkillsTokens: injection.tokenBreakdown?.estimatedSkillsTokens,
++            estimatedExchangeContextTokens: injection.tokenBreakdown?.estimatedExchangeContextTokens,
++            estimatedFilesTokens: injection.tokenBreakdown?.estimatedFilesTokens,
++            isEstimated: true
++        };
 +
-+            const forkedEntries: AiChatHistoryEntry[] = prefix.map((entry, idx) => ({
-+                ...entry,
-+                id: `${entry.timestamp || new Date().toISOString()}_fork_${crypto.randomBytes(4).toString('hex')}`,
-+                sessionName,
-+                sessionUrl,
-+                turnNumber: idx + 1,
-+                isForked: true,
-+                parentSessionKey,
-+                forkPointTurn,
-+                originEntryId: entry.originEntryId || entry.id
-+            }));
-+
-+            entries.push(...forkedEntries);
-+            await this.writeAllEntries(entries);
-+            return {
-+                forkedEntries,
-+                sessionKey: buildAiChatSessionKey(targetId, sessionUrl, sessionName),
-+                sessionName,
-+                sessionUrl,
-+                targetId,
-+                parentSessionKey,
-+                forkPointTurn
-+            };
-+        });
-+    }
-+
-+    public async rebindSessionUrl(
-+        oldSessionUrl: string,
-+        newSessionUrl: string,
-+        targetId?: string
-+    ): Promise<number> {
-+        const oldUrl = String(oldSessionUrl || '').trim();
-+        const newUrl = String(newSessionUrl || '').trim();
-+        if (!oldUrl || !newUrl || oldUrl === newUrl) {
-+            return 0;
-+        }
-+        return this.enqueueWrite(async () => {
-+            const entries = await this.readAllEntries();
-+            let count = 0;
-+            const next = entries.map((entry) => {
-+                if (entry.sessionUrl !== oldUrl) {
-+                    return entry;
-+                }
-+                if (targetId && entry.targetId !== targetId) {
-+                    return entry;
-+                }
-+                count += 1;
-+                return { ...entry, sessionUrl: newUrl };
-+            });
-+            if (count > 0) {
-+                await this.writeAllEntries(next);
-+            }
-+            return count;
-+        });
-+    }
-+
-     public async search(filter: AiChatHistorySearchFilter = {}): Promise<AiChatHistoryEntry[]> {
-@@ -119,6 +252,8 @@
-         const repo = (filter.repo || '').trim();
-         const targetId = (filter.targetId || '').trim();
-+        const rating = filter.rating || 'all';
-+        const forkedOnly = Boolean(filter.forkedOnly);
-         const limit = Math.max(1, Math.min(500, Number(filter.limit) || 200));
-
-         const filtered = entries.filter((entry) => {
-@@ -139,6 +274,18 @@
-             if (sessionName && !(entry.sessionName || '').toLowerCase().includes(sessionName)) {
-                 return false;
-             }
-+            if (rating === 'like' && entry.rating !== 'like') {
-+                return false;
-+            }
-+            if (rating === 'dislike' && entry.rating !== 'dislike') {
-+                return false;
-+            }
-+            if (rating === 'unrated' && (entry.rating === 'like' || entry.rating === 'dislike')) {
-+                return false;
-+            }
-+            if (forkedOnly && !entry.isForked) {
-+                return false;
-+            }
-             if (query) {
-@@ -194,6 +341,9 @@
-                     latestStatus: entry.status,
-                     ...(entry.modelId ? { modelId: entry.modelId } : {}),
--                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {})
-+                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {}),
-+                    ...(entry.isForked ? { isForked: true } : {}),
-+                    ...(entry.parentSessionKey ? { parentSessionKey: entry.parentSessionKey } : {}),
-+                    ...(typeof entry.forkPointTurn === 'number' ? { forkPointTurn: entry.forkPointTurn } : {})
-                 });
-             } else {
-@@ -211,6 +361,9 @@
-                     existing.latestStatus = entry.status;
-                     if (entry.modelId) existing.modelId = entry.modelId;
-                     if (entry.modelLabel) existing.modelLabel = entry.modelLabel;
-+                    if (entry.isForked) existing.isForked = true;
-+                    if (entry.parentSessionKey) existing.parentSessionKey = entry.parentSessionKey;
-+                    if (typeof entry.forkPointTurn === 'number') existing.forkPointTurn = entry.forkPointTurn;
-                 } else if (!existing.sessionName && entry.sessionName) {
-@@ -257,38 +410,44 @@
-     public async deleteSession(sessionKey: string): Promise<{ deletedCount: number; sessionName?: string; targetId?: string }> {
--        const cleanKey = String(sessionKey || '').trim();
--        if (!cleanKey) {
--            return { deletedCount: 0 };
--        }
--        const entries = await this.readAllEntries();
--        const matched: AiChatHistoryEntry[] = [];
--        const remaining: AiChatHistoryEntry[] = [];
--        for (const entry of entries) {
--            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
--            if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
--                matched.push(entry);
--            } else {
--                remaining.push(entry);
--            }
--        }
--        if (matched.length === 0) {
--            return { deletedCount: 0 };
--        }
--        await this.writeAllEntries(remaining);
--        const latest = matched[matched.length - 1];
--        return {
--            deletedCount: matched.length,
--            sessionName: latest.sessionName,
--            targetId: latest.targetId
--        };
-+        return this.enqueueWrite(async () => {
-+            const cleanKey = String(sessionKey || '').trim();
-+            if (!cleanKey) {
-+                return { deletedCount: 0 };
-+            }
-+            const entries = await this.readAllEntries();
-+            const matched: AiChatHistoryEntry[] = [];
-+            const remaining: AiChatHistoryEntry[] = [];
-+            for (const entry of entries) {
-+                const targetId = String(entry.targetId || entry.targetName || 'default').trim();
-+                if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
-+                    matched.push(entry);
-+                } else {
-+                    remaining.push(entry);
-+                }
-+            }
-+            if (matched.length === 0) {
-+                return { deletedCount: 0 };
-+            }
-+            await this.writeAllEntries(remaining);
-+            const latest = matched[matched.length - 1];
-+            return {
-+                deletedCount: matched.length,
-+                sessionName: latest.sessionName,
-+                targetId: latest.targetId
-+            };
-+        });
-     }
-
-     public async deleteEntry(id: string): Promise<boolean> {
--        const entries = await this.readAllEntries();
--        const next = entries.filter((e) => e.id !== id);
--        if (next.length === entries.length) {
--            return false;
--        }
--        await this.writeAllEntries(next);
--        return true;
-+        return this.enqueueWrite(async () => {
-+            const entries = await this.readAllEntries();
-+            const next = entries.filter((e) => e.id !== id);
-+            if (next.length === entries.length) {
-+                return false;
-+            }
-+            await this.writeAllEntries(next);
-+            return true;
-+        });
-     }
-
-     public async clearAll(): Promise<void> {
--        await this.writeAllEntries([]);
-+        await this.enqueueWrite(() => this.writeAllEntries([]));
-     }
-diff --git a/src/services/ai-chat/providers/reference-injection.service.ts b/src/services/ai-chat/providers/reference-injection.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat/providers/reference-injection.service.ts
-+++ b/src/services/ai-chat/providers/reference-injection.service.ts
-@@ -25,11 +25,21 @@
-     notebooksToAttach: AiChatNotebookItem[];
-     workspaceRoot?: string;
-     maxContextTokens?: number;
-+    exchangeContextXml?: string;
- }
-
-+export interface ReferenceInjectionTokenBreakdown {
-+    estimatedPromptTokens: number;
-+    estimatedBasePromptTokens: number;
-+    estimatedSkillsTokens: number;
-+    estimatedExchangeContextTokens: number;
-+    estimatedFilesTokens: number;
-+}
-+
- export interface ReferenceInjectionResult {
-     assembledPrompt: string;
-     userTurnContent: string;
-     systemInstructions: string;
-     injectedReferences: AiChatInjectedReferences;
-+    tokenBreakdown?: ReferenceInjectionTokenBreakdown;
- }
-@@ -73,31 +83,49 @@
-     public prepare(params: ReferenceInjectionParams): ReferenceInjectionResult {
-+        const exchangeContextXml = String(params.exchangeContextXml || '').trim();
-+        const corePromptOnly = assembleAiChatPrompt({
-+            contextText: params.contextText || '',
-+            expectedText: params.expectedText || '',
-+            outputText: params.outputText || '',
-+            injectedSkills: []
-+        });
-         const assembledPrompt = assembleAiChatPrompt({
-             contextText: params.contextText || '',
-             expectedText: params.expectedText || '',
-             outputText: params.outputText || '',
--            injectedSkills: params.injectedSkills || []
-+            injectedSkills: params.injectedSkills || [],
-+            exchangeContextXml
-         });
-+        const estimatedBasePromptTokens = this.estimateTokens(corePromptOnly);
-+        const estimatedExchangeContextTokens = this.estimateTokens(exchangeContextXml);
-
-         if (params.mode === 'dom-upload') {
-+            const estimatedPromptTokens = this.estimateTokens(assembledPrompt);
-+            const estimatedSkillsTokens = Math.max(0, estimatedPromptTokens - estimatedBasePromptTokens - estimatedExchangeContextTokens);
-             return {
-                 assembledPrompt,
-                 userTurnContent: assembledPrompt,
-                 systemInstructions: '',
-                 injectedReferences: {
-                     systemInstructions: '',
-                     inlineContextEnvelope: '',
-                     filesToUpload: [...params.filesToAttach],
-                     notebooksToAttach: [...params.notebooksToAttach],
-                     skippedFiles: [],
--                    estimatedTokens: this.estimateTokens(assembledPrompt)
-+                    estimatedTokens: estimatedPromptTokens
-+                },
-+                tokenBreakdown: {
-+                    estimatedPromptTokens,
-+                    estimatedBasePromptTokens,
-+                    estimatedSkillsTokens,
-+                    estimatedExchangeContextTokens,
-+                    estimatedFilesTokens: 0
-                 }
-             };
-         }
-
-         const systemInstructions = this.formatSkillsAsSystemInstructions(params.injectedSkills || []);
-+        const estimatedSkillsTokens = this.estimateTokens(systemInstructions);
-         const baseUserPrompt = assembleAiChatPrompt({
-             contextText: params.contextText || '',
-             expectedText: params.expectedText || '',
-             outputText: params.outputText || '',
--            injectedSkills: []
-+            injectedSkills: [],
-+            exchangeContextXml
-         });
-@@ -110,16 +138,25 @@
-             const userTurnContent = envelope ? `${envelope}\n\n${baseUserPrompt}` : baseUserPrompt;
-+            const estimatedFilesTokens = this.estimateTokens(envelope);
-+            const estimatedPromptTokens = this.estimateTokens(`${systemInstructions}\n${userTurnContent}`);
-             return {
-                 assembledPrompt,
-                 userTurnContent,
-                 systemInstructions,
-                 injectedReferences: {
-                     systemInstructions,
-                     inlineContextEnvelope: envelope,
-                     filesToUpload: [...params.filesToAttach],
-                     notebooksToAttach: [],
-                     skippedFiles: [],
--                    estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
-+                    estimatedTokens: estimatedPromptTokens
-+                },
-+                tokenBreakdown: {
-+                    estimatedPromptTokens,
-+                    estimatedBasePromptTokens,
-+                    estimatedSkillsTokens,
-+                    estimatedExchangeContextTokens,
-+                    estimatedFilesTokens
-                 }
-             };
-         }
-@@ -164,15 +201,24 @@
-             : baseUserPrompt;
-+        const estimatedFilesTokens = this.estimateTokens(inlineContextEnvelope);
-+        const estimatedPromptTokens = this.estimateTokens(`${systemInstructions}\n${userTurnContent}`);
-
-         return {
+         const repo = this.configService.getRepoName();
+         const historyEntry = await this.aiHistoryService.append({
+             repo,
+             targetId: target.id,
+             targetName: target.name,
+             transport: target.transport,
+             modelId: selectedModelOption?.id,
+             modelLabel: selectedModelOption?.label,
+             sessionName: request.sessionName?.trim() || (request.newSession ? 'New Session' : (this.activeSession?.sessionName || target.name)),
+-            sessionUrl: request.newSession ? (target.newChatUrl || target.baseUrl) : (request.sessionUrl || this.activeSession?.sessionUrl || target.baseUrl),
++            sessionUrl: oldForkUrl || (isNewSession ? (target.newChatUrl || target.baseUrl) : (request.sessionUrl || this.activeSession?.sessionUrl || target.baseUrl)),
+             isNewSession: Boolean(request.newSession),
+             executionMode,
+             contextPresetId: request.contextPresetId || '',
+             contextText: request.contextText || '',
+             expectedText: request.expectedText || '',
+             outputPresetId: request.outputPresetId || '',
+             outputText: request.outputText || '',
              assembledPrompt,
-             userTurnContent,
-             systemInstructions,
-             injectedReferences: {
-                 systemInstructions,
-                 inlineContextEnvelope,
-                 filesToUpload: [],
-                 notebooksToAttach: [],
-                 skippedFiles,
--                estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
-+                estimatedTokens: estimatedPromptTokens
-+            },
-+            tokenBreakdown: {
-+                estimatedPromptTokens,
-+                estimatedBasePromptTokens,
-+                estimatedSkillsTokens,
-+                estimatedExchangeContextTokens,
-+                estimatedFilesTokens
+             rawResponse: '',
+             patchText: '',
+             commitMessage: '',
+             references: request.references,
+-            status: 'sent'
++            status: 'sent',
++            turnNumber: initialTurnNumber,
++            attachedFileCount: candidateFiles.length,
++            uploadedDeltaFileCount: filesToAttach.length,
++            attachedNotebookCount: selectedNotebookIds.length,
++            attachedSkillCount: injectedSkills.length,
++            includedExchangeCount: exchangeBuild.includedCount,
++            usage: initialUsage,
++            ...(isForkedFlag ? { isForked: true } : {}),
++            ...(this.activeSession?.parentSessionKey ? { parentSessionKey: this.activeSession.parentSessionKey } : {}),
++            ...(typeof this.activeSession?.forkPointTurn === 'number' ? { forkPointTurn: this.activeSession.forkPointTurn } : {})
+         });
+
++        this.panel.webview.postMessage({
++            command: 'aiChatRunStarted',
++            historyEntry
++        });
++
++        const runStartedAt = Date.now();
+         try {
+             this.activeProvider = provider;
+-            const headless = typeof request.headless === 'boolean' ? request.headless : this.configService.getAiChatHeadless();
+-            const isNewSession = Boolean(request.newSession);
+-            const reuseActive = !isNewSession && this.activeSession?.targetId === target.id && Boolean(this.activeSession?.sessionUrl);
+-            let sessionKey = '';
+-            if (capabilities.sessionMemory === 'remote-tab') {
+-                sessionKey = isNewSession ? `${target.id}:new:${Date.now()}` : (request.sessionUrl || (reuseActive ? this.activeSession!.sessionUrl : `${target.id}:active`));
+-            } else {
+-                sessionKey = reuseActive ? this.activeSession!.sessionUrl : `${target.id}:${Date.now()}`;
+-                if (isNewSession && this.activeSession?.targetId === target.id && this.activeSession.sessionUrl) {
+-                    this.sessionTranscriptService.clearSession(this.activeSession.sessionUrl);
+-                }
+-            }
+-
+-            const effectiveRequest: AiChatPromptRequest = {
+-                ...request,
+-                sessionUrl: capabilities.sessionMemory === 'remote-tab'
+-                    ? (isNewSession ? undefined : (request.sessionUrl || (reuseActive ? this.activeSession?.sessionUrl : undefined)))
+-                    : sessionKey
+-            };
+-
+-            const reqTimeoutSec = Number(request.responseTimeoutSeconds);
+-            const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
+-                ? Math.min(600, Math.round(reqTimeoutSec))
+-                : this.configService.getAiChatResponseTimeoutSeconds();
+-
+-            const refs = request.references;
+-            const attachPolicy = refs?.attachPolicy || 'new-session-or-changed';
+-            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(sessionKey);
+-
+-            const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
+-            const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
+-            const selectedNotebookIds = capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
+-            if (!capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) && refs.notebookIds.length > 0) {
+-                this.postTerminal(
+-                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are only enabled for Google Gemini in Web Chat; attach External Files or Latest Export instead).`,
+-                    'warn'
+-                );
+-            }
+-            const candidateFiles: AttachableFileCandidate[] = [];
+-            if (refs?.includeLatestExport) {
+-                const exportInfo = this.resolveLatestExportInfo();
+-                exportInfo.files.forEach((f) => {
+-                    if (f.exists && f.isFile) {
+-                        candidateFiles.push({ path: f.path, sizeBytes: f.sizeBytes, mtimeMs: f.mtimeMs });
+-                    }
+-                });
+-            }
+-            (refs?.externalFiles || []).forEach((f) => {
+-                const inspected = this.inspectExternalFile(f.path, f.source, f.label);
+-                if (inspected.exists && inspected.isFile) {
+-                    candidateFiles.push({
+-                        path: inspected.path,
+-                        sizeBytes: inspected.sizeBytes,
+-                        mtimeMs: inspected.mtimeMs
+-                    });
+-                }
+-            });
+-
+-            const delta = computeSessionAttachmentDelta({
+-                isNewSession,
+-                attachPolicy,
+-                previousLedger: prevLedger,
+-                selectedNotebookIds,
+-                candidateFiles
+-            });
+-            const notebooksToAttach: AiChatNotebookItem[] = delta.notebooksToAttach
+-                .map((nbId) => notebookById.get(nbId))
+-                .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
+-            const filesToAttach = delta.filesToAttach;
+-
+-            const injectedSkills = this.loadRequestedSkills(request);
+-            const injection = this.referenceInjectionService.prepare({
+-                mode: capabilities.referenceInjection,
+-                contextText: request.contextText || '',
+-                expectedText: request.expectedText || '',
+-                outputText: request.outputText || '',
+-                injectedSkills,
+-                filesToAttach,
+-                notebooksToAttach,
+-                workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
+-                maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength
+-            });
+-            for (const skipped of injection.injectedReferences.skippedFiles) {
+-                this.postTerminal(`Skipped reference "${skipped.path}": ${skipped.reason}`, 'warn');
+-            }
+-
+             const priorTranscript = capabilities.sessionMemory === 'client-replay' && !isNewSession
+                 ? this.sessionTranscriptService.getMessages(sessionKey)
+                 : [];
+
+             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
+-            this.postTerminal(`--- Prompt Run: ${target.name} [${target.transport}] (${isNewSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
++            const exchangeNote = exchangeBuild.includedCount > 0 ? `, exchange-context=${exchangeBuild.includedCount}` : '';
++            this.postTerminal(`--- Prompt Run: ${target.name} [${target.transport}] (${needsFreshRemoteOrSdk ? (oldForkUrl ? 'Fork Boot' : 'New Session') : 'Reuse Session'}${modelInfo}${exchangeNote}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
+             this.postProgress(1, 5, 'Preparing request', target.name, 'running');
+@@ -1122,19 +1290,33 @@
+             let finalTurnCount = result.turnCount;
+             if (capabilities.sessionMemory === 'client-replay') {
+                 finalTurnCount = this.sessionTranscriptService.appendTurn(
+                     result.sessionUrl || sessionKey,
+                     injection.userTurnContent,
+                     result.rawResponse
+                 );
++            } else if (oldForkUrl) {
++                finalTurnCount = Math.max(result.turnCount, priorEntries.length + 1);
++            } else {
++                finalTurnCount = Math.max(result.turnCount, initialTurnNumber);
              }
-         };
+
+             const activeKey = result.sessionUrl || sessionKey;
++            const reboundFromUrl = oldForkUrl && activeKey && activeKey !== oldForkUrl ? oldForkUrl : '';
++            if (reboundFromUrl) {
++                await this.aiHistoryService.rebindSessionUrl(reboundFromUrl, activeKey, result.targetId);
++                this.sessionTranscriptService.clearSession(reboundFromUrl);
++                this.sessionAttachmentLedger.delete(reboundFromUrl);
++            }
++            const preservedParentKey = this.activeSession?.parentSessionKey;
++            const preservedForkPoint = this.activeSession?.forkPointTurn;
+             this.activeSession = {
+                 targetId: result.targetId,
+                 sessionUrl: activeKey,
+                 sessionName: result.sessionName,
+                 turnCount: finalTurnCount,
+-                sessionKey: buildAiChatSessionKey(result.targetId, activeKey, result.sessionName)
++                sessionKey: buildAiChatSessionKey(result.targetId, activeKey, result.sessionName),
++                ...(isForkedFlag ? { isForked: true } : {}),
++                ...(preservedParentKey ? { parentSessionKey: preservedParentKey } : {}),
++                ...(typeof preservedForkPoint === 'number' ? { forkPointTurn: preservedForkPoint } : {})
+             };
+
+@@ -1149,13 +1331,26 @@
+             this.sessionAttachmentLedger.set(activeKey, nextLedgerEntry);
+
++            const estimatedResponseTokens = this.estimateTokens(result.rawResponse);
++            const hasExactPrompt = typeof result.usage?.promptTokens === 'number' && result.usage.promptTokens > 0;
++            const hasExactCompletion = typeof result.usage?.completionTokens === 'number' && result.usage.completionTokens > 0;
++            const finalUsage: AiChatTokenUsageBreakdown = {
++                ...initialUsage,
++                ...(hasExactPrompt ? { promptTokens: result.usage!.promptTokens } : {}),
++                ...(hasExactCompletion ? { completionTokens: result.usage!.completionTokens } : {}),
++                ...(typeof result.usage?.totalTokens === 'number' && result.usage.totalTokens > 0 ? { totalTokens: result.usage.totalTokens } : {}),
++                estimatedResponseTokens,
++                isEstimated: !(hasExactPrompt || hasExactCompletion)
++            };
+             const updated = await this.aiHistoryService.update(historyEntry.id, {
+                 sessionName: result.sessionName,
+                 sessionUrl: activeKey,
+                 modelId: result.modelId || selectedModelOption?.id,
+                 modelLabel: result.modelLabel || selectedModelOption?.label,
+                 rawResponse: result.rawResponse,
+                 patchText: result.parsed.patchText,
+                 commitMessage: result.parsed.commitMessage,
+-                status: 'received'
++                status: 'received',
++                turnNumber: finalTurnCount,
++                durationMs: result.durationMs,
++                usage: finalUsage
+             });
+@@ -1178,6 +1373,7 @@
+                 activeSession: this.activeSession,
++                ...(reboundFromUrl ? { reboundFromUrl } : {}),
+                 sessionLedger: serializeSessionAttachmentLedger(activeKey, nextLedgerEntry),
+                 daemonStatus: this.browserDaemon.getStatus(),
+                 runtimeStatus
+             });
+@@ -1188,8 +1384,10 @@
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
++            const elapsedMs = Math.max(0, Date.now() - runStartedAt);
+             await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
+-            await this.aiHistoryService.update(historyEntry.id, {
++            const updatedErr = await this.aiHistoryService.update(historyEntry.id, {
+                 status: 'error',
+-                errorMessage: msg
++                errorMessage: msg,
++                durationMs: elapsedMs
+             });
+             postTerminalLog(this.panel, `\n❌ [AI Chat] ${target.name} execution failed: ${msg}\n`);
+@@ -1200,6 +1398,7 @@
+                 command: 'aiChatRunError',
+                 error: `${msg} (Prompt copied to clipboard as fallback.)`,
+                 historyId: historyEntry.id,
++                historyEntry: updatedErr || { ...historyEntry, status: 'error', errorMessage: msg, durationMs: elapsedMs },
+                 daemonStatus: this.browserDaemon.getStatus(),
+                 runtimeStatus
+             });
+@@ -1225,6 +1424,7 @@
+             } else if (message.request) {
+                 const req = message.request as AiChatPromptRequest;
+                 const target = this.aiConfigService.getTargetById(req.targetId);
++                const assembled = this.buildAssembledPrompt(req);
+                 historyEntry = await this.aiHistoryService.append({
+                     repo: this.configService.getRepoName(),
+                     targetId: target?.id || req.targetId || 'google-gemini',
+@@ -1238,11 +1438,17 @@
+                     expectedText: req.expectedText || '',
+                     outputPresetId: req.outputPresetId || '',
+                     outputText: req.outputText || '',
+-                    assembledPrompt: this.buildAssembledPrompt(req),
++                    assembledPrompt: assembled,
+                     rawResponse,
+                     patchText: parsed.patchText,
+                     commitMessage: parsed.commitMessage,
+-                    status: 'received'
++                    status: 'received',
++                    turnNumber: 1,
++                    usage: {
++                        estimatedPromptTokens: this.estimateTokens(assembled),
++                        estimatedResponseTokens: this.estimateTokens(rawResponse),
++                        isEstimated: true
++                    }
+                 });
+             }
+         }
+@@ -1317,8 +1523,9 @@
+                 .map((v) => `${v.label}:${v.status}`)
+                 .join(', ');
+
++            let updatedHistoryEntry: AiChatHistoryEntry | undefined;
+             if (historyId) {
+-                await this.aiHistoryService.update(historyId, {
++                updatedHistoryEntry = await this.aiHistoryService.update(historyId, {
+                     patchText,
+                     commitMessage,
+                     validationSummary,
+@@ -1332,6 +1539,7 @@
+             this.panel.webview.postMessage({
+                 command: 'aiChatPatchResult',
+                 result,
++                historyEntry: updatedHistoryEntry,
+                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
+             });
+
+@@ -1403,6 +1611,94 @@
+         this.panel.webview.postMessage({
+             command: 'aiChatSessionsUpdated',
+             sessions: await this.listEnrichedSessions()
+         });
      }
+
++    private async handleRateHistoryEntry(message: any): Promise<void> {
++        try {
++            const id = String(message?.id || '').trim();
++            if (!id) {
++                return;
++            }
++            const rawRating = message?.rating;
++            const rating: AiChatResponseRating = rawRating === 'like' || rawRating === 'dislike' ? rawRating : null;
++            const updated = await this.aiHistoryService.rateEntry(id, rating);
++            if (!updated) {
++                vscode.window.showWarningMessage('History entry not found for rating update.');
++                return;
++            }
++            this.panel.webview.postMessage({
++                command: 'aiChatHistoryEntryRated',
++                entry: updated
++            });
++            if (message?.filter) {
++                const entries = await this.aiHistoryService.search(message.filter as AiChatHistorySearchFilter);
++                this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries });
++            }
++            const label = rating === 'like'
++                ? 'Liked response.'
++                : (rating === 'dislike' ? 'Disliked response (excluded from future exchange-context).' : 'Cleared response rating.');
++            this.postStatus(label);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Failed to update rating: ${msg}`, 'error');
++            vscode.window.showErrorMessage(`Failed to update response rating: ${msg}`);
++        }
++    }
++
++    private async handleForkSession(message: any): Promise<void> {
++        try {
++            const upToEntryId = String(message?.upToEntryId || '').trim();
++            if (!upToEntryId) {
++                return;
++            }
++            const fork = await this.aiHistoryService.forkSessionUpTo({
++                sourceSessionKey: typeof message?.sessionKey === 'string' ? message.sessionKey : undefined,
++                upToEntryId,
++                forkName: typeof message?.forkName === 'string' ? message.forkName : undefined
++            });
++            if (!fork || fork.forkedEntries.length === 0) {
++                vscode.window.showWarningMessage('Could not fork session: selected entry was not found in history.');
++                return;
++            }
++            const target = this.aiConfigService.getTargetById(fork.targetId);
++            const capabilities = target ? this.providerRegistry.getCapabilitiesForTarget(target) : undefined;
++            const latestEntry = fork.forkedEntries[fork.forkedEntries.length - 1];
++            if (capabilities?.sessionMemory === 'client-replay') {
++                const messages = this.buildTranscriptFromEntries(fork.forkedEntries);
++                this.sessionTranscriptService.replaceSession(fork.sessionUrl, messages, fork.forkPointTurn);
++            }
++            this.sessionAttachmentLedger.delete(fork.sessionUrl);
++            this.activeSession = {
++                targetId: fork.targetId,
++                sessionUrl: fork.sessionUrl,
++                sessionName: fork.sessionName,
++                turnCount: fork.forkPointTurn,
++                sessionKey: fork.sessionKey,
++                isForked: true,
++                parentSessionKey: fork.parentSessionKey,
++                forkPointTurn: fork.forkPointTurn
++            };
++            const runtimeStatus = target
++                ? await this.providerRegistry.getRuntimeStatusSafe(target)
++                : undefined;
++            this.panel.webview.postMessage({
++                command: 'aiChatSessionForked',
++                session: this.activeSession,
++                entries: fork.forkedEntries,
++                latestEntry,
++                targetExists: Boolean(target),
++                runtimeStatus,
++                sessionLedger: this.getSerializedActiveSessionLedger()
++            });
++            this.panel.webview.postMessage({
++                command: 'aiChatSessionsUpdated',
++                sessions: await this.listEnrichedSessions()
++            });
++            const text = `Forked "${fork.sessionName}" from turn ${fork.forkPointTurn}.`;
++            this.postStatus(text);
++            this.postTerminal(`${text} (parent=${fork.parentSessionKey}, url=${fork.sessionUrl})`, 'info');
++            vscode.window.showInformationMessage(text);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Failed to fork session: ${msg}`, 'error');
++            vscode.window.showErrorMessage(`Failed to fork session: ${msg}`);
++        }
++    }
++
+     private async handleClearHistory(): Promise<void> {
+@@ -1466,18 +1762,8 @@
+             let hydratedTurnCount = entries.length;
+             let loadedExchangeCount = 0;
+             if (capabilities?.sessionMemory === 'client-replay') {
+-                const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
+-                for (const entry of entries) {
+-                    const ts = Date.parse(entry.timestamp || '') || Date.now();
+-                    const userText = (entry.expectedText || entry.assembledPrompt || '').trim();
+-                    const assistantText = (entry.rawResponse || entry.patchText || '').trim();
+-                    if (userText && assistantText) {
+-                        messages.push({ role: 'user', content: userText, timestamp: ts });
+-                        messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
+-                        loadedExchangeCount += 1;
+-                    }
+-                }
++                const messages = this.buildTranscriptFromEntries(entries);
++                loadedExchangeCount = Math.floor(messages.length / 2);
+                 hydratedTurnCount = this.sessionTranscriptService.replaceSession(
+                     effectiveSessionUrl,
+                     messages,
+@@ -1490,7 +1776,10 @@
+                 sessionUrl: effectiveSessionUrl,
+                 sessionName: latestEntry.sessionName || latestEntry.targetName || 'Session',
+                 turnCount: hydratedTurnCount,
+-                sessionKey
++                sessionKey,
++                ...(latestEntry.isForked ? { isForked: true } : {}),
++                ...(latestEntry.parentSessionKey ? { parentSessionKey: latestEntry.parentSessionKey } : {}),
++                ...(typeof latestEntry.forkPointTurn === 'number' ? { forkPointTurn: latestEntry.forkPointTurn } : {})
+             };
+
+             const runtimeStatus = target
+@@ -1499,6 +1788,7 @@
+
+             this.panel.webview.postMessage({
+                 command: 'aiChatSessionLoaded',
+                 session: this.activeSession,
++                entries,
+                 latestEntry,
+                 targetExists: Boolean(target),
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-state.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
+@@ -10,6 +10,11 @@
+         activeSession: null,
+         sessions: [],
++        sessionEntries: [],
+         activeHistoryId: '',
++        activeSelectedHistoryId: '',
++        resultViewMode: 'thread',
++        includeExchangeContext: false,
++        exchangeContextMode: 'compact',
+         activeSkillModalId: '',
+         activePresetModalKind: '',
+@@ -178,6 +183,38 @@
+ export function estimateTokens(text) {
+     const len = String(text || '').length;
+     return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
+ }
+
++export function formatDurationMs(durationMs) {
++    const num = Number(durationMs);
++    if (!Number.isFinite(num) || num <= 0) return '';
++    const totalSec = Math.max(0, Math.round(num / 1000));
++    if (totalSec < 60) {
++        return `${totalSec}s`;
++    }
++    const mins = Math.floor(totalSec / 60);
++    const secs = totalSec % 60;
++    return `${String(mins).padStart(2, '0')}m:${String(secs).padStart(2, '0')}s`;
++}
++
++export function formatTokenCount(tokens) {
++    const num = Number(tokens);
++    if (!Number.isFinite(num) || num <= 0) return '';
++    if (num >= 1000) {
++        return `${(num / 1000).toFixed(num >= 10000 ? 0 : 1)}k`;
++    }
++    return String(Math.round(num));
++}
++
++export function formatEntryDateTime(entry) {
++    if (entry?.dateKey && entry?.timeKey) {
++        return `${entry.dateKey} ${entry.timeKey}`;
++    }
++    const ts = Date.parse(entry?.timestamp || '');
++    if (!Number.isFinite(ts)) return '';
++    const d = new Date(ts);
++    const pad = (n) => String(n).padStart(2, '0');
++    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
++}
++
+ export function isDiffContent(text) {
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -136,16 +136,41 @@
+                 onSetDefaultModel: (modelId) => {
+                     const targetId = this.headerToolbar.getSelectedTargetId();
+                     if (!targetId || !modelId) return;
+                     bridge.postMessage('aiChatSetDefaultModel', { targetId, modelId });
+-                }
++                },
++                onToggleExchangeContext: () => {
++                    this.state.includeExchangeContext = !this.state.includeExchangeContext;
++                    this.leftFooter.refreshExchangeContextControls?.();
++                },
++                onExchangeContextModeChanged: (mode) => {
++                    this.state.exchangeContextMode = mode === 'full' ? 'full' : 'compact';
++                    this.leftFooter.refreshExchangeContextControls?.();
++                }
+             });
+
+             this.llmResultPane = new LlmResultPane(this.state, {
+                 onCollectPromptRequest: () => this.collectPromptRequest(),
+                 onApplyPatch: (commitAfterValidation) => this.applyPatch(commitAfterValidation),
+-                onSendErrorBackToChat: () => this.sendErrorBackToChat()
++                onSendErrorBackToChat: () => this.sendErrorBackToChat(),
++                onRateEntry: (entryId, rating) => {
++                    if (!entryId) return;
++                    bridge.postMessage('aiChatRateHistoryEntry', {
++                        id: entryId,
++                        rating,
++                        filter: this.historyDrawer.isOpen() ? this.historyDrawer.collectFilter() : undefined
++                    });
++                },
++                onForkEntry: (entryId) => {
++                    if (this.state.isBusy || !entryId) return;
++                    bridge.postMessage('aiChatForkSession', {
++                        sessionKey: this.state.activeSession?.sessionKey || undefined,
++                        upToEntryId: entryId
++                    });
++                },
++                onSelectEntry: (entryId) => {
++                    if (!entryId) return;
++                    this.state.activeSelectedHistoryId = entryId;
++                    this.state.activeHistoryId = entryId;
++                }
+             });
+
+             this.historyDrawer = new HistoryDrawerComponent(this.state, {
+-                onRestoreEntry: (entry) => this.restoreHistoryEntry(entry)
++                onRestoreEntry: (entry) => this.restoreHistoryEntry(entry),
++                onRateEntry: (entryId, rating) => {
++                    if (!entryId) return;
++                    bridge.postMessage('aiChatRateHistoryEntry', {
++                        id: entryId,
++                        rating,
++                        filter: this.historyDrawer.collectFilter()
++                    });
++                },
++                onForkEntry: (entry) => {
++                    if (this.state.isBusy || !entry?.id) return;
++                    this.historyDrawer.setOpen(false);
++                    bridge.postMessage('aiChatForkSession', {
++                        upToEntryId: entry.id
++                    });
++                }
+             });
+@@ -264,7 +289,10 @@
+                 sessionName: this.sessionBar.getSessionName(),
+                 sessionUrl: this.state.activeSession?.sessionUrl || '',
+                 headless: this.sessionBar.isHeadless(),
+-                references: this.referencesTab.collectSelection()
++                references: this.referencesTab.collectSelection(),
++                includeExchangeContext: Boolean(this.state.includeExchangeContext),
++                exchangeContextMode: this.state.exchangeContextMode === 'full' ? 'full' : 'compact',
++                isForkedSession: Boolean(this.state.activeSession?.isForked)
+             };
+         }
+@@ -324,10 +352,25 @@
++        upsertSessionEntry(entry) {
++            if (!entry || !entry.id) return;
++            const list = Array.isArray(this.state.sessionEntries) ? [...this.state.sessionEntries] : [];
++            const idx = list.findIndex((item) => item && item.id === entry.id);
++            if (idx >= 0) {
++                list[idx] = { ...list[idx], ...entry };
++            } else {
++                list.push(entry);
++            }
++            this.state.sessionEntries = list;
++        }
++
+         resetAllFieldsToDefaults(preserveSessionName = '', notifyBackend = true) {
+             this.state.activeHistoryId = '';
++            this.state.activeSelectedHistoryId = '';
+             this.state.pendingContinueAfterApply = false;
+             this.state.activeSession = null;
++            this.state.sessionEntries = [];
++            this.state.includeExchangeContext = false;
+             this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
+             if (notifyBackend) {
+                 bridge.postMessage('aiChatResetActiveSession');
+             }
+             this.contextPromptTab.resetToDefaults();
+             this.llmResultPane.clearOutput(true);
+             this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
+             this.sessionBar.setNewSession(true);
+             this.sessionBar.updateActiveSession(null);
+             this.sessionBar.setSessionName(preserveSessionName, { allowNewName: Boolean(preserveSessionName) });
+             this.referencesTab.renderNotebooks();
+             this.referencesTab.renderExternalFiles();
+             this.syncActiveRefsDisplay();
++            this.leftFooter.refreshExchangeContextControls?.();
+             this.llmResultPane.refreshActionButtons();
+         }
+
+         restoreHistoryEntry(entry) {
+             this.state.activeHistoryId = entry.id || '';
++            this.state.activeSelectedHistoryId = entry.id || '';
+             if (entry.targetId) {
+@@ -356,6 +399,11 @@
+             if (entry.references) {
+                 this.referencesTab.restoreFromHistory(entry.references);
+             }
++            if (!Array.isArray(this.state.sessionEntries) || !this.state.sessionEntries.some((item) => item && item.id === entry.id)) {
++                this.state.sessionEntries = [entry];
++            }
++            this.llmResultPane.renderThread?.(this.state.sessionEntries, entry.id);
++            this.leftFooter.refreshExchangeContextControls?.();
+             this.historyDrawer.setOpen(false);
+             this.sessionBar.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
+             this.llmResultPane.refreshActionButtons();
+@@ -403,6 +451,10 @@
+                     if (message.activeSession) {
+                         this.sessionBar.updateActiveSession(message.activeSession);
+                     }
++                    if (Array.isArray(message.activeSessionEntries)) {
++                        this.state.sessionEntries = message.activeSessionEntries;
++                        this.llmResultPane.renderThread?.(this.state.sessionEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId);
++                    }
+                     if (Array.isArray(message.history)) {
+                         this.historyDrawer.renderList(message.history);
+                     }
+@@ -412,6 +464,7 @@
+                     if (repoChanged && this.state.externalFiles.length > 0) {
+                         this.referencesTab.inspectExternalFilesHealth();
+                     }
++                    this.leftFooter.refreshExchangeContextControls?.();
+                     this.llmResultPane.refreshActionButtons();
+                     break;
+                 }
+@@ -445,14 +498,35 @@
+                 case 'aiChatPromptCopied': {
+                     this.state.activeHistoryId = message.historyEntry?.id || '';
++                    this.state.activeSelectedHistoryId = this.state.activeHistoryId;
++                    if (message.historyEntry) {
++                        this.upsertSessionEntry(message.historyEntry);
++                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
++                    }
+                     const nbCount = this.getActiveCapabilities().supportsNotebooks ? this.state.selectedNotebookIds.length : 0;
+                     const fileCount = this.state.externalFiles.length + (this.state.includeLatestExport ? 1 : 0);
+                     const refNote = (nbCount > 0 || fileCount > 0)
+                         ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`
+                         : '';
+-                    this.sessionBar.setStatus(`Prompt copied to clipboard.${refNote}`);
++                    const exNote = message.includedExchangeCount > 0
++                        ? ` Included ${message.includedExchangeCount} exchange(s)`
++                            + (message.excludedDislikedCount > 0 ? ` (${message.excludedDislikedCount} disliked excluded).` : '.')
++                        : '';
++                    this.sessionBar.setStatus(`Prompt copied to clipboard.${exNote}${refNote}`);
++                    this.leftFooter.refreshExchangeContextControls?.();
+                     this.historyDrawer.searchIfOpen();
+                     break;
+                 }
++                case 'aiChatRunStarted':
++                    if (message.historyEntry) {
++                        this.state.activeHistoryId = message.historyEntry.id || '';
++                        this.state.activeSelectedHistoryId = this.state.activeHistoryId;
++                        this.upsertSessionEntry(message.historyEntry);
++                        this.llmResultPane.setStreamingEntry?.(message.historyEntry);
++                        this.leftFooter.refreshExchangeContextControls?.();
++                    }
++                    break;
+                 case 'aiChatStreamChunk':
+                     this.llmResultPane.handleStreamChunk(message.rawText);
+                     break;
+                 case 'aiChatRunResult': {
+                     this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
+                     this.state.activeHistoryId = message.historyEntry?.id || '';
++                    this.state.activeSelectedHistoryId = this.state.activeHistoryId;
++                    if (message.reboundFromUrl && message.activeSession?.sessionUrl && Array.isArray(this.state.sessionEntries)) {
++                        this.state.sessionEntries = this.state.sessionEntries.map((item) => (
++                            item && item.sessionUrl === message.reboundFromUrl
++                                ? { ...item, sessionUrl: message.activeSession.sessionUrl }
++                                : item
++                        ));
++                    }
++                    if (message.historyEntry) {
++                        this.upsertSessionEntry(message.historyEntry);
++                    }
+                     this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                     if (message.runtimeStatus) {
+                         this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                     }
+                     this.sessionBar.updateActiveSession(message.activeSession);
+                     this.sessionBar.setNewSession(false);
+                     if (message.sessionLedger) {
+                         this.state.sessionLedger = message.sessionLedger;
+                     }
+                     this.referencesTab.renderNotebooks();
+                     this.referencesTab.renderExternalFiles();
+                     this.syncActiveRefsDisplay();
+-                    this.llmResultPane.renderParsedOutput(message.result?.parsed);
++                    this.llmResultPane.renderParsedOutput(message.result?.parsed, message.historyEntry);
+                     this.llmResultPane.renderValidators([]);
++                    this.leftFooter.refreshExchangeContextControls?.();
+                     this.leftTabsNav.switchTo('prompt');
+                     this.historyDrawer.searchIfOpen();
+                     break;
+                 }
+                 case 'aiChatRunError':
+                     this.state.pendingContinueAfterApply = false;
+                     this.llmResultPane.stopStreaming();
++                    if (message.historyEntry) {
++                        this.upsertSessionEntry(message.historyEntry);
++                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
++                    }
+                     this.setBusy(false, 'AI Chat run failed.');
+                     this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                     if (message.runtimeStatus) {
+                         this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
+                     }
+                     this.leftTabsNav.switchTo('terminal');
+                     this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
+                     break;
+                 case 'aiChatResponseParsed':
+                     if (message.historyEntry?.id) {
+                         this.state.activeHistoryId = message.historyEntry.id;
++                        this.state.activeSelectedHistoryId = message.historyEntry.id;
++                        this.upsertSessionEntry(message.historyEntry);
+                     }
+-                    this.llmResultPane.renderParsedOutput(message.parsed);
++                    this.llmResultPane.renderParsedOutput(message.parsed, message.historyEntry);
++                    this.leftFooter.refreshExchangeContextControls?.();
+                     this.sessionBar.setStatus(`Parsed response (${message.parsed?.responseKind || 'text'}).`);
+                     break;
+                 case 'aiChatPatchResult': {
+                     const res = message.result || {};
++                    if (message.historyEntry) {
++                        this.upsertSessionEntry(message.historyEntry);
++                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
++                    }
+                     this.setBusy(false, res.committed
+                         ? `Committed (${res.commitSha || 'HEAD'}).`
+                         : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
+@@ -595,12 +669,62 @@
+                     this.state.activeHistoryId = entry?.id || '';
++                    this.state.activeSelectedHistoryId = entry?.id || '';
++                    this.state.sessionEntries = Array.isArray(message.entries) ? message.entries : (entry ? [entry] : []);
++                    this.state.includeExchangeContext = Boolean(session?.isForked && /^fork:\/\//i.test(session?.sessionUrl || ''));
+                     if (entry) {
+                         this.contextPromptTab.restoreFromHistory(entry);
+                         this.llmResultPane.restoreFromHistory(entry);
+                         if (entry.references) {
+                             this.referencesTab.restoreFromHistory(entry.references);
+                         }
+                     }
++                    this.llmResultPane.renderThread?.(this.state.sessionEntries, entry?.id);
+                     this.sessionBar.setNewSession(false);
+                     this.sessionBar.updateActiveSession(session);
+                     this.referencesTab.renderNotebooks();
+                     this.referencesTab.renderExternalFiles();
+                     this.syncActiveRefsDisplay();
++                    this.leftFooter.refreshExchangeContextControls?.();
+                     this.llmResultPane.refreshActionButtons();
+                     break;
+                 }
++                case 'aiChatSessionForked': {
++                    const session = message.session || null;
++                    const entry = message.latestEntry || null;
++                    if (message.targetExists && session?.targetId) {
++                        this.headerToolbar.setSelectedTargetId(session.targetId);
++                        this.leftFooter.populateModelsForTarget(session.targetId, entry?.modelId || '');
++                        this.applyActiveTargetCapabilities();
++                        bridge.postMessage('aiChatProbeTarget', { targetId: session.targetId });
++                    }
++                    if (message.runtimeStatus) {
++                        this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                    }
++                    if (message.sessionLedger) {
++                        this.state.sessionLedger = message.sessionLedger;
++                    }
++                    this.state.activeHistoryId = entry?.id || '';
++                    this.state.activeSelectedHistoryId = entry?.id || '';
++                    this.state.sessionEntries = Array.isArray(message.entries) ? message.entries : (entry ? [entry] : []);
++                    this.state.includeExchangeContext = true;
++                    if (entry) {
++                        this.contextPromptTab.restoreFromHistory(entry);
++                        this.contextPromptTab.setExpectedText('');
++                        this.llmResultPane.restoreFromHistory(entry);
++                        if (entry.references) {
++                            this.referencesTab.restoreFromHistory(entry.references);
++                        }
++                    }
++                    this.llmResultPane.renderThread?.(this.state.sessionEntries, entry?.id);
++                    this.sessionBar.setNewSession(false);
++                    this.sessionBar.updateActiveSession(session);
++                    this.referencesTab.renderNotebooks();
++                    this.referencesTab.renderExternalFiles();
++                    this.syncActiveRefsDisplay();
++                    this.leftFooter.refreshExchangeContextControls?.();
++                    this.llmResultPane.refreshActionButtons();
++                    this.historyDrawer.searchIfOpen();
++                    this.leftTabsNav.switchTo('prompt');
++                    el('ai-chat-expected-text')?.focus();
++                    this.sessionBar.setStatus(`Forked "${session?.sessionName || 'Session'}" from turn ${session?.forkPointTurn || 1}. Ready for next turn.`);
++                    break;
++                }
++                case 'aiChatHistoryEntryRated':
++                    if (message.entry?.id) {
++                        this.upsertSessionEntry(message.entry);
++                        this.llmResultPane.updateEntryRating?.(message.entry.id, message.entry.rating);
++                        this.historyDrawer.updateEntryRating?.(message.entry.id, message.entry.rating);
++                        this.leftFooter.refreshExchangeContextControls?.();
++                    }
++                    break;
+                 case 'aiChatSessionDeleted':
