@@ -46,6 +46,29 @@ export class SessionTranscriptService {
         this.sessions.delete(sessionId);
     }
 
+    public replaceSession(sessionId: string, messages: AiChatTranscriptMessage[], turnCount?: number): number {
+        if (!sessionId) return 0;
+        const now = Date.now();
+        const trimmed = messages
+            .filter((m) => m && typeof m.content === 'string' && (m.role === 'user' || m.role === 'assistant'))
+            .slice(-this.maxMessagesPerSession)
+            .map((m) => ({ ...m }));
+        const computedTurns = typeof turnCount === 'number' && Number.isFinite(turnCount) && turnCount >= 0
+            ? turnCount
+            : trimmed.filter((m) => m.role === 'assistant').length;
+        if (trimmed.length === 0 && computedTurns === 0) {
+            this.sessions.delete(sessionId);
+            return 0;
+        }
+        this.sessions.set(sessionId, {
+            messages: trimmed,
+            turnCount: computedTurns,
+            updatedAt: now
+        });
+        this.pruneOldSessions();
+        return computedTurns;
+    }
+
     public async withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
         const key = sessionId || '__default__';
         const previous = this.locks.get(key) || Promise.resolve();

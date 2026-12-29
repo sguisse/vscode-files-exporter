@@ -392,6 +392,26 @@ export interface AiChatHistoryEntry {
     errorMessage?: string;
 }
 
+export interface AiChatSessionSummary {
+    sessionKey: string;
+    sessionName: string;
+    targetId: string;
+    targetName: string;
+    category?: AiChatProviderCategory;
+    transport?: AiChatTransport;
+    repo: string;
+    sessionUrl: string;
+    turnCount: number;
+    lastTimestamp: string;
+    lastTimestampMs: number;
+    dateKey: string;
+    timeKey: string;
+    latestEntryId: string;
+    latestStatus: AiChatHistoryStatus;
+    modelId?: string;
+    modelLabel?: string;
+}
+
 export interface AiChatHistorySearchFilter {
     query?: string;
     date?: string;

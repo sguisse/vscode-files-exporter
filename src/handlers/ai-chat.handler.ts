@@ -11,6 +11,8 @@ import {
     AiChatNotebookItem,
     AiChatPresetsDocument,
     AiChatPromptRequest,
+    AiChatProviderCategory,
+    AiChatSessionSummary,
     AiChatSkillDefinition,
     AiChatSkillId,
     AiChatTargetConfig,
@@ -19,7 +21,7 @@ import {
 import { ExtensionState } from '../interfaces/export.interface';
 import { ConfigService } from '../services/config.service';
 import { AiChatConfigService, AI_CHAT_SKILL_IDS } from '../services/ai-chat-config.service';
-import { AiChatHistoryService } from '../services/ai-chat-history.service';
+import { AiChatHistoryService, buildAiChatSessionKey } from '../services/ai-chat-history.service';
 import { BrowserDaemonService } from '../services/browser-daemon.service';
 import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
 import { AiChatPatchService } from '../services/ai-chat-patch.service';
@@ -49,6 +51,7 @@ interface ActiveSessionInfo {
     sessionUrl: string;
     sessionName: string;
     turnCount: number;
+    sessionKey?: string;
 }
 
 export class AiChatHandler {
@@ -288,6 +291,22 @@ export class AiChatHandler {
             case 'aiChatClearHistory':
                 await this.handleClearHistory();
                 return true;
+            case 'aiChatListSessions':
+                await this.handleListSessions(message);
+                return true;
+            case 'aiChatLoadSession':
+                await this.handleLoadSession(message);
+                return true;
+            case 'aiChatDeleteSession':
+                await this.handleDeleteSession(message);
+                return true;
+            case 'aiChatResetActiveSession':
+                this.activeSession = undefined;
+                this.panel.webview.postMessage({
+                    command: 'aiChatSessionLedgerUpdated',
+                    sessionLedger: this.getSerializedActiveSessionLedger()
+                });
+                return true;
             case 'aiChatCloseBrowser':
             case 'aiChatDisconnectRuntime':
                 await this.handleDisconnectRuntime(message);
@@ -445,6 +464,7 @@ export class AiChatHandler {
             const repoGitInfo = this.getRepoGitFreshnessInfo();
             const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
+            const sessions = await this.listEnrichedSessions();
             const providerCapabilitiesByTarget = this.providerRegistry.getCapabilitiesByTarget(bundle.targetsDoc.targets);
             const activeTarget = bundle.targetsDoc.targets.find((t) => t.id === (this.activeSession?.targetId || bundle.targetsDoc.defaultTargetId))
                 || bundle.targetsDoc.targets[0];
@@ -467,7 +487,8 @@ export class AiChatHandler {
                 latestExport,
                 activeSession: this.activeSession || null,
                 sessionLedger: this.getSerializedActiveSessionLedger(),
-                history: recentHistory
+                history: recentHistory,
+                sessions
             });
             if (notifyReload) {
                 vscode.window.showInformationMessage('AI Chat YAML configurations reloaded.');
@@ -1179,6 +1200,10 @@ export class AiChatHandler {
                 historyEntry: entry,
                 assembledPrompt
             });
+            this.panel.webview.postMessage({
+                command: 'aiChatSessionsUpdated',
+                sessions: await this.listEnrichedSessions()
+            });
             vscode.window.showInformationMessage('Prompt copied to clipboard and saved to AI Chat history.');
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -1377,7 +1402,8 @@ export class AiChatHandler {
                 targetId: result.targetId,
                 sessionUrl: activeKey,
                 sessionName: result.sessionName,
-                turnCount: finalTurnCount
+                turnCount: finalTurnCount,
+                sessionKey: buildAiChatSessionKey(result.targetId, activeKey, result.sessionName)
             };
 
             const nextNotebooks = new Map<string, number>(prevLedger?.notebooks || []);
@@ -1422,6 +1448,10 @@ export class AiChatHandler {
                 sessionLedger: serializeSessionAttachmentLedger(activeKey, nextLedgerEntry),
                 daemonStatus: this.browserDaemon.getStatus(),
                 runtimeStatus
+            });
+            this.panel.webview.postMessage({
+                command: 'aiChatSessionsUpdated',
+                sessions: await this.listEnrichedSessions()
             });
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -1650,6 +1680,10 @@ export class AiChatHandler {
         }
         const entries = await this.aiHistoryService.search((message.filter || {}) as AiChatHistorySearchFilter);
         this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries });
+        this.panel.webview.postMessage({
+            command: 'aiChatSessionsUpdated',
+            sessions: await this.listEnrichedSessions()
+        });
     }
 
     private async handleClearHistory(): Promise<void> {
@@ -1662,7 +1696,182 @@ export class AiChatHandler {
             return;
         }
         await this.aiHistoryService.clearAll();
+        this.activeSession = undefined;
+        this.sessionAttachmentLedger.clear();
         this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries: [] });
+        this.panel.webview.postMessage({ command: 'aiChatSessionsUpdated', sessions: [] });
+    }
+
+    private inferTargetCategoryForSession(targetId: string, transport?: string): AiChatProviderCategory {
+        const target = this.aiConfigService.getTargetById(targetId);
+        if (target?.category) {
+            return target.category;
+        }
+        const effectiveTransport = String(transport || target?.transport || '').trim();
+        if (effectiveTransport === 'vscode-lm' || effectiveTransport === 'copilot-sdk' || effectiveTransport === 'claude-agent-sdk') {
+            return 'sdk';
+        }
+        if (effectiveTransport === 'ollama' || effectiveTransport === 'openai-compatible') {
+            return 'local';
+        }
+        return 'web-chat';
+    }
+
+    private async listEnrichedSessions(query = ''): Promise<AiChatSessionSummary[]> {
+        const summaries = await this.aiHistoryService.listSessions({ query });
+        return summaries.map((s) => ({
+            ...s,
+            category: this.inferTargetCategoryForSession(s.targetId, s.transport)
+        }));
+    }
+
+    private async handleListSessions(message: any): Promise<void> {
+        const query = typeof message?.query === 'string' ? message.query : '';
+        const sessions = await this.listEnrichedSessions(query);
+        this.panel.webview.postMessage({
+            command: 'aiChatSessionsUpdated',
+            sessions,
+            query
+        });
+    }
+
+    private async handleLoadSession(message: any): Promise<void> {
+        try {
+            const sessionKey = String(message?.sessionKey || '').trim();
+            if (!sessionKey) {
+                return;
+            }
+            const entries = await this.aiHistoryService.getEntriesForSession(sessionKey);
+            if (entries.length === 0) {
+                vscode.window.showWarningMessage('Selected session was not found in local history.');
+                this.panel.webview.postMessage({
+                    command: 'aiChatSessionsUpdated',
+                    sessions: await this.listEnrichedSessions()
+                });
+                return;
+            }
+            const latestEntry = entries[entries.length - 1];
+            const targetId = latestEntry.targetId || 'google-gemini';
+            const target = this.aiConfigService.getTargetById(targetId);
+            const capabilities = target ? this.providerRegistry.getCapabilitiesForTarget(target) : undefined;
+            const effectiveSessionUrl = latestEntry.sessionUrl || sessionKey;
+
+            let hydratedTurnCount = entries.length;
+            if (capabilities?.sessionMemory === 'client-replay') {
+                const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
+                for (const entry of entries) {
+                    const ts = Date.parse(entry.timestamp || '') || Date.now();
+                    const userText = (entry.assembledPrompt || entry.expectedText || '').trim();
+                    const assistantText = (entry.rawResponse || entry.patchText || '').trim();
+                    if (userText) {
+                        messages.push({ role: 'user', content: userText, timestamp: ts });
+                    }
+                    if (assistantText) {
+                        messages.push({ role: 'assistant', content: assistantText, timestamp: ts });
+                    }
+                }
+                hydratedTurnCount = this.sessionTranscriptService.replaceSession(
+                    effectiveSessionUrl,
+                    messages,
+                    entries.length
+                );
+            }
+
+            this.activeSession = {
+                targetId,
+                sessionUrl: effectiveSessionUrl,
+                sessionName: latestEntry.sessionName || latestEntry.targetName || 'Session',
+                turnCount: hydratedTurnCount,
+                sessionKey
+            };
+
+            const runtimeStatus = target
+                ? await this.providerRegistry.getRuntimeStatusSafe(target)
+                : undefined;
+
+            this.panel.webview.postMessage({
+                command: 'aiChatSessionLoaded',
+                session: this.activeSession,
+                latestEntry,
+                targetExists: Boolean(target),
+                runtimeStatus,
+                sessionLedger: this.getSerializedActiveSessionLedger()
+            });
+            const label = this.activeSession.sessionName || sessionKey;
+            this.postStatus(`Loaded session "${label}" (${hydratedTurnCount} turn${hydratedTurnCount === 1 ? '' : 's'}).`);
+            this.postTerminal(
+                `Reloaded session "${label}" [target=${target?.name || targetId}, turns=${hydratedTurnCount}${capabilities?.sessionMemory === 'client-replay' ? ', transcript hydrated for local replay' : ''}].`,
+                'info'
+            );
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to load session: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to load session: ${msg}`);
+        }
+    }
+
+    private async handleDeleteSession(message: any): Promise<void> {
+        try {
+            const sessionKey = String(message?.sessionKey || '').trim();
+            if (!sessionKey) {
+                return;
+            }
+            const entries = await this.aiHistoryService.getEntriesForSession(sessionKey);
+            const latest = entries[entries.length - 1];
+            const sessionName = latest?.sessionName || String(message?.sessionName || sessionKey);
+            const targetLabel = latest?.targetName || latest?.targetId || '';
+            const turnCount = entries.length;
+
+            if (turnCount > 0) {
+                const detail = targetLabel
+                    ? ` (${targetLabel}, ${turnCount} turn${turnCount === 1 ? '' : 's'})`
+                    : ` (${turnCount} turn${turnCount === 1 ? '' : 's'})`;
+                const confirm = await vscode.window.showWarningMessage(
+                    `Delete session "${sessionName}"${detail} and all its history entries? This will also clear all AI Chat fields.`,
+                    { modal: true },
+                    'Delete Session'
+                );
+                if (confirm !== 'Delete Session') {
+                    return;
+                }
+            }
+
+            const deleted = await this.aiHistoryService.deleteSession(sessionKey);
+            const affectedUrls = new Set(entries.map((e) => e.sessionUrl).filter(Boolean));
+            affectedUrls.forEach((url) => {
+                this.sessionTranscriptService.clearSession(url);
+                this.sessionAttachmentLedger.delete(url);
+            });
+            if (this.activeSession?.sessionUrl) {
+                this.sessionTranscriptService.clearSession(this.activeSession.sessionUrl);
+                this.sessionAttachmentLedger.delete(this.activeSession.sessionUrl);
+            }
+            if (!this.activeSession || this.activeSession.sessionKey === sessionKey || affectedUrls.has(this.activeSession.sessionUrl)) {
+                this.activeSession = undefined;
+            }
+
+            this.panel.webview.postMessage({
+                command: 'aiChatSessionsUpdated',
+                sessions: await this.listEnrichedSessions()
+            });
+            this.panel.webview.postMessage({
+                command: 'aiChatSessionDeleted',
+                sessionKey,
+                sessionName,
+                deletedCount: deleted.deletedCount,
+                sessionLedger: this.getSerializedActiveSessionLedger()
+            });
+            const text = deleted.deletedCount > 0
+                ? `Deleted session "${sessionName}" (${deleted.deletedCount} history entr${deleted.deletedCount === 1 ? 'y' : 'ies'}).`
+                : `Cleared session "${sessionName}".`;
+            this.postStatus(text);
+            this.postTerminal(text, 'warn');
+            vscode.window.showInformationMessage(text);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to delete session: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to delete session: ${msg}`);
+        }
     }
 
     private async handleDisconnectRuntime(message?: any): Promise<void> {

@@ -2,7 +2,31 @@ import * as fs from 'fs/promises';
 import { existsSync } from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { AiChatHistoryEntry, AiChatHistorySearchFilter } from '../interfaces/ai-chat.interface';
+import { AiChatHistoryEntry, AiChatHistorySearchFilter, AiChatSessionSummary } from '../interfaces/ai-chat.interface';
+
+export function buildAiChatSessionKey(
+    targetId: string,
+    sessionUrl?: string,
+    sessionName?: string
+): string {
+    const cleanTarget = String(targetId || 'default').trim();
+    const url = String(sessionUrl || '').trim();
+    const isGenericWebHome = /^https?:\/\/(?:gemini\.google\.com\/app|chatgpt\.com|claude\.ai\/new)\/?$/i.test(url);
+    if (url && !isGenericWebHome) {
+        return `${cleanTarget}::${url}`;
+    }
+    const cleanName = String(sessionName || '').trim().toLowerCase() || 'unnamed session';
+    return `${cleanTarget}::name:${cleanName}`;
+}
+
+function parseEntryTimestampMs(entry: AiChatHistoryEntry): number {
+    const ts = Date.parse(entry.timestamp || '');
+    if (Number.isFinite(ts)) {
+        return ts;
+    }
+    const combined = Date.parse(`${entry.dateKey || ''}T${entry.timeKey || '00:00:00'}`);
+    return Number.isFinite(combined) ? combined : 0;
+}
 
 function formatLocalDateTimeKeys(date: Date): { dateKey: string; timeKey: string } {
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -137,6 +161,131 @@ export class AiChatHistoryService {
         });
 
         return filtered.reverse().slice(0, limit);
+    }
+
+    public async listSessions(filter: {
+        query?: string;
+        repo?: string;
+        targetId?: string;
+        limit?: number;
+    } = {}): Promise<AiChatSessionSummary[]> {
+        const entries = await this.readAllEntries();
+        const groups = new Map<string, AiChatSessionSummary>();
+
+        for (const entry of entries) {
+            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
+            const sessionKey = buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName);
+            const tsMs = parseEntryTimestampMs(entry);
+            const existing = groups.get(sessionKey);
+            if (!existing) {
+                groups.set(sessionKey, {
+                    sessionKey,
+                    sessionName: String(entry.sessionName || entry.targetName || 'Session').trim(),
+                    targetId,
+                    targetName: String(entry.targetName || targetId).trim(),
+                    transport: entry.transport,
+                    repo: String(entry.repo || '').trim(),
+                    sessionUrl: String(entry.sessionUrl || '').trim(),
+                    turnCount: 1,
+                    lastTimestamp: entry.timestamp || '',
+                    lastTimestampMs: tsMs,
+                    dateKey: entry.dateKey || '',
+                    timeKey: entry.timeKey || '',
+                    latestEntryId: entry.id,
+                    latestStatus: entry.status,
+                    ...(entry.modelId ? { modelId: entry.modelId } : {}),
+                    ...(entry.modelLabel ? { modelLabel: entry.modelLabel } : {})
+                });
+            } else {
+                existing.turnCount += 1;
+                if (tsMs >= existing.lastTimestampMs) {
+                    const nextName = String(entry.sessionName || '').trim();
+                    existing.sessionName = nextName || existing.sessionName;
+                    existing.targetId = targetId || existing.targetId;
+                    existing.targetName = String(entry.targetName || existing.targetName).trim();
+                    existing.transport = entry.transport || existing.transport;
+                    existing.repo = String(entry.repo || existing.repo).trim();
+                    existing.sessionUrl = String(entry.sessionUrl || existing.sessionUrl).trim();
+                    existing.lastTimestamp = entry.timestamp || existing.lastTimestamp;
+                    existing.lastTimestampMs = tsMs;
+                    existing.dateKey = entry.dateKey || existing.dateKey;
+                    existing.timeKey = entry.timeKey || existing.timeKey;
+                    existing.latestEntryId = entry.id;
+                    existing.latestStatus = entry.status;
+                    if (entry.modelId) existing.modelId = entry.modelId;
+                    if (entry.modelLabel) existing.modelLabel = entry.modelLabel;
+                } else if (!existing.sessionName && entry.sessionName) {
+                    existing.sessionName = String(entry.sessionName).trim();
+                }
+            }
+        }
+
+        const repo = (filter.repo || '').trim();
+        const targetIdFilter = (filter.targetId || '').trim();
+        const query = (filter.query || '').trim().toLowerCase();
+
+        const filtered = Array.from(groups.values()).filter((s) => {
+            if (repo && repo !== 'all' && s.repo !== repo) {
+                return false;
+            }
+            if (targetIdFilter && targetIdFilter !== 'all' && s.targetId !== targetIdFilter) {
+                return false;
+            }
+            if (query) {
+                const hay = `${s.sessionName}\n${s.targetName}\n${s.targetId}\n${s.repo}\n${s.sessionUrl}`.toLowerCase();
+                return hay.includes(query);
+            }
+            return true;
+        });
+
+        filtered.sort((a, b) => b.lastTimestampMs - a.lastTimestampMs);
+        const maxLimit = Number(filter.limit);
+        if (Number.isFinite(maxLimit) && maxLimit > 0) {
+            return filtered.slice(0, Math.floor(maxLimit));
+        }
+        return filtered;
+    }
+
+    public async getEntriesForSession(sessionKey: string): Promise<AiChatHistoryEntry[]> {
+        const cleanKey = String(sessionKey || '').trim();
+        if (!cleanKey) {
+            return [];
+        }
+        const entries = await this.readAllEntries();
+        return entries
+            .filter((entry) => {
+                const targetId = String(entry.targetId || entry.targetName || 'default').trim();
+                return buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey;
+            })
+            .sort((a, b) => parseEntryTimestampMs(a) - parseEntryTimestampMs(b));
+    }
+
+    public async deleteSession(sessionKey: string): Promise<{ deletedCount: number; sessionName?: string; targetId?: string }> {
+        const cleanKey = String(sessionKey || '').trim();
+        if (!cleanKey) {
+            return { deletedCount: 0 };
+        }
+        const entries = await this.readAllEntries();
+        const matched: AiChatHistoryEntry[] = [];
+        const remaining: AiChatHistoryEntry[] = [];
+        for (const entry of entries) {
+            const targetId = String(entry.targetId || entry.targetName || 'default').trim();
+            if (buildAiChatSessionKey(targetId, entry.sessionUrl, entry.sessionName) === cleanKey) {
+                matched.push(entry);
+            } else {
+                remaining.push(entry);
+            }
+        }
+        if (matched.length === 0) {
+            return { deletedCount: 0 };
+        }
+        await this.writeAllEntries(remaining);
+        const latest = matched[matched.length - 1];
+        return {
+            deletedCount: matched.length,
+            sessionName: latest.sessionName,
+            targetId: latest.targetId
+        };
     }
 
     public async deleteEntry(id: string): Promise<boolean> {
