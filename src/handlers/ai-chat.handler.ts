@@ -331,6 +331,9 @@ export class AiChatHandler {
             case 'aiChatOpenDebugScreenshot':
                 await this.handleOpenDebugScreenshot(message);
                 return true;
+            case 'aiChatOpenLink':
+                await this.handleOpenLink(message);
+                return true;
             case 'aiChatAddMissingFilesToExport':
                 await this.handleAddMissingFilesToExport(message);
                 return true;
@@ -2348,6 +2351,86 @@ export class AiChatHandler {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             vscode.window.showErrorMessage(`Failed to open debug screenshot: ${msg}`);
+        }
+    }
+
+    private async handleOpenLink(message: any): Promise<void> {
+        const rawTarget = String(message?.target || '').trim();
+        if (!rawTarget || rawTarget.includes('\0')) {
+            return;
+        }
+        if (/^https?:\/\//i.test(rawTarget)) {
+            let parsedUrl: URL;
+            try {
+                parsedUrl = new URL(rawTarget);
+            } catch {
+                vscode.window.showWarningMessage(`Invalid URL: ${rawTarget}`);
+                return;
+            }
+            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+                vscode.window.showWarningMessage(`Unsupported URL protocol: ${parsedUrl.protocol}`);
+                return;
+            }
+            const urlText = parsedUrl.toString();
+            try {
+                await vscode.commands.executeCommand('simpleBrowser.show', urlText);
+            } catch {
+                await vscode.env.openExternal(vscode.Uri.parse(urlText));
+            }
+            return;
+        }
+
+        let cleanPath = rawTarget;
+        let lineNum = Number(message?.line) || 0;
+        if (/^file:\/\//i.test(cleanPath)) {
+            try {
+                cleanPath = vscode.Uri.parse(cleanPath).fsPath;
+            } catch {
+                vscode.window.showWarningMessage(`Invalid file URI: ${rawTarget}`);
+                return;
+            }
+        }
+        const lineSuffixMatch = cleanPath.match(/^(.*?):(\d+)(?::(\d+))?$/);
+        if (lineSuffixMatch && lineSuffixMatch[1] && !/^[A-Za-z]$/.test(lineSuffixMatch[1]) && !fs.existsSync(cleanPath)) {
+            cleanPath = lineSuffixMatch[1];
+            if (!lineNum) {
+                lineNum = Number(lineSuffixMatch[2]) || 0;
+            }
+        }
+        if (cleanPath.startsWith('~/')) {
+            cleanPath = path.join(os.homedir(), cleanPath.slice(2));
+        }
+
+        const wsPath = this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath();
+        const resolved = path.isAbsolute(cleanPath)
+            ? path.resolve(cleanPath)
+            : PathResolverService.resolvePath(cleanPath, wsPath || '').resolvedPath;
+        if (!resolved || !fs.existsSync(resolved)) {
+            vscode.window.showWarningMessage(`File does not exist on disk: ${cleanPath}`);
+            return;
+        }
+        try {
+            const stat = fs.statSync(resolved);
+            if (!stat.isFile()) {
+                vscode.window.showWarningMessage(`Path is not a file: ${resolved}`);
+                return;
+            }
+            const ext = path.extname(resolved).toLowerCase();
+            const isBinaryOrImage = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.ico', '.pdf', '.zip', '.vsix'].includes(ext);
+            if (!isBinaryOrImage && lineNum > 0) {
+                const doc = await vscode.workspace.openTextDocument(resolved);
+                const targetLine = Math.max(0, Math.min(doc.lineCount - 1, Math.floor(lineNum) - 1));
+                const pos = new vscode.Position(targetLine, 0);
+                await vscode.window.showTextDocument(doc, {
+                    preview: false,
+                    selection: new vscode.Range(pos, pos)
+                });
+                return;
+            }
+            await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(resolved));
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Failed to open path: ${msg}`);
         }
     }
 

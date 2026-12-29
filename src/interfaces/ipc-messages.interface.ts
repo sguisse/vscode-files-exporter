@@ -114,6 +114,7 @@ export type WebviewInboundMessage =
   | { command: 'aiChatCloseBrowser' }
   | { command: 'aiChatOpenSessionUrl'; url?: string }
   | { command: 'aiChatOpenDebugScreenshot'; path: string }
+  | { command: 'aiChatOpenLink'; target: string; line?: number }
   | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
 
 export interface WebviewOutboundMessage {

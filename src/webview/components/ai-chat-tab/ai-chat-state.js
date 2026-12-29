@@ -235,6 +235,66 @@ export function formatEntryDateTime(entry) {
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+export function extractPromptBlockFromText(rawText, targetBlock) {
+    const text = String(rawText || '').replace(/\r\n/g, '\n');
+    const blockName = String(targetBlock || '').trim().toLowerCase();
+    if (!['context', 'expected', 'output'].includes(blockName)) {
+        return { hasAnyBlock: false, found: false, content: '' };
+    }
+    const hasAnyBlock = /<(context|expected|output)(?:\s+[^>\r\n]*)?>[\s\S]*?<\/\1>/i.test(text);
+    if (!hasAnyBlock) {
+        return { hasAnyBlock: false, found: false, content: '' };
+    }
+
+    const openLineRe = new RegExp(`^[ \\t]*<${blockName}(?:\\s+[^>\\r\\n]*)?>[ \\t]*\\n?`, 'im');
+    const openLineMatch = openLineRe.exec(text);
+    if (openLineMatch) {
+        const contentStart = openLineMatch.index + openLineMatch[0].length;
+        const afterOpen = text.slice(contentStart);
+        const tokenLineRe = new RegExp(`^[ \\t]*<(\\/?)${blockName}(?:\\s+[^>\\r\\n]*)?>[ \\t]*$`, 'gim');
+        let depth = 1;
+        let tok;
+        while ((tok = tokenLineRe.exec(afterOpen)) !== null) {
+            if (tok[1] === '/') {
+                depth -= 1;
+                if (depth === 0) {
+                    const inner = afterOpen.slice(0, tok.index).replace(/\n$/, '');
+                    return { hasAnyBlock: true, found: true, content: inner };
+                }
+            } else {
+                depth += 1;
+            }
+        }
+    }
+
+    const openInlineRe = new RegExp(`<${blockName}(?:\\s+[^>\\r\\n]*)?>`, 'i');
+    const openInlineMatch = openInlineRe.exec(text);
+    if (openInlineMatch) {
+        const contentStart = openInlineMatch.index + openInlineMatch[0].length;
+        const afterOpen = text.slice(contentStart);
+        const tokenRe = new RegExp(`<(\\/?)${blockName}(?:\\s+[^>\\r\\n]*)?>`, 'gi');
+        let depth = 1;
+        let lastCloseIndex = -1;
+        let tok;
+        while ((tok = tokenRe.exec(afterOpen)) !== null) {
+            if (tok[1] === '/') {
+                depth -= 1;
+                lastCloseIndex = tok.index;
+                if (depth === 0) {
+                    return { hasAnyBlock: true, found: true, content: afterOpen.slice(0, tok.index) };
+                }
+            } else {
+                depth += 1;
+            }
+        }
+        if (lastCloseIndex >= 0) {
+            return { hasAnyBlock: true, found: true, content: afterOpen.slice(0, lastCloseIndex) };
+        }
+    }
+
+    return { hasAnyBlock: true, found: false, content: '' };
+}
+
 export function isDiffContent(text) {
     const value = String(text || '');
     return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));

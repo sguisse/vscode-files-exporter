@@ -179,6 +179,146 @@ function resolveEntryScreenshotPath(entry, err) {
     return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
 }
 
+function trimTrailingUrlPunctuation(rawUrl) {
+    let clean = String(rawUrl || '');
+    let trailing = '';
+    while (clean.length > 0 && /[.,;:!?]$/.test(clean)) {
+        trailing = clean.slice(-1) + trailing;
+        clean = clean.slice(0, -1);
+    }
+    return { clean, trailing };
+}
+
+function parsePathAndLine(rawTarget) {
+    const match = String(rawTarget || '').match(/^(.*?):(\d+)(?::\d+)?$/);
+    if (match && match[1] && !/^[A-Za-z]$/.test(match[1]) && !/^https?$/i.test(match[1]) && !/^file$/i.test(match[1])) {
+        return { target: match[1], line: Number(match[2]) || 0 };
+    }
+    return { target: String(rawTarget || ''), line: 0 };
+}
+
+function buildOpenLinkAnchor(rawTarget, displayText, explicitLine = 0) {
+    const { target, line } = explicitLine ? { target: rawTarget, line: explicitLine } : parsePathAndLine(rawTarget);
+    const lineAttr = line > 0 ? ` data-open-line="${line}"` : '';
+    return `<a href="#" class="ai-chat-exchange-link" data-open-link="${escapeAttr(target)}"${lineAttr} title="${escapeAttr(`Open in VS Code editor tab: ${rawTarget}`)}">${escapeHtml(displayText)}</a>`;
+}
+
+const LINKIFY_TOKEN_RE = /((?:Debug\s+)?[Ss]creenshot:\s*)((?:\/|~\/|[A-Za-z]:[\\/])[^\r\n<>"')\]]+?\.[A-Za-z][A-Za-z0-9]{0,9})|(https?:\/\/[^\s<>"')\]`]+)|(file:\/\/\/[^\s<>"')\]`]+)|((?:\/|~\/|[A-Za-z]:[\\/])(?:[^\s<>"')\]`]| (?:Support|Files|x86|\(x86\)))+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)|((?:\.\.?\/)?(?:[A-Za-z0-9_.@-]+\/)+[A-Za-z0-9_.@-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)/g;
+
+function linkifyPlainTextToSafeHtml(rawText) {
+    const text = String(rawText || '');
+    if (!text) return '';
+    let out = '';
+    let lastIdx = 0;
+    LINKIFY_TOKEN_RE.lastIndex = 0;
+    let match;
+    while ((match = LINKIFY_TOKEN_RE.exec(text)) !== null) {
+        if (match.index > lastIdx) {
+            out += escapeHtml(text.slice(lastIdx, match.index));
+        }
+        if (match[1] && match[2]) {
+            out += escapeHtml(match[1]) + buildOpenLinkAnchor(match[2], match[2]);
+        } else if (match[3]) {
+            const { clean, trailing } = trimTrailingUrlPunctuation(match[3]);
+            out += buildOpenLinkAnchor(clean, clean) + escapeHtml(trailing);
+        } else if (match[4]) {
+            const { clean, trailing } = trimTrailingUrlPunctuation(match[4]);
+            out += buildOpenLinkAnchor(clean, clean) + escapeHtml(trailing);
+        } else if (match[5]) {
+            out += buildOpenLinkAnchor(match[5], match[5]);
+        } else if (match[6]) {
+            const prevChar = match.index > 0 ? text[match.index - 1] : '';
+            if (/[A-Za-z0-9_:]/.test(prevChar)) {
+                out += escapeHtml(match[6]);
+            } else {
+                out += buildOpenLinkAnchor(match[6], match[6]);
+            }
+        } else {
+            out += escapeHtml(match[0]);
+        }
+        lastIdx = match.index + match[0].length;
+    }
+    if (lastIdx < text.length) {
+        out += escapeHtml(text.slice(lastIdx));
+    }
+    return out;
+}
+
+function decodeBasicHtmlEntities(escaped) {
+    return String(escaped || '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'");
+}
+
+function linkifySafeHtml(safeHtml) {
+    const parts = String(safeHtml || '').split(/(<[^>]+>)/g);
+    let anchorDepth = 0;
+    return parts.map((part) => {
+        if (!part) return '';
+        if (part.startsWith('<')) {
+            if (/^<a[\s>]/i.test(part)) anchorDepth += 1;
+            else if (/^<\/a>/i.test(part) && anchorDepth > 0) anchorDepth -= 1;
+            return part;
+        }
+        if (anchorDepth > 0) {
+            return part;
+        }
+        const subParts = part.split(/(&(?:lt|gt|quot|#39|apos);)/g);
+        return subParts.map((seg) => {
+            if (!seg || /^&(?:lt|gt|quot|#39|apos);$/.test(seg)) return seg;
+            return linkifyPlainTextToSafeHtml(decodeBasicHtmlEntities(seg));
+        }).join('');
+    }).join('');
+}
+
+function buildUserPromptCopyPayload(entry) {
+    const sections = [];
+    const ctx = String(entry?.contextText || '').trim();
+    const exp = String(entry?.expectedText || '').trim();
+    const out = String(entry?.outputText || '').trim();
+    if (ctx) sections.push(`<context>\n${ctx}\n</context>`);
+    if (exp) sections.push(`<expected>\n${exp}\n</expected>`);
+    if (out) sections.push(`<output>\n${out}\n</output>`);
+    return sections.length > 0 ? sections.join('\n\n') : String(entry?.assembledPrompt || '').trim();
+}
+
+function buildLlmResponseCopyPayload(entry, primaryErr) {
+    const parts = [];
+    const reply = String(entry?.rawResponse || entry?.patchText || '').replace(/\r\n/g, '\n').trim();
+    if (reply) {
+        parts.push(reply);
+    }
+    if (primaryErr) {
+        parts.push(buildErrorCopyPayload(primaryErr));
+    }
+    return parts.join('\n\n');
+}
+
+function buildFullExchangeCopyPayload(entry, turnNum, primaryErr) {
+    const attrs = [`turn="${turnNum}"`];
+    if (entry?.status) attrs.push(`status="${String(entry.status)}"`);
+    const dt = formatEntryDateTime(entry);
+    if (dt) attrs.push(`date="${dt}"`);
+    const model = [entry?.targetName || entry?.targetId || '', entry?.modelLabel || entry?.modelId || ''].filter(Boolean).join(' / ');
+    if (model) attrs.push(`model="${model}"`);
+    const inner = [];
+    const promptText = buildUserPromptCopyPayload(entry);
+    if (promptText) {
+        inner.push(promptText);
+    }
+    const reply = String(entry?.rawResponse || entry?.patchText || '').replace(/\r\n/g, '\n').trim();
+    if (reply) {
+        inner.push(`<response>\n${reply}\n</response>`);
+    }
+    if (primaryErr) {
+        inner.push(buildErrorCopyPayload(primaryErr));
+    }
+    return `<exchange ${attrs.join(' ')}>\n${inner.join('\n\n')}\n</exchange>`;
+}
+
 export class ConversationThreadComponent {
     constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged } = {}) {
         this.state = state;
@@ -206,6 +346,20 @@ export class ConversationThreadComponent {
         const listEl = el('ai-chat-thread-list');
         if (!listEl) return;
         listEl.addEventListener('click', (e) => {
+            const linkEl = e.target.closest?.('a.ai-chat-exchange-link, .ai-chat-file-chip[data-open-link], a[href]');
+            if (linkEl) {
+                const target = linkEl.dataset.openLink || linkEl.getAttribute('href') || '';
+                if (target && target !== '#') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const line = Number(linkEl.dataset.openLine) || 0;
+                    bridge.postMessage('aiChatOpenLink', {
+                        target,
+                        ...(line > 0 ? { line } : {})
+                    });
+                    return;
+                }
+            }
             const actionBtn = e.target.closest?.('[data-thread-action]');
             if (actionBtn) {
                 e.preventDefault();
@@ -223,10 +377,22 @@ export class ConversationThreadComponent {
                     this.onRateEntry?.(entry.id, nextRating);
                 } else if (action === 'fork') {
                     this.onForkEntry?.(entry.id);
+                } else if (action === 'copy-user') {
+                    const text = buildUserPromptCopyPayload(entry);
+                    bridge.postMessage('aiChatCopyText', { text, label: 'User Prompt' });
+                    this.flashCopyButton(actionBtn, `user:${entry.id}`);
                 } else if (action === 'copy') {
-                    const text = String(entry.rawResponse || entry.patchText || '').replace(/\r\n/g, '\n').trim();
+                    const primaryErr = resolveEntryError(entry);
+                    const text = buildLlmResponseCopyPayload(entry, primaryErr);
                     bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
                     this.flashCopyButton(actionBtn, entry.id);
+                } else if (action === 'copy-exchange') {
+                    const idx = this.lastEntries.indexOf(entry);
+                    const turnNum = Number(entry?.turnNumber) > 0 ? Math.floor(Number(entry.turnNumber)) : (idx >= 0 ? idx + 1 : 1);
+                    const primaryErr = resolveEntryError(entry);
+                    const text = buildFullExchangeCopyPayload(entry, turnNum, primaryErr);
+                    bridge.postMessage('aiChatCopyText', { text, label: `Exchange ${turnNum}` });
+                    this.flashCopyButton(actionBtn, `ex:${entry.id}`, 'codicon-files');
                 } else if (action === 'copy-error') {
                     const err = resolveEntryError(entry);
                     if (err) {
@@ -282,7 +448,7 @@ export class ConversationThreadComponent {
         });
     }
 
-    flashCopyButton(btn, key) {
+    flashCopyButton(btn, key, restoreIconClass = 'codicon-copy') {
         const icon = btn.querySelector('.codicon');
         btn.classList.add('is-copied');
         if (icon) icon.className = 'codicon codicon-check';
@@ -290,7 +456,7 @@ export class ConversationThreadComponent {
         if (prev) clearTimeout(prev);
         const timer = setTimeout(() => {
             btn.classList.remove('is-copied');
-            if (icon) icon.className = 'codicon codicon-copy';
+            if (icon) icon.className = `codicon ${restoreIconClass}`;
             this.copyResetTimers.delete(key);
         }, 1500);
         this.copyResetTimers.set(key, timer);
@@ -410,15 +576,15 @@ export class ConversationThreadComponent {
         if (ctx) {
             const preset = entry?.contextPresetId ? ` preset="${escapeHtml(entry.contextPresetId)}"` : '';
             const tok = formatTokenCount(estimateTokens(ctx));
-            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;context${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${escapeHtml(ctx)}</pre></details>`);
+            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;context${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${linkifyPlainTextToSafeHtml(ctx)}</pre></details>`);
         }
         if (exp) {
-            parts.push(`<div class="ai-chat-prompt-expected"><div class="ai-chat-prompt-tag">&lt;expected&gt;</div><div class="ai-chat-prompt-expected-text">${escapeHtml(exp)}</div></div>`);
+            parts.push(`<div class="ai-chat-prompt-expected"><div class="ai-chat-prompt-tag">&lt;expected&gt;</div><div class="ai-chat-prompt-expected-text">${linkifyPlainTextToSafeHtml(exp)}</div></div>`);
         }
         if (out) {
             const preset = entry?.outputPresetId ? ` preset="${escapeHtml(entry.outputPresetId)}"` : '';
             const tok = formatTokenCount(estimateTokens(out));
-            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;output${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${escapeHtml(out)}</pre></details>`);
+            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;output${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${linkifyPlainTextToSafeHtml(out)}</pre></details>`);
         }
         return parts.join('');
     }
@@ -444,7 +610,7 @@ export class ConversationThreadComponent {
             const prevErrCount = Array.isArray(entry?.errors) && entry.errors.length > 1 ? entry.errors.length - 1 : 0;
             const prevPart = prevErrCount > 0 ? `<span class="ai-chat-err-prev" data-tooltip="${prevErrCount} earlier error(s) recorded on this turn">+${prevErrCount} prev</span>` : '';
             const detailHtml = primaryErr.detail && primaryErr.detail.trim() && primaryErr.detail.trim() !== String(primaryErr.message || '').trim()
-                ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${escapeHtml(primaryErr.detail)}</pre></details>`
+                ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${linkifyPlainTextToSafeHtml(primaryErr.detail)}</pre></details>`
                 : '';
             const shotPath = resolveEntryScreenshotPath(entry, primaryErr);
             const shotBtnHtml = shotPath
@@ -461,7 +627,7 @@ export class ConversationThreadComponent {
             const actionsHtml = errBtns.length > 0
                 ? `<div class="ai-chat-err-actions">${errBtns.join('')}</div>`
                 : '';
-            errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${escapeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
+            errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${linkifyPlainTextToSafeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
         }
         if (errorCardHtml && !hasReply) {
             return errorCardHtml;
@@ -473,7 +639,7 @@ export class ConversationThreadComponent {
             return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;
         }
         if (this.rawBubbleIds.has(entry.id)) {
-            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${escapeHtml(raw || patch)}</code></pre>`;
+            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>`;
         }
         const isPatch = Boolean(patch) || isDiffContent(raw);
         if (isPatch) {
@@ -484,14 +650,14 @@ export class ConversationThreadComponent {
                 ? `<div class="ai-chat-bubble-commit"><span class="codicon codicon-git-commit" aria-hidden="true"></span><span>${escapeHtml(entry.commitMessage.trim().split('\n')[0])}</span></div>`
                 : '';
             const chips = files.length > 0
-                ? `<div class="ai-chat-bubble-files">${files.slice(0, 12).map((f) => `<span class="ai-chat-file-chip">${escapeHtml(f)}</span>`).join('')}${files.length > 12 ? `<span class="ai-chat-file-chip">+${files.length - 12} more</span>` : ''}</div>`
+                ? `<div class="ai-chat-bubble-files">${files.slice(0, 12).map((f) => `<button type="button" class="ai-chat-file-chip is-link" data-open-link="${escapeAttr(f)}" title="${escapeAttr(`Open in VS Code editor tab: ${f}`)}">${escapeHtml(f)}</button>`).join('')}${files.length > 12 ? `<span class="ai-chat-file-chip">+${files.length - 12} more</span>` : ''}</div>`
                 : '';
             const valNote = entry?.validationSummary
                 ? `<div class="ai-chat-bubble-validation">${escapeHtml(entry.validationSummary)}</div>`
                 : '';
             return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
         }
-        return `${errorCardHtml}<div class="ai-chat-bubble-md">${this.renderMarkdown(raw)}</div>`;
+        return `${errorCardHtml}<div class="ai-chat-bubble-md">${linkifySafeHtml(this.renderMarkdown(raw))}</div>`;
     }
 
     renderExchangeHtml(entry, idx, total, selectedId, { streamingEntryId, streamingText }) {
@@ -539,20 +705,23 @@ export class ConversationThreadComponent {
                 : (disliked ? '<span class="codicon codicon-thumbsdown ai-chat-collapsed-rating is-dislike" title="Disliked" aria-label="Disliked"></span>' : '');
             return `
                 <article class="ai-chat-exchange is-collapsed${exchangeStateCls}" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
-                    <button type="button" class="ai-chat-exchange-summary${exchangeStateCls}" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="false" aria-label="Expand exchange ${turnNum} of ${total}">
-                        <span class="codicon codicon-chevron-right ai-chat-collapse-chev" aria-hidden="true"></span>
-                        <span class="ai-chat-collapsed-turn">T${turnNum}</span>
-                        <span class="ai-chat-collapsed-prompt" title="${escapeAttr(reqPreviewRaw)}">${escapeHtml(reqPreview)}</span>
-                        ${errChip}
-                        ${errMsgSnippet}
-                        <span class="ai-chat-collapsed-right">
-                            ${modelLabel ? `<span class="ai-chat-collapsed-model">${escapeHtml(entry?.targetName || entry?.modelLabel || '')}</span>` : ''}
-                            <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
-                            ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
-                            ${collapsedShotIcon}
-                            ${ratingIcon}
-                        </span>
-                    </button>
+                    <div class="ai-chat-exchange-summary-row${exchangeStateCls}">
+                        <button type="button" class="ai-chat-exchange-summary" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="false" aria-label="Expand exchange ${turnNum} of ${total}">
+                            <span class="codicon codicon-chevron-right ai-chat-collapse-chev" aria-hidden="true"></span>
+                            <span class="ai-chat-collapsed-turn">T${turnNum}</span>
+                            <span class="ai-chat-collapsed-prompt" title="${escapeAttr(reqPreviewRaw)}">${escapeHtml(reqPreview)}</span>
+                            ${errChip}
+                            ${errMsgSnippet}
+                            <span class="ai-chat-collapsed-right">
+                                ${modelLabel ? `<span class="ai-chat-collapsed-model">${escapeHtml(entry?.targetName || entry?.modelLabel || '')}</span>` : ''}
+                                <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
+                                ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
+                                ${collapsedShotIcon}
+                                ${ratingIcon}
+                            </span>
+                        </button>
+                        <button type="button" class="ai-chat-msg-action-btn ai-chat-collapsed-copy-btn" data-thread-action="copy-exchange" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy exchange ${turnNum}" data-tooltip="Copy full exchange (prompt + response/error)"><span class="codicon codicon-files" aria-hidden="true"></span></button>
+                    </div>
                 </article>
             `;
         }
@@ -597,7 +766,10 @@ export class ConversationThreadComponent {
                         </div>
                         <div class="ai-chat-bubble-body">${this.renderUserPromptSections(entry)}</div>
                     </div>
-                    <div class="ai-chat-msg-meta is-user">${userFooterParts}</div>
+                    <div class="ai-chat-msg-meta is-user">
+                        <div class="ai-chat-msg-meta-stats">${userFooterParts}</div>
+                        <div class="ai-chat-msg-actions"><button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy-user" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy user prompt blocks" data-tooltip="Copy prompt (&lt;context&gt;, &lt;expected&gt;, &lt;output&gt;)"><span class="codicon codicon-copy" aria-hidden="true"></span></button></div>
+                    </div>
                 </div>
                 <div class="ai-chat-msg-row is-llm">
                     <div class="ai-chat-bubble ai-chat-bubble-llm${hasPatch ? ' is-patch' : ''}${isSelected ? ' is-selected' : ''}${isStreaming ? ' is-streaming' : ''}${exchangeStateCls}" data-entry-id="${escapeAttr(entry.id)}">
@@ -619,7 +791,8 @@ export class ConversationThreadComponent {
                             <button type="button" class="ai-chat-msg-action-btn is-like${liked ? ' is-active' : ''}" data-thread-action="like" data-entry-id="${escapeAttr(entry.id)}" aria-pressed="${liked ? 'true' : 'false'}" aria-label="Like response" data-tooltip="Like response"><span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
                             <button type="button" class="ai-chat-msg-action-btn is-dislike${disliked ? ' is-active' : ''}" data-thread-action="dislike" data-entry-id="${escapeAttr(entry.id)}" aria-pressed="${disliked ? 'true' : 'false'}" aria-label="Dislike response" data-tooltip="Dislike response (excluded from future exchange-context)"><span class="codicon codicon-thumbsdown" aria-hidden="true"></span></button>
                             <button type="button" class="ai-chat-msg-action-btn" data-thread-action="fork" data-entry-id="${escapeAttr(entry.id)}" aria-label="Fork session from turn ${turnNum}" data-tooltip="Fork session from turn ${turnNum}"><span class="codicon codicon-repo-forked" aria-hidden="true"></span></button>
-                            ${hasReply ? `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy response" data-tooltip="Copy response"><span class="codicon codicon-copy" aria-hidden="true"></span></button>` : ''}
+                            ${(hasReply || Boolean(primaryErr)) ? `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy response or error" data-tooltip="${primaryErr && !hasReply ? 'Copy error block' : 'Copy response'}"><span class="codicon codicon-copy" aria-hidden="true"></span></button>` : ''}
+                            <button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy-exchange" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy full exchange" data-tooltip="Copy full exchange (prompt + response/error)"><span class="codicon codicon-files" aria-hidden="true"></span></button>
                         </div>` : ''}
                     </div>
                 </div>

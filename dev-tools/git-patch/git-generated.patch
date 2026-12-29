@@ -1,356 +1,646 @@
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+index 0000000..0000000
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -112,4 +112,5 @@
+   | { command: 'aiChatCloseBrowser' }
+   | { command: 'aiChatOpenSessionUrl'; url?: string }
+   | { command: 'aiChatOpenDebugScreenshot'; path: string }
++  | { command: 'aiChatOpenLink'; target: string; line?: number }
+   | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -312,6 +312,9 @@
+             case 'aiChatOpenSessionUrl':
+                 await this.handleOpenSessionUrl(message);
+                 return true;
+             case 'aiChatOpenDebugScreenshot':
+                 await this.handleOpenDebugScreenshot(message);
+                 return true;
++            case 'aiChatOpenLink':
++                await this.handleOpenLink(message);
++                return true;
+             case 'aiChatAddMissingFilesToExport':
+                 await this.handleAddMissingFilesToExport(message);
+                 return true;
+@@ -1893,6 +1896,74 @@
+             await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(realFilePath));
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             vscode.window.showErrorMessage(`Failed to open debug screenshot: ${msg}`);
+         }
+     }
+
++    private async handleOpenLink(message: any): Promise<void> {
++        const rawTarget = String(message?.target || '').trim();
++        if (!rawTarget || rawTarget.includes('\0')) {
++            return;
++        }
++        if (/^https?:\/\//i.test(rawTarget)) {
++            let parsedUrl: URL;
++            try {
++                parsedUrl = new URL(rawTarget);
++            } catch {
++                vscode.window.showWarningMessage(`Invalid URL: ${rawTarget}`);
++                return;
++            }
++            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
++                vscode.window.showWarningMessage(`Unsupported URL protocol: ${parsedUrl.protocol}`);
++                return;
++            }
++            const urlText = parsedUrl.toString();
++            try {
++                await vscode.commands.executeCommand('simpleBrowser.show', urlText);
++            } catch {
++                await vscode.env.openExternal(vscode.Uri.parse(urlText));
++            }
++            return;
++        }
++
++        let cleanPath = rawTarget;
++        let lineNum = Number(message?.line) || 0;
++        if (/^file:\/\//i.test(cleanPath)) {
++            try {
++                cleanPath = vscode.Uri.parse(cleanPath).fsPath;
++            } catch {
++                vscode.window.showWarningMessage(`Invalid file URI: ${rawTarget}`);
++                return;
++            }
++        }
++        const lineSuffixMatch = cleanPath.match(/^(.*?):(\d+)(?::(\d+))?$/);
++        if (lineSuffixMatch && lineSuffixMatch[1] && !/^[A-Za-z]$/.test(lineSuffixMatch[1]) && !fs.existsSync(cleanPath)) {
++            cleanPath = lineSuffixMatch[1];
++            if (!lineNum) {
++                lineNum = Number(lineSuffixMatch[2]) || 0;
++            }
++        }
++        if (cleanPath.startsWith('~/')) {
++            cleanPath = path.join(os.homedir(), cleanPath.slice(2));
++        }
++
++        const wsPath = this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath();
++        const resolved = path.isAbsolute(cleanPath)
++            ? path.resolve(cleanPath)
++            : PathResolverService.resolvePath(cleanPath, wsPath || '').resolvedPath;
++        if (!resolved || !fs.existsSync(resolved)) {
++            vscode.window.showWarningMessage(`File does not exist on disk: ${cleanPath}`);
++            return;
++        }
++        try {
++            const stat = fs.statSync(resolved);
++            if (!stat.isFile()) {
++                vscode.window.showWarningMessage(`Path is not a file: ${resolved}`);
++                return;
++            }
++            const ext = path.extname(resolved).toLowerCase();
++            const isBinaryOrImage = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.ico', '.pdf', '.zip', '.vsix'].includes(ext);
++            if (!isBinaryOrImage && lineNum > 0) {
++                const doc = await vscode.workspace.openTextDocument(resolved);
++                const targetLine = Math.max(0, Math.min(doc.lineCount - 1, Math.floor(lineNum) - 1));
++                const pos = new vscode.Position(targetLine, 0);
++                await vscode.window.showTextDocument(doc, {
++                    preview: false,
++                    selection: new vscode.Range(pos, pos)
++                });
++                return;
++            }
++            await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(resolved));
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(`Failed to open path: ${msg}`);
++        }
++    }
++
+     private formatDisplayPath(absPath: string): string {
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-state.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
+@@ -217,4 +217,59 @@
+     const pad = (n) => String(n).padStart(2, '0');
+     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+ }
+
++export function extractPromptBlockFromText(rawText, targetBlock) {
++    const text = String(rawText || '').replace(/\r\n/g, '\n');
++    const blockName = String(targetBlock || '').trim().toLowerCase();
++    if (!['context', 'expected', 'output'].includes(blockName)) {
++        return { hasAnyBlock: false, found: false, content: '' };
++    }
++    const hasAnyBlock = /<(context|expected|output)(?:\s+[^>\r\n]*)?>[\s\S]*?<\/\1>/i.test(text);
++    if (!hasAnyBlock) {
++        return { hasAnyBlock: false, found: false, content: '' };
++    }
++
++    const openLineRe = new RegExp(`^[ \\t]*<${blockName}(?:\\s+[^>\\r\\n]*)?>[ \\t]*\\n?`, 'im');
++    const openLineMatch = openLineRe.exec(text);
++    if (openLineMatch) {
++        const contentStart = openLineMatch.index + openLineMatch[0].length;
++        const afterOpen = text.slice(contentStart);
++        const tokenLineRe = new RegExp(`^[ \\t]*<(\\/?)${blockName}(?:\\s+[^>\\r\\n]*)?>[ \\t]*$`, 'gim');
++        let depth = 1;
++        let tok;
++        while ((tok = tokenLineRe.exec(afterOpen)) !== null) {
++            if (tok[1] === '/') {
++                depth -= 1;
++                if (depth === 0) {
++                    const inner = afterOpen.slice(0, tok.index).replace(/\n$/, '');
++                    return { hasAnyBlock: true, found: true, content: inner };
++                }
++            } else {
++                depth += 1;
++            }
++        }
++    }
++
++    const openInlineRe = new RegExp(`<${blockName}(?:\\s+[^>\\r\\n]*)?>`, 'i');
++    const openInlineMatch = openInlineRe.exec(text);
++    if (openInlineMatch) {
++        const contentStart = openInlineMatch.index + openInlineMatch[0].length;
++        const afterOpen = text.slice(contentStart);
++        const tokenRe = new RegExp(`<(\\/?)${blockName}(?:\\s+[^>\\r\\n]*)?>`, 'gi');
++        let depth = 1;
++        let lastCloseIndex = -1;
++        let tok;
++        while ((tok = tokenRe.exec(afterOpen)) !== null) {
++            if (tok[1] === '/') {
++                depth -= 1;
++                lastCloseIndex = tok.index;
++                if (depth === 0) {
++                    return { hasAnyBlock: true, found: true, content: afterOpen.slice(0, tok.index) };
++                }
++            } else {
++                depth += 1;
++            }
++        }
++        if (lastCloseIndex >= 0) {
++            return { hasAnyBlock: true, found: true, content: afterOpen.slice(0, lastCloseIndex) };
++        }
++    }
++
++    return { hasAnyBlock: true, found: false, content: '' };
++}
++
+ export function isDiffContent(text) {
 diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
 +++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-@@ -315,6 +315,7 @@
-             const target = this.headerToolbar.getSelectedTarget();
-             this.llmResultPane.startStreaming();
-             this.leftTabsNav.switchTo('terminal');
-+            this.updateProgressScreenshotButton('');
-             this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
-             this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
-             bridge.postMessage('aiChatRunPrompt', { request });
-@@ -361,6 +362,67 @@
-             this.runPrompt(contextPrompt);
+@@ -1,9 +1,10 @@
+ import { bridge } from '../../js/core/vscode.bridge.js';
+ import {
+     createAiChatState,
+     el,
++    extractPromptBlockFromText,
+     getRefsStorageKey,
+     loadPersistedReferencesForRepo,
+     savePersistedReferencesForRepo
+ } from './ai-chat-state.js';
+@@ -211,7 +212,8 @@
+             initSplitPane();
+             initResultVerticalSplit();
+             initTextareaCopyButtons();
++            this.initPromptBlockSmartPaste();
+             this.llmResultPane.refreshActionButtons();
+             bridge.postMessage('aiChatLoadConfig');
          }
-
-+        extractDebugScreenshotPath(text) {
-+            const raw = String(text || '');
-+            const parenMatch = raw.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
-+            if (parenMatch && parenMatch[1]) {
-+                return parenMatch[1].trim();
-+            }
-+            const plainMatch = raw.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
-+            return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
-+        }
-+
-+        updateProgressScreenshotButton(screenshotPath) {
-+            const wrap = el('ai-chat-progress-wrap');
-+            if (!wrap) return;
-+            const cleanPath = String(screenshotPath || '').trim();
-+            let btn = el('btn-ai-chat-progress-screenshot');
-+            if (!cleanPath) {
-+                if (btn) {
-+                    btn.hidden = true;
-+                    btn.dataset.screenshotPath = '';
-+                }
-+                return;
-+            }
-+            if (!btn) {
-+                btn = document.createElement('button');
-+                btn.id = 'btn-ai-chat-progress-screenshot';
-+                btn.type = 'button';
-+                btn.className = 'ai-chat-progress-shot-btn';
-+                btn.innerHTML = '<span class="codicon codicon-file-media" aria-hidden="true"></span><span>Screenshot</span>';
-+                btn.addEventListener('click', (e) => {
+@@ -218,3 +220,33 @@
++        initPromptBlockSmartPaste() {
++            const targets = [
++                { id: 'ai-chat-context-text', block: 'context' },
++                { id: 'ai-chat-expected-text', block: 'expected' },
++                { id: 'ai-chat-output-text', block: 'output' }
++            ];
++            targets.forEach(({ id, block }) => {
++                const textarea = el(id);
++                if (!textarea || textarea.dataset.smartPasteBound === '1') return;
++                textarea.dataset.smartPasteBound = '1';
++                textarea.addEventListener('paste', (e) => {
++                    const pasted = e.clipboardData?.getData('text/plain') || '';
++                    if (!pasted) return;
++                    const extracted = extractPromptBlockFromText(pasted, block);
++                    if (!extracted.hasAnyBlock) return;
 +                    e.preventDefault();
-+                    e.stopPropagation();
-+                    const pathToOpen = btn.dataset.screenshotPath || '';
-+                    if (pathToOpen) {
-+                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: pathToOpen });
++                    if (!extracted.found) {
++                        this.sessionBar.setStatus(`Pasted prompt blocks contain no <${block}> block — nothing pasted.`);
++                        return;
 +                    }
++                    const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
++                    const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
++                    textarea.setRangeText(extracted.content, start, end, 'end');
++                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
++                    this.sessionBar.setStatus(`Pasted <${block}> block content only.`);
 +                });
-+                wrap.appendChild(btn);
-+            }
-+            btn.dataset.screenshotPath = cleanPath;
-+            btn.hidden = false;
-+            btn.setAttribute('aria-label', 'Open debug screenshot in VS Code editor');
-+            btn.setAttribute('data-tooltip', `Open debug screenshot: ${cleanPath}`);
++            });
 +        }
 +
-+        attachErrorBannerScreenshotButton(screenshotPath) {
-+            const banner = el('ai-chat-error-banner');
-+            const cleanPath = String(screenshotPath || '').trim();
-+            if (!banner || !cleanPath) return;
-+            let btn = banner.querySelector('.ai-chat-banner-shot-btn');
-+            if (!btn) {
-+                btn = document.createElement('button');
-+                btn.type = 'button';
-+                btn.className = 'ai-chat-banner-shot-btn';
-+                btn.innerHTML = '<span class="codicon codicon-file-media" aria-hidden="true"></span><span>Open Screenshot</span>';
-+                btn.addEventListener('click', (e) => {
-+                    e.preventDefault();
-+                    e.stopPropagation();
-+                    const pathToOpen = btn.dataset.screenshotPath || '';
-+                    if (pathToOpen) {
-+                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: pathToOpen });
-+                    }
-+                });
-+                banner.appendChild(btn);
-+            }
-+            btn.dataset.screenshotPath = cleanPath;
-+            btn.setAttribute('data-tooltip', `Open debug screenshot: ${cleanPath}`);
-+        }
-+
-         upsertSessionEntry(entry) {
-@@ -485,9 +547,12 @@
-                 case 'aiChatTerminalLog':
-                     this.terminalTab.appendLog(message.text, message.level, message.timestamp);
-                     break;
--                case 'aiChatProgress':
-+                case 'aiChatProgress': {
-                     this.headerToolbar.updateProgress(message.progress);
-+                    const shotPath = message.progress?.screenshotPath || this.extractDebugScreenshotPath(message.progress?.detail);
-+                    this.updateProgressScreenshotButton(shotPath);
-                     break;
-+                }
-                 case 'aiChatPresetSelected':
-@@ -533,4 +598,5 @@
-                 case 'aiChatRunResult': {
-+                    this.updateProgressScreenshotButton('');
-                     this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
-                     this.state.activeHistoryId = message.historyEntry?.id || '';
-@@ -568,20 +634,31 @@
--                case 'aiChatRunError':
-+                case 'aiChatRunError': {
-                     this.state.pendingContinueAfterApply = false;
-                     this.llmResultPane.stopStreaming();
-                     if (message.historyEntry) {
-                         this.upsertSessionEntry(message.historyEntry);
-                         this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
-                     }
-                     this.setBusy(false, message.cancelled ? 'AI Chat run cancelled.' : 'AI Chat run failed.');
-                     this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-                     if (message.runtimeStatus) {
-                         this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
-                     }
-+                    const errShotPath = message.screenshotPath
-+                        || message.errorInfo?.screenshotPath
-+                        || message.historyEntry?.error?.screenshotPath
-+                        || this.extractDebugScreenshotPath(message.error || '');
-+                    if (errShotPath) {
-+                        this.updateProgressScreenshotButton(errShotPath);
-+                    }
-                     if (!message.cancelled) {
-                         this.leftTabsNav.switchTo('terminal');
-                         this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
-+                        if (errShotPath) {
-+                            this.attachErrorBannerScreenshotButton(errShotPath);
-+                        }
-                     }
-                     break;
-+                }
-                 case 'aiChatResponseParsed':
+         isGoogleGeminiWebTarget(target) {
+             if (!target) return false;
 diff --git a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
 +++ b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
-@@ -166,4 +166,16 @@
-     return lines.join('\n');
+@@ -177,4 +177,118 @@
+     const plainMatch = text.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
+     return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
  }
 
-+function resolveEntryScreenshotPath(entry, err) {
-+    const direct = String(err?.screenshotPath || entry?.error?.screenshotPath || '').trim();
-+    if (direct) return direct;
-+    const text = String(err?.message || entry?.errorMessage || err?.detail || '');
-+    const parenMatch = text.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
-+    if (parenMatch && parenMatch[1]) {
-+        return parenMatch[1].trim();
++function trimTrailingUrlPunctuation(rawUrl) {
++    let clean = String(rawUrl || '');
++    let trailing = '';
++    while (clean.length > 0 && /[.,;:!?]$/.test(clean)) {
++        trailing = clean.slice(-1) + trailing;
++        clean = clean.slice(0, -1);
 +    }
-+    const plainMatch = text.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
-+    return plainMatch && plainMatch[1] ? plainMatch[1].trim() : '';
++    return { clean, trailing };
++}
++
++function parsePathAndLine(rawTarget) {
++    const match = String(rawTarget || '').match(/^(.*?):(\d+)(?::\d+)?$/);
++    if (match && match[1] && !/^[A-Za-z]$/.test(match[1]) && !/^https?$/i.test(match[1]) && !/^file$/i.test(match[1])) {
++        return { target: match[1], line: Number(match[2]) || 0 };
++    }
++    return { target: String(rawTarget || ''), line: 0 };
++}
++
++function buildOpenLinkAnchor(rawTarget, displayText, explicitLine = 0) {
++    const { target, line } = explicitLine ? { target: rawTarget, line: explicitLine } : parsePathAndLine(rawTarget);
++    const lineAttr = line > 0 ? ` data-open-line="${line}"` : '';
++    return `<a href="#" class="ai-chat-exchange-link" data-open-link="${escapeAttr(target)}"${lineAttr} title="${escapeAttr(`Open in VS Code editor tab: ${rawTarget}`)}">${escapeHtml(displayText)}</a>`;
++}
++
++const LINKIFY_TOKEN_RE = /((?:Debug\s+)?[Ss]creenshot:\s*)((?:\/|~\/|[A-Za-z]:[\\/])[^\r\n<>"')\]]+?\.[A-Za-z][A-Za-z0-9]{0,9})|(https?:\/\/[^\s<>"')\]`]+)|(file:\/\/\/[^\s<>"')\]`]+)|((?:\/|~\/|[A-Za-z]:[\\/])(?:[^\s<>"')\]`]| (?:Support|Files|x86|\(x86\)))+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)|((?:\.\.?\/)?(?:[A-Za-z0-9_.@-]+\/)+[A-Za-z0-9_.@-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)/g;
++
++function linkifyPlainTextToSafeHtml(rawText) {
++    const text = String(rawText || '');
++    if (!text) return '';
++    let out = '';
++    let lastIdx = 0;
++    LINKIFY_TOKEN_RE.lastIndex = 0;
++    let match;
++    while ((match = LINKIFY_TOKEN_RE.exec(text)) !== null) {
++        if (match.index > lastIdx) {
++            out += escapeHtml(text.slice(lastIdx, match.index));
++        }
++        if (match[1] && match[2]) {
++            out += escapeHtml(match[1]) + buildOpenLinkAnchor(match[2], match[2]);
++        } else if (match[3]) {
++            const { clean, trailing } = trimTrailingUrlPunctuation(match[3]);
++            out += buildOpenLinkAnchor(clean, clean) + escapeHtml(trailing);
++        } else if (match[4]) {
++            const { clean, trailing } = trimTrailingUrlPunctuation(match[4]);
++            out += buildOpenLinkAnchor(clean, clean) + escapeHtml(trailing);
++        } else if (match[5]) {
++            out += buildOpenLinkAnchor(match[5], match[5]);
++        } else if (match[6]) {
++            const prevChar = match.index > 0 ? text[match.index - 1] : '';
++            if (/[A-Za-z0-9_:]/.test(prevChar)) {
++                out += escapeHtml(match[6]);
++            } else {
++                out += buildOpenLinkAnchor(match[6], match[6]);
++            }
++        } else {
++            out += escapeHtml(match[0]);
++        }
++        lastIdx = match.index + match[0].length;
++    }
++    if (lastIdx < text.length) {
++        out += escapeHtml(text.slice(lastIdx));
++    }
++    return out;
++}
++
++function decodeBasicHtmlEntities(escaped) {
++    return String(escaped || '')
++        .replace(/&amp;/g, '&')
++        .replace(/&lt;/g, '<')
++        .replace(/&gt;/g, '>')
++        .replace(/&quot;/g, '"')
++        .replace(/&#39;/g, "'");
++}
++
++function linkifySafeHtml(safeHtml) {
++    const parts = String(safeHtml || '').split(/(<[^>]+>)/g);
++    let anchorDepth = 0;
++    return parts.map((part) => {
++        if (!part) return '';
++        if (part.startsWith('<')) {
++            if (/^<a[\s>]/i.test(part)) anchorDepth += 1;
++            else if (/^<\/a>/i.test(part) && anchorDepth > 0) anchorDepth -= 1;
++            return part;
++        }
++        if (anchorDepth > 0) {
++            return part;
++        }
++        const subParts = part.split(/(&(?:lt|gt|quot|#39|apos);)/g);
++        return subParts.map((seg) => {
++            if (!seg || /^&(?:lt|gt|quot|#39|apos);$/.test(seg)) return seg;
++            return linkifyPlainTextToSafeHtml(decodeBasicHtmlEntities(seg));
++        }).join('');
++    }).join('');
++}
++
++function buildUserPromptCopyPayload(entry) {
++    const sections = [];
++    const ctx = String(entry?.contextText || '').trim();
++    const exp = String(entry?.expectedText || '').trim();
++    const out = String(entry?.outputText || '').trim();
++    if (ctx) sections.push(`<context>\n${ctx}\n</context>`);
++    if (exp) sections.push(`<expected>\n${exp}\n</expected>`);
++    if (out) sections.push(`<output>\n${out}\n</output>`);
++    return sections.length > 0 ? sections.join('\n\n') : String(entry?.assembledPrompt || '').trim();
++}
++
++function buildLlmResponseCopyPayload(entry, primaryErr) {
++    const parts = [];
++    const reply = String(entry?.rawResponse || entry?.patchText || '').replace(/\r\n/g, '\n').trim();
++    if (reply) {
++        parts.push(reply);
++    }
++    if (primaryErr) {
++        parts.push(buildErrorCopyPayload(primaryErr));
++    }
++    return parts.join('\n\n');
++}
++
++function buildFullExchangeCopyPayload(entry, turnNum, primaryErr) {
++    const attrs = [`turn="${turnNum}"`];
++    if (entry?.status) attrs.push(`status="${String(entry.status)}"`);
++    const dt = formatEntryDateTime(entry);
++    if (dt) attrs.push(`date="${dt}"`);
++    const model = [entry?.targetName || entry?.targetId || '', entry?.modelLabel || entry?.modelId || ''].filter(Boolean).join(' / ');
++    if (model) attrs.push(`model="${model}"`);
++    const inner = [];
++    const promptText = buildUserPromptCopyPayload(entry);
++    if (promptText) {
++        inner.push(promptText);
++    }
++    const reply = String(entry?.rawResponse || entry?.patchText || '').replace(/\r\n/g, '\n').trim();
++    if (reply) {
++        inner.push(`<response>\n${reply}\n</response>`);
++    }
++    if (primaryErr) {
++        inner.push(buildErrorCopyPayload(primaryErr));
++    }
++    return `<exchange ${attrs.join(' ')}>\n${inner.join('\n\n')}\n</exchange>`;
 +}
 +
  export class ConversationThreadComponent {
-@@ -220,5 +232,10 @@
-                     if (err) {
-                         bridge.postMessage('aiChatCopyText', { text: buildErrorCopyPayload(err), label: 'Error Details' });
-                         this.flashCopyButton(actionBtn, `err:${entry.id}`);
-                     }
-+                } else if (action === 'open-screenshot') {
-+                    const shotPath = actionBtn.dataset.screenshotPath || '';
-+                    if (shotPath) {
-+                        bridge.postMessage('aiChatOpenDebugScreenshot', { path: shotPath });
-+                    }
-                 } else if (action === 'fix-error') {
-@@ -399,7 +416,19 @@
+@@ -200,8 +314,22 @@
+         const listEl = el('ai-chat-thread-list');
+         if (!listEl) return;
+         listEl.addEventListener('click', (e) => {
++            const linkEl = e.target.closest?.('a.ai-chat-exchange-link, .ai-chat-file-chip[data-open-link], a[href]');
++            if (linkEl) {
++                const target = linkEl.dataset.openLink || linkEl.getAttribute('href') || '';
++                if (target && target !== '#') {
++                    e.preventDefault();
++                    e.stopPropagation();
++                    const line = Number(linkEl.dataset.openLine) || 0;
++                    bridge.postMessage('aiChatOpenLink', {
++                        target,
++                        ...(line > 0 ? { line } : {})
++                    });
++                    return;
++                }
++            }
+             const actionBtn = e.target.closest?.('[data-thread-action]');
+             if (actionBtn) {
+                 e.preventDefault();
+                 e.stopPropagation();
+                 const action = actionBtn.dataset.threadAction;
+@@ -214,12 +342,27 @@
+                 if (action === 'like' || action === 'dislike') {
+                     const nextRating = entry.rating === action ? null : action;
+                     this.onRateEntry?.(entry.id, nextRating);
+                 } else if (action === 'fork') {
+                     this.onForkEntry?.(entry.id);
++                } else if (action === 'copy-user') {
++                    const text = buildUserPromptCopyPayload(entry);
++                    bridge.postMessage('aiChatCopyText', { text, label: 'User Prompt' });
++                    this.flashCopyButton(actionBtn, `user:${entry.id}`);
+                 } else if (action === 'copy') {
+-                    const text = String(entry.rawResponse || entry.patchText || '').replace(/\r\n/g, '\n').trim();
+-                    bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
++                    const primaryErr = resolveEntryError(entry);
++                    const text = buildLlmResponseCopyPayload(entry, primaryErr);
++                    bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
+                     this.flashCopyButton(actionBtn, entry.id);
++                } else if (action === 'copy-exchange') {
++                    const idx = this.lastEntries.indexOf(entry);
++                    const turnNum = Number(entry?.turnNumber) > 0 ? Math.floor(Number(entry.turnNumber)) : (idx >= 0 ? idx + 1 : 1);
++                    const primaryErr = resolveEntryError(entry);
++                    const text = buildFullExchangeCopyPayload(entry, turnNum, primaryErr);
++                    bridge.postMessage('aiChatCopyText', { text, label: `Exchange ${turnNum}` });
++                    this.flashCopyButton(actionBtn, `ex:${entry.id}`, 'codicon-files');
+                 } else if (action === 'copy-error') {
+                     const err = resolveEntryError(entry);
+@@ -259,15 +402,15 @@
+     }
+
+-    flashCopyButton(btn, key) {
++    flashCopyButton(btn, key, restoreIconClass = 'codicon-copy') {
+         const icon = btn.querySelector('.codicon');
+         btn.classList.add('is-copied');
+         if (icon) icon.className = 'codicon codicon-check';
+         const prev = this.copyResetTimers.get(key);
+         if (prev) clearTimeout(prev);
+         const timer = setTimeout(() => {
+             btn.classList.remove('is-copied');
+-            if (icon) icon.className = 'codicon codicon-copy';
++            if (icon) icon.className = `codicon ${restoreIconClass}`;
+             this.copyResetTimers.delete(key);
+         }, 1500);
+         this.copyResetTimers.set(key, timer);
+@@ -370,13 +513,13 @@
+         const parts = [];
+         if (ctx) {
+             const preset = entry?.contextPresetId ? ` preset="${escapeHtml(entry.contextPresetId)}"` : '';
+             const tok = formatTokenCount(estimateTokens(ctx));
+-            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;context${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${escapeHtml(ctx)}</pre></details>`);
++            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;context${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${linkifyPlainTextToSafeHtml(ctx)}</pre></details>`);
+         }
+         if (exp) {
+-            parts.push(`<div class="ai-chat-prompt-expected"><div class="ai-chat-prompt-tag">&lt;expected&gt;</div><div class="ai-chat-prompt-expected-text">${escapeHtml(exp)}</div></div>`);
++            parts.push(`<div class="ai-chat-prompt-expected"><div class="ai-chat-prompt-tag">&lt;expected&gt;</div><div class="ai-chat-prompt-expected-text">${linkifyPlainTextToSafeHtml(exp)}</div></div>`);
+         }
+         if (out) {
+             const preset = entry?.outputPresetId ? ` preset="${escapeHtml(entry.outputPresetId)}"` : '';
+             const tok = formatTokenCount(estimateTokens(out));
+-            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;output${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${escapeHtml(out)}</pre></details>`);
++            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;output${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${linkifyPlainTextToSafeHtml(out)}</pre></details>`);
+         }
+         return parts.join('');
+@@ -416,5 +559,5 @@
              const detailHtml = primaryErr.detail && primaryErr.detail.trim() && primaryErr.detail.trim() !== String(primaryErr.message || '').trim()
-                 ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${escapeHtml(primaryErr.detail)}</pre></details>`
+-                ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${escapeHtml(primaryErr.detail)}</pre></details>`
++                ? `<details class="ai-chat-err-details"><summary>Details</summary><pre class="ai-chat-err-detail-pre">${linkifyPlainTextToSafeHtml(primaryErr.detail)}</pre></details>`
                  : '';
--            const actionsHtml = isKo
--                ? `<div class="ai-chat-err-actions"><button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button></div>`
-+            const shotPath = resolveEntryScreenshotPath(entry, primaryErr);
-+            const shotBtnHtml = shotPath
-+                ? `<button type="button" class="ai-chat-bubble-inline-btn is-screenshot" data-thread-action="open-screenshot" data-entry-id="${escapeAttr(entry.id)}" data-screenshot-path="${escapeAttr(shotPath)}" aria-label="Open debug screenshot in VS Code editor" data-tooltip="Open debug screenshot: ${escapeAttr(shotPath)}"><span class="codicon codicon-file-media" aria-hidden="true"></span><span>Open Screenshot</span></button>`
-+                : '';
-+            const errBtns = [];
-+            if (isKo) {
-+                errBtns.push(`<button type="button" class="ai-chat-bubble-inline-btn is-fix" data-thread-action="fix-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-wrench" aria-hidden="true"></span><span>Fix in Chat</span></button>`);
-+                errBtns.push(`<button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="copy-error" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-copy" aria-hidden="true"></span><span>Copy Error</span></button>`);
-+            }
-+            if (shotBtnHtml) {
-+                errBtns.push(shotBtnHtml);
-+            }
-+            const actionsHtml = errBtns.length > 0
-+                ? `<div class="ai-chat-err-actions">${errBtns.join('')}</div>`
+             const shotPath = resolveEntryScreenshotPath(entry, primaryErr);
+@@ -432,5 +575,5 @@
+             const actionsHtml = errBtns.length > 0
+                 ? `<div class="ai-chat-err-actions">${errBtns.join('')}</div>`
                  : '';
-             errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${escapeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
-@@ -468,6 +497,10 @@
-             const errMsgSnippet = primaryErr?.message
-                 ? `<span class="ai-chat-collapsed-err-msg" title="${escapeAttr(primaryErr.message)}">${escapeHtml(primaryErr.message.slice(0, 64))}</span>`
+-            errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${escapeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
++            errorCardHtml = `<div class="ai-chat-bubble-error-card${isCancelled ? ' is-cancelled' : ''}" role="${isCancelled ? 'note' : 'alert'}"><div class="ai-chat-err-head"><span class="codicon ${isCancelled ? 'codicon-circle-slash' : 'codicon-error'}" aria-hidden="true"></span><span class="ai-chat-err-id">${escapeHtml(primaryErr.id || (isCancelled ? 'ERR_CANCELLED' : 'ERR_UNKNOWN'))}</span>${incidentPart}${stagePart}${prevPart}</div><div class="ai-chat-err-msg">${linkifyPlainTextToSafeHtml(primaryErr.message || (isCancelled ? 'Stopped by user.' : 'Execution failed.'))}</div>${detailHtml}${actionsHtml}</div>`;
+         }
+         if (errorCardHtml && !hasReply) {
+@@ -443,6 +586,6 @@
+         }
+         if (this.rawBubbleIds.has(entry.id)) {
+-            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${escapeHtml(raw || patch)}</code></pre>`;
++            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>`;
+         }
+         const isPatch = Boolean(patch) || isDiffContent(raw);
+@@ -453,12 +596,12 @@
+             const commitLine = entry?.commitMessage?.trim()
+                 ? `<div class="ai-chat-bubble-commit"><span class="codicon codicon-git-commit" aria-hidden="true"></span><span>${escapeHtml(entry.commitMessage.trim().split('\n')[0])}</span></div>`
                  : '';
-+            const collapsedShotPath = primaryErr ? resolveEntryScreenshotPath(entry, primaryErr) : '';
-+            const collapsedShotIcon = collapsedShotPath
-+                ? '<span class="codicon codicon-file-media ai-chat-collapsed-shot-icon" title="Debug screenshot attached" aria-label="Debug screenshot attached"></span>'
-+                : '';
-             const ratingIcon = liked
-                 ? '<span class="codicon codicon-thumbsup ai-chat-collapsed-rating is-like" title="Liked" aria-label="Liked"></span>'
-                 : (disliked ? '<span class="codicon codicon-thumbsdown ai-chat-collapsed-rating is-dislike" title="Disliked" aria-label="Disliked"></span>' : '');
-@@ -483,6 +516,7 @@
-                             <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
-                             ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
-+                            ${collapsedShotIcon}
-                             ${ratingIcon}
-                         </span>
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-history.css b/src/webview/components/ai-chat-tab/ai-chat-history.css
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-history.css
-+++ b/src/webview/components/ai-chat-tab/ai-chat-history.css
-@@ -429,7 +429,7 @@
- .ai-chat-hist-time {
-     display: flex;
-     flex-direction: column;
-     gap: 1px;
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 11px;
- }
-@@ -489,7 +489,7 @@
-     border-radius: 4px;
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 10.5px;
-     background: var(--ai-tint-stone-soft);
+             const chips = files.length > 0
+-                ? `<div class="ai-chat-bubble-files">${files.slice(0, 12).map((f) => `<span class="ai-chat-file-chip">${escapeHtml(f)}</span>`).join('')}${files.length > 12 ? `<span class="ai-chat-file-chip">+${files.length - 12} more</span>` : ''}</div>`
++                ? `<div class="ai-chat-bubble-files">${files.slice(0, 12).map((f) => `<button type="button" class="ai-chat-file-chip is-link" data-open-link="${escapeAttr(f)}" title="${escapeAttr(`Open in VS Code editor tab: ${f}`)}">${escapeHtml(f)}</button>`).join('')}${files.length > 12 ? `<span class="ai-chat-file-chip">+${files.length - 12} more</span>` : ''}</div>`
+                 : '';
+             const valNote = entry?.validationSummary
+                 ? `<div class="ai-chat-bubble-validation">${escapeHtml(entry.validationSummary)}</div>`
+                 : '';
+             return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
+         }
+-        return `${errorCardHtml}<div class="ai-chat-bubble-md">${this.renderMarkdown(raw)}</div>`;
++        return `${errorCardHtml}<div class="ai-chat-bubble-md">${linkifySafeHtml(this.renderMarkdown(raw))}</div>`;
+     }
+@@ -505,19 +648,22 @@
+             return `
+                 <article class="ai-chat-exchange is-collapsed${exchangeStateCls}" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
+-                    <button type="button" class="ai-chat-exchange-summary${exchangeStateCls}" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="false" aria-label="Expand exchange ${turnNum} of ${total}">
+-                        <span class="codicon codicon-chevron-right ai-chat-collapse-chev" aria-hidden="true"></span>
+-                        <span class="ai-chat-collapsed-turn">T${turnNum}</span>
+-                        <span class="ai-chat-collapsed-prompt" title="${escapeAttr(reqPreviewRaw)}">${escapeHtml(reqPreview)}</span>
+-                        ${errChip}
+-                        ${errMsgSnippet}
+-                        <span class="ai-chat-collapsed-right">
+-                            ${modelLabel ? `<span class="ai-chat-collapsed-model">${escapeHtml(entry?.targetName || entry?.modelLabel || '')}</span>` : ''}
+-                            <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
+-                            ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
+-                            ${collapsedShotIcon}
+-                            ${ratingIcon}
+-                        </span>
+-                    </button>
++                    <div class="ai-chat-exchange-summary-row${exchangeStateCls}">
++                        <button type="button" class="ai-chat-exchange-summary" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="false" aria-label="Expand exchange ${turnNum} of ${total}">
++                            <span class="codicon codicon-chevron-right ai-chat-collapse-chev" aria-hidden="true"></span>
++                            <span class="ai-chat-collapsed-turn">T${turnNum}</span>
++                            <span class="ai-chat-collapsed-prompt" title="${escapeAttr(reqPreviewRaw)}">${escapeHtml(reqPreview)}</span>
++                            ${errChip}
++                            ${errMsgSnippet}
++                            <span class="ai-chat-collapsed-right">
++                                ${modelLabel ? `<span class="ai-chat-collapsed-model">${escapeHtml(entry?.targetName || entry?.modelLabel || '')}</span>` : ''}
++                                <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
++                                ${elapsed ? `<span class="ai-chat-collapsed-time">${escapeHtml(elapsed)}</span>` : ''}
++                                ${collapsedShotIcon}
++                                ${ratingIcon}
++                            </span>
++                        </button>
++                        <button type="button" class="ai-chat-msg-action-btn ai-chat-collapsed-copy-btn" data-thread-action="copy-exchange" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy exchange ${turnNum}" data-tooltip="Copy full exchange (prompt + response/error)"><span class="codicon codicon-files" aria-hidden="true"></span></button>
++                    </div>
+                 </article>
+             `;
+         }
+@@ -561,5 +707,8 @@
+                         <div class="ai-chat-bubble-body">${this.renderUserPromptSections(entry)}</div>
+                     </div>
+-                    <div class="ai-chat-msg-meta is-user">${userFooterParts}</div>
++                    <div class="ai-chat-msg-meta is-user">
++                        <div class="ai-chat-msg-meta-stats">${userFooterParts}</div>
++                        <div class="ai-chat-msg-actions"><button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy-user" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy user prompt blocks" data-tooltip="Copy prompt (&lt;context&gt;, &lt;expected&gt;, &lt;output&gt;)"><span class="codicon codicon-copy" aria-hidden="true"></span></button></div>
++                    </div>
+                 </div>
+                 <div class="ai-chat-msg-row is-llm">
+@@ -581,5 +730,6 @@
+                             <button type="button" class="ai-chat-msg-action-btn is-dislike${disliked ? ' is-active' : ''}" data-thread-action="dislike" data-entry-id="${escapeAttr(entry.id)}" aria-pressed="${disliked ? 'true' : 'false'}" aria-label="Dislike response" data-tooltip="Dislike response (excluded from future exchange-context)"><span class="codicon codicon-thumbsdown" aria-hidden="true"></span></button>
+                             <button type="button" class="ai-chat-msg-action-btn" data-thread-action="fork" data-entry-id="${escapeAttr(entry.id)}" aria-label="Fork session from turn ${turnNum}" data-tooltip="Fork session from turn ${turnNum}"><span class="codicon codicon-repo-forked" aria-hidden="true"></span></button>
+-                            ${hasReply ? `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy response" data-tooltip="Copy response"><span class="codicon codicon-copy" aria-hidden="true"></span></button>` : ''}
++                            ${(hasReply || Boolean(primaryErr)) ? `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy response or error" data-tooltip="${primaryErr && !hasReply ? 'Copy error block' : 'Copy response'}"><span class="codicon codicon-copy" aria-hidden="true"></span></button>` : ''}
++                            <button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy-exchange" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy full exchange" data-tooltip="Copy full exchange (prompt + response/error)"><span class="codicon codicon-files" aria-hidden="true"></span></button>
+                         </div>` : ''}
+                     </div>
 diff --git a/src/webview/components/ai-chat-tab/ai-chat-thread.css b/src/webview/components/ai-chat-tab/ai-chat-thread.css
 index 0000000..0000000
 --- a/src/webview/components/ai-chat-tab/ai-chat-thread.css
 +++ b/src/webview/components/ai-chat-tab/ai-chat-thread.css
-@@ -1,4 +1,20 @@
- /* Conversational Chat Thread Restitution — User (Left) & LLM (Right) Speech-Tail Bubbles */
-+body {
-+    --vscode-editor-font-family: var(--vscode-font-family);
-+}
-+
-+.ai-chat-root .ai-chat-textarea,
-+.ai-chat-root .ai-chat-file-chip,
-+.ai-chat-root .ai-chat-progress-step {
-+    font-family: var(--vscode-font-family);
-+}
-+
-+.ai-chat-root .ai-chat-pane-left {
-+    width: min(1250px, 75%, calc(100% - 290px));
-+}
-+
- .ai-chat-root {
-     --ai-msg-user-justify: flex-start;
-@@ -308,7 +324,7 @@
- .ai-chat-prompt-tag {
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 10.5px;
-     font-weight: 700;
-@@ -323,7 +339,7 @@
- .ai-chat-prompt-body {
-     margin: 0;
-     padding: 6px 8px;
-     border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 11px;
-     white-space: pre-wrap;
-@@ -357,7 +373,7 @@
-     border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-     background: var(--vscode-editor-background);
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 11px;
-     overflow-x: auto;
-@@ -478,7 +494,7 @@
- .ai-chat-collapsed-err-chip {
-     padding: 1px 6px;
-     border-radius: 999px;
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 9.5px;
-     font-weight: 700;
-@@ -514,14 +530,14 @@
- .ai-chat-msg-badge.is-err-badge {
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     background: color-mix(in srgb, #ef4444 14%, transparent);
-     border-color: color-mix(in srgb, #ef4444 38%, transparent);
-     color: #991b1b;
+@@ -676,6 +676,66 @@
+ .ai-chat-collapsed-shot-icon {
+     font-size: 12px;
+     color: var(--vscode-descriptionForeground);
+     flex-shrink: 0;
  }
-
- .ai-chat-msg-badge.is-cancelled-badge {
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     background: color-mix(in srgb, #f59e0b 14%, transparent);
-     border-color: color-mix(in srgb, #f59e0b 38%, transparent);
-     color: #92400e;
-@@ -563,7 +579,7 @@
- .ai-chat-err-id {
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 10.5px;
- }
-
-@@ -573,7 +589,7 @@
-     padding: 0 5px;
-     border-radius: 4px;
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 9.5px;
-     font-weight: 600;
-@@ -596,7 +612,7 @@
-     border-radius: 5px;
-     background: var(--vscode-editor-background);
--    font-family: var(--vscode-editor-font-family, monospace);
-+    font-family: var(--vscode-font-family);
-     font-size: 10.5px;
-     white-space: pre-wrap;
-@@ -626,3 +642,40 @@
- body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-ctx { color: #a5b4fc; }
- body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-fork { color: #c4b5fd; }
 +
-+/* Debug Screenshot Actions */
-+.ai-chat-progress-shot-btn,
-+.ai-chat-banner-shot-btn {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    padding: 1px 7px;
-+    border-radius: 999px;
-+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
-+    background: var(--ai-surface, var(--vscode-editor-background));
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    font-size: 10.5px;
-+    font-weight: 600;
++/* Openable Links, File Chips & Collapsed Exchange Row */
++.ai-chat-exchange-link {
++    color: var(--vscode-textLink-foreground, #2563eb);
++    text-decoration: underline;
++    text-underline-offset: 2px;
 +    cursor: pointer;
-+    flex-shrink: 0;
++    word-break: break-all;
 +}
 +
-+.ai-chat-progress-shot-btn[hidden] {
-+    display: none !important;
-+}
-+
-+.ai-chat-progress-shot-btn:hover,
-+.ai-chat-progress-shot-btn:focus-visible,
-+.ai-chat-banner-shot-btn:hover,
-+.ai-chat-banner-shot-btn:focus-visible {
-+    border-color: var(--vscode-focusBorder);
-+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
++.ai-chat-exchange-link:hover,
++.ai-chat-exchange-link:focus-visible {
++    color: var(--vscode-textLink-activeForeground, #1d4ed8);
 +    outline: none;
 +}
 +
-+.ai-chat-bubble-inline-btn.is-screenshot {
-+    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
++.ai-chat-file-chip.is-link {
++    cursor: pointer;
++    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
++    transition: border-color 0.12s ease, background-color 0.12s ease;
 +}
 +
-+.ai-chat-collapsed-shot-icon {
-+    font-size: 12px;
-+    color: var(--vscode-descriptionForeground);
++.ai-chat-file-chip.is-link:hover,
++.ai-chat-file-chip.is-link:focus-visible {
++    border-color: var(--vscode-focusBorder);
++    text-decoration: underline;
++    outline: none;
++}
++
++.ai-chat-exchange-summary-row {
++    display: flex;
++    align-items: center;
++    gap: 4px;
++    width: 100%;
++    padding-right: 6px;
++    border-radius: 8px;
++    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
++    border-left: 3px solid var(--ai-border-subtle, var(--vscode-panel-border));
++    background: var(--ai-tint-stone-soft, color-mix(in srgb, #64748b 5%, var(--vscode-editor-background)));
++}
++
++.ai-chat-exchange-summary-row:hover {
++    background: var(--ai-tint-sky, var(--vscode-list-hoverBackground));
++    border-color: var(--vscode-focusBorder);
++}
++
++.ai-chat-exchange-summary-row.is-error {
++    border-left-color: #ef4444;
++    border-color: color-mix(in srgb, #ef4444 32%, transparent);
++    background: color-mix(in srgb, #ef4444 9%, var(--ai-surface, var(--vscode-editor-background)));
++}
++
++.ai-chat-exchange-summary-row.is-cancelled {
++    border-left-color: #f59e0b;
++    border-color: color-mix(in srgb, #f59e0b 34%, transparent);
++    background: color-mix(in srgb, #f59e0b 9%, var(--ai-surface, var(--vscode-editor-background)));
++}
++
++.ai-chat-exchange-summary-row > .ai-chat-exchange-summary {
++    flex: 1 1 auto;
++    min-width: 0;
++    border: none;
++    background: transparent;
++}
++
++.ai-chat-collapsed-copy-btn {
 +    flex-shrink: 0;
 +}
  body.vscode-high-contrast .ai-chat-root .ai-chat-bubble { border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)); }

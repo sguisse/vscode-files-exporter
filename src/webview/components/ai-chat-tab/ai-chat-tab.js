@@ -2,6 +2,7 @@ import { bridge } from '../../js/core/vscode.bridge.js';
 import {
     createAiChatState,
     el,
+    extractPromptBlockFromText,
     getRefsStorageKey,
     loadPersistedReferencesForRepo,
     savePersistedReferencesForRepo
@@ -234,9 +235,39 @@ export class AiChatTab {
         initSplitPane();
         initResultVerticalSplit();
         initTextareaCopyButtons();
+            this.initPromptBlockSmartPaste();
         this.llmResultPane.refreshActionButtons();
         bridge.postMessage('aiChatLoadConfig');
     }
+
+        initPromptBlockSmartPaste() {
+            const targets = [
+                { id: 'ai-chat-context-text', block: 'context' },
+                { id: 'ai-chat-expected-text', block: 'expected' },
+                { id: 'ai-chat-output-text', block: 'output' }
+            ];
+            targets.forEach(({ id, block }) => {
+                const textarea = el(id);
+                if (!textarea || textarea.dataset.smartPasteBound === '1') return;
+                textarea.dataset.smartPasteBound = '1';
+                textarea.addEventListener('paste', (e) => {
+                    const pasted = e.clipboardData?.getData('text/plain') || '';
+                    if (!pasted) return;
+                    const extracted = extractPromptBlockFromText(pasted, block);
+                    if (!extracted.hasAnyBlock) return;
+                    e.preventDefault();
+                    if (!extracted.found) {
+                        this.sessionBar.setStatus(`Pasted prompt blocks contain no <${block}> block — nothing pasted.`);
+                        return;
+                    }
+                    const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
+                    const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
+                    textarea.setRangeText(extracted.content, start, end, 'end');
+                    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                    this.sessionBar.setStatus(`Pasted <${block}> block content only.`);
+                });
+            });
+        }
 
     isGoogleGeminiWebTarget(target) {
         if (!target) return false;
