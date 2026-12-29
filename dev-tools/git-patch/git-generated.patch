@@ -1,572 +1,1209 @@
-diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+diff --git a/src/services/ai-chat/providers/local/ollama.provider.ts b/src/services/ai-chat/providers/local/ollama.provider.ts
+new file mode 100644
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
-+++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-@@ -7,17 +7,20 @@ export class LeftFooterComponent {
-         referencesTab,
-         onFetchModels,
-         onCopyPrompt,
-         onRunPrompt,
--        onQuickOpenRefs
-+        onQuickOpenRefs,
-+        onModelChanged
-     } = {}) {
-         this.state = state;
-         this.referencesTab = referencesTab;
-         this.onFetchModels = onFetchModels;
-         this.onCopyPrompt = onCopyPrompt;
-         this.onRunPrompt = onRunPrompt;
-         this.onQuickOpenRefs = onQuickOpenRefs;
-+        this.onModelChanged = onModelChanged;
-+        this.activeCapabilities = null;
-     }
-
-     init() {
-+        el('ai-chat-model-select')?.addEventListener('change', () => {
-+            this.onModelChanged?.();
+--- /dev/null
++++ b/src/services/ai-chat/providers/local/ollama.provider.ts
+@@ -0,0 +1,439 @@
++import * as http from 'http';
++import * as https from 'https';
++import {
++    AiChatModelOption,
++    AiChatPromptRequest,
++    AiChatProviderCapabilities,
++    AiChatRunResult,
++    AiChatRuntimeStatus,
++    AiChatTargetConfig,
++    AiChatTargetModelsConfig
++} from '../../../../interfaces/ai-chat.interface';
++import { parseAiChatResponse } from '../../../ai-chat-response-parser.util';
++import {
++    AiChatModelDiscoveryResult,
++    AiChatPreparedTurn,
++    AiChatProviderContext,
++    IAiChatProvider
++} from '../ai-chat-provider.interface';
++
++interface OllamaTagModel {
++    name: string;
++    model?: string;
++    size?: number;
++    details?: {
++        family?: string;
++        parameter_size?: string;
++        quantization_level?: string;
++    };
++}
++
++interface OllamaPsModel {
++    name: string;
++    model?: string;
++    size_vram?: number;
++}
++
++interface OllamaShowResponse {
++    capabilities?: string[];
++    details?: {
++        family?: string;
++        parameter_size?: string;
++    };
++    model_info?: Record<string, unknown>;
++}
++
++interface OllamaChatChunk {
++    model?: string;
++    message?: {
++        role?: string;
++        content?: string;
++        thinking?: string;
++    };
++    done?: boolean;
++    error?: string;
++    prompt_eval_count?: number;
++    eval_count?: number;
++}
++
++export class OllamaProvider implements IAiChatProvider {
++    public readonly transport = 'ollama' as const;
++    public readonly category = 'local' as const;
++    private activeAbort?: () => void;
++
++    private getBaseUrl(target: AiChatTargetConfig): string {
++        const raw = String(target.baseUrl || 'http://localhost:11434').trim();
++        return raw.replace(/\/+$/, '') || 'http://localhost:11434';
++    }
++
++    private formatBytesCompact(bytes?: number): string {
++        const n = Number(bytes) || 0;
++        if (n <= 0) return '';
++        if (n >= 1024 * 1024 * 1024) {
++            return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
++        }
++        return `${Math.round(n / (1024 * 1024))} MB`;
++    }
++
++    private extractContextLength(show: OllamaShowResponse | null): number | undefined {
++        const info = show?.model_info;
++        if (!info || typeof info !== 'object') return undefined;
++        for (const [key, value] of Object.entries(info)) {
++            if (key.endsWith('.context_length') || key === 'context_length') {
++                const parsed = Number(value);
++                if (Number.isFinite(parsed) && parsed > 0) {
++                    return Math.floor(parsed);
++                }
++            }
++        }
++        return undefined;
++    }
++
++    private requestJson<T>(
++        fullUrl: string,
++        method: 'GET' | 'POST',
++        payload?: unknown,
++        timeoutMs = 3000
++    ): Promise<T> {
++        return new Promise<T>((resolve, reject) => {
++            let parsedUrl: URL;
++            try {
++                parsedUrl = new URL(fullUrl);
++            } catch (err) {
++                reject(err);
++                return;
++            }
++            const isHttps = parsedUrl.protocol === 'https:';
++            const client = isHttps ? https : http;
++            const bodyStr = payload !== undefined ? JSON.stringify(payload) : undefined;
++
++            const req = client.request({
++                protocol: parsedUrl.protocol,
++                hostname: parsedUrl.hostname,
++                port: parsedUrl.port || (isHttps ? 443 : 80),
++                path: `${parsedUrl.pathname}${parsedUrl.search}`,
++                method,
++                headers: {
++                    Accept: 'application/json',
++                    ...(bodyStr !== undefined ? {
++                        'Content-Type': 'application/json',
++                        'Content-Length': Buffer.byteLength(bodyStr, 'utf8')
++                    } : {})
++                }
++            }, (res) => {
++                const chunks: Buffer[] = [];
++                res.on('data', (chunk: Buffer) => chunks.push(chunk));
++                res.on('end', () => {
++                    const raw = Buffer.concat(chunks).toString('utf8');
++                    const status = res.statusCode || 0;
++                    if (status < 200 || status >= 300) {
++                        reject(new Error(`Ollama HTTP ${status}: ${raw.slice(0, 240) || res.statusMessage || 'request failed'}`));
++                        return;
++                    }
++                    try {
++                        resolve(raw.trim() ? JSON.parse(raw) as T : ({} as T));
++                    } catch (err) {
++                        reject(new Error(`Invalid JSON from Ollama (${fullUrl}): ${err instanceof Error ? err.message : String(err)}`));
++                    }
++                });
++            });
++
++            req.setTimeout(timeoutMs, () => {
++                req.destroy(new Error(`Ollama request timed out after ${Math.round(timeoutMs / 1000)}s (${fullUrl})`));
++            });
++            req.on('error', (err) => reject(err));
++            if (bodyStr !== undefined) {
++                req.write(bodyStr);
++            }
++            req.end();
 +        });
-         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatOpenModelsConfig');
-         });
-@@ -39,20 +42,61 @@ export class LeftFooterComponent {
-     populateModelsForTarget(targetId, preferredOptionId) {
-         const selectEl = el('ai-chat-model-select');
-         if (!selectEl) return;
-         const targets = this.state.bundle?.modelsDoc?.targets || [];
--        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
-+        const targetCfg = targetId
-+            ? targets.find((t) => t.targetId === targetId)
-+            : targets[0];
-         const options = targetCfg?.options || [];
-+        if (options.length === 0) {
-+            selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
-+            selectEl.disabled = true;
-+            return;
-+        }
-         const currentVal = preferredOptionId || selectEl.value;
-         const selectedId = options.some((o) => o.id === currentVal)
-             ? currentVal
-             : (targetCfg?.defaultOptionId || options[0]?.id || '');
-         populateSelect(selectEl, options, selectedId, 'label');
--        selectEl.disabled = options.length === 0;
-+        selectEl.disabled = false;
-     }
-
-     getSelectedModelId() {
-         return el('ai-chat-model-select')?.value || '';
-     }
-
-+    getSelectedModelOption(targetId) {
-+        const targets = this.state.bundle?.modelsDoc?.targets || [];
-+        const targetCfg = targetId
-+            ? targets.find((t) => t.targetId === targetId)
-+            : targets[0];
-+        const options = targetCfg?.options || [];
-+        const selectedId = this.getSelectedModelId();
-+        return options.find((o) => o.id === selectedId)
-+            || options.find((o) => o.id === targetCfg?.defaultOptionId)
-+            || options[0]
-+            || null;
 +    }
 +
-+    applyCapabilities(capabilities) {
-+        if (!capabilities) return;
-+        this.activeCapabilities = capabilities;
-+        const sendBtn = el('btn-ai-chat-run-playwright');
-+        const sendLabel = sendBtn?.querySelector('span:not(.codicon)');
-+        if (sendLabel) {
-+            sendLabel.textContent = capabilities.sendButtonLabel || 'Send';
-+        }
-+        if (sendBtn) {
-+            const tip = capabilities.category === 'sdk'
-+                ? 'Send prompt via selected local SDK / VS Code Language Model'
-+                : (capabilities.category === 'local'
-+                    ? 'Send prompt to local LLM server and stream response'
-+                    : 'Send prompt via warm Playwright Chrome session and capture response');
-+            sendBtn.setAttribute('data-tooltip', tip);
-+        }
-+        const fetchModelsBtn = el('btn-ai-chat-fetch-models');
-+        if (fetchModelsBtn) {
-+            fetchModelsBtn.hidden = capabilities.supportsModelDiscovery === false;
-+            const fetchTip = capabilities.transport === 'ollama'
-+                ? 'Query installed Ollama models (/api/tags) and preview models.yaml diff'
-+                : (capabilities.transport === 'vscode-lm'
-+                    ? 'Discover available VS Code LM / GitHub Copilot models and preview models.yaml diff'
-+                    : 'Fetch available models from target and preview models.yaml diff');
-+            fetchModelsBtn.setAttribute('data-tooltip', fetchTip);
-+        }
-+        const fetchNotebooksBtn = el('btn-ai-chat-fetch-notebooks');
-+        if (fetchNotebooksBtn) {
-+            fetchNotebooksBtn.disabled = this.state.isBusy || capabilities.supportsNotebooks === false;
-+        }
-+    }
-+
-     getResponseTimeoutSeconds() {
-@@ -81,7 +125,8 @@ export class LeftFooterComponent {
-             stopBtn.disabled = !busy;
-         }
-         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
--        if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy;
-+        const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
-+        if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
-     }
-
-     renderActiveRefsBar() {
-@@ -100,19 +145,22 @@ export class LeftFooterComponent {
-         if (!chipsEl) return;
-
-+        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
-         const notebooks = this.referencesTab.getNotebooksForCurrentTarget();
-         const byId = new Map(notebooks.map((nb) => [nb.id, nb]));
-         const chips = this.state.selectedNotebookIds.map((id) => {
-             const nb = byId.get(id);
-             const title = nb?.title || id;
--            const isMissing = !nb;
--            const st = !isMissing ? this.referencesTab.getNotebookAttachStatus(id) : null;
--            const details = nb
--                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
--                : `${id} (missing in notebooks.yaml)`;
-+            const isMissing = notebooksSupported && !nb;
-+            const st = (notebooksSupported && !isMissing) ? this.referencesTab.getNotebookAttachStatus(id) : null;
-+            const details = !notebooksSupported
-+                ? `${title} — Web Chat only (ignored by active SDK/Local target)`
-+                : (nb
-+                    ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
-+                    : `${id} (missing in notebooks.yaml)`);
-             return `
--                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
-+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}${!notebooksSupported ? ' is-unsupported' : ''}" data-tooltip="${escapeAttr(details)}">
-                     <span class="codicon codicon-book"></span>
-                     ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
-                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
-diff --git a/src/webview/components/ai-chat-tab/components/skill-modal.component.js b/src/webview/components/ai-chat-tab/components/skill-modal.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/skill-modal.component.js
-+++ b/src/webview/components/ai-chat-tab/components/skill-modal.component.js
-@@ -37,6 +37,13 @@ export class SkillModalComponent {
-             this.onSyncSkill?.(this.state.activeSkillModalId);
-         });
-     }
-+
-+    applyCapabilities(capabilities) {
-+        const syncBtn = el('btn-ai-chat-skill-sync');
-+        if (syncBtn && capabilities) {
-+            syncBtn.hidden = !capabilities.supportsSkillSync;
-+        }
-+    }
-
-     open(skillId) {
-         const skill = this.state.bundle?.skills?.[skillId] || this.findExtraSkillById?.(skillId);
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-@@ -15,6 +15,7 @@ export class NotebooksCardComponent {
-         this.state = state;
-         this.getNotebookAttachStatus = getNotebookAttachStatus;
-         this.onFetchNotebooks = onFetchNotebooks;
-         this.onSelectionChanged = onSelectionChanged;
-+        this.supportsNotebooks = true;
-     }
-
-     init() {
-@@ -46,6 +47,20 @@ export class NotebooksCardComponent {
-         });
-     }
-
-+    applyCapabilities(capabilities) {
-+        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : true;
-+        this.supportsNotebooks = supported;
-+        const card = el('ai-chat-ref-notebooks-card');
-+        const fetchBtn = el('btn-ai-chat-fetch-notebooks');
-+        if (card) {
-+            card.classList.toggle('is-unsupported', !supported);
-+        }
-+        if (fetchBtn) {
-+            fetchBtn.disabled = this.state.isBusy || !supported;
-+        }
-+        if (!supported) {
-+            this.setCollapsed(true);
-+        }
-+        this.render();
-+    }
-+
-     setCollapsed(collapsed) {
-@@ -191,6 +206,20 @@ export class NotebooksCardComponent {
-         const metaEl = el('ai-chat-ref-notebooks-meta');
-         const clearBtn = el('btn-ai-chat-clear-notebooks');
-         if (!listEl) return;
-+
-+        if (!this.supportsNotebooks) {
-+            if (countEl) {
-+                countEl.textContent = 'Web Chat only';
-+                countEl.className = 'ai-chat-pill ai-chat-pill-muted';
-+            }
-+            if (metaEl) {
-+                metaEl.textContent = 'Unavailable for SDK / Local targets';
-+            }
-+            if (clearBtn) {
-+                clearBtn.disabled = this.state.selectedNotebookIds.length === 0;
-+            }
-+            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are supported for <strong>Web Chat</strong> targets (e.g., Google Gemini). For SDK and Local targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
-+            return;
-+        }
-
-         const allNotebooks = this.getNotebooksForCurrentTarget();
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js b/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
-@@ -1,11 +1,19 @@
- import { el, estimateTokens, formatFileSize } from '../../ai-chat-state.js';
-
- export class ContextBudgetBarComponent {
--    constructor(state, { getNotebooksForCurrentTarget, getExtraSkills, onOpenReferencesTab } = {}) {
-+    constructor(state, {
-+        getNotebooksForCurrentTarget,
-+        getExtraSkills,
-+        getActiveCapabilities,
-+        getActiveMaxTokens,
-+        onOpenReferencesTab
-+    } = {}) {
-         this.state = state;
-         this.getNotebooksForCurrentTarget = getNotebooksForCurrentTarget;
-         this.getExtraSkills = getExtraSkills;
-+        this.getActiveCapabilities = getActiveCapabilities;
-+        this.getActiveMaxTokens = getActiveMaxTokens;
-         this.onOpenReferencesTab = onOpenReferencesTab;
-     }
-
-@@ -44,30 +52,37 @@ export class ContextBudgetBarComponent {
-         const fileBytes = this.state.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
-             + (this.state.includeLatestExport ? (Number(this.state.latestExportInfo?.totalSizeBytes) || 0) : 0);
-+        const supportsNotebooks = this.getActiveCapabilities?.()?.supportsNotebooks !== false;
-         const availableNbIds = new Set((this.getNotebooksForCurrentTarget?.() || []).map((nb) => nb.id));
--        const missingNotebookCount = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length;
-+        const missingNotebookCount = supportsNotebooks
-+            ? this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length
-+            : 0;
-         const missingCount = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
-             + (this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length) ? 1 : 0)
-             + missingNotebookCount;
--        const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
-+        const maxTokens = Math.max(4096, Number(this.getActiveMaxTokens?.()) || 32000);
-+        const warnTokens = Math.round(maxTokens * 0.55);
-+        const highTokens = Math.round(maxTokens * 0.80);
-+        const pct = Math.min(100, Math.round((totalTokens / maxTokens) * 100));
-+        const limitLabel = maxTokens >= 1000 ? `${Math.round(maxTokens / 1000)}k` : String(maxTokens);
-
-         fillEl.style.width = `${pct}%`;
--        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= 24000 ? ' is-error' : (totalTokens >= 12000 ? ' is-warn' : '')}`;
-+        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= highTokens ? ' is-error' : (totalTokens >= warnTokens ? ' is-warn' : '')}`;
-         if (missingCount > 0) {
-             statusEl.textContent = `${missingCount} Missing`;
-             statusEl.className = 'ai-chat-pill ai-chat-pill-error';
--        } else if (totalTokens >= 24000) {
-+        } else if (totalTokens >= highTokens) {
-             statusEl.textContent = 'High Budget';
-             statusEl.className = 'ai-chat-pill ai-chat-pill-error';
--        } else if (totalTokens >= 12000) {
-+        } else if (totalTokens >= warnTokens) {
-             statusEl.textContent = 'Moderate';
-             statusEl.className = 'ai-chat-pill ai-chat-pill-warn';
-         } else {
-             statusEl.textContent = 'Healthy';
-             statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
-         }
--        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)}`;
-+        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)} • Ctx: ${limitLabel} tok`;
-
-         const sendHealthPill = el('ai-chat-send-health-pill');
-         if (sendHealthPill) {
-             if (missingCount > 0) {
-                 sendHealthPill.hidden = false;
-                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
-                 sendHealthPill.textContent = `${missingCount} missing ref`;
-                 sendHealthPill.setAttribute('data-tooltip', 'Missing reference(s) detected — click to review in References');
--            } else if (totalTokens >= 24000) {
-+            } else if (totalTokens >= highTokens) {
-                 sendHealthPill.hidden = false;
-                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
-                 sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
-                 sendHealthPill.setAttribute('data-tooltip', 'High prompt token budget — click to review References');
--            } else if (totalTokens >= 12000) {
-+            } else if (totalTokens >= warnTokens) {
-                 sendHealthPill.hidden = false;
-                 sendHealthPill.className = 'ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill';
-                 sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
-diff --git a/src/webview/components/ai-chat-tab/references-tab/references-tab.js b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/references-tab/references-tab.js
-+++ b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
-@@ -7,10 +7,19 @@ import { ExtraSkillsCardComponent } from './components/extra-skills-card.compone
- import { ContextBudgetBarComponent } from './components/context-budget-bar.component.js';
-
- export class ReferencesTab {
--    constructor(state, { onFetchNotebooks, onOpenSkillModal, onOpenReferencesTab, onStatus, onRefsChanged } = {}) {
-+    constructor(state, {
-+        onFetchNotebooks,
-+        onOpenSkillModal,
-+        onOpenReferencesTab,
-+        onStatus,
-+        onRefsChanged,
-+        getActiveCapabilities,
-+        getActiveMaxTokens
-+    } = {}) {
-         this.state = state;
-         this.onStatus = onStatus;
-         this.onRefsChanged = onRefsChanged;
-+        this.getActiveCapabilities = getActiveCapabilities;
-
-         this.attachPolicyBar = new AttachPolicyBarComponent(state, {
-             onPolicyChanged: () => {
-@@ -39,6 +48,8 @@ export class ReferencesTab {
-         this.contextBudgetBar = new ContextBudgetBarComponent(state, {
-             getNotebooksForCurrentTarget: () => this.notebooksCard.getNotebooksForCurrentTarget(),
-             getExtraSkills: () => this.extraSkillsCard.getExtraSkills(),
-+            getActiveCapabilities,
-+            getActiveMaxTokens,
-             onOpenReferencesTab
-         });
-         this.referenceKitsBar = new ReferenceKitsBarComponent(state, {
-@@ -69,6 +80,11 @@ export class ReferencesTab {
-         this.referenceKitsBar.refreshButtons();
-     }
-
-+    applyCapabilities(capabilities) {
-+        this.notebooksCard.applyCapabilities(capabilities);
-+        this.contextBudgetBar.render();
-+    }
-+
-     syncControls() {
-         this.attachPolicyBar.syncControl();
-         this.notebooksCard.syncSortControl();
-@@ -171,10 +187,13 @@ export class ReferencesTab {
-     }
-
-     countBrokenReferences() {
-+        const supportsNotebooks = this.getActiveCapabilities?.()?.supportsNotebooks !== false;
-         const missingExt = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
-         const exportMissing = this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length);
-         const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
--        const missingNotebooks = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id));
-+        const missingNotebooks = supportsNotebooks
-+            ? this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id))
-+            : [];
-         return missingExt.length + (exportMissing ? 1 : 0) + missingNotebooks.length;
-     }
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-@@ -32,8 +32,10 @@ export class AiChatTab {
-         this.headerToolbar = new HeaderToolbarComponent(this.state, {
-             onTargetChanged: (targetId) => {
-                 this.leftFooter.populateModelsForTarget(targetId);
-+                this.applyActiveTargetCapabilities();
-                 this.referencesTab.renderNotebooks();
-                 this.syncActiveRefsDisplay();
-+                bridge.postMessage('aiChatProbeTarget', { targetId });
-             },
-             onToggleHistory: () => this.historyDrawer.toggle()
-         });
-@@ -71,7 +73,9 @@ export class AiChatTab {
-             onOpenSkillModal: (skillId) => this.skillModal.open(skillId),
-             onOpenReferencesTab: () => this.leftTabsNav.switchTo('references'),
-             onStatus: (text) => this.sessionBar.setStatus(text),
--            onRefsChanged: () => this.leftFooter.renderActiveRefsBar()
-+            onRefsChanged: () => this.leftFooter.renderActiveRefsBar(),
-+            getActiveCapabilities: () => this.getActiveCapabilities(),
-+            getActiveMaxTokens: () => this.getActiveMaxTokens()
-         });
-
-         this.skillModal = new SkillModalComponent(this.state, {
-@@ -98,10 +102,11 @@ export class AiChatTab {
-             referencesTab: this.referencesTab,
-             onFetchModels: () => {
-                 if (this.state.isBusy) return;
-+                const target = this.headerToolbar.getSelectedTarget();
-                 this.llmResultPane.hideErrorBanner();
-                 this.leftTabsNav.switchTo('terminal');
--                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
--                this.setBusy(true, 'Fetching models from web chat...');
-+                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Discovering models', detail: target?.name || 'AI Chat', state: 'running' });
-+                this.setBusy(true, `Discovering available models from ${target?.name || 'target'}...`);
-                 bridge.postMessage('aiChatFetchModelsFromTarget', {
-                     targetId: this.headerToolbar.getSelectedTargetId(),
-                     headless: this.sessionBar.isHeadless()
-@@ -114,7 +119,8 @@ export class AiChatTab {
-             onQuickOpenRefs: () => {
-                 this.leftTabsNav.switchTo('references');
-                 el('ai-chat-ref-notebooks-search')?.focus();
--            }
-+            },
-+            onModelChanged: () => this.referencesTab.renderContextBudgetBar()
-         });
-
-         this.llmResultPane = new LlmResultPane(this.state, {
-@@ -152,6 +158,52 @@ export class AiChatTab {
-         bridge.postMessage('aiChatLoadConfig');
-     }
-
-+    getActiveCapabilities(targetId) {
-+        const id = targetId || this.headerToolbar.getSelectedTargetId();
-+        const fromBundle = this.state.providerCapabilitiesByTarget?.[id];
-+        if (fromBundle) {
-+            return fromBundle;
-+        }
-+        const target = this.headerToolbar.getSelectedTarget();
-+        const transport = target?.transport || 'playwright-web';
-+        const isWeb = transport === 'playwright-web';
++    public getCapabilities(_target: AiChatTargetConfig): AiChatProviderCapabilities {
 +        return {
-+            category: target?.category || (isWeb ? 'web-chat' : (transport === 'ollama' || transport === 'openai-compatible' ? 'local' : 'sdk')),
-+            transport,
-+            referenceInjection: isWeb ? 'dom-upload' : 'inline-envelope',
-+            sessionMemory: isWeb ? 'remote-tab' : 'client-replay',
-+            supportsNotebooks: isWeb,
++            category: 'local',
++            transport: 'ollama',
++            referenceInjection: 'inline-envelope',
++            sessionMemory: 'client-replay',
++            supportsNotebooks: false,
 +            supportsFileAttachments: true,
-+            supportsHeadlessToggle: isWeb,
-+            supportsSessionUrl: isWeb,
-+            supportsSkillSync: isWeb,
++            supportsHeadlessToggle: false,
++            supportsSessionUrl: false,
++            supportsSkillSync: false,
 +            supportsModelDiscovery: true,
-+            supportsRuntimeDisconnect: isWeb || transport === 'ollama',
-+            supportsContextWindowControl: transport === 'ollama' || transport === 'openai-compatible',
-+            supportsThinkingToggle: transport === 'ollama',
-+            sendButtonLabel: transport === 'ollama'
-+                ? 'Send (Ollama)'
-+                : (transport === 'vscode-lm' ? 'Send (Copilot)' : 'Send (Playwright)')
++            supportsRuntimeDisconnect: true,
++            supportsContextWindowControl: true,
++            supportsThinkingToggle: true,
++            sendButtonLabel: 'Send (Ollama)',
++            disconnectTooltip: 'Unload active Ollama models from memory (keep_alive: 0)'
 +        };
 +    }
 +
-+    getActiveMaxTokens() {
-+        const targetId = this.headerToolbar.getSelectedTargetId();
-+        const modelOpt = this.leftFooter.getSelectedModelOption(targetId);
-+        if (modelOpt?.maxInputTokens) {
-+            return Number(modelOpt.maxInputTokens);
++    public async getRuntimeStatus(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
++        const baseUrl = this.getBaseUrl(target);
++        try {
++            const [tagsRes, psRes] = await Promise.all([
++                this.requestJson<{ models?: OllamaTagModel[] }>(`${baseUrl}/api/tags`, 'GET', undefined, 1500),
++                this.requestJson<{ models?: OllamaPsModel[] }>(`${baseUrl}/api/ps`, 'GET', undefined, 1500).catch(() => ({ models: [] }))
++            ]);
++            const installed = Array.isArray(tagsRes?.models) ? tagsRes.models : [];
++            const running = Array.isArray(psRes?.models) ? psRes.models : [];
++            if (running.length > 0) {
++                const names = running.map((m) => m.name || m.model || '').filter(Boolean).join(', ');
++                return {
++                    targetId: target.id,
++                    transport: this.transport,
++                    state: 'warm',
++                    label: `Ollama: ${running.length} loaded`,
++                    detail: `${baseUrl} • Loaded: ${names} • ${installed.length} installed`,
++                    canDisconnect: true
++                };
++            }
++            return {
++                targetId: target.id,
++                transport: this.transport,
++                state: 'ready',
++                label: `Ollama: Ready (${installed.length})`,
++                detail: `${baseUrl} • ${installed.length} installed model(s)`,
++                canDisconnect: false
++            };
++        } catch {
++            return {
++                targetId: target.id,
++                transport: this.transport,
++                state: 'offline',
++                label: 'Ollama: Offline',
++                detail: `Cannot reach Ollama at ${baseUrl}. Start Ollama ("ollama serve") or update baseUrl in targets.yaml.`,
++                canDisconnect: false
++            };
 +        }
-+        const target = this.headerToolbar.getSelectedTarget();
-+        return Number(target?.defaultContextLength) || 32000;
 +    }
 +
-+    applyActiveTargetCapabilities() {
-+        const caps = this.getActiveCapabilities();
-+        this.headerToolbar.applyCapabilities(caps);
-+        this.sessionBar.applyCapabilities(caps);
-+        this.leftFooter.applyCapabilities(caps);
-+        this.referencesTab.applyCapabilities(caps);
-+        this.skillModal.applyCapabilities(caps);
++    public async discoverModels(
++        target: AiChatTargetConfig,
++        existingModels: AiChatTargetModelsConfig | undefined,
++        ctx: AiChatProviderContext
++    ): Promise<AiChatModelDiscoveryResult> {
++        const baseUrl = this.getBaseUrl(target);
++        ctx.onProgress?.({ step: 1, total: 3, label: 'Connect to Ollama', detail: baseUrl, state: 'running' });
++        ctx.onLog?.(`[1/3] Querying installed Ollama models at ${baseUrl}/api/tags...`, 'info');
++
++        const tagsRes = await this.requestJson<{ models?: OllamaTagModel[] }>(`${baseUrl}/api/tags`, 'GET', undefined, 5000);
++        const rawModels = Array.isArray(tagsRes?.models) ? tagsRes.models : [];
++        if (rawModels.length === 0) {
++            throw new Error(`No models installed in Ollama at ${baseUrl}. Pull one first (e.g., "ollama pull qwen2.5-coder").`);
++        }
++
++        ctx.onProgress?.({ step: 2, total: 3, label: 'Inspect metadata', detail: `${rawModels.length} model(s)`, state: 'running' });
++        const sorted = [...rawModels].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' }));
++        const existingById = new Map((existingModels?.options || []).map((o) => [o.id, o]));
++        const defaultCtx = target.defaultContextLength || 32768;
++        const options: AiChatModelOption[] = [];
++        const detectedModels: string[] = [];
++        const detectedLevels = new Set<string>();
++
++        for (const item of sorted) {
++            const name = String(item.name || item.model || '').trim();
++            if (!name) continue;
++            detectedModels.push(name);
++
++            let show: OllamaShowResponse | null = null;
++            try {
++                show = await this.requestJson<OllamaShowResponse>(`${baseUrl}/api/show`, 'POST', { model: name }, 2000);
++            } catch {
++                show = null;
++            }
++
++            const modelCtx = this.extractContextLength(show);
++            const effectiveCtx = modelCtx ? Math.min(modelCtx, 131072) : defaultCtx;
++            const capabilities = Array.isArray(show?.capabilities) ? show!.capabilities : [];
++            const supportsThinking = capabilities.includes('thinking') || /deepseek-r1|qwq|qwen3|gpt-oss/i.test(name);
++            const family = String(show?.details?.family || item.details?.family || '').trim();
++            const paramSize = String(show?.details?.parameter_size || item.details?.parameter_size || '').trim();
++            const sizeLabel = paramSize || this.formatBytesCompact(item.size);
++            const ctxLabel = `${Math.round(effectiveCtx / 1000)}K ctx`;
++            const metaParts = [sizeLabel, ctxLabel].filter(Boolean);
++            const baseLabel = metaParts.length > 0 ? `${name} (${metaParts.join(' • ')})` : name;
++            const existingBase = existingById.get(name);
++
++            options.push({
++                id: name,
++                label: existingBase?.label && !existingBase.label.includes('Fetch to discover') ? existingBase.label : baseLabel,
++                model: name,
++                level: '',
++                modelMatchTexts: [],
++                levelMatchTexts: [],
++                maxInputTokens: effectiveCtx,
++                supportsThinking,
++                ...(family ? { family } : {}),
++                ...(sizeLabel ? { sizeLabel } : {})
++            });
++
++            if (supportsThinking) {
++                detectedLevels.add('Thinking');
++                const thinkId = `${name}::thinking`;
++                const existingThink = existingById.get(thinkId);
++                options.push({
++                    id: thinkId,
++                    label: existingThink?.label || `${name} — Thinking (${metaParts.join(' • ')})`,
++                    model: name,
++                    level: 'Thinking',
++                    modelMatchTexts: [],
++                    levelMatchTexts: [],
++                    maxInputTokens: effectiveCtx,
++                    supportsThinking: true,
++                    ...(family ? { family } : {}),
++                    ...(sizeLabel ? { sizeLabel } : {})
++                });
++            }
++        }
++
++        const preferredDefault = existingModels?.defaultOptionId;
++        const defaultOptionId = preferredDefault && options.some((o) => o.id === preferredDefault)
++            ? preferredDefault
++            : options[0].id;
++
++        ctx.onLog?.(`[3/3] Discovered ${detectedModels.length} Ollama model(s) -> ${options.length} option(s).`, 'success');
++        ctx.onProgress?.({ step: 3, total: 3, label: 'Models discovered', detail: `${options.length} option(s)`, state: 'done' });
++
++        return {
++            targetModelsConfig: {
++                targetId: target.id,
++                defaultOptionId,
++                pickerSelectors: [],
++                levelMenuTexts: [],
++                options
++            },
++            detectedModels,
++            detectedLevels: Array.from(detectedLevels),
++            sourceUrl: `${baseUrl}/api/tags`
++        };
 +    }
 +
-     syncActiveRefsDisplay() {
-         this.leftFooter.renderActiveRefsBar();
-         this.referencesTab.renderContextBudgetBar();
-@@ -198,10 +250,11 @@ export class AiChatTab {
-             return;
-         }
-+        const target = this.headerToolbar.getSelectedTarget();
-         this.llmResultPane.startStreaming();
-         this.leftTabsNav.switchTo('terminal');
--        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
--        this.setBusy(true, 'Launching Playwright prompt run...');
-+        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
-+        this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
-         bridge.postMessage('aiChatRunPrompt', { request });
-     }
-
-@@ -244,6 +297,8 @@ export class AiChatTab {
-         if (entry.targetId) {
-             this.headerToolbar.setSelectedTargetId(entry.targetId);
-             this.leftFooter.populateModelsForTarget(entry.targetId, entry.modelId);
-+            this.applyActiveTargetCapabilities();
-+            bridge.postMessage('aiChatProbeTarget', { targetId: entry.targetId });
-         }
-         this.contextPromptTab.restoreFromHistory(entry);
-         this.llmResultPane.restoreFromHistory(entry);
-@@ -275,6 +330,7 @@ export class AiChatTab {
-             case 'aiChatConfigLoaded': {
-                 const firstLoad = !this.state.bundle;
-                 this.state.bundle = message.bundle;
-+                this.state.providerCapabilitiesByTarget = message.providerCapabilitiesByTarget || {};
-                 this.state.currentRepo = message.currentRepo || '';
-                 this.state.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
-                 if (message.latestExport) {
-@@ -303,6 +359,10 @@ export class AiChatTab {
-                 }
-                 this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
-                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-+                this.applyActiveTargetCapabilities();
-+                if (message.runtimeStatus) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++    public async sendPrompt(
++        target: AiChatTargetConfig,
++        request: AiChatPromptRequest,
++        prepared: AiChatPreparedTurn,
++        ctx: AiChatProviderContext
++    ): Promise<AiChatRunResult> {
++        const startedAt = Date.now();
++        const baseUrl = this.getBaseUrl(target);
++        let modelName = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
++        if (modelName.endsWith('::thinking')) {
++            modelName = modelName.slice(0, -'::thinking'.length);
++        }
++        if (!modelName) {
++            const tagsRes = await this.requestJson<{ models?: OllamaTagModel[] }>(`${baseUrl}/api/tags`, 'GET', undefined, 3000);
++            modelName = String(tagsRes?.models?.[0]?.name || '').trim();
++        }
++        if (!modelName) {
++            throw new Error(`No Ollama model selected or installed at ${baseUrl}. Run "ollama pull <model>" and click Fetch Models.`);
++        }
++
++        const numCtx = Math.max(
++            4096,
++            Number(prepared.selectedModelOption?.maxInputTokens || target.defaultContextLength || 32768)
++        );
++        const enableThinking = prepared.selectedModelOption?.level?.toLowerCase() === 'thinking';
++        const messages: Array<{ role: string; content: string }> = [];
++        if (prepared.systemInstructions.trim()) {
++            messages.push({ role: 'system', content: prepared.systemInstructions });
++        }
++        for (const msg of prepared.priorTranscript) {
++            messages.push({ role: msg.role, content: msg.content });
++        }
++        messages.push({ role: 'user', content: prepared.userTurnContent });
++
++        const body: Record<string, unknown> = {
++            model: modelName,
++            messages,
++            stream: true,
++            options: { num_ctx: numCtx },
++            ...(target.keepAlive ? { keep_alive: target.keepAlive } : {}),
++            ...(prepared.selectedModelOption?.supportsThinking ? { think: enableThinking } : {})
++        };
++
++        ctx.onProgress?.({ step: 2, total: 5, label: 'Connect Ollama', detail: `${modelName} (${Math.round(numCtx / 1000)}K ctx)`, state: 'running' });
++        ctx.onStatus?.(`Sending prompt to Ollama (${modelName})...`);
++        ctx.onLog?.(`[2/5] POST ${baseUrl}/api/chat (model=${modelName}, num_ctx=${numCtx}, history=${prepared.priorTranscript.length} msgs)`, 'info');
++
++        const { rawResponse, promptTokens, completionTokens } = await new Promise<{
++            rawResponse: string;
++            promptTokens?: number;
++            completionTokens?: number;
++        }>((resolve, reject) => {
++            const parsedUrl = new URL(`${baseUrl}/api/chat`);
++            const isHttps = parsedUrl.protocol === 'https:';
++            const client = isHttps ? https : http;
++            const bodyStr = JSON.stringify(body);
++            let settled = false;
++            let aborted = false;
++            let buffer = '';
++            let content = '';
++            let thinkingChars = 0;
++            let lastEmitAt = 0;
++            let pTokens: number | undefined;
++            let cTokens: number | undefined;
++
++            const finishErr = (err: Error) => {
++                if (settled) return;
++                settled = true;
++                this.activeAbort = undefined;
++                reject(err);
++            };
++            const finishOk = () => {
++                if (settled) return;
++                settled = true;
++                this.activeAbort = undefined;
++                resolve({ rawResponse: content, promptTokens: pTokens, completionTokens: cTokens });
++            };
++
++            const req = client.request({
++                protocol: parsedUrl.protocol,
++                hostname: parsedUrl.hostname,
++                port: parsedUrl.port || (isHttps ? 443 : 80),
++                path: `${parsedUrl.pathname}${parsedUrl.search}`,
++                method: 'POST',
++                headers: {
++                    Accept: 'application/x-ndjson, application/json',
++                    'Content-Type': 'application/json',
++                    'Content-Length': Buffer.byteLength(bodyStr, 'utf8')
 +                }
-                 if (message.activeSession) {
-                     this.sessionBar.updateActiveSession(message.activeSession);
-                 }
-@@ -317,6 +377,22 @@ export class AiChatTab {
-                 this.llmResultPane.refreshActionButtons();
-                 break;
-             }
-+            case 'aiChatTargetProbed':
-+                if (message.targetId && message.capabilities) {
-+                    this.state.providerCapabilitiesByTarget[message.targetId] = message.capabilities;
++            }, (res) => {
++                const status = res.statusCode || 0;
++                if (status < 200 || status >= 300) {
++                    const errChunks: Buffer[] = [];
++                    res.on('data', (c: Buffer) => errChunks.push(c));
++                    res.on('end', () => {
++                        const detail = Buffer.concat(errChunks).toString('utf8').slice(0, 300);
++                        finishErr(new Error(`Ollama HTTP ${status}: ${detail || res.statusMessage || 'chat request failed'}`));
++                    });
++                    return;
 +                }
-+                if (!message.targetId || message.targetId === this.headerToolbar.getSelectedTargetId()) {
-+                    this.applyActiveTargetCapabilities();
-+                    if (message.runtimeStatus) {
-+                        this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++
++                ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: modelName, state: 'running' });
++                res.setEncoding('utf8');
++                res.on('data', (chunkStr: string) => {
++                    buffer += chunkStr;
++                    let nlIdx = buffer.indexOf('\n');
++                    while (nlIdx >= 0) {
++                        const line = buffer.slice(0, nlIdx).trim();
++                        buffer = buffer.slice(nlIdx + 1);
++                        if (line) {
++                            try {
++                                const parsed = JSON.parse(line) as OllamaChatChunk;
++                                if (parsed.error) {
++                                    req.destroy();
++                                    finishErr(new Error(`Ollama error: ${parsed.error}`));
++                                    return;
++                                }
++                                if (parsed.message?.thinking) {
++                                    thinkingChars += parsed.message.thinking.length;
++                                }
++                                if (parsed.message?.content) {
++                                    content += parsed.message.content;
++                                }
++                                const now = Date.now();
++                                if (now - lastEmitAt >= 90) {
++                                    lastEmitAt = now;
++                                    const elapsedSec = Math.round((now - startedAt) / 1000);
++                                    if (content) {
++                                        ctx.onStreamChunk?.(content);
++                                        ctx.onStatus?.(`Streaming ${modelName} (${content.length} chars, ${elapsedSec}s)...`);
++                                        ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${content.length} chars (${elapsedSec}s)`, state: 'running' });
++                                    } else if (thinkingChars > 0) {
++                                        ctx.onStatus?.(`${modelName} is thinking (${thinkingChars} chars, ${elapsedSec}s)...`);
++                                        ctx.onProgress?.({ step: 4, total: 5, label: 'Thinking', detail: `${thinkingChars} chars (${elapsedSec}s)`, state: 'running' });
++                                    }
++                                }
++                                if (parsed.done) {
++                                    pTokens = parsed.prompt_eval_count;
++                                    cTokens = parsed.eval_count;
++                                }
++                            } catch {
++                                // ignore malformed partial lines
++                            }
++                        }
++                        nlIdx = buffer.indexOf('\n');
 +                    }
++                });
++                res.on('end', () => {
++                    if (aborted) {
++                        finishErr(new Error('Stopped by user.'));
++                        return;
++                    }
++                    if (content) {
++                        ctx.onStreamChunk?.(content);
++                    }
++                    finishOk();
++                });
++                res.on('error', (err) => finishErr(aborted ? new Error('Stopped by user.') : err));
++            });
++
++            const timeoutTimer = setTimeout(() => {
++                req.destroy(new Error(`Ollama response timed out after ${Math.round(prepared.responseTimeoutMs / 1000)}s.`));
++            }, Math.max(5000, prepared.responseTimeoutMs));
++            req.on('close', () => clearTimeout(timeoutTimer));
++            req.on('error', (err) => finishErr(aborted ? new Error('Stopped by user.') : err));
++
++            const cancel = () => {
++                aborted = true;
++                clearTimeout(timeoutTimer);
++                req.destroy();
++                finishErr(new Error('Stopped by user.'));
++            };
++            this.activeAbort = cancel;
++            ctx.signal?.addEventListener('abort', cancel, { once: true });
++
++            req.write(bodyStr);
++            req.end();
++        });
++
++        if (!rawResponse.trim()) {
++            throw new Error(`Ollama (${modelName}) returned an empty response.`);
++        }
++
++        ctx.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
++        const parsed = parseAiChatResponse(rawResponse);
++        const totalTokens = (promptTokens || 0) + (completionTokens || 0);
++
++        return {
++            targetId: target.id,
++            targetName: target.name,
++            transport: this.transport,
++            modelId: prepared.selectedModelOption?.id || modelName,
++            modelLabel: prepared.selectedModelOption?.label || modelName,
++            sessionUrl: prepared.sessionId,
++            sessionName: request.sessionName?.trim() || `${target.name} — ${modelName}`,
++            turnCount: Math.floor(prepared.priorTranscript.length / 2) + 1,
++            rawResponse,
++            parsed,
++            durationMs: Date.now() - startedAt,
++            ...(totalTokens > 0 ? {
++                usage: {
++                    promptTokens,
++                    completionTokens,
++                    totalTokens
 +                }
-+                break;
-+            case 'aiChatRuntimeStatus':
-+                if (!message.targetId || message.targetId === this.headerToolbar.getSelectedTargetId()) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++            } : {})
++        };
++    }
++
++    public abort(): void {
++        this.activeAbort?.();
++    }
++
++    public async disconnect(target: AiChatTargetConfig): Promise<void> {
++        const baseUrl = this.getBaseUrl(target);
++        const psRes = await this.requestJson<{ models?: OllamaPsModel[] }>(`${baseUrl}/api/ps`, 'GET', undefined, 2500).catch(() => ({ models: [] }));
++        const running = Array.isArray(psRes?.models) ? psRes.models : [];
++        for (const item of running) {
++            const name = String(item.name || item.model || '').trim();
++            if (!name) continue;
++            await this.requestJson(`${baseUrl}/api/chat`, 'POST', {
++                model: name,
++                messages: [],
++                keep_alive: 0
++            }, 3000).catch(() => {});
++        }
++    }
++}
+diff --git a/src/services/ai-chat/providers/sdk/vscode-lm.provider.ts b/src/services/ai-chat/providers/sdk/vscode-lm.provider.ts
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/services/ai-chat/providers/sdk/vscode-lm.provider.ts
+@@ -0,0 +1,264 @@
++import * as vscode from 'vscode';
++import {
++    AiChatModelOption,
++    AiChatPromptRequest,
++    AiChatProviderCapabilities,
++    AiChatRunResult,
++    AiChatRuntimeStatus,
++    AiChatTargetConfig,
++    AiChatTargetModelsConfig
++} from '../../../../interfaces/ai-chat.interface';
++import { parseAiChatResponse } from '../../../ai-chat-response-parser.util';
++import {
++    AiChatModelDiscoveryResult,
++    AiChatPreparedTurn,
++    AiChatProviderContext,
++    IAiChatProvider
++} from '../ai-chat-provider.interface';
++
++interface VscodeLmModelLike {
++    id: string;
++    name: string;
++    vendor: string;
++    family: string;
++    version?: string;
++    maxInputTokens?: number;
++    sendRequest(
++        messages: unknown[],
++        options?: Record<string, unknown>,
++        token?: vscode.CancellationToken
++    ): Promise<{ text: AsyncIterable<string> }>;
++    countTokens?(text: string | unknown, token?: vscode.CancellationToken): Promise<number>;
++}
++
++interface VscodeLmApiLike {
++    selectChatModels(selector?: {
++        id?: string;
++        vendor?: string;
++        family?: string;
++        version?: string;
++    }): Promise<VscodeLmModelLike[]>;
++}
++
++interface VscodeLmMessageFactory {
++    User(content: string): unknown;
++    Assistant(content: string): unknown;
++}
++
++interface VscodeWithLm {
++    lm?: VscodeLmApiLike;
++    LanguageModelChatMessage?: VscodeLmMessageFactory;
++}
++
++export class VscodeLmProvider implements IAiChatProvider {
++    public readonly transport = 'vscode-lm' as const;
++    public readonly category = 'sdk' as const;
++    private activeCancellation?: vscode.CancellationTokenSource;
++
++    private getLmApi(): { lm: VscodeLmApiLike; Message: VscodeLmMessageFactory } | null {
++        const api = vscode as unknown as VscodeWithLm;
++        if (!api.lm || typeof api.lm.selectChatModels !== 'function' || !api.LanguageModelChatMessage) {
++            return null;
++        }
++        return { lm: api.lm, Message: api.LanguageModelChatMessage };
++    }
++
++    public getCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
++        const labelName = target.name?.trim() || 'Copilot';
++        const shortLabel = /copilot/i.test(labelName) ? 'Copilot' : labelName;
++        return {
++            category: 'sdk',
++            transport: 'vscode-lm',
++            referenceInjection: 'inline-envelope',
++            sessionMemory: 'client-replay',
++            supportsNotebooks: false,
++            supportsFileAttachments: true,
++            supportsHeadlessToggle: false,
++            supportsSessionUrl: false,
++            supportsSkillSync: false,
++            supportsModelDiscovery: true,
++            supportsRuntimeDisconnect: false,
++            supportsContextWindowControl: false,
++            supportsThinkingToggle: false,
++            sendButtonLabel: `Send (${shortLabel})`
++        };
++    }
++
++    public async getRuntimeStatus(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
++        const api = this.getLmApi();
++        if (!api) {
++            return {
++                targetId: target.id,
++                transport: this.transport,
++                state: 'offline',
++                label: `${target.name}: Unavailable`,
++                detail: 'VS Code Language Model API (vscode.lm) requires VS Code 1.90+.',
++                canDisconnect: false
++            };
++        }
++        if (target.vendor === 'copilot') {
++            const copilotExt = vscode.extensions.getExtension('github.copilot-chat');
++            if (!copilotExt) {
++                return {
++                    targetId: target.id,
++                    transport: this.transport,
++                    state: 'offline',
++                    label: 'Copilot: Not installed',
++                    detail: 'Install & sign in to GitHub Copilot Chat (or clear vendor in targets.yaml to use any VS Code LM provider).',
++                    canDisconnect: false
++                };
++            }
++        }
++        return {
++            targetId: target.id,
++            transport: this.transport,
++            state: 'ready',
++            label: `${target.name}: Ready`,
++            detail: 'Uses native VS Code Language Model API (click Fetch Models to discover models).',
++            canDisconnect: false
++        };
++    }
++
++    private async queryModels(target: AiChatTargetConfig, modelId?: string): Promise<VscodeLmModelLike[]> {
++        const api = this.getLmApi();
++        if (!api) {
++            throw new Error('VS Code Language Model API (vscode.lm) is not available in this VS Code version (requires 1.90+).');
++        }
++        const cleanModelId = String(modelId || '').trim();
++        if (cleanModelId && cleanModelId !== 'copilot-auto') {
++            const exact = await api.lm.selectChatModels({
++                id: cleanModelId,
++                ...(target.vendor ? { vendor: target.vendor } : {})
++            });
++            if (exact.length > 0) {
++                return exact;
++            }
++        }
++        const selector: { vendor?: string; family?: string } = {};
++        if (target.vendor) selector.vendor = target.vendor;
++        if (target.family) selector.family = target.family;
++        const matched = await api.lm.selectChatModels(selector);
++        if (matched.length > 0) {
++            return matched;
++        }
++        if (target.vendor || target.family) {
++            return api.lm.selectChatModels({});
++        }
++        return [];
++    }
++
++    public async discoverModels(
++        target: AiChatTargetConfig,
++        existingModels: AiChatTargetModelsConfig | undefined,
++        ctx: AiChatProviderContext
++    ): Promise<AiChatModelDiscoveryResult> {
++        ctx.onProgress?.({ step: 1, total: 3, label: 'VS Code LM API', detail: `Querying ${target.name} models`, state: 'running' });
++        ctx.onLog?.(`[1/3] Calling vscode.lm.selectChatModels() for ${target.name}...`, 'info');
++
++        const models = await this.queryModels(target);
++        if (models.length === 0) {
++            throw new Error(
++                `No VS Code Language Models returned for "${target.name}". Ensure GitHub Copilot Chat (or another LM extension) is installed, signed in, and access is granted.`
++            );
++        }
++
++        ctx.onProgress?.({ step: 2, total: 3, label: 'Normalize models', detail: `${models.length} model(s)`, state: 'running' });
++        const sorted = [...models].sort((a, b) =>
++            String(a.name || a.id).localeCompare(String(b.name || b.id), undefined, { numeric: true, sensitivity: 'base' })
++        );
++        const options: AiChatModelOption[] = sorted.map((m) => {
++            const ctxLabel = m.maxInputTokens ? `${Math.round(m.maxInputTokens / 1000)}K ctx` : '';
++            const meta = [m.vendor, ctxLabel].filter(Boolean).join(' • ');
++            return {
++                id: m.id,
++                label: meta ? `${m.name || m.id} (${meta})` : (m.name || m.id),
++                model: m.id,
++                level: '',
++                modelMatchTexts: [],
++                levelMatchTexts: [],
++                ...(m.maxInputTokens ? { maxInputTokens: m.maxInputTokens } : {}),
++                ...(m.family ? { family: m.family } : {})
++            };
++        });
++
++        const preferredDefault = existingModels?.defaultOptionId;
++        const defaultOptionId = preferredDefault && options.some((o) => o.id === preferredDefault)
++            ? preferredDefault
++            : options[0].id;
++        const detectedModels = options.map((o) => o.id);
++
++        ctx.onLog?.(`[3/3] Discovered ${options.length} VS Code LM model(s).`, 'success');
++        ctx.onProgress?.({ step: 3, total: 3, label: 'Models discovered', detail: `${options.length} option(s)`, state: 'done' });
++
++        return {
++            targetModelsConfig: {
++                targetId: target.id,
++                defaultOptionId,
++                pickerSelectors: [],
++                levelMenuTexts: [],
++                options
++            },
++            detectedModels,
++            detectedLevels: [],
++            sourceUrl: 'vscode://lm'
++        };
++    }
++
++    public async sendPrompt(
++        target: AiChatTargetConfig,
++        request: AiChatPromptRequest,
++        prepared: AiChatPreparedTurn,
++        ctx: AiChatProviderContext
++    ): Promise<AiChatRunResult> {
++        const startedAt = Date.now();
++        const api = this.getLmApi();
++        if (!api) {
++            throw new Error('VS Code Language Model API (vscode.lm) requires VS Code 1.90+.');
++        }
++
++        const requestedModel = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
++        ctx.onProgress?.({ step: 2, total: 5, label: 'Select LM model', detail: requestedModel || target.name, state: 'running' });
++        const candidates = await this.queryModels(target, requestedModel);
++        const model = candidates[0];
++        if (!model) {
++            throw new Error(
++                `No available VS Code Language Model for "${target.name}". Sign in to GitHub Copilot Chat and click Fetch Models.`
++            );
++        }
++
++        const messages: unknown[] = [];
++        for (const msg of prepared.priorTranscript) {
++            messages.push(msg.role === 'assistant' ? api.Message.Assistant(msg.content) : api.Message.User(msg.content));
++        }
++        const fullTurnText = prepared.systemInstructions.trim()
++            ? `${prepared.systemInstructions}\n\n${prepared.userTurnContent}`
++            : prepared.userTurnContent;
++        messages.push(api.Message.User(fullTurnText));
++
++        let promptTokens: number | undefined;
++        if (typeof model.countTokens === 'function') {
++            try {
++                promptTokens = await model.countTokens(fullTurnText);
++                ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor}, ~${promptTokens} prompt tokens / ${model.maxInputTokens || '?'} max)`, 'info');
++            } catch {
++                ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor})`, 'info');
++            }
++        } else {
++            ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor})`, 'info');
++        }
++
++        const cts = new vscode.CancellationTokenSource();
++        this.activeCancellation = cts;
++        const timeoutTimer = setTimeout(() => cts.cancel(), Math.max(5000, prepared.responseTimeoutMs));
++        const onAbort = () => cts.cancel();
++        ctx.signal?.addEventListener('abort', onAbort, { once: true });
++
++        let rawResponse = '';
++        try {
++            ctx.onProgress?.({ step: 3, total: 5, label: 'Send request', detail: model.name || model.id, state: 'running' });
++            ctx.onStatus?.(`Streaming response from ${model.name || model.id}...`);
++            const response = await model.sendRequest(messages, {}, cts.token);
++            ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: model.name || model.id, state: 'running' });
++            let lastEmitAt = 0;
++            for await (const fragment of response.text) {
++                if (cts.token.isCancellationRequested) {
++                    throw new Error('Stopped by user.');
 +                }
-+                break;
-             case 'aiChatTerminalLog':
-                 this.terminalTab.appendLog(message.text, message.level, message.timestamp);
-                 break;
-@@ -349,6 +425,9 @@ export class AiChatTab {
-                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
-                 this.state.activeHistoryId = message.historyEntry?.id || '';
-                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-+                if (message.runtimeStatus) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++                rawResponse += fragment;
++                const now = Date.now();
++                if (now - lastEmitAt >= 80) {
++                    lastEmitAt = now;
++                    const elapsedSec = Math.round((now - startedAt) / 1000);
++                    ctx.onStreamChunk?.(rawResponse);
++                    ctx.onStatus?.(`Streaming ${model.name || model.id} (${rawResponse.length} chars, ${elapsedSec}s)...`);
++                    ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${rawResponse.length} chars (${elapsedSec}s)`, state: 'running' });
 +                }
-                 this.sessionBar.updateActiveSession(message.activeSession);
-                 this.sessionBar.setNewSession(false);
-                 if (message.sessionLedger) {
-@@ -365,10 +444,13 @@ export class AiChatTab {
-             case 'aiChatRunError':
-                 this.state.pendingContinueAfterApply = false;
-                 this.llmResultPane.stopStreaming();
--                this.setBusy(false, 'Playwright run failed.');
-+                this.setBusy(false, 'AI Chat run failed.');
-                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-+                if (message.runtimeStatus) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
++            }
++            if (rawResponse) {
++                ctx.onStreamChunk?.(rawResponse);
++            }
++        } finally {
++            clearTimeout(timeoutTimer);
++            ctx.signal?.removeEventListener('abort', onAbort);
++            if (this.activeCancellation === cts) {
++                this.activeCancellation = undefined;
++            }
++            cts.dispose();
++        }
++
++        if (!rawResponse.trim()) {
++            throw new Error(`${model.name || model.id} returned an empty response.`);
++        }
++
++        let completionTokens: number | undefined;
++        if (typeof model.countTokens === 'function') {
++            try {
++                completionTokens = await model.countTokens(rawResponse);
++            } catch {
++                // ignore countTokens errors on output
++            }
++        }
++        const totalTokens = (promptTokens || 0) + (completionTokens || 0);
++        const parsed = parseAiChatResponse(rawResponse);
++        ctx.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
++
++        return {
++            targetId: target.id,
++            targetName: target.name,
++            transport: this.transport,
++            modelId: model.id,
++            modelLabel: model.name || model.id,
++            sessionUrl: prepared.sessionId,
++            sessionName: request.sessionName?.trim() || `${target.name} — ${model.name || model.id}`,
++            turnCount: Math.floor(prepared.priorTranscript.length / 2) + 1,
++            rawResponse,
++            parsed,
++            durationMs: Date.now() - startedAt,
++            ...(totalTokens > 0 ? {
++                usage: {
++                    promptTokens,
++                    completionTokens,
++                    totalTokens
 +                }
-                 this.leftTabsNav.switchTo('terminal');
--                this.llmResultPane.showErrorBanner(message.error || 'Playwright execution failed.');
-+                this.llmResultPane.showErrorBanner(message.error || 'AI Chat execution failed.');
-                 break;
-             case 'aiChatResponseParsed':
-                 if (message.historyEntry?.id) {
-@@ -416,6 +498,9 @@ export class AiChatTab {
-             case 'aiChatSkillSynced':
-                 this.setBusy(false, `Synced local skill "${message.skill?.name || ''}" from Gemini Skills.`);
-                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-+                if (message.runtimeStatus) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
-+                }
-                 this.skillModal.updateSyncedSkill(message.skill);
-                 break;
-             case 'aiChatYamlSyncPreview': {
-@@ -425,6 +510,9 @@ export class AiChatTab {
-                     : `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`;
-                 this.setBusy(false, statusText);
-                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
-+                if (message.runtimeStatus) {
-+                    this.headerToolbar.updateRuntimeStatus(message.runtimeStatus);
-+                }
-                 this.leftTabsNav.switchTo(isNotebooks ? 'references' : 'prompt');
-                 this.modelsSyncBar.show(message);
-                 break;
++            } : {})
++        };
++    }
++
++    public abort(): void {
++        this.activeCancellation?.cancel();
++    }
++}
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -29,6 +29,8 @@ import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-pr
+ import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
+ import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
+ import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
++import { VscodeLmProvider } from '../services/ai-chat/providers/sdk/vscode-lm.provider';
++import { OllamaProvider } from '../services/ai-chat/providers/local/ollama.provider';
+ import {
+     AttachableFileCandidate,
+@@ -78,6 +80,8 @@ export class AiChatHandler {
+         this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
+         this.providerRegistry = new AiChatProviderRegistry();
+         this.providerRegistry.register(new PlaywrightWebProvider(this.browserDaemon, this.playwrightService));
++        this.providerRegistry.register(new VscodeLmProvider());
++        this.providerRegistry.register(new OllamaProvider());
+         this.referenceInjectionService = new ReferenceInjectionService();
+         this.sessionTranscriptService = new SessionTranscriptService();
+     }
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-providers.css b/src/webview/components/ai-chat-tab/ai-chat-providers.css
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/ai-chat-providers.css
+@@ -0,0 +1,277 @@
++/* Categorized AI Chat Target Combobox (Web Chat · SDK · Local) */
++.ai-chat-target-combobox {
++    position: relative;
++    display: inline-flex;
++    align-items: center;
++}
++
++.ai-chat-target-trigger {
++    display: inline-flex;
++    align-items: center;
++    gap: 6px;
++    min-width: 210px;
++    max-width: 310px;
++    height: 26px;
++    padding: 0 8px;
++    border-radius: 3px;
++    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
++    background: var(--vfe-input-bg, var(--vscode-dropdown-background));
++    color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
++    font-family: var(--vscode-font-family);
++    font-size: 12px;
++    cursor: pointer;
++    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
++}
++
++.ai-chat-target-trigger:hover {
++    border-color: var(--vscode-focusBorder);
++}
++
++.ai-chat-target-combobox.is-open .ai-chat-target-trigger,
++.ai-chat-target-trigger:focus-visible {
++    outline: none;
++    border-color: var(--vscode-focusBorder);
++    box-shadow: 0 0 0 1px var(--vscode-focusBorder);
++}
++
++.ai-chat-target-trigger-icon {
++    font-size: 13px;
++    opacity: 0.85;
++    flex-shrink: 0;
++}
++
++.ai-chat-target-trigger-name {
++    flex: 1;
++    min-width: 0;
++    text-align: left;
++    font-weight: 500;
++    white-space: nowrap;
++    overflow: hidden;
++    text-overflow: ellipsis;
++}
++
++.ai-chat-target-trigger-chevron {
++    font-size: 12px;
++    opacity: 0.7;
++    flex-shrink: 0;
++    transition: transform 0.15s ease;
++}
++
++.ai-chat-target-combobox.is-open .ai-chat-target-trigger-chevron {
++    transform: rotate(180deg);
++}
++
++.ai-chat-cat-pill {
++    display: inline-flex;
++    align-items: center;
++    padding: 1px 6px;
++    border-radius: 999px;
++    font-size: 10px;
++    font-weight: 600;
++    line-height: 1.3;
++    letter-spacing: 0.02em;
++    white-space: nowrap;
++    flex-shrink: 0;
++    border: 1px solid var(--vscode-panel-border);
++    background: var(--vscode-badge-background);
++    color: var(--vscode-badge-foreground);
++}
++
++.ai-chat-target-menu {
++    position: absolute;
++    top: calc(100% + 4px);
++    left: 0;
++    min-width: 320px;
++    max-width: 420px;
++    max-height: 360px;
++    overflow-y: auto;
++    padding: 6px;
++    border-radius: 6px;
++    border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
++    background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
++    color: var(--vscode-foreground);
++    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
++    z-index: 950;
++    display: flex;
++    flex-direction: column;
++    gap: 6px;
++}
++
++.ai-chat-target-menu[hidden] {
++    display: none;
++}
++
++.ai-chat-target-group {
++    display: flex;
++    flex-direction: column;
++    gap: 3px;
++}
++
++.ai-chat-target-group + .ai-chat-target-group {
++    padding-top: 6px;
++    border-top: 1px solid var(--vscode-panel-border);
++}
++
++.ai-chat-target-group-header {
++    display: flex;
++    align-items: center;
++    gap: 6px;
++    padding: 2px 6px;
++    font-size: 10.5px;
++    font-weight: 700;
++    text-transform: uppercase;
++    letter-spacing: 0.05em;
++    color: var(--vscode-descriptionForeground);
++}
++
++.ai-chat-target-group-count {
++    margin-left: auto;
++    font-size: 10px;
++    font-weight: 600;
++    opacity: 0.75;
++}
++
++.ai-chat-target-group-items {
++    display: flex;
++    flex-direction: column;
++    gap: 2px;
++}
++
++.ai-chat-target-option {
++    display: flex;
++    align-items: flex-start;
++    gap: 8px;
++    width: 100%;
++    padding: 6px 8px;
++    border: 1px solid transparent;
++    border-radius: 4px;
++    background: transparent;
++    color: var(--vscode-foreground);
++    font-family: var(--vscode-font-family);
++    text-align: left;
++    cursor: pointer;
++    transition: background-color 0.12s ease, border-color 0.12s ease;
++}
++
++.ai-chat-target-option:hover,
++.ai-chat-target-option:focus-visible {
++    outline: none;
++    background: var(--vscode-list-hoverBackground);
++    border-color: var(--vscode-focusBorder);
++}
++
++.ai-chat-target-option.is-selected {
++    background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
++    border-color: var(--vscode-focusBorder);
++}
++
++.ai-chat-target-option-icon {
++    margin-top: 2px;
++    font-size: 13px;
++    flex-shrink: 0;
++}
++
++.ai-chat-target-option-main {
++    flex: 1;
++    min-width: 0;
++    display: flex;
++    flex-direction: column;
++    gap: 2px;
++}
++
++.ai-chat-target-option-top {
++    display: flex;
++    align-items: center;
++    justify-content: space-between;
++    gap: 8px;
++}
++
++.ai-chat-target-option-name {
++    font-size: 12px;
++    font-weight: 600;
++}
++
++.ai-chat-target-option-transport {
++    font-size: 10px;
++    font-weight: 600;
++    padding: 1px 6px;
++    border-radius: 999px;
++    border: 1px solid var(--vscode-panel-border);
++    color: var(--vscode-descriptionForeground);
++    background: var(--vscode-editor-background);
++    white-space: nowrap;
++}
++
++.ai-chat-target-option-desc {
++    font-size: 11px;
++    line-height: 1.35;
++    color: var(--vscode-descriptionForeground);
++}
++
++.ai-chat-ref-card.is-unsupported {
++    opacity: 0.72;
++}
++
++.ai-chat-ref-chip.is-unsupported {
++    opacity: 0.65;
++    border-style: dashed;
++}
++
++/* Calm Workbench & Pastel (UX-1/2/3) Theme Parity */
++html[data-ui-theme="calm"] .ai-chat-target-trigger,
++html[data-ui-theme="pastel"] .ai-chat-target-trigger {
++    border-color: var(--vfe-border-subtle);
++    border-radius: var(--vfe-radius-sm);
++    background: var(--vfe-input-bg);
++    box-shadow: var(--vfe-shadow-xs);
++}
++
++html[data-ui-theme="calm"] .ai-chat-target-menu,
++html[data-ui-theme="pastel"] .ai-chat-target-menu {
++    border-color: var(--vfe-border-subtle);
++    border-radius: var(--vfe-radius-lg);
++    background: var(--vfe-surface);
++    box-shadow: var(--vfe-shadow-md, 0 10px 28px rgba(15, 23, 42, 0.16));
++}
++
++html[data-ui-theme="calm"] .ai-chat-target-group + .ai-chat-target-group,
++html[data-ui-theme="pastel"] .ai-chat-target-group + .ai-chat-target-group {
++    border-top-color: var(--vfe-border-hairline);
++}
++
++html[data-ui-theme="calm"] .ai-chat-target-option.is-selected {
++    background: var(--vfe-tint-brand-soft);
++    border-color: var(--vfe-border-brand);
++    color: var(--vscode-foreground);
++}
++
++html[data-ui-theme="calm"] .ai-chat-cat-pill.is-cat-web-chat,
++html[data-ui-theme="pastel"] .ai-chat-cat-pill.is-cat-web-chat {
++    background: var(--vfe-tint-sky, var(--vfe-tint-brand-soft));
++    border-color: var(--vfe-accent-sky, var(--vfe-border-brand));
++    color: var(--vfe-text-info, var(--vscode-foreground));
++}
++
++html[data-ui-theme="calm"] .ai-chat-cat-pill.is-cat-sdk,
++html[data-ui-theme="pastel"] .ai-chat-cat-pill.is-cat-sdk {
++    background: var(--vfe-tint-lavender, var(--vfe-tint-brand-soft));
++    border-color: var(--vfe-accent-lavender, var(--vfe-border-brand));
++    color: color-mix(in srgb, #7c3aed 80%, var(--vscode-foreground));
++}
++
++html[data-ui-theme="calm"] .ai-chat-cat-pill.is-cat-local,
++html[data-ui-theme="pastel"] .ai-chat-cat-pill.is-cat-local {
++    background: var(--vfe-tint-mint, var(--vfe-tint-brand-soft));
++    border-color: var(--vfe-accent-mint, var(--vfe-border-brand));
++    color: var(--vfe-text-ok, var(--vscode-foreground));
++}
++
++html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-web-chat.is-selected {
++    background: var(--vfe-tint-sky);
++    border-color: var(--vfe-accent-sky);
++}
++
++html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-sdk.is-selected {
++    background: var(--vfe-tint-lavender);
++    border-color: var(--vfe-accent-lavender);
++}
++
++html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
++    background: var(--vfe-tint-mint);
++    border-color: var(--vfe-accent-mint);
++}
++
++body.vscode-high-contrast .ai-chat-target-trigger,
++body.vscode-high-contrast .ai-chat-target-menu,
++body.vscode-high-contrast .ai-chat-target-option.is-selected {
++    border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)) !important;
++}
+diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
+index 0000000..0000000
+--- a/src/webview/webview.template.html
++++ b/src/webview/webview.template.html
+@@ -8,6 +8,7 @@
+         content="default-src 'none'; img-src {{cspSource}} https: data:; font-src {{cspSource}}; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}' {{cspSource}};">
+     <link href="vendor/codicons/codicon.css" rel="stylesheet">
+     <link href="webview.css" rel="stylesheet">
++    <link href="components/ai-chat-tab/ai-chat-providers.css" rel="stylesheet">
+     <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
+     <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
+ </head>

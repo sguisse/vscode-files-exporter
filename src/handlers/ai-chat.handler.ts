@@ -29,6 +29,8 @@ import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-pr
 import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
 import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
 import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
+import { VscodeLmProvider } from '../services/ai-chat/providers/sdk/vscode-lm.provider';
+import { OllamaProvider } from '../services/ai-chat/providers/local/ollama.provider';
 import {
     AttachableFileCandidate,
     computeSessionAttachmentDelta,
@@ -79,6 +81,8 @@ export class AiChatHandler {
         this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
         this.providerRegistry = new AiChatProviderRegistry();
         this.providerRegistry.register(new PlaywrightWebProvider(this.browserDaemon, this.playwrightService));
+        this.providerRegistry.register(new VscodeLmProvider());
+        this.providerRegistry.register(new OllamaProvider());
         this.referenceInjectionService = new ReferenceInjectionService();
         this.sessionTranscriptService = new SessionTranscriptService();
     }
