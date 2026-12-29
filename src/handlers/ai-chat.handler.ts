@@ -334,6 +334,9 @@ export class AiChatHandler {
             case 'aiChatOpenLink':
                 await this.handleOpenLink(message);
                 return true;
+            case 'aiChatReadClipboardMultiPaste':
+                await this.handleReadClipboardMultiPaste(message);
+                return true;
             case 'aiChatAddMissingFilesToExport':
                 await this.handleAddMissingFilesToExport(message);
                 return true;
@@ -784,6 +787,26 @@ export class AiChatHandler {
         }
         await vscode.env.clipboard.writeText(text);
         vscode.window.showInformationMessage(`${label} copied to clipboard.`);
+    }
+
+    private async handleReadClipboardMultiPaste(message: any): Promise<void> {
+        try {
+            const text = await vscode.env.clipboard.readText();
+            const rawBlock = String(message?.targetBlock || '').trim().toLowerCase();
+            const targetBlock = rawBlock === 'context' || rawBlock === 'output' ? rawBlock : 'expected';
+            this.panel.webview.postMessage({
+                command: 'aiChatMultiBlockPasteContent',
+                text: String(text ?? ''),
+                targetBlock,
+                targetId: String(message?.targetId || ''),
+                ...(typeof message?.selectionStart === 'number' ? { selectionStart: message.selectionStart } : {}),
+                ...(typeof message?.selectionEnd === 'number' ? { selectionEnd: message.selectionEnd } : {})
+            });
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to read clipboard for multi-block paste: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to read clipboard: ${msg}`);
+        }
     }
 
     private async handleDownloadText(message: any): Promise<void> {

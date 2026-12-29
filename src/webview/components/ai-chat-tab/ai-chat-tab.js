@@ -2,6 +2,7 @@ import { bridge } from '../../js/core/vscode.bridge.js';
 import {
     createAiChatState,
     el,
+    extractAllPromptBlocksFromText,
     extractPromptBlockFromText,
     getRefsStorageKey,
     loadPersistedReferencesForRepo,
@@ -266,7 +267,65 @@ export class AiChatTab {
                     textarea.dispatchEvent(new Event('input', { bubbles: true }));
                     this.sessionBar.setStatus(`Pasted <${block}> block content only.`);
                 });
+                textarea.addEventListener('keydown', (e) => {
+                    const isMultiPaste = (e.metaKey || e.ctrlKey)
+                        && e.shiftKey
+                        && !e.altKey
+                        && (e.code === 'KeyV' || String(e.key || '').toLowerCase() === 'v');
+                    if (!isMultiPaste) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    bridge.postMessage('aiChatReadClipboardMultiPaste', {
+                        targetBlock: block,
+                        targetId: id,
+                        selectionStart: typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length,
+                        selectionEnd: typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length
+                    });
+                });
             });
+        }
+
+        applyMultiBlockPaste(message) {
+            const text = String(message?.text || '');
+            if (!text) {
+                this.sessionBar.setStatus('Clipboard is empty.');
+                return;
+            }
+            const extracted = extractAllPromptBlocksFromText(text);
+            if (!extracted.hasAnyBlock) {
+                const targetEl = el(String(message?.targetId || ''));
+                if (!targetEl) return;
+                const len = targetEl.value.length;
+                const start = typeof message?.selectionStart === 'number'
+                    ? Math.max(0, Math.min(len, message.selectionStart))
+                    : len;
+                const end = typeof message?.selectionEnd === 'number'
+                    ? Math.max(start, Math.min(len, message.selectionEnd))
+                    : len;
+                targetEl.setRangeText(text, start, end, 'end');
+                targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+                this.sessionBar.setStatus('Pasted plain text (no prompt blocks found in clipboard).');
+                return;
+            }
+            const idByBlock = {
+                context: 'ai-chat-context-text',
+                expected: 'ai-chat-expected-text',
+                output: 'ai-chat-output-text'
+            };
+            const pastedBlocks = [];
+            for (const block of ['context', 'expected', 'output']) {
+                if (!Object.prototype.hasOwnProperty.call(extracted.blocks, block)) continue;
+                const fieldEl = el(idByBlock[block]);
+                if (!fieldEl) continue;
+                fieldEl.setRangeText(extracted.blocks[block], 0, fieldEl.value.length, 'end');
+                fieldEl.dispatchEvent(new Event('input', { bubbles: true }));
+                pastedBlocks.push(`<${block}>`);
+            }
+            if (pastedBlocks.length === 0) {
+                this.sessionBar.setStatus('Clipboard contains no valid prompt blocks.');
+                return;
+            }
+            this.sessionBar.setStatus(`Pasted ${pastedBlocks.length} prompt block(s): ${pastedBlocks.join(', ')}.`);
         }
 
     isGoogleGeminiWebTarget(target) {
@@ -677,6 +736,9 @@ export class AiChatTab {
                     message.id
                 );
                 break;
+                case 'aiChatMultiBlockPasteContent':
+                    this.applyMultiBlockPaste(message);
+                    break;
             case 'aiChatRunStatus':
                 this.sessionBar.setStatus(message.text);
                 break;

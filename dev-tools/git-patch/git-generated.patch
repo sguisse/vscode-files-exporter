@@ -1,13 +1,175 @@
-diff --git a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
+diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
-+++ b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
-@@ -202,7 +202,7 @@
-     return `<a href="#" class="ai-chat-exchange-link" data-open-link="${escapeAttr(target)}"${lineAttr} title="${escapeAttr(`Open in VS Code editor tab: ${rawTarget}`)}">${escapeHtml(displayText)}</a>`;
+--- a/src/interfaces/ipc-messages.interface.ts
++++ b/src/interfaces/ipc-messages.interface.ts
+@@ -113,5 +113,6 @@
+   | { command: 'aiChatCloseBrowser' }
+   | { command: 'aiChatOpenSessionUrl'; url?: string }
+   | { command: 'aiChatOpenDebugScreenshot'; path: string }
+   | { command: 'aiChatOpenLink'; target: string; line?: number }
++  | { command: 'aiChatReadClipboardMultiPaste'; targetBlock: 'context' | 'expected' | 'output'; targetId: string; selectionStart?: number; selectionEnd?: number }
+   | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -315,9 +315,12 @@
+             case 'aiChatOpenDebugScreenshot':
+                 await this.handleOpenDebugScreenshot(message);
+                 return true;
+             case 'aiChatOpenLink':
+                 await this.handleOpenLink(message);
+                 return true;
++            case 'aiChatReadClipboardMultiPaste':
++                await this.handleReadClipboardMultiPaste(message);
++                return true;
+             case 'aiChatAddMissingFilesToExport':
+                 await this.handleAddMissingFilesToExport(message);
+                 return true;
+@@ -731,6 +734,26 @@
+         await vscode.env.clipboard.writeText(text);
+         vscode.window.showInformationMessage(`${label} copied to clipboard.`);
+     }
+
++    private async handleReadClipboardMultiPaste(message: any): Promise<void> {
++        try {
++            const text = await vscode.env.clipboard.readText();
++            const rawBlock = String(message?.targetBlock || '').trim().toLowerCase();
++            const targetBlock = rawBlock === 'context' || rawBlock === 'output' ? rawBlock : 'expected';
++            this.panel.webview.postMessage({
++                command: 'aiChatMultiBlockPasteContent',
++                text: String(text ?? ''),
++                targetBlock,
++                targetId: String(message?.targetId || ''),
++                ...(typeof message?.selectionStart === 'number' ? { selectionStart: message.selectionStart } : {}),
++                ...(typeof message?.selectionEnd === 'number' ? { selectionEnd: message.selectionEnd } : {})
++            });
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            this.postTerminal(`Failed to read clipboard for multi-block paste: ${msg}`, 'error');
++            vscode.window.showErrorMessage(`Failed to read clipboard: ${msg}`);
++        }
++    }
++
+     private async handleDownloadText(message: any): Promise<void> {
+         try {
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-state.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
+@@ -276,5 +276,22 @@
+     return { hasAnyBlock: true, found: false, content: '' };
  }
 
--const LINKIFY_TOKEN_RE = /((?:Debug\s+)?[Ss]creenshot:\s*)((?:\/|~\/|[A-Za-z]:[\\/])[^\r\n<>"')\]]+?\.[A-Za-z][A-Za-z0-9]{0,9})|(https?:\/\/[^\s<>"')\]`]+)|(file:\/\/\/[^\s<>"')\]`]+)|((?:\/|~\/|[A-Za-z]:[\\/])(?:[^\s<>"')\]`]| (?:Support|Files|x86|\(x86\)))+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)|((?:\.\.?\/)?(?:[A-Za-z0-9_.@-]+\/)+[A-Za-z0-9_.@-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?)/g;
-+const LINKIFY_TOKEN_RE = /((?:Debug\s+)?[Ss]creenshot:\s*)((?:\/|~\/|[A-Za-z]:[\\/])[^\r\n<>"')\]`]+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?=$|[\s<>"')\]`,;!?]|\.(?:$|\s)|:(?!\d)))|(https?:\/\/[^\s<>"')\]`]+)|(file:\/\/\/[^\s<>"')\]`]+)|((?:\/|~\/|[A-Za-z]:[\\/])(?:[^\s<>"')\]`]| (?:Support|Files|x86|\(x86\)))+?\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?=$|[\s<>"')\]`,;!?]|\.(?:$|\s)|:(?!\d)))|((?:\.\.?\/)?(?:[A-Za-z0-9_.@-]+\/)+[A-Za-z0-9_.@-]+\.[A-Za-z][A-Za-z0-9]{0,9}(?::\d+(?::\d+)?)?(?=$|[\s<>"')\]`,;!?]|\.(?:$|\s)|:(?!\d)))/g;
++export function extractAllPromptBlocksFromText(rawText) {
++    const blocks = {};
++    let hasAnyBlock = false;
++    let foundCount = 0;
++    for (const blockName of ['context', 'expected', 'output']) {
++        const res = extractPromptBlockFromText(rawText, blockName);
++        if (res.hasAnyBlock) {
++            hasAnyBlock = true;
++        }
++        if (res.found) {
++            blocks[blockName] = res.content;
++            foundCount += 1;
++        }
++    }
++    return { hasAnyBlock, foundCount, blocks };
++}
++
+ export function isDiffContent(text) {
+     const value = String(text || '');
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -3,4 +3,5 @@
+     createAiChatState,
+     el,
++    extractAllPromptBlocksFromText,
+     extractPromptBlockFromText,
+     getRefsStorageKey,
+@@ -240,11 +241,69 @@
+                     const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
+                     const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
+                     textarea.setRangeText(extracted.content, start, end, 'end');
+                     textarea.dispatchEvent(new Event('input', { bubbles: true }));
+                     this.sessionBar.setStatus(`Pasted <${block}> block content only.`);
+                 });
++                textarea.addEventListener('keydown', (e) => {
++                    const isMultiPaste = (e.metaKey || e.ctrlKey)
++                        && e.shiftKey
++                        && !e.altKey
++                        && (e.code === 'KeyV' || String(e.key || '').toLowerCase() === 'v');
++                    if (!isMultiPaste) return;
++                    e.preventDefault();
++                    e.stopPropagation();
++                    bridge.postMessage('aiChatReadClipboardMultiPaste', {
++                        targetBlock: block,
++                        targetId: id,
++                        selectionStart: typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length,
++                        selectionEnd: typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length
++                    });
++                });
+             });
+         }
++
++        applyMultiBlockPaste(message) {
++            const text = String(message?.text || '');
++            if (!text) {
++                this.sessionBar.setStatus('Clipboard is empty.');
++                return;
++            }
++            const extracted = extractAllPromptBlocksFromText(text);
++            if (!extracted.hasAnyBlock) {
++                const targetEl = el(String(message?.targetId || ''));
++                if (!targetEl) return;
++                const len = targetEl.value.length;
++                const start = typeof message?.selectionStart === 'number'
++                    ? Math.max(0, Math.min(len, message.selectionStart))
++                    : len;
++                const end = typeof message?.selectionEnd === 'number'
++                    ? Math.max(start, Math.min(len, message.selectionEnd))
++                    : len;
++                targetEl.setRangeText(text, start, end, 'end');
++                targetEl.dispatchEvent(new Event('input', { bubbles: true }));
++                this.sessionBar.setStatus('Pasted plain text (no prompt blocks found in clipboard).');
++                return;
++            }
++            const idByBlock = {
++                context: 'ai-chat-context-text',
++                expected: 'ai-chat-expected-text',
++                output: 'ai-chat-output-text'
++            };
++            const pastedBlocks = [];
++            for (const block of ['context', 'expected', 'output']) {
++                if (!Object.prototype.hasOwnProperty.call(extracted.blocks, block)) continue;
++                const fieldEl = el(idByBlock[block]);
++                if (!fieldEl) continue;
++                fieldEl.setRangeText(extracted.blocks[block], 0, fieldEl.value.length, 'end');
++                fieldEl.dispatchEvent(new Event('input', { bubbles: true }));
++                pastedBlocks.push(`<${block}>`);
++            }
++            if (pastedBlocks.length === 0) {
++                this.sessionBar.setStatus('Clipboard contains no valid prompt blocks.');
++                return;
++            }
++            this.sessionBar.setStatus(`Pasted ${pastedBlocks.length} prompt block(s): ${pastedBlocks.join(', ')}.`);
++        }
 
- function linkifyPlainTextToSafeHtml(rawText) {
-     const text = String(rawText || '');
+         isGoogleGeminiWebTarget(target) {
+             if (!target) return false;
+@@ -555,9 +614,12 @@
+                 case 'aiChatPresetSelected':
+                     this.contextPromptTab.applyPresetSelected(
+                         message.kind === 'outputs' ? 'outputs' : 'contexts',
+                         message.id
+                     );
+                     break;
++                case 'aiChatMultiBlockPasteContent':
++                    this.applyMultiBlockPaste(message);
++                    break;
+                 case 'aiChatRunStatus':
+                     this.sessionBar.setStatus(message.text);
+                     break;

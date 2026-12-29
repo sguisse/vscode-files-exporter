@@ -295,6 +295,23 @@ export function extractPromptBlockFromText(rawText, targetBlock) {
     return { hasAnyBlock: true, found: false, content: '' };
 }
 
+export function extractAllPromptBlocksFromText(rawText) {
+    const blocks = {};
+    let hasAnyBlock = false;
+    let foundCount = 0;
+    for (const blockName of ['context', 'expected', 'output']) {
+        const res = extractPromptBlockFromText(rawText, blockName);
+        if (res.hasAnyBlock) {
+            hasAnyBlock = true;
+        }
+        if (res.found) {
+            blocks[blockName] = res.content;
+            foundCount += 1;
+        }
+    }
+    return { hasAnyBlock, foundCount, blocks };
+}
+
 export function isDiffContent(text) {
     const value = String(text || '');
     return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));
