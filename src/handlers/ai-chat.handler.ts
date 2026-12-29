@@ -254,6 +254,12 @@ export class AiChatHandler {
             case 'aiChatManageProviderSecret':
                 await this.handleManageProviderSecret(message);
                 return true;
+            case 'aiChatSetDefaultModel':
+                await this.handleSetDefaultModel(message);
+                return true;
+            case 'aiChatSetDefaultTarget':
+                await this.handleSetDefaultTarget(message);
+                return true;
             case 'aiChatStopRun':
                 this.activeProvider?.abort();
                 this.playwrightService.abort();
@@ -505,6 +511,41 @@ export class AiChatHandler {
             capabilities,
             runtimeStatus
         });
+    }
+
+    private async handleSetDefaultModel(message: any): Promise<void> {
+        try {
+            const targetId = String(message?.targetId || '').trim();
+            const modelId = String(message?.modelId || '').trim();
+            const saved = await this.aiConfigService.setDefaultModel(targetId, modelId);
+            const target = this.aiConfigService.getTargetById(saved.targetId);
+            const targetLabel = target?.name || saved.targetId;
+            await this.handleLoadConfig(false);
+            const text = `Set default model for ${targetLabel} to "${saved.optionLabel}".`;
+            this.postStatus(text);
+            this.postTerminal(`${text} (${saved.activePath})`, 'success');
+            vscode.window.showInformationMessage(text);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to set default model: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to set default model: ${msg}`);
+        }
+    }
+
+    private async handleSetDefaultTarget(message: any): Promise<void> {
+        try {
+            const targetId = String(message?.targetId || '').trim();
+            const saved = await this.aiConfigService.setDefaultTarget(targetId);
+            await this.handleLoadConfig(false);
+            const text = `Set default LLM target to "${saved.targetName}".`;
+            this.postStatus(text);
+            this.postTerminal(`${text} (${saved.activePath})`, 'success');
+            vscode.window.showInformationMessage(text);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            this.postTerminal(`Failed to set default target: ${msg}`, 'error');
+            vscode.window.showErrorMessage(`Failed to set default target: ${msg}`);
+        }
     }
 
     private async handleOpenConfigFile(message: any): Promise<void> {

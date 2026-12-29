@@ -257,6 +257,32 @@ export class AiChatConfigService {
         return { doc: { defaultTargetId, targets }, activePath };
     }
 
+    public async setDefaultTarget(targetId: string): Promise<{ activePath: string; defaultTargetId: string; targetName: string }> {
+        const cleanId = String(targetId || '').trim();
+        if (!cleanId) {
+            throw new Error('Target ID cannot be empty.');
+        }
+        const { doc } = this.loadTargets();
+        const target = doc.targets.find((t) => t.id === cleanId);
+        if (!target) {
+            throw new Error(`Target "${cleanId}" not found in targets.yaml.`);
+        }
+        const targetPath = await this.ensureWritableConfigFile('targets');
+        const raw = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf8').replace(/\r\n/g, '\n') : '';
+        const newLine = `defaultTargetId: ${JSON.stringify(cleanId)}`;
+        let updated: string;
+        if (/^defaultTargetId\s*:.*$/m.test(raw)) {
+            updated = raw.replace(/^defaultTargetId\s*:.*$/m, newLine);
+        } else if (raw.trim()) {
+            updated = `${newLine}\n${raw}`;
+        } else {
+            updated = `${newLine}\ntargets: []\n`;
+        }
+        const finalContent = updated.endsWith('\n') ? updated : `${updated}\n`;
+        await fs.promises.writeFile(targetPath, finalContent, 'utf8');
+        return { activePath: targetPath, defaultTargetId: cleanId, targetName: target.name };
+    }
+
     public loadPresets(kind: 'contexts' | 'outputs'): { doc: AiChatPresetsDocument; activePath: string } {
         const settingKey = kind === 'contexts' ? 'contextsConfigPath' : 'outputsConfigPath';
         const relPath = kind === 'contexts' ? 'contexts.yaml' : 'outputs.yaml';
@@ -545,6 +571,38 @@ export class AiChatConfigService {
         await fs.promises.writeFile(targetPath, finalContent, 'utf8');
         const reloaded = this.loadModels();
         return { activePath: targetPath, doc: reloaded.doc };
+    }
+
+    public async setDefaultModel(
+        targetId: string,
+        modelId: string
+    ): Promise<{ activePath: string; targetId: string; defaultOptionId: string; optionLabel: string }> {
+        const cleanTargetId = String(targetId || '').trim();
+        const cleanModelId = String(modelId || '').trim();
+        if (!cleanTargetId || !cleanModelId) {
+            throw new Error('Target ID and Model ID are required to set a default model.');
+        }
+        const { doc } = this.loadModels();
+        const targetIdx = doc.targets.findIndex((t) => t.targetId === cleanTargetId);
+        if (targetIdx < 0) {
+            throw new Error(`No models configuration found for target "${cleanTargetId}" in models.yaml.`);
+        }
+        const targetCfg = doc.targets[targetIdx];
+        const matchedOption = targetCfg.options.find((o) => o.id === cleanModelId);
+        if (!matchedOption) {
+            throw new Error(`Model "${cleanModelId}" not found for target "${cleanTargetId}" in models.yaml.`);
+        }
+        const updatedTargets = doc.targets.map((t, idx) =>
+            idx === targetIdx ? { ...t, defaultOptionId: matchedOption.id } : t
+        );
+        const targetPath = await this.ensureWritableConfigFile('models');
+        await fs.promises.writeFile(targetPath, stringifySimpleYaml({ targets: updatedTargets }), 'utf8');
+        return {
+            activePath: targetPath,
+            targetId: cleanTargetId,
+            defaultOptionId: matchedOption.id,
+            optionLabel: matchedOption.label || matchedOption.id
+        };
     }
 
     public normalizeNotebookSortKey(title: string): string {
