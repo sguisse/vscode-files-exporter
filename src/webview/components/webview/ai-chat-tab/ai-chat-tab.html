@@ -1,0 +1,48 @@
+<vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
+    <div class="ai-chat-root">
+        <!-- @include ./blocks/header-shell.html -->
+
+        <!-- @include ./blocks/models-sync-bar.html -->
+
+        <div class="ai-chat-body-stage">
+            <!-- @include ./blocks/history-drawer.html -->
+
+            <!-- Main Split-Pane Workspace -->
+            <div class="ai-chat-workspace">
+                <!-- Left Pane: Context & Prompt + References + Terminal Tabs -->
+                <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
+                    <div class="ai-chat-left-tabs" role="tablist" aria-label="AI Chat Left Panel Tabs">
+                        <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
+                            <span class="codicon codicon-edit"></span>
+                            <span>Context &amp; Prompt</span>
+                        </button>
+                        <button id="btn-ai-chat-left-tab-references" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-references">
+                            <span class="codicon codicon-references"></span>
+                            <span>References</span>
+                            <span id="ai-chat-references-badge" class="ai-chat-tab-badge" hidden>0</span>
+                        </button>
+                        <button id="btn-ai-chat-left-tab-terminal" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-terminal">
+                            <span class="codicon codicon-terminal"></span>
+                            <span>Terminal</span>
+                            <span id="ai-chat-terminal-badge" class="ai-chat-tab-badge" hidden>0</span>
+                        </button>
+                    </div>
+
+                    <!-- @include ./blocks/context-prompt-tab.html -->
+
+                    <!-- @include ./blocks/references-tab.html -->
+
+                    <!-- @include ./blocks/terminal-tab.html -->
+
+                    <!-- @include ./blocks/left-footer.html -->
+                </div>
+
+                <div id="ai-chat-split-resizer" class="ai-chat-split-resizer" role="separator" aria-orientation="vertical"></div>
+
+                <!-- @include ./blocks/llm-result-pane.html -->
+            </div>
+        </div>
+    </div>
+
+    <!-- @include ./blocks/modals.html -->
+</vscode-panel-view>

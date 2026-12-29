@@ -1,0 +1,38 @@
+<!-- Pending Models Sync Review Bar (Native VS Code Diff Editor) -->
+<div id="ai-chat-models-sync-bar" class="ai-chat-models-sync-bar" hidden>
+    <div class="ai-chat-models-sync-info">
+        <span class="ai-chat-block-title"><span class="codicon codicon-diff"></span> <span id="ai-chat-models-sync-title">Models Sync Pending</span></span>
+        <span id="ai-chat-models-sync-summary" class="ai-chat-models-summary"></span>
+        <span id="ai-chat-models-sync-error" class="ai-chat-models-sync-error" hidden></span>
+    </div>
+    <div class="ai-chat-models-sync-actions">
+        <label id="ai-chat-yaml-ignore-counts-wrap" class="ai-chat-checkbox-label ai-chat-ignore-counts-toggle" hidden data-tooltip="Ignore sourcesCount/createdLabel-only changes so VS Code Diff shows only added, removed, or renamed notebooks">
+            <input id="ai-chat-yaml-ignore-counts" type="checkbox" />
+            <span>Ignore counts only</span>
+        </label>
+        <vscode-button id="btn-ai-chat-models-open-diff" appearance="secondary" data-tooltip="Open or focus the native VS Code Diff Editor (aligned scroll &amp; editable right pane)">
+            <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Open VS Code Diff
+        </vscode-button>
+        <vscode-button id="btn-ai-chat-models-copy-diff" appearance="secondary" data-tooltip="Copy unified diff vs current models.yaml to clipboard">
+            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Diff
+        </vscode-button>
+        <vscode-button id="btn-ai-chat-models-download-diff" appearance="icon" class="icon-btn" data-tooltip="Download unified diff vs current models.yaml to Downloads folder">
+            <span class="codicon codicon-desktop-download"></span>
+        </vscode-button>
+        <div class="vertical-divider"></div>
+        <vscode-button id="btn-ai-chat-models-copy-yaml" appearance="secondary" data-tooltip="Copy live Proposed models.yaml to clipboard">
+            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy YAML
+        </vscode-button>
+        <vscode-button id="btn-ai-chat-models-download-yaml" appearance="icon" class="icon-btn" data-tooltip="Download live Proposed models.yaml to Downloads folder">
+            <span class="codicon codicon-desktop-download"></span>
+        </vscode-button>
+        <div class="vertical-divider"></div>
+        <vscode-button id="btn-ai-chat-models-reset" appearance="icon" class="icon-btn" data-tooltip="Reset Proposed models.yaml in VS Code Diff back to fetched models">
+            <span class="codicon codicon-discard"></span>
+        </vscode-button>
+        <vscode-button id="btn-ai-chat-models-cancel" appearance="secondary" data-tooltip="Discard pending models.yaml update and close diff">Cancel</vscode-button>
+        <vscode-button id="btn-ai-chat-models-save" appearance="primary" data-tooltip="Validate edited Proposed models.yaml from VS Code Diff and update models.yaml">
+            <span class="codicon codicon-check" style="margin-right: 4px;"></span><span id="ai-chat-models-save-label">Validate &amp; Update models.yaml</span>
+        </vscode-button>
+    </div>
+</div>

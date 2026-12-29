@@ -1,0 +1,79 @@
+<div id="ai-chat-left-panel-prompt" class="ai-chat-left-tabpanel" role="tabpanel" aria-labelledby="btn-ai-chat-left-tab-prompt">
+    <div class="ai-chat-block">
+        <div class="ai-chat-block-header">
+            <span class="ai-chat-block-title"><span class="codicon codicon-book"></span> &lt;context&gt;</span>
+            <div class="ai-chat-block-controls">
+                <select id="ai-chat-context-select" class="ai-chat-select ai-chat-preset-select" aria-label="Context preset"></select>
+                <vscode-button id="btn-ai-chat-add-context-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new context preset to contexts.yaml">
+                    <span class="codicon codicon-add"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-save-context-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited context back to contexts.yaml">
+                    <span class="codicon codicon-save"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-delete-context-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected context preset from contexts.yaml">
+                    <span class="codicon codicon-trash"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-open-contexts-yaml" appearance="icon" class="icon-btn" data-tooltip="Open contexts.yaml in VS Code">
+                    <span class="codicon codicon-go-to-file"></span>
+                </vscode-button>
+            </div>
+        </div>
+        <textarea id="ai-chat-context-text" class="ai-chat-textarea ai-chat-textarea-context" rows="5" placeholder="Select a predefined context preset or edit directly..."></textarea>
+    </div>
+
+    <div class="ai-chat-block ai-chat-block-grow">
+        <div class="ai-chat-block-header">
+            <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
+            <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
+        </div>
+        <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
+    </div>
+
+    <div class="ai-chat-block">
+        <div class="ai-chat-block-header">
+            <span class="ai-chat-block-title"><span class="codicon codicon-output"></span> &lt;output&gt;</span>
+            <div class="ai-chat-block-controls">
+                <select id="ai-chat-output-select" class="ai-chat-select ai-chat-preset-select" aria-label="Output preset"></select>
+                <vscode-button id="btn-ai-chat-add-output-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new output preset to outputs.yaml">
+                    <span class="codicon codicon-add"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-save-output-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited output back to outputs.yaml">
+                    <span class="codicon codicon-save"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-delete-output-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected output preset from outputs.yaml">
+                    <span class="codicon codicon-trash"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-open-outputs-yaml" appearance="icon" class="icon-btn" data-tooltip="Open outputs.yaml in VS Code">
+                    <span class="codicon codicon-go-to-file"></span>
+                </vscode-button>
+            </div>
+        </div>
+        <textarea id="ai-chat-output-text" class="ai-chat-textarea ai-chat-textarea-output" rows="4" placeholder="Select a predefined output contract or edit directly..."></textarea>
+    </div>
+
+    <div class="ai-chat-inject-skills">
+        <span class="ai-chat-inline-label" data-tooltip="Dedicated output skills: check to embed in prompt, or click edit to view, update, copy, or sync from Gemini Skills">
+            <span class="codicon codicon-sparkle"></span> Output Skills
+        </span>
+        <div class="ai-chat-output-skill-pill">
+            <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed git-patch-manifest-builder instructions directly inside the prompt (fallback when Gemini Skill is unavailable)">
+                <input id="ai-chat-inject-skill-patch" type="checkbox" />
+                <span class="codicon codicon-diff"></span>
+                <span>git-patch-manifest-builder</span>
+            </label>
+            <button id="btn-ai-chat-skill-patch" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync git-patch-manifest-builder" data-tooltip="View, copy, edit, or sync git-patch-manifest-builder YAML from Gemini Skills">
+                <span class="codicon codicon-edit"></span>
+            </button>
+        </div>
+        <div class="ai-chat-output-skill-pill">
+            <label class="ai-chat-checkbox-label ai-chat-output-skill-check" data-tooltip="Embed missing-files-list-builder instructions directly inside the prompt">
+                <input id="ai-chat-inject-skill-missing" type="checkbox" />
+                <span class="codicon codicon-list-selection"></span>
+                <span>missing-files-list-builder</span>
+            </label>
+            <button id="btn-ai-chat-skill-missing" type="button" class="ai-chat-output-skill-edit-btn" aria-label="View, edit, or sync missing-files-list-builder" data-tooltip="View, copy, edit, or sync missing-files-list-builder YAML from Gemini Skills">
+                <span class="codicon codicon-edit"></span>
+            </button>
+        </div>
+    </div>
+</div>

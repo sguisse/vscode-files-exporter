@@ -1,0 +1,63 @@
+<div class="ai-chat-header-shell">
+    <!-- Top Toolbar: Target, Reusable Skill Presets, Warm Chrome & History -->
+    <div class="ai-chat-toolbar">
+        <div class="ai-chat-toolbar-group">
+            <label class="ai-chat-inline-label" for="ai-chat-target-select">
+                <span class="codicon codicon-globe"></span> Target
+            </label>
+            <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Web Target"></select>
+            <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
+                <span class="codicon codicon-go-to-file"></span>
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-reload-config" appearance="icon" class="icon-btn" data-tooltip="Reload all AI Chat YAML configuration files">
+                <span class="codicon codicon-refresh"></span>
+            </vscode-button>
+        </div>
+
+        <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
+            <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
+            <div class="ai-chat-progress-track">
+                <div id="ai-chat-progress-bar" class="ai-chat-progress-bar"></div>
+            </div>
+            <span id="ai-chat-progress-label" class="ai-chat-progress-label"></span>
+        </div>
+
+        <div class="ai-chat-toolbar-spacer"></div>
+
+        <div class="ai-chat-toolbar-group">
+            <span id="ai-chat-daemon-pill" class="ai-chat-pill ai-chat-pill-idle" data-tooltip="Warm persistent Chrome daemon status">Chrome: Idle</span>
+            <vscode-button id="btn-ai-chat-close-browser" appearance="icon" class="icon-btn" data-tooltip="Close warm persistent Chrome browser daemon">
+                <span class="codicon codicon-debug-disconnect"></span>
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
+                <span class="codicon codicon-checklist"></span>
+            </vscode-button>
+            <button id="btn-ai-chat-toggle-history" type="button" class="ai-chat-toggle-btn" aria-pressed="false" aria-expanded="false" aria-controls="ai-chat-history-panel" data-tooltip="Search and replay previous AI Chat prompt executions">
+                <span class="codicon codicon-history"></span><span>History</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Session Control Bar -->
+    <div class="ai-chat-session-bar">
+        <div class="ai-chat-session-left">
+            <span class="codicon codicon-comment"></span>
+            <input id="ai-chat-session-name" type="text" class="ai-chat-input ai-chat-session-input" placeholder="Session name (auto-detected from Gemini)" />
+            <vscode-button id="btn-ai-chat-open-session" appearance="icon" class="icon-btn" data-tooltip="Open active Gemini chat session URL in browser" disabled>
+                <span class="codicon codicon-link-external"></span>
+            </vscode-button>
+            <span id="ai-chat-turn-badge" class="ai-chat-pill ai-chat-pill-muted" hidden>Turn 0</span>
+        </div>
+        <div class="ai-chat-session-right">
+            <label class="ai-chat-checkbox-label" data-tooltip="Start a fresh chat session instead of reusing the active browser tab">
+                <input id="ai-chat-new-session" type="checkbox" />
+                <span>New chat session</span>
+            </label>
+            <label class="ai-chat-checkbox-label" data-tooltip="Run Playwright Chrome in headless mode (uncheck for interactive Google SSO sign-in)">
+                <input id="ai-chat-headless" type="checkbox" />
+                <span>Headless</span>
+            </label>
+            <span id="ai-chat-status-text" class="ai-chat-status-text" role="status">Ready</span>
+        </div>
+    </div>
+</div>
