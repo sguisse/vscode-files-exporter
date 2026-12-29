@@ -24,6 +24,13 @@ vscode-text-area::part(control) {
 vscode-dropdown::part(control) {
     background: var(--dropdown-background, var(--vfe-dropdown-bg));
 }
+vscode-button > span:not(.codicon) {
+    display: inline;
+    width: auto;
+    height: auto;
+    max-width: none;
+    white-space: nowrap;
+}
 .grid-2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
 .full-width { width: 100%; min-width: 0; }
 .paths-list { background: var(--vscode-input-background); padding: 10px; border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 3px; max-height: 150px; overflow-y: auto; font-family: var(--vscode-editor-font-family); font-size: 12px; color: var(--vscode-input-foreground, var(--vscode-foreground)); }
@@ -630,6 +637,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-models-sync-error { font-size: 11px; color: var(--vscode-errorForeground, #f48771); font-weight: 600; }
 .ai-chat-models-sync-error[hidden] { display: none; }
 .ai-chat-models-sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ai-chat-models-sync-actions vscode-button { flex-shrink: 0; white-space: nowrap; }
 .ai-chat-ignore-counts-toggle { padding: 2px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); }
 .ai-chat-ignore-counts-toggle[hidden] { display: none; }
 .ai-chat-references-panel { gap: 10px; }

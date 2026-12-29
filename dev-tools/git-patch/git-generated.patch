@@ -1,24 +1,22 @@
-diff --git a/src/webview/components/webview/blocks/destination.html b/src/webview/components/webview/export-tab/blocks/destination.html
-similarity index 100%
-rename from src/webview/components/webview/blocks/destination.html
-rename to src/webview/components/webview/export-tab/blocks/destination.html
-diff --git a/src/webview/components/webview/blocks/filters.html b/src/webview/components/webview/export-tab/blocks/filters.html
-similarity index 100%
-rename from src/webview/components/webview/blocks/filters.html
-rename to src/webview/components/webview/export-tab/blocks/filters.html
-diff --git a/src/webview/components/webview/blocks/history.html b/src/webview/components/webview/export-tab/blocks/history.html
-similarity index 100%
-rename from src/webview/components/webview/blocks/history.html
-rename to src/webview/components/webview/export-tab/blocks/history.html
-diff --git a/src/webview/components/webview/blocks/options.html b/src/webview/components/webview/export-tab/blocks/options.html
-similarity index 100%
-rename from src/webview/components/webview/blocks/options.html
-rename to src/webview/components/webview/export-tab/blocks/options.html
-diff --git a/src/webview/components/webview/blocks/results-tabs.html b/src/webview/components/webview/export-tab/blocks/results-tabs.html
-similarity index 100%
-rename from src/webview/components/webview/blocks/results-tabs.html
-rename to src/webview/components/webview/export-tab/blocks/results-tabs.html
-diff --git a/src/webview/components/webview/blocks/source-paths.html b/src/webview/components/webview/export-tab/blocks/source-paths.html
-similarity index 100%
-rename from src/webview/components/webview/blocks/source-paths.html
-rename to src/webview/components/webview/export-tab/blocks/source-paths.html
+diff --git a/src/webview/webview.css b/src/webview/webview.css
+index 0000000..0000000
+--- a/src/webview/webview.css
++++ b/src/webview/webview.css
+@@ -22,4 +22,11 @@
+ vscode-dropdown::part(control) {
+     background: var(--dropdown-background, var(--vfe-dropdown-bg));
+ }
++vscode-button > span:not(.codicon) {
++    display: inline;
++    width: auto;
++    height: auto;
++    max-width: none;
++    white-space: nowrap;
++}
+ .grid-2-col { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+@@ -406,4 +413,5 @@
+ .ai-chat-models-sync-error { font-size: 11px; color: var(--vscode-errorForeground, #f48771); font-weight: 600; }
+ .ai-chat-models-sync-error[hidden] { display: none; }
+ .ai-chat-models-sync-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
++.ai-chat-models-sync-actions vscode-button { flex-shrink: 0; white-space: nowrap; }
+ .ai-chat-ignore-counts-toggle { padding: 2px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background: var(--vscode-editor-background); }
