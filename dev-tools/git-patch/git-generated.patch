@@ -1,108 +1,268 @@
-diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
 index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
-+++ b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
-@@ -5,4 +5,5 @@ export class OutputSkillsBarComponent {
-         this.onOpenSkillModal = onOpenSkillModal;
-         this.onPatchSkillToggled = onPatchSkillToggled;
-         this.onMissingSkillToggled = onMissingSkillToggled;
-+        this.toggleLabelEl = null;
-     }
-@@ -22,11 +23,86 @@ export class OutputSkillsBarComponent {
-         el('btn-ai-chat-skill-missing')?.addEventListener('click', () => {
-             this.onOpenSkillModal?.('missing-files-list-builder');
-         });
-+        this.toggleLabelEl = this.getToggleLabelElement();
-+        if (this.toggleLabelEl) {
-+            this.toggleLabelEl.classList.add('ai-chat-output-skills-toggle');
-+            this.toggleLabelEl.setAttribute('role', 'button');
-+            this.toggleLabelEl.setAttribute('tabindex', '0');
-+            this.toggleLabelEl.addEventListener('click', (e) => {
-+                e.preventDefault();
-+                this.toggleAllSkills();
-+            });
-+            this.toggleLabelEl.addEventListener('keydown', (e) => {
-+                if (e.key === 'Enter' || e.key === ' ') {
-+                    e.preventDefault();
-+                    this.toggleAllSkills();
-+                }
-+            });
-+        }
-+        this.syncPills();
+--- a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
++++ b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
+@@ -14,6 +14,9 @@
+             <vscode-button id="btn-ai-chat-set-default-model" appearance="icon" class="icon-btn ai-chat-default-star-btn" aria-label="Set selected model as default for this LLM" data-tooltip="Set selected model as default for this LLM in models.yaml">
+                 <span id="ai-chat-set-default-model-icon" class="codicon codicon-star-empty"></span>
+             </vscode-button>
++            <vscode-button id="btn-ai-chat-pin-model" appearance="icon" class="icon-btn ai-chat-pin-model-btn" aria-label="Pin selected model to top" data-tooltip="Pin this model to the top of the Models list (multiple pins supported)">
++                <span id="ai-chat-pin-model-icon" class="codicon codicon-pin"></span>
++            </vscode-button>
+             <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
+                 <span class="codicon codicon-cloud-download"></span>
+             </vscode-button>
+diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
++++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+@@ -2,4 +2,6 @@
+ import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
+ import { el, formatFileSize, formatFileSourceLabel, populateSelect } from '../ai-chat-state.js';
+
++const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
++
+ export class LeftFooterComponent {
+@@ -22,19 +24,26 @@
+         this.onSetDefaultModel = onSetDefaultModel;
+         this.activeCapabilities = null;
+         this.currentTargetId = '';
++        this.pinnedModelsByTarget = this.loadPinnedModels();
++        this.measureCanvas = null;
      }
 
-+    getToggleLabelElement() {
-+        const container = el('ai-chat-inject-skill-patch')?.closest('.ai-chat-inject-skills')
-+            || el('ai-chat-inject-skill-missing')?.closest('.ai-chat-inject-skills')
-+            || document.querySelector('.ai-chat-inject-skills');
-+        if (!container) return null;
-+        const children = Array.from(container.children);
-+        return children.find((child) => child.classList.contains('ai-chat-inline-label'))
-+            || children.find(
-+                (child) => !child.classList.contains('ai-chat-output-skill-pill')
-+                    && !child.matches('input, button')
-+                    && /output\s+skills/i.test(child.textContent || '')
-+            )
-+            || null;
-+    }
-+
-+    toggleAllSkills() {
-+        const patchInput = el('ai-chat-inject-skill-patch');
-+        const missingInput = el('ai-chat-inject-skill-missing');
-+        const activePatch = patchInput && !patchInput.disabled ? patchInput : null;
-+        const activeMissing = missingInput && !missingInput.disabled ? missingInput : null;
-+        const inputs = [activePatch, activeMissing].filter(Boolean);
-+        if (inputs.length === 0) return;
-+
-+        const nextChecked = !inputs.every((input) => input.checked);
-+        const patchChanged = Boolean(activePatch && activePatch.checked !== nextChecked);
-+        const missingChanged = Boolean(activeMissing && activeMissing.checked !== nextChecked);
-+
-+        inputs.forEach((input) => {
-+            input.checked = nextChecked;
+     init() {
+         el('ai-chat-model-select')?.addEventListener('change', () => {
+             this.refreshDefaultModelStar();
++            this.refreshPinModelButton();
+             this.onModelChanged?.();
+         });
+         el('btn-ai-chat-set-default-model')?.addEventListener('click', () => {
+             if (this.state.isBusy) return;
+             const modelId = this.getSelectedModelId();
+             if (!modelId) return;
+             this.onSetDefaultModel?.(modelId);
+         });
++        el('btn-ai-chat-pin-model')?.addEventListener('click', () => {
++            if (this.state.isBusy) return;
++            this.togglePinSelectedModel();
 +        });
-+
-+        this.syncPills();
-+        if (patchChanged) {
-+            this.onPatchSkillToggled?.();
+         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenModelsConfig');
+         });
+@@ -62,23 +71,42 @@
+         this.currentTargetId = targetId || targetCfg?.targetId || '';
+         const options = targetCfg?.options || [];
+         if (options.length === 0) {
+             selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
+             selectEl.disabled = true;
+             this.refreshDefaultModelStar(this.currentTargetId);
++            this.refreshPinModelButton(this.currentTargetId);
++            this.adjustModelSelectWidth(selectEl);
+             return;
+         }
+         const defaultOptionId = targetCfg?.defaultOptionId || options[0]?.id || '';
+         const currentVal = preferredOptionId !== undefined ? preferredOptionId : selectEl.value;
+         const selectedId = options.some((o) => o.id === currentVal)
+             ? currentVal
+             : defaultOptionId;
+-        const decoratedOptions = options.map((o) => ({
+-            ...o,
+-            displayLabel: o.id === defaultOptionId ? `★ ${o.label}` : o.label
+-        }));
+-        populateSelect(selectEl, decoratedOptions, selectedId, 'displayLabel');
++        const optionById = new Map(options.map((o) => [o.id, o]));
++        const pinnedIds = this.getPinnedModelIds(this.currentTargetId).filter((id) => optionById.has(id));
++        const pinnedSet = new Set(pinnedIds);
++        const pinnedOptions = pinnedIds.map((id) => optionById.get(id)).filter(Boolean);
++        const regularOptions = options.filter((o) => !pinnedSet.has(o.id));
++        const renderOption = (o, isPinned) => {
++            const label = this.formatModelOptionLabel(o, defaultOptionId, isPinned);
++            const selectedAttr = o.id === selectedId ? ' selected' : '';
++            return `<option value="${escapeAttr(o.id)}"${selectedAttr}>${escapeHtml(label)}</option>`;
++        };
++        if (pinnedOptions.length > 0) {
++            const pinnedHtml = `<optgroup label="Pinned">${pinnedOptions.map((o) => renderOption(o, true)).join('')}</optgroup>`;
++            const regularHtml = regularOptions.length > 0
++                ? `<optgroup label="All Models">${regularOptions.map((o) => renderOption(o, false)).join('')}</optgroup>`
++                : '';
++            selectEl.innerHTML = `${pinnedHtml}${regularHtml}`;
++        } else {
++            selectEl.innerHTML = options.map((o) => renderOption(o, false)).join('');
 +        }
-+        if (missingChanged) {
-+            this.onMissingSkillToggled?.();
++        selectEl.value = selectedId;
+         selectEl.disabled = false;
++        this.adjustModelSelectWidth(selectEl);
+         this.refreshDefaultModelStar(this.currentTargetId);
++        this.refreshPinModelButton(this.currentTargetId);
+     }
+
+     selectDefaultModelForTarget(targetId) {
+@@ -112,11 +140,140 @@
+         btn.setAttribute(
+             'data-tooltip',
+             isDefault
+                 ? 'Default model for this LLM (selected automatically in new sessions)'
+                 : 'Set selected model as default for this LLM in models.yaml'
+         );
+     }
+
++    loadPinnedModels() {
++        try {
++            const raw = window.localStorage?.getItem(PINNED_MODELS_STORAGE_KEY);
++            if (!raw) return {};
++            const parsed = JSON.parse(raw);
++            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
++                return {};
++            }
++            const cleaned = {};
++            Object.entries(parsed).forEach(([targetId, list]) => {
++                if (Array.isArray(list)) {
++                    cleaned[targetId] = [...new Set(list.map((id) => String(id || '').trim()).filter(Boolean))];
++                }
++            });
++            return cleaned;
++        } catch {
++            return {};
 +        }
 +    }
 +
-+    syncToggleLabel() {
-+        const toggleLabel = this.toggleLabelEl || this.getToggleLabelElement();
-+        if (!toggleLabel) return;
-+        const patchChecked = this.isPatchSkillChecked();
-+        const missingChecked = this.isMissingSkillChecked();
-+        const pressed = patchChecked && missingChecked
-+            ? 'true'
-+            : (patchChecked || missingChecked ? 'mixed' : 'false');
-+        toggleLabel.setAttribute('aria-pressed', pressed);
-+        toggleLabel.setAttribute(
++    savePinnedModels() {
++        try {
++            window.localStorage?.setItem(PINNED_MODELS_STORAGE_KEY, JSON.stringify(this.pinnedModelsByTarget));
++        } catch {
++            // ignore storage errors
++        }
++    }
++
++    getPinnedModelIds(targetId = this.currentTargetId) {
++        const key = String(targetId || '').trim();
++        if (!key) return [];
++        const list = this.pinnedModelsByTarget[key];
++        return Array.isArray(list) ? list : [];
++    }
++
++    isModelPinned(targetId, modelId) {
++        const id = String(modelId || '').trim();
++        if (!id) return false;
++        return this.getPinnedModelIds(targetId).includes(id);
++    }
++
++    togglePinSelectedModel() {
++        const targetId = String(this.currentTargetId || '').trim();
++        const modelId = this.getSelectedModelId();
++        if (!targetId || !modelId) return;
++        const current = this.getPinnedModelIds(targetId);
++        if (current.includes(modelId)) {
++            const next = current.filter((id) => id !== modelId);
++            if (next.length > 0) {
++                this.pinnedModelsByTarget[targetId] = next;
++            } else {
++                delete this.pinnedModelsByTarget[targetId];
++            }
++        } else {
++            this.pinnedModelsByTarget[targetId] = [...current, modelId];
++        }
++        this.savePinnedModels();
++        this.populateModelsForTarget(targetId, modelId);
++    }
++
++    refreshPinModelButton(targetId = this.currentTargetId) {
++        const btn = el('btn-ai-chat-pin-model');
++        const icon = el('ai-chat-pin-model-icon');
++        if (!btn) return;
++        const targets = this.state.bundle?.modelsDoc?.targets || [];
++        const targetCfg = targetId
++            ? targets.find((t) => t.targetId === targetId)
++            : targets[0];
++        const hasOptions = (targetCfg?.options?.length || 0) > 0;
++        const selectedId = this.getSelectedModelId();
++        const isPinned = Boolean(hasOptions && selectedId && this.isModelPinned(targetId || targetCfg?.targetId || '', selectedId));
++        btn.disabled = !hasOptions || !selectedId || this.state.isBusy;
++        btn.classList.toggle('is-pinned', isPinned);
++        btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
++        btn.setAttribute('aria-label', isPinned ? 'Unpin selected model from top' : 'Pin selected model to top');
++        if (icon) {
++            icon.className = isPinned ? 'codicon codicon-pinned' : 'codicon codicon-pin';
++        }
++        btn.setAttribute(
 +            'data-tooltip',
-+            pressed === 'true'
-+                ? 'Deselect both output skills'
-+                : 'Select both output skills'
++            isPinned
++                ? 'Unpin this model from the top of the Models list'
++                : 'Pin this model to the top of the Models list (multiple pins supported)'
 +        );
 +    }
 +
-     syncPills() {
-         ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
-             const input = el(id);
-             input?.closest('.ai-chat-output-skill-pill')?.classList.toggle('is-selected', Boolean(input?.checked));
-         });
-+        this.syncToggleLabel();
++    formatModelOptionLabel(option, defaultOptionId, isPinned) {
++        const prefixes = [];
++        if (isPinned) prefixes.push('📌');
++        if (option.id === defaultOptionId) prefixes.push('★');
++        return prefixes.length > 0 ? `${prefixes.join(' ')} ${option.label}` : String(option.label || option.id || '');
++    }
++
++    adjustModelSelectWidth(selectEl) {
++        if (!selectEl) return;
++        const options = Array.from(selectEl.options || []);
++        if (options.length === 0) {
++            selectEl.style.width = '';
++            return;
++        }
++        let maxTextWidth = 0;
++        const computed = window.getComputedStyle(selectEl);
++        const font = computed.font
++            || `${computed.fontWeight || '400'} ${computed.fontSize || '12px'} ${computed.fontFamily || 'sans-serif'}`;
++        if (!this.measureCanvas) {
++            this.measureCanvas = document.createElement('canvas');
++        }
++        const ctx = this.measureCanvas.getContext('2d');
++        if (ctx) {
++            ctx.font = font;
++            options.forEach((opt) => {
++                const text = opt.textContent || '';
++                const w = ctx.measureText(text).width;
++                if (w > maxTextWidth) maxTextWidth = w;
++            });
++        } else {
++            const maxChars = options.reduce((max, opt) => Math.max(max, (opt.textContent || '').length), 0);
++            maxTextWidth = maxChars * 7.2;
++        }
++        const padLeft = parseFloat(computed.paddingLeft) || 8;
++        const padRight = parseFloat(computed.paddingRight) || 8;
++        const borderLeft = parseFloat(computed.borderLeftWidth) || 1;
++        const borderRight = parseFloat(computed.borderRightWidth) || 1;
++        const chevronExtra = 30;
++        const desiredWidth = Math.ceil(maxTextWidth + padLeft + padRight + borderLeft + borderRight + chevronExtra);
++        const clampedWidth = Math.max(140, Math.min(680, desiredWidth));
++        selectEl.style.width = `${clampedWidth}px`;
++    }
++
+     getSelectedModelId() {
+         return el('ai-chat-model-select')?.value || '';
      }
+@@ -197,7 +354,8 @@
+         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
+         const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
+         if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
+         this.refreshDefaultModelStar();
++        this.refreshPinModelButton();
+     }
+
+     renderActiveRefsBar() {
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -430,3 +430,6 @@
- .ai-chat-left-footer { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
- .ai-chat-inject-skills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); flex-shrink: 0; }
-+.ai-chat-output-skills-toggle { cursor: pointer; user-select: none; padding: 2px 5px; border-radius: 4px; transition: background-color 0.12s ease, color 0.12s ease; }
-+.ai-chat-output-skills-toggle:hover { background: var(--vscode-list-hoverBackground); color: var(--vscode-foreground); }
-+.ai-chat-output-skills-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; color: var(--vscode-foreground); }
- .ai-chat-output-skill-pill { display: inline-flex; align-items: stretch; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); overflow: hidden; transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
+@@ -439,5 +439,12 @@
+ .ai-chat-output-skill-edit-btn:hover, .ai-chat-output-skill-edit-btn:focus-visible { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-textLink-foreground, #3794ff); outline: none; }
+ .ai-chat-run-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+-.ai-chat-run-model-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; }
++.ai-chat-run-model-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; max-width: 100%; }
++.ai-chat-run-model-group > .ai-chat-inline-label,
++.ai-chat-run-model-group > vscode-button { flex-shrink: 0; }
++.ai-chat-run-model-group > .ai-chat-model-select { width: auto; min-width: 140px; max-width: 100%; flex: 0 1 auto; }
++.ai-chat-pin-model-btn { opacity: 0.72; transition: opacity 0.12s ease, color 0.12s ease; }
++.ai-chat-pin-model-btn:hover,
++.ai-chat-pin-model-btn.is-pinned { opacity: 1; }
++.ai-chat-pin-model-btn.is-pinned .codicon-pinned { color: var(--vscode-textLink-foreground, #2563eb); }
+ .ai-chat-run-send-group { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+ .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }

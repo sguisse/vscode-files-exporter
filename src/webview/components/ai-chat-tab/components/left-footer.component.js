@@ -2,6 +2,8 @@ import { bridge } from '../../../js/core/vscode.bridge.js';
 import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
 import { el, formatFileSize, formatFileSourceLabel, populateSelect } from '../ai-chat-state.js';
 
+const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
+
 export class LeftFooterComponent {
     constructor(state, {
         referencesTab,
@@ -22,11 +24,14 @@ export class LeftFooterComponent {
         this.onSetDefaultModel = onSetDefaultModel;
         this.activeCapabilities = null;
         this.currentTargetId = '';
+        this.pinnedModelsByTarget = this.loadPinnedModels();
+        this.measureCanvas = null;
     }
 
     init() {
         el('ai-chat-model-select')?.addEventListener('change', () => {
             this.refreshDefaultModelStar();
+            this.refreshPinModelButton();
             this.onModelChanged?.();
         });
         el('btn-ai-chat-set-default-model')?.addEventListener('click', () => {
@@ -34,6 +39,10 @@ export class LeftFooterComponent {
             const modelId = this.getSelectedModelId();
             if (!modelId) return;
             this.onSetDefaultModel?.(modelId);
+        });
+        el('btn-ai-chat-pin-model')?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            this.togglePinSelectedModel();
         });
         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenModelsConfig');
@@ -65,6 +74,8 @@ export class LeftFooterComponent {
             selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
             selectEl.disabled = true;
             this.refreshDefaultModelStar(this.currentTargetId);
+            this.refreshPinModelButton(this.currentTargetId);
+            this.adjustModelSelectWidth(selectEl);
             return;
         }
         const defaultOptionId = targetCfg?.defaultOptionId || options[0]?.id || '';
@@ -72,13 +83,30 @@ export class LeftFooterComponent {
         const selectedId = options.some((o) => o.id === currentVal)
             ? currentVal
             : defaultOptionId;
-        const decoratedOptions = options.map((o) => ({
-            ...o,
-            displayLabel: o.id === defaultOptionId ? `★ ${o.label}` : o.label
-        }));
-        populateSelect(selectEl, decoratedOptions, selectedId, 'displayLabel');
+        const optionById = new Map(options.map((o) => [o.id, o]));
+        const pinnedIds = this.getPinnedModelIds(this.currentTargetId).filter((id) => optionById.has(id));
+        const pinnedSet = new Set(pinnedIds);
+        const pinnedOptions = pinnedIds.map((id) => optionById.get(id)).filter(Boolean);
+        const regularOptions = options.filter((o) => !pinnedSet.has(o.id));
+        const renderOption = (o, isPinned) => {
+            const label = this.formatModelOptionLabel(o, defaultOptionId, isPinned);
+            const selectedAttr = o.id === selectedId ? ' selected' : '';
+            return `<option value="${escapeAttr(o.id)}"${selectedAttr}>${escapeHtml(label)}</option>`;
+        };
+        if (pinnedOptions.length > 0) {
+            const pinnedHtml = `<optgroup label="Pinned">${pinnedOptions.map((o) => renderOption(o, true)).join('')}</optgroup>`;
+            const regularHtml = regularOptions.length > 0
+                ? `<optgroup label="All Models">${regularOptions.map((o) => renderOption(o, false)).join('')}</optgroup>`
+                : '';
+            selectEl.innerHTML = `${pinnedHtml}${regularHtml}`;
+        } else {
+            selectEl.innerHTML = options.map((o) => renderOption(o, false)).join('');
+        }
+        selectEl.value = selectedId;
         selectEl.disabled = false;
+        this.adjustModelSelectWidth(selectEl);
         this.refreshDefaultModelStar(this.currentTargetId);
+        this.refreshPinModelButton(this.currentTargetId);
     }
 
     selectDefaultModelForTarget(targetId) {
@@ -115,6 +143,135 @@ export class LeftFooterComponent {
                 ? 'Default model for this LLM (selected automatically in new sessions)'
                 : 'Set selected model as default for this LLM in models.yaml'
         );
+    }
+
+    loadPinnedModels() {
+        try {
+            const raw = window.localStorage?.getItem(PINNED_MODELS_STORAGE_KEY);
+            if (!raw) return {};
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                return {};
+            }
+            const cleaned = {};
+            Object.entries(parsed).forEach(([targetId, list]) => {
+                if (Array.isArray(list)) {
+                    cleaned[targetId] = [...new Set(list.map((id) => String(id || '').trim()).filter(Boolean))];
+                }
+            });
+            return cleaned;
+        } catch {
+            return {};
+        }
+    }
+
+    savePinnedModels() {
+        try {
+            window.localStorage?.setItem(PINNED_MODELS_STORAGE_KEY, JSON.stringify(this.pinnedModelsByTarget));
+        } catch {
+            // ignore storage errors
+        }
+    }
+
+    getPinnedModelIds(targetId = this.currentTargetId) {
+        const key = String(targetId || '').trim();
+        if (!key) return [];
+        const list = this.pinnedModelsByTarget[key];
+        return Array.isArray(list) ? list : [];
+    }
+
+    isModelPinned(targetId, modelId) {
+        const id = String(modelId || '').trim();
+        if (!id) return false;
+        return this.getPinnedModelIds(targetId).includes(id);
+    }
+
+    togglePinSelectedModel() {
+        const targetId = String(this.currentTargetId || '').trim();
+        const modelId = this.getSelectedModelId();
+        if (!targetId || !modelId) return;
+        const current = this.getPinnedModelIds(targetId);
+        if (current.includes(modelId)) {
+            const next = current.filter((id) => id !== modelId);
+            if (next.length > 0) {
+                this.pinnedModelsByTarget[targetId] = next;
+            } else {
+                delete this.pinnedModelsByTarget[targetId];
+            }
+        } else {
+            this.pinnedModelsByTarget[targetId] = [...current, modelId];
+        }
+        this.savePinnedModels();
+        this.populateModelsForTarget(targetId, modelId);
+    }
+
+    refreshPinModelButton(targetId = this.currentTargetId) {
+        const btn = el('btn-ai-chat-pin-model');
+        const icon = el('ai-chat-pin-model-icon');
+        if (!btn) return;
+        const targets = this.state.bundle?.modelsDoc?.targets || [];
+        const targetCfg = targetId
+            ? targets.find((t) => t.targetId === targetId)
+            : targets[0];
+        const hasOptions = (targetCfg?.options?.length || 0) > 0;
+        const selectedId = this.getSelectedModelId();
+        const isPinned = Boolean(hasOptions && selectedId && this.isModelPinned(targetId || targetCfg?.targetId || '', selectedId));
+        btn.disabled = !hasOptions || !selectedId || this.state.isBusy;
+        btn.classList.toggle('is-pinned', isPinned);
+        btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
+        btn.setAttribute('aria-label', isPinned ? 'Unpin selected model from top' : 'Pin selected model to top');
+        if (icon) {
+            icon.className = isPinned ? 'codicon codicon-pinned' : 'codicon codicon-pin';
+        }
+        btn.setAttribute(
+            'data-tooltip',
+            isPinned
+                ? 'Unpin this model from the top of the Models list'
+                : 'Pin this model to the top of the Models list (multiple pins supported)'
+        );
+    }
+
+    formatModelOptionLabel(option, defaultOptionId, isPinned) {
+        const prefixes = [];
+        if (isPinned) prefixes.push('📌');
+        if (option.id === defaultOptionId) prefixes.push('★');
+        return prefixes.length > 0 ? `${prefixes.join(' ')} ${option.label}` : String(option.label || option.id || '');
+    }
+
+    adjustModelSelectWidth(selectEl) {
+        if (!selectEl) return;
+        const options = Array.from(selectEl.options || []);
+        if (options.length === 0) {
+            selectEl.style.width = '';
+            return;
+        }
+        let maxTextWidth = 0;
+        const computed = window.getComputedStyle(selectEl);
+        const font = computed.font
+            || `${computed.fontWeight || '400'} ${computed.fontSize || '12px'} ${computed.fontFamily || 'sans-serif'}`;
+        if (!this.measureCanvas) {
+            this.measureCanvas = document.createElement('canvas');
+        }
+        const ctx = this.measureCanvas.getContext('2d');
+        if (ctx) {
+            ctx.font = font;
+            options.forEach((opt) => {
+                const text = opt.textContent || '';
+                const w = ctx.measureText(text).width;
+                if (w > maxTextWidth) maxTextWidth = w;
+            });
+        } else {
+            const maxChars = options.reduce((max, opt) => Math.max(max, (opt.textContent || '').length), 0);
+            maxTextWidth = maxChars * 7.2;
+        }
+        const padLeft = parseFloat(computed.paddingLeft) || 8;
+        const padRight = parseFloat(computed.paddingRight) || 8;
+        const borderLeft = parseFloat(computed.borderLeftWidth) || 1;
+        const borderRight = parseFloat(computed.borderRightWidth) || 1;
+        const chevronExtra = 30;
+        const desiredWidth = Math.ceil(maxTextWidth + padLeft + padRight + borderLeft + borderRight + chevronExtra);
+        const clampedWidth = Math.max(140, Math.min(680, desiredWidth));
+        selectEl.style.width = `${clampedWidth}px`;
     }
 
     getSelectedModelId() {
@@ -198,6 +355,7 @@ export class LeftFooterComponent {
         const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
         if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
         this.refreshDefaultModelStar();
+        this.refreshPinModelButton();
     }
 
     renderActiveRefsBar() {
