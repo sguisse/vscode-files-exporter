@@ -286,7 +286,14 @@ export class OpenAiCompatibleProvider implements IAiChatProvider {
         const apiBase = this.getApiBaseUrl(target);
         const headers = await this.buildHeaders(target, { Accept: 'text/event-stream, application/json' });
 
-        let modelName = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
+        let modelName = String(
+            prepared.selectedModelOption !== undefined
+                ? (prepared.selectedModelOption.model || '')
+                : (request.modelId || '')
+        ).trim();
+        if (modelName === 'local-default') {
+            modelName = '';
+        }
         if (!modelName) {
             const { data } = await this.requestJson<{ data?: OpenAiModelItem[] }>(`${apiBase}/models`, 'GET', headers, undefined, 3000);
             modelName = String(data?.data?.[0]?.id || '').trim();

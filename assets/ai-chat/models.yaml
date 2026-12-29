@@ -135,3 +135,44 @@ targets:
         supportsThinking: false
         family: "qwen2"
         sizeLabel: ""
+  - targetId: "claude-agent-local"
+    defaultOptionId: "sonnet"
+    pickerSelectors: []
+    levelMenuTexts: []
+    options:
+      - id: "sonnet"
+        label: "Claude Sonnet (Recommended • 200K ctx)"
+        model: "sonnet"
+        level: ""
+        modelMatchTexts: []
+        levelMatchTexts: []
+        maxInputTokens: 200000
+        family: "claude-sonnet"
+      - id: "opus"
+        label: "Claude Opus (Deep Reasoning • 200K ctx)"
+        model: "opus"
+        level: ""
+        modelMatchTexts: []
+        levelMatchTexts: []
+        maxInputTokens: 200000
+        family: "claude-opus"
+      - id: "haiku"
+        label: "Claude Haiku (Fast • 200K ctx)"
+        model: "haiku"
+        level: ""
+        modelMatchTexts: []
+        levelMatchTexts: []
+        maxInputTokens: 200000
+        family: "claude-haiku"
+  - targetId: "openai-compatible-local"
+    defaultOptionId: "local-default"
+    pickerSelectors: []
+    levelMenuTexts: []
+    options:
+      - id: "local-default"
+        label: "Default Model (Fetch to discover /v1/models)"
+        model: ""
+        level: ""
+        modelMatchTexts: []
+        levelMatchTexts: []
+        maxInputTokens: 32768
