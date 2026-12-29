@@ -13,6 +13,10 @@ export interface ModuleContext {
     readonly sourceId: string;
     readonly relPath: string;
     readonly packageName: string;
+    /** Monorepo module directory, or '' for the source root. */
+    readonly module: string;
+    /** Name other services use to call this code. */
+    readonly service: string;
     readonly python?: PythonModule;
 }
 

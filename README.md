@@ -87,13 +87,21 @@ Open your editor settings (`settings.json`) and search for `filesExporter`:
 * `filesExporter.tooltipDelay`: Delay in milliseconds before tooltips appear on hover.
 
 ## 🧠 Local RAG Index (macOS / Linux)
-Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance that listens on a Unix socket only. TypeScript, TSX, JavaScript, Java and Python get symbols and call/import links; other files are inventoried. Monorepo modules are detected from `pom.xml`, Gradle build files, `package.json` and `pyproject.toml`. Links come from syntax alone, so calls through chained expressions or inferred types can be missed; minified `*.min.js` files are skipped.
+Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance that listens on a Unix socket only. TypeScript, TSX, JavaScript, Java and Python get symbols and links; other files are inventoried. Monorepo modules are detected from `pom.xml`, Gradle build files, `package.json` and `pyproject.toml`. Minified `*.min.js` files are skipped.
+
+Besides calls and imports, the index links:
+* **HTTP:** Express, NestJS, Next.js app router, FastAPI, Flask, Django and Spring routes to `fetch`, axios, `requests` and Feign clients; OpenAPI contracts.
+* **Events and data:** Kafka topics, SQL statements, `.sql` schemas, JPA and SQLAlchemy table names.
+* **Configuration:** `application*`, `bootstrap*`, `values*` and `config` files (key names only, never values) to `@Value`, `process.env` and `os.getenv`.
+* **Tests:** links from test files, plus LCOV, `coverage.py` JSON and JaCoCo reports already in the repository.
+
+Links come from syntax alone: values built at run time (a URL or topic held in a variable), chained calls and inferred types are missed.
 
 1. Command Palette → **RAG: Initialize Instance**, then **RAG: Sync** (run it again after changes).
 2. Optional: **RAG: Add External Source**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.
 3. Use it:
    * **AI Chat → References → External Files → + RAG** (or the ✨ search icon on that card) attaches files matching the prompt, as redacted text.
-   * Agents in VS Code get the `rag_*` MCP tools. For other agents, run **RAG: Copy MCP Server Configuration**.
+   * Agents in VS Code get the `rag_*` MCP tools, including `rag_blast_radius`, `rag_trace_call_path` and `rag_affected_tests`. For other agents, run **RAG: Copy MCP Server Configuration**.
 
 Secrets are redacted by known formats and secret-named assignments; other shapes are not detected. The instance keeps running until **RAG: Stop Instance**. To retire it, stop it and delete its data directory yourself.
 

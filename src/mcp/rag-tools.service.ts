@@ -1,24 +1,12 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import type { Pool } from 'pg';
 import * as z from 'zod';
-import { checkFreshness, isStale } from '../services/rag/freshness.service.ts';
+import { checkFreshness } from '../services/rag/freshness.service.ts';
 import { loadModules, loadSources, search, symbolSnippet } from '../services/rag/query.repository.ts';
-import { quarantine, REDACTION_RULESET_SHA } from '../services/rag/redaction.util.ts';
+import { registerImpactTools } from './rag-impact-tools.service.ts';
+import { cite, respond } from './respond.util.ts';
 
 const sourcesInput = z.array(z.string()).optional().describe('Source ids from rag_list_sources. Default: all.');
-
-async function respond(produce: () => Promise<object>): Promise<{
-    content: Array<{ type: 'text'; text: string }>;
-    isError?: boolean;
-}> {
-    try {
-        const data = { redactionRulesetSha: REDACTION_RULESET_SHA, ...await produce() };
-        return { content: [{ type: 'text', text: quarantine(JSON.stringify(data, null, 2)) }] };
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return { content: [{ type: 'text', text: `RAG index unavailable: ${message}` }], isError: true };
-    }
-}
 
 export function createRagMcpServer(pool: Pool): McpServer {
     const server = new McpServer({ name: 'files-exporter-rag', version: '1.0.0' });
@@ -42,6 +30,7 @@ export function createRagMcpServer(pool: Pool): McpServer {
         inputSchema: z.object({ sources: sourcesInput })
     }, (args) => respond(async () => ({ sources: await checkFreshness(pool, args.sources) })));
     registerSearchTools(server, pool);
+    registerImpactTools(server, pool);
     return server;
 }
 
@@ -53,13 +42,7 @@ function registerSearchTools(server: McpServer, pool: Pool): void {
         })
     }, (args) => respond(async () => {
         const hits = await search(pool, args);
-        return {
-            hits: await Promise.all(hits.map(async (hit) => ({
-                ...hit,
-                citation: `${hit.sourceId}:${hit.relPath}:${hit.startLine}-${hit.endLine}`,
-                stale: await isStale(hit.rootPath, hit.relPath, hit.contentSha)
-            })))
-        };
+        return { hits: await cite(hits) };
     }));
     server.registerTool('rag_get_code_snippet', {
         description: 'Return the redacted source of a symbol found with rag_search.',
@@ -69,10 +52,6 @@ function registerSearchTools(server: McpServer, pool: Pool): void {
         if (!snippet) {
             return { error: 'Unknown symbol. Run rag_search again.' };
         }
-        return {
-            ...snippet,
-            citation: `${snippet.sourceId}:${snippet.relPath}:${snippet.startLine}-${snippet.endLine}`,
-            stale: await isStale(snippet.rootPath, snippet.relPath, snippet.contentSha)
-        };
+        return (await cite([snippet]))[0];
     }));
 }

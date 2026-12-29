@@ -1,0 +1,11 @@
+openapi: 3.0.0
+info:
+  title: Orders
+  version: "1"
+paths:
+  /orders/{id}:
+    get:
+      summary: Read one order
+      responses:
+        "200":
+          description: The order

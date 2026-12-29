@@ -4,7 +4,11 @@ import type { ModuleContext } from './module-key.util.ts';
 import {
     collectPythonImports, pythonDefinitionKeys, pythonModuleKey, type PythonBinding
 } from './python-imports.analyzer.ts';
-import { children, declaredSymbol, deduplicate, fieldText, fileSymbol, link, visitOwned } from './symbol.util.ts';
+import { routeSymbols, type RouteSymbol } from './route.util.ts';
+import {
+    children, declaredSymbol, deduplicate, factLinks, fieldText, fileSymbol, link, visitOwned
+} from './symbol.util.ts';
+import { decoratorFacts, djangoRoute, pythonFacts } from './web-python.analyzer.ts';
 
 interface Facts {
     readonly context: ModuleContext;
@@ -33,10 +37,37 @@ export function extractPython(root: Node, context: ModuleContext): ParsedSymbol[
     const localNames = new Set(collected.symbols.map((symbol) => symbol.qualifiedName));
     const facts: Facts = { context, bindings, localNames, instances: new Map() };
     const file = withImports(fileSymbol(root, context.relPath), facts);
+    const routes = routeSymbols(root, context, (node) => {
+        const route = djangoRoute(node, context);
+        return route && { method: 'ANY', path: route.path, handlers: [route.handler] };
+    });
+    for (const route of routes) {
+        collected.owners.set(route.node.id, { symbol: route.symbol, className: null });
+    }
     const scope = { file: { symbol: file, className: null }, owners: collected.owners };
     visitOwned<Owned>(root, scope, (node) => addInstance(node, facts));
     visitOwned<Owned>(root, scope, (node, owned) => addReferences(node, owned, facts));
-    return [file, ...collected.symbols].map(deduplicate);
+    visitOwned<Owned>(root, scope, (node) => addDecoratorFacts(node, context, collected.owners));
+    routes.forEach((route) => addHandlers(route, facts));
+    return [file, ...collected.symbols, ...routes.map((route) => route.symbol)].map(deduplicate);
+}
+
+/** Route decorators belong to the function they decorate. */
+function addDecoratorFacts(node: Node, context: ModuleContext, owners: ReadonlyMap<number, Owned>): void {
+    const definition = node.type === 'decorated_definition' ? node.childForFieldName('definition') : null;
+    const owned = definition && owners.get(definition.id);
+    for (const decorator of owned ? children(node).filter((child) => child.type === 'decorator') : []) {
+        owned?.symbol.links.push(...factLinks(decoratorFacts(decorator, context), owned.symbol.startLine));
+    }
+}
+
+function addHandlers(route: RouteSymbol, facts: Facts): void {
+    for (const handler of route.handlers) {
+        const key = targetKey(handler, null, facts);
+        if (key) {
+            route.symbol.links.push(link(key, 'CALLS', route.symbol.startLine));
+        }
+    }
 }
 
 function addDeclaration(statement: Node, context: ModuleContext, collected: Collected): void {
@@ -141,9 +172,11 @@ function addInstance(node: Node, facts: Facts): void {
 }
 
 function addReferences(node: Node, owned: Owned, facts: Facts): void {
+    const line = node.startPosition.row + 1;
+    owned.symbol.links.push(...factLinks(pythonFacts(node, facts.context), line));
     for (const [key, kind] of references(node, owned.className, facts)) {
         if (key) {
-            owned.symbol.links.push(link(key, kind, node.startPosition.row + 1));
+            owned.symbol.links.push(link(key, kind, line));
         }
     }
 }
@@ -161,7 +194,12 @@ function references(node: Node, className: string | null, facts: Facts): Array<[
 }
 
 function targetKey(target: Node, className: string | null, facts: Facts): string | null {
-    return target.type === 'attribute' ? resolveAttribute(target, className, facts) : nameKey(target.text, facts);
+    if (target.type !== 'attribute') {
+        return nameKey(target.text, facts);
+    }
+    // Celery: `task.delay()` runs `task`
+    const task = /^(delay|apply_async)$/.test(fieldText(target, 'attribute')) ? target.childForFieldName('object') : null;
+    return task ? targetKey(task, className, facts) : resolveAttribute(target, className, facts);
 }
 
 function resolveAttribute(target: Node, className: string | null, facts: Facts): string | null {

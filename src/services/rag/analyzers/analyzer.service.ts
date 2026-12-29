@@ -1,13 +1,18 @@
 import { join } from 'node:path';
 import { Language, Parser, type Node } from 'web-tree-sitter';
 import type { ParsedSymbol } from '../../../interfaces/rag/rag.interface.ts';
+import { analyzeDocument } from './document.analyzer.ts';
+import { isTestPath } from './facts.util.ts';
 import { extractJava } from './java.analyzer.ts';
 import type { ModuleContext } from './module-key.util.ts';
 import { extractPython } from './python.analyzer.ts';
 import { extractTs } from './ts.analyzer.ts';
 
 /** Bump when extraction changes, so stored units are re-parsed. */
-export const ANALYZER_VERSION = 't1-2';
+export const ANALYZER_VERSION = 't3-1';
+const DOCUMENT_LANGUAGES = new Set(['config', 'sql']);
+/** In a test file these relationships mean "tests". */
+const TESTABLE_KINDS = new Set(['CALLS', 'IMPORTS', 'USES_TYPE', 'CALLS_REMOTE']);
 
 interface LanguageSupport {
     readonly grammar: string;
@@ -25,11 +30,23 @@ const LANGUAGES: Readonly<Record<string, LanguageSupport>> = {
 export interface Analysis {
     readonly symbols: ParsedSymbol[];
     readonly partial: boolean;
+    /** Text the chunks are cut from, when it differs from the file. */
+    readonly content?: string;
 }
 
 export interface Analyzer {
-    supports(language: string): boolean;
-    analyze(content: string, language: string, context: ModuleContext): Analysis;
+    /** Null when there is nothing to extract from this kind of file. */
+    analyze(content: string, language: string, context: ModuleContext): Analysis | null;
+}
+
+function markTests(symbols: ParsedSymbol[], context: ModuleContext): ParsedSymbol[] {
+    if (!isTestPath(context.relPath)) {
+        return symbols;
+    }
+    return symbols.map((symbol) => ({
+        ...symbol,
+        links: symbol.links.map((item) => TESTABLE_KINDS.has(item.kind) ? { ...item, kind: 'TESTS' } : item)
+    }));
 }
 
 export async function createAnalyzer(assetsDir: string): Promise<Analyzer> {
@@ -39,19 +56,26 @@ export async function createAnalyzer(assetsDir: string): Promise<Analyzer> {
         grammars.set(language, await Language.load(join(assetsDir, support.grammar)));
     }
     const parser = new Parser();
+    const parse = (content: string, language: string, context: ModuleContext): Analysis => {
+        parser.setLanguage(grammars.get(language) ?? null);
+        const tree = parser.parse(content);
+        if (!tree) {
+            throw new Error(`Parser returned no tree for ${context.relPath}`);
+        }
+        try {
+            const symbols = markTests(LANGUAGES[language].extract(tree.rootNode, context), context);
+            return { symbols, partial: tree.rootNode.hasError };
+        } finally {
+            tree.delete();
+        }
+    };
     return {
-        supports: (language) => grammars.has(language),
-        analyze: (content: string, language: string, context: ModuleContext): Analysis => {
-            parser.setLanguage(grammars.get(language) ?? null);
-            const tree = parser.parse(content);
-            if (!tree) {
-                throw new Error(`Parser returned no tree for ${context.relPath}`);
+        analyze: (content: string, language: string, context: ModuleContext): Analysis | null => {
+            if (DOCUMENT_LANGUAGES.has(language)) {
+                const document = analyzeDocument(content, language, context);
+                return document && { ...document, partial: false };
             }
-            try {
-                return { symbols: LANGUAGES[language].extract(tree.rootNode, context), partial: tree.rootNode.hasError };
-            } finally {
-                tree.delete();
-            }
+            return grammars.has(language) ? parse(content, language, context) : null;
         }
     };
 }

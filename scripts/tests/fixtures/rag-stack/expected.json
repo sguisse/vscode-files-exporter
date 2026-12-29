@@ -1,0 +1,91 @@
+{
+    "comment": "Golden Corpus v2: React front, a monorepo back end (Express, Spring, FastAPI) and a shared library. `expected` lists every symbol impacted by changing the seed: misses and false hits both fail.",
+    "sources": ["front", "back", "shared"],
+    "impacts": [
+        {
+            "seed": "shared:src/money.ts#formatPrice",
+            "expected": [
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController.invoice",
+                "back:billing/src/main/java/com/acme/billing/OrdersClient.java#OrdersClient.order",
+                "back:jobs/app.py#consume_invoices",
+                "back:jobs/app.py#report",
+                "back:orders-api/src/handlers.test.ts#orders-api/src/handlers.test.ts",
+                "back:orders-api/src/handlers.ts#getOrder",
+                "back:orders-api/src/handlers.ts#orders-api/src/handlers.ts",
+                "back:orders-api/src/server.ts#GET /orders/{}",
+                "back:orders-api/src/server.ts#orders-api/src/server.ts",
+                "front:src/OrderPage.tsx#OrderPage",
+                "front:src/OrderPage.tsx#src/OrderPage.tsx",
+                "front:src/api.ts#loadOrder",
+                "front:src/api.ts#loadReport"
+            ]
+        },
+        {
+            "seed": "back:orders-api/src/handlers.ts#getOrder",
+            "expected": [
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController.invoice",
+                "back:billing/src/main/java/com/acme/billing/OrdersClient.java#OrdersClient.order",
+                "back:jobs/app.py#consume_invoices",
+                "back:jobs/app.py#report",
+                "back:orders-api/src/handlers.test.ts#orders-api/src/handlers.test.ts",
+                "back:orders-api/src/server.ts#GET /orders/{}",
+                "back:orders-api/src/server.ts#orders-api/src/server.ts",
+                "front:src/OrderPage.tsx#OrderPage",
+                "front:src/OrderPage.tsx#src/OrderPage.tsx",
+                "front:src/api.ts#loadOrder",
+                "front:src/api.ts#loadReport"
+            ]
+        },
+        {
+            "seed": "back:billing/src/main/resources/application.yml#billing.rate",
+            "expected": [
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController",
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController.invoice",
+                "back:jobs/app.py#consume_invoices",
+                "back:jobs/app.py#report",
+                "front:src/api.ts#loadReport"
+            ]
+        },
+        {
+            "seed": "back:values.yaml#server.port",
+            "expected": [
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController",
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController.port"
+            ]
+        },
+        {
+            "seed": "back:schema.sql#orders",
+            "expected": [
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController.invoice",
+                "back:billing/src/main/java/com/acme/billing/OrdersClient.java#OrdersClient.order",
+                "back:jobs/app.py#consume_invoices",
+                "back:jobs/app.py#report",
+                "back:orders-api/src/handlers.test.ts#orders-api/src/handlers.test.ts",
+                "back:orders-api/src/handlers.ts#createOrder",
+                "back:orders-api/src/handlers.ts#getOrder",
+                "back:orders-api/src/server.ts#GET /orders/{}",
+                "back:orders-api/src/server.ts#POST /orders",
+                "back:orders-api/src/server.ts#orders-api/src/server.ts",
+                "front:src/OrderPage.tsx#OrderPage",
+                "front:src/OrderPage.tsx#src/OrderPage.tsx",
+                "front:src/api.ts#createOrder",
+                "front:src/api.ts#loadOrder",
+                "front:src/api.ts#loadReport"
+            ]
+        },
+        {
+            "seed": "back:orders-api/openapi.yaml#GET /orders/{}",
+            "expected": [
+                "back:billing/src/main/java/com/acme/billing/InvoiceController.java#InvoiceController.invoice",
+                "back:billing/src/main/java/com/acme/billing/OrdersClient.java#OrdersClient.order",
+                "back:jobs/app.py#consume_invoices",
+                "back:jobs/app.py#report",
+                "back:orders-api/src/server.ts#GET /orders/{}",
+                "front:src/OrderPage.tsx#OrderPage",
+                "front:src/OrderPage.tsx#src/OrderPage.tsx",
+                "front:src/api.ts#loadOrder",
+                "front:src/api.ts#loadReport"
+            ]
+        }
+    ]
+}

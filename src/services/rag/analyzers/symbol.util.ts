@@ -1,5 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import type { ParsedLink, ParsedSymbol } from '../../../interfaces/rag/rag.interface.ts';
+import type { Fact } from './facts.util.ts';
 
 const SYNTAX_CONFIDENCE = 2;
 
@@ -14,6 +15,10 @@ export function fieldText(node: Node | null | undefined, field: string): string 
 
 export function link(key: string, kind: string, line: number): ParsedLink {
     return { key, kind, line, confidence: SYNTAX_CONFIDENCE };
+}
+
+export function factLinks(facts: readonly Fact[], line: number): ParsedLink[] {
+    return facts.map((fact) => ({ ...fact, line }));
 }
 
 export interface SymbolSpec {

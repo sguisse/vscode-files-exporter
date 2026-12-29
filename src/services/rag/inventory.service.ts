@@ -10,7 +10,7 @@ const LANGUAGES: Readonly<Record<string, string>> = {
     '.ts': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '.tsx': 'tsx',
     '.js': 'javascript', '.jsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript',
     '.java': 'java', '.py': 'python', '.json': 'config', '.yaml': 'config', '.yml': 'config',
-    '.xml': 'config', '.toml': 'config', '.gradle': 'config', '.kts': 'config',
+    '.xml': 'config', '.toml': 'config', '.gradle': 'config', '.kts': 'config', '.properties': 'config',
     '.sql': 'sql', '.md': 'docs', '.mmd': 'docs', '.tf': 'iac'
 };
 const SENSITIVE_NAME = /^(\.env.*|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|p12|pfx|jks|keystore))$/i;

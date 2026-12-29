@@ -1,9 +1,13 @@
 import type { Node } from 'web-tree-sitter';
 import type { ParsedSymbol } from '../../../interfaces/rag/rag.interface.ts';
 import { definitionKeys, ownModuleKey, type ModuleContext } from './module-key.util.ts';
-import { children, declaredSymbol, deduplicate, fieldText, fileSymbol, link, visitOwned } from './symbol.util.ts';
+import { routeSymbols, type RouteSymbol } from './route.util.ts';
+import {
+    children, declaredSymbol, deduplicate, factLinks, fieldText, fileSymbol, link, visitOwned
+} from './symbol.util.ts';
 import { collectDeclarations, type Declaration, type Declarations } from './ts-declarations.analyzer.ts';
 import { collectImports, type Imports } from './ts-imports.analyzer.ts';
+import { declaredRouteFacts, expressRoute, webFacts } from './web-ts.analyzer.ts';
 
 interface FileFacts {
     readonly context: ModuleContext;
@@ -31,10 +35,29 @@ export function extractTs(root: Node, context: ModuleContext): ParsedSymbol[] {
         owners.set(declaration.node.id, { symbol, className });
         return symbol;
     });
+    const routes = routeSymbols(root, context, expressRoute);
+    for (const route of routes) {
+        owners.set(route.node.id, { symbol: route.symbol, className: null });
+    }
     const scope = { file: { symbol: file, className: null }, owners };
     visitOwned<Owned>(root, scope, (node) => addInstance(node, facts));
     visitOwned<Owned>(root, scope, (node, owned) => addReferences(node, owned, facts));
-    return [file, ...symbols].map(deduplicate);
+    routes.forEach((route) => addHandlers(route, facts));
+    return [file, ...symbols, ...routes.map((route) => route.symbol)].map(deduplicate);
+}
+
+/** The route calls the handlers passed to its registration by reference. */
+function addHandlers(route: RouteSymbol, facts: FileFacts): void {
+    for (const handler of route.handlers) {
+        const key = targetKey(handler, null, facts);
+        if (key) {
+            route.symbol.links.push(link(key, 'CALLS', route.symbol.startLine));
+        }
+    }
+}
+
+function targetKey(target: Node, className: string | null, facts: FileFacts): string | null {
+    return target.type === 'member_expression' ? resolveMember(target, className, facts) : nameKey(target.text, facts);
 }
 
 function withImports(file: ParsedSymbol, facts: FileFacts): ParsedSymbol {
@@ -57,7 +80,10 @@ function declarationSymbol(declaration: Declaration, declarations: Declarations,
     for (const exported of declarations.exports.get(owner) ?? []) {
         defs.push(...definitionKeys(context, member ? `${exported}.${member}` : exported, true));
     }
-    return declaredSymbol({ ...declaration, name: member ?? qualifiedName, defs });
+    const symbol = declaredSymbol({ ...declaration, name: member ?? qualifiedName, defs });
+    const routed = declaredRouteFacts(declaration.node, qualifiedName, context);
+    symbol.links.push(...factLinks(routed, symbol.startLine));
+    return symbol;
 }
 
 /** Key of the class or value a plain name refers to. */
@@ -87,12 +113,12 @@ function addInstance(node: Node, facts: FileFacts): void {
 }
 
 function addReferences(node: Node, owned: Owned, facts: FileFacts): void {
+    const line = node.startPosition.row + 1;
+    owned.symbol.links.push(...factLinks(webFacts(node, facts.context), line));
     for (const [target, kind] of references(node)) {
-        const key = target.type === 'member_expression'
-            ? resolveMember(target, owned.className, facts)
-            : nameKey(target.text, facts);
+        const key = targetKey(target, owned.className, facts);
         if (key) {
-            owned.symbol.links.push(link(key, kind, node.startPosition.row + 1));
+            owned.symbol.links.push(link(key, kind, line));
         }
     }
 }

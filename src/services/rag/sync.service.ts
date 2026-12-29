@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { join, posix } from 'node:path';
+import { basename, join, posix } from 'node:path';
 import { Pool, type PoolClient } from 'pg';
 import type { ConnectionProfile, RagSource, SyncJob, SyncSummary } from '../../interfaces/rag/rag.interface.ts';
 import { createAnalyzer, ANALYZER_VERSION, type Analyzer } from './analyzers/analyzer.service.ts';
+import { serviceName } from './analyzers/facts.util.ts';
 import type { ModuleContext } from './analyzers/module-key.util.ts';
 import { sha256 } from './identity.util.ts';
 import { git, listSourceFiles, readOptional, type InventoryFile } from './inventory.service.ts';
@@ -278,7 +279,8 @@ async function indexFile(run: FileRun, file: InventoryFile): Promise<string | nu
         language: file.language, parseStatus: 'skipped', parseError: null
     };
     const context: ModuleContext = {
-        sourceId: run.source.sourceId, relPath: file.relPath, packageName: published, python
+        sourceId: run.source.sourceId, relPath: file.relPath, packageName: published, python, module,
+        service: serviceName(basename(module || run.source.rootPath))
     };
     await writeUnit(run.client, parseFile(run, { record, content, context }));
     return unitId;
@@ -289,15 +291,19 @@ function parseFile(
     input: { readonly record: UnitRecord; readonly content: string; readonly context: ModuleContext }
 ): ParsedUnit {
     const { record, content } = input;
+    const empty = { unit: record, content: '', symbols: [] };
     // A NUL byte means binary; PostgreSQL text cannot hold it either
-    if (!run.analyzer.supports(record.language) || content.includes('\0')) {
-        return { unit: record, content: '', symbols: [] };
+    if (content.includes('\0')) {
+        return empty;
     }
-    run.summary.parsed += 1;
     try {
         const analysis = run.analyzer.analyze(content, record.language, input.context);
+        if (!analysis) {
+            return empty;
+        }
+        run.summary.parsed += 1;
         const parseStatus = analysis.partial ? 'partial' : 'ok';
-        return { unit: { ...record, parseStatus }, content, symbols: analysis.symbols };
+        return { unit: { ...record, parseStatus }, content: analysis.content ?? content, symbols: analysis.symbols };
     } catch (error) {
         run.summary.errors += 1;
         const parseError = redact(error instanceof Error ? error.message : String(error));

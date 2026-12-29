@@ -1,6 +1,7 @@
 import type { Node } from 'web-tree-sitter';
 import type { ParsedSymbol } from '../../../interfaces/rag/rag.interface.ts';
 import { qualify, resolveTypeName, type JavaNames } from './java-names.analyzer.ts';
+import { findAnnotation, valueKeys } from './spring.analyzer.ts';
 import { children, declaredSymbol, link } from './symbol.util.ts';
 
 const TYPE_KINDS: Readonly<Record<string, string>> = {
@@ -17,6 +18,8 @@ export interface JavaType {
     readonly qualifiedName: string;
     /** Field name to fully qualified type. */
     readonly fields: Map<string, string>;
+    /** `@Value` field name to the configuration keys it holds. */
+    readonly valueFields: Map<string, string[]>;
     readonly superclass: string | null;
     readonly supertypes: string[];
 }
@@ -85,6 +88,7 @@ function addType(node: Node, qualifiedName: string, collector: Collector): void 
         fqn: qualify(names.packageName, qualifiedName),
         qualifiedName,
         fields: fieldTypes(node, names),
+        valueFields: valueFields(node),
         superclass: parents.find((parent) => parent.kind === 'INHERITS')?.fqn ?? null,
         supertypes: parents.map((parent) => parent.fqn)
     };
@@ -108,6 +112,18 @@ function fieldTypes(node: Node, names: JavaNames): Map<string, string> {
         const name = member.childForFieldName('declarator')?.childForFieldName('name')?.text;
         if (fqn && name) {
             fields.set(name, fqn);
+        }
+    }
+    return fields;
+}
+
+function valueFields(node: Node): Map<string, string[]> {
+    const fields = new Map<string, string[]>();
+    for (const member of body(node).filter((child) => child.type === 'field_declaration')) {
+        const annotation = findAnnotation(member, 'Value');
+        const name = member.childForFieldName('declarator')?.childForFieldName('name')?.text;
+        if (annotation && name) {
+            fields.set(name, valueKeys(annotation));
         }
     }
     return fields;

@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { appendFile, cp, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { Readable, Writable } from 'node:stream';
 import { after, before, test } from 'node:test';
 import { promisify } from 'node:util';
 import { Pool } from 'pg';
 import type { SyncJob } from '../../interfaces/rag/rag.interface.ts';
-import { assertGoldenImpacts, copyRagAssets, syncInWorker } from './corpus.util.ts';
+import { assertGoldenImpacts, copyRagAssets, startMcp, syncInWorker } from './corpus.util.ts';
 import { checkFreshness } from './freshness.service.ts';
 import { createReadOnlyPool, fileSnippet, loadSources, search, symbolSnippet } from './query.repository.ts';
 import { redact } from './redaction.util.ts';
@@ -130,52 +129,16 @@ void test('Epic 1 seeded secrets never reach the index or any query exit', async
     assert.equal(redact(redact(config?.content ?? '')), config?.content);
 });
 
-type McpProcess = ChildProcessByStdio<Writable, Readable, null>;
-
-/** Minimal newline-delimited JSON-RPC client for the stdio server. */
-function mcpClient(server: McpProcess): (method: string, params: object) => Promise<unknown> {
-    const pending = new Map<number, (result: unknown) => void>();
-    let buffer = '';
-    let nextId = 0;
-    server.stdout.on('data', (chunk: Buffer) => {
-        const lines = (buffer + chunk.toString('utf8')).split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines.filter(Boolean)) {
-            const message = JSON.parse(line) as { id: number; result?: unknown; error?: unknown };
-            pending.get(message.id)?.(message.result ?? message.error);
-        }
-    });
-    return (method, params) => new Promise((resolve) => {
-        nextId += 1;
-        pending.set(nextId, resolve);
-        server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: nextId, method, params })}\n`);
-    });
-}
-
-interface ToolResult {
-    readonly content: ReadonlyArray<{ readonly text: string }>;
-    readonly isError?: boolean;
-}
-
 void test('Epic 1 MCP stdio server answers across sources with redacted, quarantined, freshness-checked data', async () => {
     const profile = join(cluster.root, 'profile.json');
     await writeFile(profile, JSON.stringify({ socketDir: cluster.socketDir, databaseName }));
-    const server: McpProcess = spawn(process.execPath,
-        ['--experimental-strip-types', '--no-warnings', 'src/mcp/rag-mcp-stdio.ts', profile],
-        { stdio: ['pipe', 'pipe', 'inherit'] });
-    const request = mcpClient(server);
+    const { request, call, close } = await startMcp(profile);
     try {
-        await request('initialize', {
-            protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'spec', version: '1' }
-        });
         const listed = await request('tools/list', {}) as { tools: Array<{ name: string }> };
-        assert.deepEqual(listed.tools.map((tool) => tool.name).sort(),
-            ['rag_check_freshness', 'rag_get_code_snippet', 'rag_list_sources', 'rag_search']);
-        const call = async (name: string, args: object): Promise<string> => {
-            const result = await request('tools/call', { name, arguments: args }) as ToolResult;
-            assert.ok(!result.isError, result.content[0].text);
-            return result.content[0].text;
-        };
+        assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
+            'rag_affected_tests', 'rag_blast_radius', 'rag_check_freshness', 'rag_get_code_snippet',
+            'rag_list_sources', 'rag_search', 'rag_trace_call_path'
+        ]);
         const found = await call('rag_search', { query: 'formatPrice login', limit: 20 });
         assert.match(found, /<rag_untrusted_source nonce="[0-9a-f]{24}">/);
         assert.match(found, /"stale": false/);
@@ -189,7 +152,7 @@ void test('Epic 1 MCP stdio server answers across sources with redacted, quarant
         const everything = `${found}${snippet}${await call('rag_list_sources', {})}${await call('rag_check_freshness', {})}`;
         SECRETS.forEach((secret) => assert.ok(!everything.includes(secret)));
     } finally {
-        server.kill();
+        close();
     }
     const readOnly = createReadOnlyPool({ socketDir: cluster.socketDir, databaseName });
     await assert.rejects(readOnly.query('DELETE FROM rag_catalog.sources'), { code: '25006' });

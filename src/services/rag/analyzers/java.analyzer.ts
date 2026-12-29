@@ -1,11 +1,14 @@
 import type { Node } from 'web-tree-sitter';
 import type { ParsedSymbol } from '../../../interfaces/rag/rag.interface.ts';
+import { configFacts, type Fact } from './facts.util.ts';
 import { collectJavaDeclarations, parameters, type JavaOwner } from './java-declarations.analyzer.ts';
 import { collectJavaNames, resolveTypeName, type JavaNames } from './java-names.analyzer.ts';
 import type { ModuleContext } from './module-key.util.ts';
-import { children, deduplicate, fieldText, fileSymbol, link, visitOwned } from './symbol.util.ts';
+import { springFacts } from './spring.analyzer.ts';
+import { children, deduplicate, factLinks, fieldText, fileSymbol, link, visitOwned } from './symbol.util.ts';
 
 interface Scope {
+    readonly context: ModuleContext;
     readonly names: JavaNames;
     /** Method symbol to the types of its parameters and local variables. */
     readonly locals: Map<ParsedSymbol, Map<string, string>>;
@@ -17,7 +20,7 @@ export function extractJava(root: Node, context: ModuleContext): ParsedSymbol[] 
     const { symbols, owners } = collectJavaDeclarations(root, names);
     const file = fileSymbol(root, context.relPath);
     file.links.push(...imported.map((fqn) => link(`java:${fqn}`, 'IMPORTS', 1)));
-    const scope: Scope = { names, locals: new Map() };
+    const scope: Scope = { context, names, locals: new Map() };
     const owned = { file: { symbol: file, type: null }, owners };
     visitOwned<JavaOwner>(root, owned, (node, owner) => addLocal(node, owner, scope));
     visitOwned<JavaOwner>(root, owned, (node, owner) => addReferences(node, owner, scope));
@@ -54,8 +57,28 @@ function addLocal(node: Node, owner: JavaOwner, scope: Scope): void {
     }
 }
 
+/** True when the identifier names a method or invocation rather than reading a variable. */
+function isMethodName(node: Node): boolean {
+    const parent = node.parent;
+    if (parent?.type === 'method_declaration') {
+        return true;
+    }
+    return parent?.type === 'method_invocation' && parent.childForFieldName('name')?.id === node.id;
+}
+
+/** A method that reads a `@Value` field depends on its configuration keys. */
+function fieldReadFacts(node: Node, owner: JavaOwner, scope: Scope): Fact[] {
+    const keys = node.type === 'identifier' ? owner.type?.valueFields.get(node.text) : undefined;
+    if (!keys || isMethodName(node) || scope.locals.get(owner.symbol)?.has(node.text)) {
+        return [];
+    }
+    return keys.flatMap((key) => configFacts(scope.context, key));
+}
+
 function addReferences(node: Node, owner: JavaOwner, scope: Scope): void {
     const line = node.startPosition.row + 1;
+    const facts = [...springFacts(node, scope.context), ...fieldReadFacts(node, owner, scope)];
+    owner.symbol.links.push(...factLinks(facts, line));
     const add = (key: string, kind: string): void => {
         owner.symbol.links.push(link(key, kind, line));
     };
