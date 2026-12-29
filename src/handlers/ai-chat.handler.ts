@@ -47,7 +47,7 @@ import {
     serializeSessionAttachmentLedger,
     SessionAttachmentLedgerEntry
 } from '../services/ai-chat-references.util';
-import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
+import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
 import { postTerminalLog } from '../services/output-log.service';
 
@@ -328,6 +328,9 @@ export class AiChatHandler {
             case 'aiChatOpenSessionUrl':
                 await this.handleOpenSessionUrl(message);
                 return true;
+            case 'aiChatOpenDebugScreenshot':
+                await this.handleOpenDebugScreenshot(message);
+                return true;
             case 'aiChatAddMissingFilesToExport':
                 await this.handleAddMissingFilesToExport(message);
                 return true;
@@ -365,11 +368,20 @@ export class AiChatHandler {
         total: number,
         label: string,
         detail = '',
-        state: 'running' | 'done' | 'error' = 'running'
+        state: 'running' | 'done' | 'error' = 'running',
+        screenshotPath?: string
     ): void {
+        const resolvedScreenshot = String(screenshotPath || '').trim() || extractDebugScreenshotPath(detail);
         this.panel.webview.postMessage({
             command: 'aiChatProgress',
-            progress: { step, total, label, detail, state }
+            progress: {
+                step,
+                total,
+                label,
+                detail,
+                state,
+                ...(resolvedScreenshot ? { screenshotPath: resolvedScreenshot } : {})
+            }
         });
     }
 
@@ -1686,12 +1698,25 @@ export class AiChatHandler {
             const logPrefix = isCancelled ? 'cancelled' : 'failed';
             postTerminalLog(this.panel, `\n${isCancelled ? '⚠️' : '❌'} [AI Chat] ${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}\n`);
             this.postTerminal(`${target.name} execution ${logPrefix} [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, isCancelled ? 'warn' : 'error');
-            this.postProgress(0, 5, isCancelled ? `${target.name} cancelled` : `${target.name} failed`, errorInfo.message, 'error');
+            this.postProgress(0, 5, isCancelled ? `${target.name} cancelled` : `${target.name} failed`, errorInfo.message, 'error', errorInfo.screenshotPath);
+            if (errorInfo.screenshotPath) {
+                const shotPath = errorInfo.screenshotPath;
+                const notify = isCancelled ? vscode.window.showWarningMessage : vscode.window.showErrorMessage;
+                void notify(
+                    `${target.name} ${logPrefix} [${errorInfo.id}]: ${errorInfo.message}`,
+                    'Open Screenshot'
+                ).then(async (action) => {
+                    if (action === 'Open Screenshot') {
+                        await this.handleOpenDebugScreenshot({ path: shotPath });
+                    }
+                });
+            }
             const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
             this.panel.webview.postMessage({
                 command: 'aiChatRunError',
                 error: isCancelled ? errorInfo.message : `${errorInfo.message} (Prompt copied to clipboard as fallback.)`,
                 errorInfo,
+                ...(errorInfo.screenshotPath ? { screenshotPath: errorInfo.screenshotPath } : {}),
                 cancelled: isCancelled,
                 historyId: historyEntry.id,
                 historyEntry: updatedErr || {
@@ -2286,6 +2311,43 @@ export class AiChatHandler {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             vscode.window.showErrorMessage(`Failed to open session URL: ${msg}`);
+        }
+    }
+
+    private async handleOpenDebugScreenshot(message: any): Promise<void> {
+        const rawPath = String(message?.path || '').trim();
+        if (!rawPath) {
+            vscode.window.showWarningMessage('No debug screenshot path available.');
+            return;
+        }
+        const resolvedInput = path.resolve(rawPath);
+        const ext = path.extname(resolvedInput).toLowerCase();
+        if (!['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext)) {
+            vscode.window.showWarningMessage('Debug screenshot must be an image file (.png, .jpg, .jpeg, .webp, .gif).');
+            return;
+        }
+        if (!fs.existsSync(resolvedInput)) {
+            vscode.window.showWarningMessage(`Debug screenshot not found on disk: ${resolvedInput}`);
+            return;
+        }
+        try {
+            const stat = fs.statSync(resolvedInput);
+            if (!stat.isFile()) {
+                vscode.window.showWarningMessage(`Debug screenshot path is not a file: ${resolvedInput}`);
+                return;
+            }
+            const debugDir = path.resolve(this.getDebugDir());
+            const realDebugDir = fs.existsSync(debugDir) ? fs.realpathSync(debugDir) : debugDir;
+            const realFilePath = fs.realpathSync(resolvedInput);
+            const rel = path.relative(realDebugDir, realFilePath);
+            if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+                vscode.window.showWarningMessage('Refused to open screenshot outside the AI Chat debug directory.');
+                return;
+            }
+            await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(realFilePath));
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : String(err);
+            vscode.window.showErrorMessage(`Failed to open debug screenshot: ${msg}`);
         }
     }
 

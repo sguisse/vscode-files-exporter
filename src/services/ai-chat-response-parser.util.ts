@@ -147,6 +147,16 @@ export function redactErrorSecrets(input: string): string {
         .replace(/(Authorization\s*:\s*)[^\r\n]+/gi, '$1[REDACTED]');
 }
 
+export function extractDebugScreenshotPath(input: string): string | undefined {
+    const text = String(input || '');
+    const parenMatch = text.match(/\(Debug screenshot:\s*([^\r\n)]+?\.(?:png|jpe?g|webp|gif))\s*\)/i);
+    if (parenMatch && parenMatch[1]) {
+        return parenMatch[1].trim();
+    }
+    const plainMatch = text.match(/Debug screenshot:\s*([^\r\n]+?\.(?:png|jpe?g|webp|gif))/i);
+    return plainMatch && plainMatch[1] ? plainMatch[1].trim() : undefined;
+}
+
 export function classifyAiChatError(params: {
     message: string;
     detail?: string;
@@ -155,6 +165,7 @@ export function classifyAiChatError(params: {
     explicitCategory?: AiChatErrorCategory;
 }): AiChatErrorInfo {
     const cleanMsg = redactErrorSecrets(String(params.message || 'Unknown AI Chat error.')).replace(/\r\n/g, '\n').trim();
+    const screenshotPath = extractDebugScreenshotPath(params.message) || extractDebugScreenshotPath(params.detail || '');
     const firstLine = truncateText(cleanMsg.split('\n')[0] || cleanMsg, 400);
     const detailSource = params.detail !== undefined ? params.detail : (cleanMsg.includes('\n') ? cleanMsg : '');
     const cleanDetail = detailSource ? truncateText(redactErrorSecrets(detailSource), 2000) : '';
@@ -201,6 +212,7 @@ export function classifyAiChatError(params: {
         ...(params.stage ? { stage: params.stage } : {}),
         message: firstLine || 'Unknown AI Chat error.',
         ...(cleanDetail ? { detail: cleanDetail } : {}),
+        ...(screenshotPath ? { screenshotPath } : {}),
         retryable,
         timestamp: new Date().toISOString()
     };

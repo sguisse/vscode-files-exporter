@@ -397,6 +397,7 @@ export interface AiChatErrorInfo {
     stage?: 'send' | 'stream' | 'parse' | 'apply' | 'validate' | 'commit';
     message: string;
     detail?: string;
+    screenshotPath?: string;
     retryable?: boolean;
     timestamp?: string;
 }
