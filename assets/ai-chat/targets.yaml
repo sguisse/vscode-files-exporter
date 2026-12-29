@@ -2,6 +2,9 @@ defaultTargetId: "google-gemini"
 targets:
   - id: "google-gemini"
     name: "Google Gemini"
+    category: "web-chat"
+    transport: "playwright-web"
+    description: "Remote Gemini web chat with NotebookLM and Skills support"
     baseUrl: "https://gemini.google.com/app"
     newChatUrl: "https://gemini.google.com/app"
     skillsUrl: "https://gemini.google.com/customize/skills"
@@ -147,3 +150,21 @@ targets:
         - '[contenteditable][aria-label*="Instruction" i]'
         - 'textarea[name="instructions"]'
         - '[data-test-id="skill-instructions"]'
+  - id: "github-copilot-lm"
+    name: "GitHub Copilot"
+    category: "sdk"
+    transport: "vscode-lm"
+    description: "VS Code Language Model API (GitHub Copilot and registered LM providers)"
+    baseUrl: ""
+    newChatUrl: ""
+    vendor: "copilot"
+    family: ""
+  - id: "ollama-local"
+    name: "Ollama (Local)"
+    category: "local"
+    transport: "ollama"
+    description: "Local Ollama REST API with native context window and live streaming"
+    baseUrl: "http://localhost:11434"
+    newChatUrl: "http://localhost:11434"
+    defaultContextLength: 32768
+    keepAlive: "10m"

@@ -1,5 +1,45 @@
 export type AiChatSkillId = 'git-patch-manifest-builder' | 'missing-files-list-builder';
 
+export type AiChatProviderCategory = 'web-chat' | 'sdk' | 'local';
+
+export type AiChatTransport =
+    | 'playwright-web'
+    | 'vscode-lm'
+    | 'copilot-sdk'
+    | 'claude-agent-sdk'
+    | 'ollama'
+    | 'openai-compatible';
+
+export type AiChatReferenceInjectionMode = 'dom-upload' | 'inline-envelope' | 'workspace-manifest';
+export type AiChatSessionMemoryMode = 'remote-tab' | 'sdk-managed' | 'client-replay';
+
+export interface AiChatProviderCapabilities {
+    category: AiChatProviderCategory;
+    transport: AiChatTransport;
+    referenceInjection: AiChatReferenceInjectionMode;
+    sessionMemory: AiChatSessionMemoryMode;
+    supportsNotebooks: boolean;
+    supportsFileAttachments: boolean;
+    supportsHeadlessToggle: boolean;
+    supportsSessionUrl: boolean;
+    supportsSkillSync: boolean;
+    supportsModelDiscovery: boolean;
+    supportsRuntimeDisconnect: boolean;
+    supportsContextWindowControl: boolean;
+    supportsThinkingToggle: boolean;
+    sendButtonLabel: string;
+    disconnectTooltip?: string;
+}
+
+export interface AiChatRuntimeStatus {
+    targetId?: string;
+    transport: AiChatTransport;
+    state: 'idle' | 'ready' | 'warm' | 'offline' | 'error';
+    label: string;
+    detail?: string;
+    canDisconnect: boolean;
+}
+
 export interface AiChatTargetSelectors {
     input: string[];
     sendButton: string[];
@@ -30,9 +70,18 @@ export interface AiChatTargetTiming {
 export interface AiChatTargetConfig {
     id: string;
     name: string;
+    category: AiChatProviderCategory;
+    transport: AiChatTransport;
+    description?: string;
     baseUrl: string;
     newChatUrl: string;
     skillsUrl?: string;
+    vendor?: string;
+    family?: string;
+    defaultContextLength?: number;
+    keepAlive?: string;
+    secretRef?: string;
+    executionMode?: 'patch-only' | 'agent-direct';
     timing: AiChatTargetTiming;
     selectors: AiChatTargetSelectors;
 }
@@ -89,6 +138,10 @@ export interface AiChatModelOption {
     level: string;
     modelMatchTexts: string[];
     levelMatchTexts: string[];
+    maxInputTokens?: number;
+    supportsThinking?: boolean;
+    family?: string;
+    sizeLabel?: string;
 }
 
 export interface AiChatTargetModelsConfig {
@@ -264,13 +317,23 @@ export interface AiChatPromptRequest {
 export interface AiChatPlaywrightRunResult {
     targetId: string;
     targetName: string;
+    transport?: AiChatTransport;
+    modelId?: string;
+    modelLabel?: string;
     sessionUrl: string;
     sessionName: string;
     turnCount: number;
     rawResponse: string;
     parsed: AiChatParsedResponse;
     durationMs: number;
+    usage?: {
+        promptTokens?: number;
+        completionTokens?: number;
+        totalTokens?: number;
+    };
 }
+
+export type AiChatRunResult = AiChatPlaywrightRunResult;
 
 export interface AiChatValidatorExecutionResult {
     id: string;
@@ -306,12 +369,13 @@ export interface AiChatHistoryEntry {
     repo: string;
     targetId: string;
     targetName: string;
+    transport?: AiChatTransport;
     modelId?: string;
     modelLabel?: string;
     sessionName: string;
     sessionUrl: string;
     isNewSession: boolean;
-    executionMode: 'clipboard' | 'playwright' | 'manual-paste';
+    executionMode: 'clipboard' | 'playwright' | 'manual-paste' | 'sdk' | 'local';
     contextPresetId: string;
     contextText: string;
     expectedText: string;

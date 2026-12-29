@@ -9,6 +9,7 @@ import {
     AiChatNotebooksDocument,
     AiChatPresetsDocument,
     AiChatPromptPreset,
+    AiChatProviderCategory,
     AiChatReferenceKit,
     AiChatReferenceKitsDocument,
     AiChatSkillDefinition,
@@ -17,6 +18,7 @@ import {
     AiChatTargetModelsConfig,
     AiChatTargetNotebooksConfig,
     AiChatTargetsDocument,
+    AiChatTransport,
     AiChatValidatorRule,
     AiChatValidatorsDocument
 } from '../interfaces/ai-chat.interface';
@@ -145,16 +147,61 @@ export class AiChatConfigService {
         return writablePath;
     }
 
-    public loadTargets(): { doc: AiChatTargetsDocument; activePath: string } {
-        const loc = this.resolveFileLocations('targetsConfigPath', 'targets.yaml');
-        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatTargetsDocument>>(loc.writablePath, loc.bundledPath);
-        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-        const targets: AiChatTargetConfig[] = rawTargets.map((t: any) => ({
+    private normalizeTransport(raw: unknown): AiChatTransport {
+        const allowed: AiChatTransport[] = [
+            'playwright-web',
+            'vscode-lm',
+            'copilot-sdk',
+            'claude-agent-sdk',
+            'ollama',
+            'openai-compatible'
+        ];
+        const candidate = String(raw || '').trim() as AiChatTransport;
+        return allowed.includes(candidate) ? candidate : 'playwright-web';
+    }
+
+    private inferCategory(transport: AiChatTransport, rawCategory?: unknown): AiChatProviderCategory {
+        const candidate = String(rawCategory || '').trim() as AiChatProviderCategory;
+        if (candidate === 'web-chat' || candidate === 'sdk' || candidate === 'local') {
+            return candidate;
+        }
+        if (transport === 'vscode-lm' || transport === 'copilot-sdk' || transport === 'claude-agent-sdk') {
+            return 'sdk';
+        }
+        if (transport === 'ollama' || transport === 'openai-compatible') {
+            return 'local';
+        }
+        return 'web-chat';
+    }
+
+    private parseTargetEntry(t: any): AiChatTargetConfig {
+        const transport = this.normalizeTransport(t?.transport);
+        const category = this.inferCategory(transport, t?.category);
+        const defaultBaseUrl = transport === 'ollama'
+            ? 'http://localhost:11434'
+            : (transport === 'playwright-web' ? 'https://gemini.google.com/app' : '');
+        const baseUrl = String(t?.baseUrl ?? defaultBaseUrl).trim();
+        const newChatUrl = String(t?.newChatUrl ?? baseUrl).trim();
+        const parsedCtx = Number(t?.defaultContextLength);
+        const executionMode = t?.executionMode === 'agent-direct' ? 'agent-direct' : (t?.executionMode === 'patch-only' ? 'patch-only' : undefined);
+
+        return {
             id: String(t?.id || 'google-gemini'),
             name: String(t?.name || 'Google Gemini'),
-            baseUrl: String(t?.baseUrl || 'https://gemini.google.com/app'),
-            newChatUrl: String(t?.newChatUrl || t?.baseUrl || 'https://gemini.google.com/app'),
-            skillsUrl: normalizeGeminiSkillsUrl(t?.skillsUrl),
+            category,
+            transport,
+            ...(t?.description ? { description: String(t.description).trim() } : {}),
+            baseUrl,
+            newChatUrl,
+            ...(transport === 'playwright-web'
+                ? { skillsUrl: normalizeGeminiSkillsUrl(t?.skillsUrl) }
+                : (t?.skillsUrl ? { skillsUrl: String(t.skillsUrl).trim() } : {})),
+            ...(t?.vendor !== undefined ? { vendor: String(t.vendor).trim() } : {}),
+            ...(t?.family !== undefined ? { family: String(t.family).trim() } : {}),
+            ...(Number.isFinite(parsedCtx) && parsedCtx > 0 ? { defaultContextLength: Math.floor(parsedCtx) } : {}),
+            ...(t?.keepAlive ? { keepAlive: String(t.keepAlive).trim() } : {}),
+            ...(t?.secretRef ? { secretRef: String(t.secretRef).trim() } : {}),
+            ...(executionMode ? { executionMode } : {}),
             timing: {
                 stabilityMs: Number(t?.timing?.stabilityMs) || 1400,
                 responseTimeoutMs: Number(t?.timing?.responseTimeoutMs) || 300000,
@@ -180,7 +227,28 @@ export class AiChatConfigService {
                 skillDescriptionField: Array.isArray(t?.selectors?.skillDescriptionField) ? t.selectors.skillDescriptionField.map(String) : [],
                 skillInstructionsField: Array.isArray(t?.selectors?.skillInstructionsField) ? t.selectors.skillInstructionsField.map(String) : []
             }
-        }));
+        };
+    }
+
+    public loadTargets(): { doc: AiChatTargetsDocument; activePath: string } {
+        const loc = this.resolveFileLocations('targetsConfigPath', 'targets.yaml');
+        const { data, activePath, isOverridden } = this.readYamlWithFallback<Partial<AiChatTargetsDocument>>(loc.writablePath, loc.bundledPath);
+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
+        const targets: AiChatTargetConfig[] = rawTargets.map((t: any) => this.parseTargetEntry(t));
+
+        const isLegacyOverride = isOverridden
+            && rawTargets.length > 0
+            && rawTargets.every((t: any) => !t?.transport && !t?.category);
+        if (isLegacyOverride && fs.existsSync(loc.bundledPath)) {
+            const bundledData = parseSimpleYaml<Partial<AiChatTargetsDocument>>(fs.readFileSync(loc.bundledPath, 'utf8'));
+            const bundledTargets = (Array.isArray(bundledData.targets) ? bundledData.targets : []).map((t: any) => this.parseTargetEntry(t));
+            const existingIds = new Set(targets.map((t) => t.id));
+            for (const bt of bundledTargets) {
+                if (!existingIds.has(bt.id)) {
+                    targets.push(bt);
+                }
+            }
+        }
 
         const defaultTargetId = String(data.defaultTargetId || targets[0]?.id || 'google-gemini');
         return { doc: { defaultTargetId, targets }, activePath };
@@ -364,34 +432,57 @@ export class AiChatConfigService {
         return { doc: { validators }, activePath };
     }
 
-    public loadModels(): { doc: AiChatModelsDocument; activePath: string } {
-        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
-        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
-        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => {
-            const rawOptions = Array.isArray(t?.options) ? t.options : [];
-            const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => ({
+    private parseTargetModelsEntry(t: any): AiChatTargetModelsConfig {
+        const rawOptions = Array.isArray(t?.options) ? t.options : [];
+        const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => {
+            const maxTokens = Number(opt?.maxInputTokens);
+            return {
                 id: String(opt?.id || `model-${idx + 1}`),
                 label: String(opt?.label || opt?.model || `Model ${idx + 1}`),
                 model: String(opt?.model || ''),
                 level: String(opt?.level || ''),
                 modelMatchTexts: Array.isArray(opt?.modelMatchTexts) ? opt.modelMatchTexts.map(String) : [],
-                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : []
-            }));
-            return {
-                targetId: String(t?.targetId || 'google-gemini'),
-                defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
-                pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
-                levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
-                options
+                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : [],
+                ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { maxInputTokens: Math.floor(maxTokens) } : {}),
+                ...(typeof opt?.supportsThinking === 'boolean' ? { supportsThinking: opt.supportsThinking } : {}),
+                ...(opt?.family ? { family: String(opt.family).trim() } : {}),
+                ...(opt?.sizeLabel ? { sizeLabel: String(opt.sizeLabel).trim() } : {})
             };
         });
+        return {
+            targetId: String(t?.targetId || 'google-gemini'),
+            defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
+            pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
+            levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
+            options
+        };
+    }
+
+    public loadModels(): { doc: AiChatModelsDocument; activePath: string } {
+        const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
+        const { data, activePath, isOverridden } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
+        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => this.parseTargetModelsEntry(t));
+
+        if (isOverridden && fs.existsSync(loc.bundledPath)) {
+            const bundledData = parseSimpleYaml<Partial<AiChatModelsDocument>>(fs.readFileSync(loc.bundledPath, 'utf8'));
+            const bundledTargets = (Array.isArray(bundledData.targets) ? bundledData.targets : []).map((t: any) => this.parseTargetModelsEntry(t));
+            const existingIds = new Set(targets.map((t) => t.targetId));
+            for (const bt of bundledTargets) {
+                if (!existingIds.has(bt.targetId)) {
+                    targets.push(bt);
+                }
+            }
+        }
         return { doc: { targets }, activePath };
     }
 
     public getTargetModelsConfig(targetId: string): AiChatTargetModelsConfig | undefined {
         const { doc } = this.loadModels();
-        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
+        if (!targetId) {
+            return doc.targets[0];
+        }
+        return doc.targets.find((t) => t.targetId === targetId);
     }
 
     public readModelsYamlRaw(): { rawYaml: string; activePath: string; isOverridden: boolean } {
@@ -565,7 +656,10 @@ export class AiChatConfigService {
 
     public getTargetNotebooksConfig(targetId: string): AiChatTargetNotebooksConfig | undefined {
         const { doc } = this.loadNotebooks();
-        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
+        if (!targetId) {
+            return doc.targets[0];
+        }
+        return doc.targets.find((t) => t.targetId === targetId);
     }
 
     public readNotebooksYamlRaw(): { rawYaml: string; activePath: string; isOverridden: boolean } {

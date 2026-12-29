@@ -108,3 +108,30 @@ targets:
         levelMatchTexts:
           - "Élevé"
           - "High"
+  - targetId: "github-copilot-lm"
+    defaultOptionId: "copilot-auto"
+    pickerSelectors: []
+    levelMenuTexts: []
+    options:
+      - id: "copilot-auto"
+        label: "Copilot Auto (Fetch to discover models)"
+        model: ""
+        level: ""
+        modelMatchTexts: []
+        levelMatchTexts: []
+        maxInputTokens: 64000
+  - targetId: "ollama-local"
+    defaultOptionId: "qwen2.5-coder:latest"
+    pickerSelectors: []
+    levelMenuTexts: []
+    options:
+      - id: "qwen2.5-coder:latest"
+        label: "qwen2.5-coder:latest (Fetch to discover installed models)"
+        model: "qwen2.5-coder:latest"
+        level: ""
+        modelMatchTexts: []
+        levelMatchTexts: []
+        maxInputTokens: 32768
+        supportsThinking: false
+        family: "qwen2"
+        sizeLabel: ""
