@@ -83,7 +83,8 @@ export class AiChatHandler {
         private readonly configService: ConfigService,
         private readonly state: ExtensionState,
         private readonly browserDaemon: BrowserDaemonService,
-        private readonly onRefreshExport?: () => Promise<string | void>
+        private readonly onRefreshExport?: () => Promise<string | void>,
+        private readonly onResolveRefreshExportConfig?: () => Promise<{ configId: string; configName: string }>
     ) {
         this.aiConfigService = new AiChatConfigService(
             this.configService,
@@ -535,7 +536,7 @@ export class AiChatHandler {
             const bundle = this.aiConfigService.loadBundle();
             const currentRepo = this.configService.getRepoName();
             const repoGitInfo = this.getRepoGitFreshnessInfo();
-            const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
+            const latestExport = await this.resolveLatestExportInfoWithConfig(undefined, repoGitInfo.headTimestampMs);
             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
             const sessions = await this.listEnrichedSessions();
             const activeSessionEntries = this.activeSession?.sessionKey
@@ -2658,8 +2659,31 @@ export class AiChatHandler {
         };
     }
 
+    private async resolveLatestExportInfoWithConfig(
+        overrideDestDir?: string,
+        headTimestampMs?: number | null
+    ): Promise<AiChatLatestExportInfo> {
+        const info = this.resolveLatestExportInfo(overrideDestDir, headTimestampMs);
+        if (!this.onResolveRefreshExportConfig) {
+            return info;
+        }
+        try {
+            const cfgInfo = await this.onResolveRefreshExportConfig();
+            if (cfgInfo?.configName) {
+                return {
+                    ...info,
+                    refreshConfigId: cfgInfo.configId,
+                    refreshConfigName: cfgInfo.configName
+                };
+            }
+        } catch {
+            // Keep base export info when config lookup fails
+        }
+        return info;
+    }
+
     private async handleResolveLatestExport(message: any): Promise<void> {
-        const info = this.resolveLatestExportInfo(typeof message?.destDir === 'string' ? message.destDir : undefined);
+        const info = await this.resolveLatestExportInfoWithConfig(typeof message?.destDir === 'string' ? message.destDir : undefined);
         this.panel.webview.postMessage({
             command: 'aiChatLatestExportResolved',
             latestExport: info
@@ -2678,7 +2702,7 @@ export class AiChatHandler {
             const effectiveDest = typeof destDir === 'string' && destDir.trim()
                 ? destDir
                 : (typeof message?.destDir === 'string' ? message.destDir : undefined);
-            const info = this.resolveLatestExportInfo(effectiveDest);
+            const info = await this.resolveLatestExportInfoWithConfig(effectiveDest);
             this.panel.webview.postMessage({
                 command: 'aiChatLatestExportResolved',
                 latestExport: info,

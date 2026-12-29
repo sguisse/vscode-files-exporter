@@ -293,7 +293,8 @@ export class ExporterWebviewPanel {
             this.configService,
             this.state,
             this.browserDaemon,
-            () => this.refreshLatestExportForAiChat(orchestrator)
+            () => this.refreshLatestExportForAiChat(orchestrator),
+            () => this.resolveRefreshExportConfigInfo()
         );
         const router = new MessageRouter(
             this._panel,
@@ -335,7 +336,11 @@ export class ExporterWebviewPanel {
             .replace(/\{\{nonce\}\}/g, nonce);
     }
 
-    private async refreshLatestExportForAiChat(orchestrator: ExportOrchestratorService): Promise<string> {
+    private async resolveRefreshExportConfigContext(): Promise<{
+        configId: string;
+        configName: string;
+        cfg: any;
+    }> {
         const currentRepo = this.configService.getRepoName();
         const wrapper = await this.historyService.getFullWrapper(currentRepo);
         const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
@@ -343,7 +348,27 @@ export class ExporterWebviewPanel {
         const foundEntry = lastRunId !== 'default'
             ? wrapper.history.find((h: any) => h.id === lastRunId)
             : undefined;
-        const cfg = foundEntry?.config;
+        if (foundEntry) {
+            return {
+                configId: String(foundEntry.id || lastRunId),
+                configName: String(foundEntry.display || foundEntry.id || '< Default Configuration >'),
+                cfg: foundEntry.config
+            };
+        }
+        return {
+            configId: 'default',
+            configName: '< Default Configuration >',
+            cfg: undefined
+        };
+    }
+
+    private async resolveRefreshExportConfigInfo(): Promise<{ configId: string; configName: string }> {
+        const { configId, configName } = await this.resolveRefreshExportConfigContext();
+        return { configId, configName };
+    }
+
+    private async refreshLatestExportForAiChat(orchestrator: ExportOrchestratorService): Promise<string> {
+        const { cfg } = await this.resolveRefreshExportConfigContext();
         const extensionConfig = this.configService.getConfiguration();
         const workspacePath = this.configService.getWorkspaceRootPath();
 

@@ -1,175 +1,154 @@
-diff --git a/src/interfaces/ipc-messages.interface.ts b/src/interfaces/ipc-messages.interface.ts
+diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
 index 0000000..0000000
---- a/src/interfaces/ipc-messages.interface.ts
-+++ b/src/interfaces/ipc-messages.interface.ts
-@@ -113,5 +113,6 @@
-   | { command: 'aiChatCloseBrowser' }
-   | { command: 'aiChatOpenSessionUrl'; url?: string }
-   | { command: 'aiChatOpenDebugScreenshot'; path: string }
-   | { command: 'aiChatOpenLink'; target: string; line?: number }
-+  | { command: 'aiChatReadClipboardMultiPaste'; targetBlock: 'context' | 'expected' | 'output'; targetId: string; selectionStart?: number; selectionEnd?: number }
-   | { command: 'aiChatAddMissingFilesToExport'; paths: string[]; autoRunExport?: boolean };
+--- a/src/interfaces/ai-chat.interface.ts
++++ b/src/interfaces/ai-chat.interface.ts
+@@ -216,4 +216,6 @@
+     modifiedWorkspaceFilesCount: number;
+     hasNewerCommit: boolean;
++    refreshConfigId?: string;
++    refreshConfigName?: string;
+ }
+
 diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
 index 0000000..0000000
 --- a/src/handlers/ai-chat.handler.ts
 +++ b/src/handlers/ai-chat.handler.ts
-@@ -315,9 +315,12 @@
-             case 'aiChatOpenDebugScreenshot':
-                 await this.handleOpenDebugScreenshot(message);
-                 return true;
-             case 'aiChatOpenLink':
-                 await this.handleOpenLink(message);
-                 return true;
-+            case 'aiChatReadClipboardMultiPaste':
-+                await this.handleReadClipboardMultiPaste(message);
-+                return true;
-             case 'aiChatAddMissingFilesToExport':
-                 await this.handleAddMissingFilesToExport(message);
-                 return true;
-@@ -731,6 +734,26 @@
-         await vscode.env.clipboard.writeText(text);
-         vscode.window.showInformationMessage(`${label} copied to clipboard.`);
+@@ -75,3 +75,4 @@
+         private readonly browserDaemon: BrowserDaemonService,
+-        private readonly onRefreshExport?: () => Promise<string | void>
++        private readonly onRefreshExport?: () => Promise<string | void>,
++        private readonly onResolveRefreshExportConfig?: () => Promise<{ configId: string; configName: string }>
+     ) {
+@@ -477,3 +478,3 @@
+             const repoGitInfo = this.getRepoGitFreshnessInfo();
+-            const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
++            const latestExport = await this.resolveLatestExportInfoWithConfig(undefined, repoGitInfo.headTimestampMs);
+             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
+@@ -1886,29 +1887,52 @@
+         };
      }
 
-+    private async handleReadClipboardMultiPaste(message: any): Promise<void> {
++    private async resolveLatestExportInfoWithConfig(
++        overrideDestDir?: string,
++        headTimestampMs?: number | null
++    ): Promise<AiChatLatestExportInfo> {
++        const info = this.resolveLatestExportInfo(overrideDestDir, headTimestampMs);
++        if (!this.onResolveRefreshExportConfig) {
++            return info;
++        }
 +        try {
-+            const text = await vscode.env.clipboard.readText();
-+            const rawBlock = String(message?.targetBlock || '').trim().toLowerCase();
-+            const targetBlock = rawBlock === 'context' || rawBlock === 'output' ? rawBlock : 'expected';
-+            this.panel.webview.postMessage({
-+                command: 'aiChatMultiBlockPasteContent',
-+                text: String(text ?? ''),
-+                targetBlock,
-+                targetId: String(message?.targetId || ''),
-+                ...(typeof message?.selectionStart === 'number' ? { selectionStart: message.selectionStart } : {}),
-+                ...(typeof message?.selectionEnd === 'number' ? { selectionEnd: message.selectionEnd } : {})
-+            });
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to read clipboard for multi-block paste: ${msg}`, 'error');
-+            vscode.window.showErrorMessage(`Failed to read clipboard: ${msg}`);
++            const cfgInfo = await this.onResolveRefreshExportConfig();
++            if (cfgInfo?.configName) {
++                return {
++                    ...info,
++                    refreshConfigId: cfgInfo.configId,
++                    refreshConfigName: cfgInfo.configName
++                };
++            }
++        } catch {
++            // Keep base export info when config lookup fails
 +        }
++        return info;
 +    }
 +
-     private async handleDownloadText(message: any): Promise<void> {
-         try {
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-state.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
-@@ -276,5 +276,22 @@
-     return { hasAnyBlock: true, found: false, content: '' };
- }
+     private async handleResolveLatestExport(message: any): Promise<void> {
+-        const info = this.resolveLatestExportInfo(typeof message?.destDir === 'string' ? message.destDir : undefined);
++        const info = await this.resolveLatestExportInfoWithConfig(typeof message?.destDir === 'string' ? message.destDir : undefined);
+         this.panel.webview.postMessage({
+             command: 'aiChatLatestExportResolved',
+             latestExport: info
+         });
+     }
 
-+export function extractAllPromptBlocksFromText(rawText) {
-+    const blocks = {};
-+    let hasAnyBlock = false;
-+    let foundCount = 0;
-+    for (const blockName of ['context', 'expected', 'output']) {
-+        const res = extractPromptBlockFromText(rawText, blockName);
-+        if (res.hasAnyBlock) {
-+            hasAnyBlock = true;
-+        }
-+        if (res.found) {
-+            blocks[blockName] = res.content;
-+            foundCount += 1;
-+        }
-+    }
-+    return { hasAnyBlock, foundCount, blocks };
-+}
-+
- export function isDiffContent(text) {
-     const value = String(text || '');
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
-+++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
-@@ -3,4 +3,5 @@
-     createAiChatState,
-     el,
-+    extractAllPromptBlocksFromText,
-     extractPromptBlockFromText,
-     getRefsStorageKey,
-@@ -240,11 +241,69 @@
-                     const start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
-                     const end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
-                     textarea.setRangeText(extracted.content, start, end, 'end');
-                     textarea.dispatchEvent(new Event('input', { bubbles: true }));
-                     this.sessionBar.setStatus(`Pasted <${block}> block content only.`);
-                 });
-+                textarea.addEventListener('keydown', (e) => {
-+                    const isMultiPaste = (e.metaKey || e.ctrlKey)
-+                        && e.shiftKey
-+                        && !e.altKey
-+                        && (e.code === 'KeyV' || String(e.key || '').toLowerCase() === 'v');
-+                    if (!isMultiPaste) return;
-+                    e.preventDefault();
-+                    e.stopPropagation();
-+                    bridge.postMessage('aiChatReadClipboardMultiPaste', {
-+                        targetBlock: block,
-+                        targetId: id,
-+                        selectionStart: typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length,
-+                        selectionEnd: typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length
-+                    });
-+                });
-             });
+     private async handleRefreshLatestExport(message: any): Promise<void> {
+         if (!this.onRefreshExport) {
+             vscode.window.showWarningMessage('Export refresh handler is not available.');
+             return;
          }
-+
-+        applyMultiBlockPaste(message) {
-+            const text = String(message?.text || '');
-+            if (!text) {
-+                this.sessionBar.setStatus('Clipboard is empty.');
-+                return;
-+            }
-+            const extracted = extractAllPromptBlocksFromText(text);
-+            if (!extracted.hasAnyBlock) {
-+                const targetEl = el(String(message?.targetId || ''));
-+                if (!targetEl) return;
-+                const len = targetEl.value.length;
-+                const start = typeof message?.selectionStart === 'number'
-+                    ? Math.max(0, Math.min(len, message.selectionStart))
-+                    : len;
-+                const end = typeof message?.selectionEnd === 'number'
-+                    ? Math.max(start, Math.min(len, message.selectionEnd))
-+                    : len;
-+                targetEl.setRangeText(text, start, end, 'end');
-+                targetEl.dispatchEvent(new Event('input', { bubbles: true }));
-+                this.sessionBar.setStatus('Pasted plain text (no prompt blocks found in clipboard).');
-+                return;
-+            }
-+            const idByBlock = {
-+                context: 'ai-chat-context-text',
-+                expected: 'ai-chat-expected-text',
-+                output: 'ai-chat-output-text'
-+            };
-+            const pastedBlocks = [];
-+            for (const block of ['context', 'expected', 'output']) {
-+                if (!Object.prototype.hasOwnProperty.call(extracted.blocks, block)) continue;
-+                const fieldEl = el(idByBlock[block]);
-+                if (!fieldEl) continue;
-+                fieldEl.setRangeText(extracted.blocks[block], 0, fieldEl.value.length, 'end');
-+                fieldEl.dispatchEvent(new Event('input', { bubbles: true }));
-+                pastedBlocks.push(`<${block}>`);
-+            }
-+            if (pastedBlocks.length === 0) {
-+                this.sessionBar.setStatus('Clipboard contains no valid prompt blocks.');
-+                return;
-+            }
-+            this.sessionBar.setStatus(`Pasted ${pastedBlocks.length} prompt block(s): ${pastedBlocks.join(', ')}.`);
-+        }
+         try {
+             this.postTerminal('--- Refresh Latest Export ---', 'info');
+             this.postStatus('Refreshing Latest Export...');
+             const destDir = await this.onRefreshExport();
+             const effectiveDest = typeof destDir === 'string' && destDir.trim()
+                 ? destDir
+                 : (typeof message?.destDir === 'string' ? message.destDir : undefined);
+-            const info = this.resolveLatestExportInfo(effectiveDest);
++            const info = await this.resolveLatestExportInfoWithConfig(effectiveDest);
+             this.panel.webview.postMessage({
+                 command: 'aiChatLatestExportResolved',
+                 latestExport: info,
+                 refreshed: true
+             });
+diff --git a/src/handlers/export.handler.ts b/src/handlers/export.handler.ts
+index 0000000..0000000
+--- a/src/handlers/export.handler.ts
++++ b/src/handlers/export.handler.ts
+@@ -13,6 +13,7 @@
+     public async handleRunExport(message: any, signal?: AbortSignal) {
+         const repoRun = this.configService.getRepoName();
+         const result = await this.historyService.saveHistory(message.data, message.currentHistoryId, repoRun);
+         this.panel.webview.postMessage({ command: 'updateHistory', history: result.history, selectedId: result.selectedId, skipFieldSync: true });
++        this.panel.webview.postMessage({ command: 'aiChatExportConfigUpdated' });
+         if (signal?.aborted) throw new Error('Stopped by user.');
+         return this.orchestrator.run(message.data);
+diff --git a/src/webview/webview.panel.ts b/src/webview/webview.panel.ts
+index 0000000..0000000
+--- a/src/webview/webview.panel.ts
++++ b/src/webview/webview.panel.ts
+@@ -269,8 +269,9 @@
+         const aiChatHandler = new AiChatHandler(
+             this.context,
+             this._panel,
+             this.configService,
+             this.state,
+             this.browserDaemon,
+-            () => this.refreshLatestExportForAiChat(orchestrator)
++            () => this.refreshLatestExportForAiChat(orchestrator),
++            () => this.resolveRefreshExportConfigInfo()
+         );
+@@ -308,13 +309,37 @@
+     }
 
-         isGoogleGeminiWebTarget(target) {
-             if (!target) return false;
-@@ -555,9 +614,12 @@
-                 case 'aiChatPresetSelected':
-                     this.contextPromptTab.applyPresetSelected(
-                         message.kind === 'outputs' ? 'outputs' : 'contexts',
-                         message.id
-                     );
-                     break;
-+                case 'aiChatMultiBlockPasteContent':
-+                    this.applyMultiBlockPaste(message);
-+                    break;
-                 case 'aiChatRunStatus':
-                     this.sessionBar.setStatus(message.text);
-                     break;
++    private async resolveRefreshExportConfigContext(): Promise<{
++        configId: string;
++        configName: string;
++        cfg: any;
++    }> {
++        const currentRepo = this.configService.getRepoName();
++        const wrapper = await this.historyService.getFullWrapper(currentRepo);
++        const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
++        const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
++        const foundEntry = lastRunId !== 'default'
++            ? wrapper.history.find((h: any) => h.id === lastRunId)
++            : undefined;
++        if (foundEntry) {
++            return {
++                configId: String(foundEntry.id || lastRunId),
++                configName: String(foundEntry.display || foundEntry.id || '< Default Configuration >'),
++                cfg: foundEntry.config
++            };
++        }
++        return {
++            configId: 'default',
++            configName: '< Default Configuration >',
++            cfg: undefined
++        };
++    }
++
++    private async resolveRefreshExportConfigInfo(): Promise<{ configId: string; configName: string }> {
++        const { configId, configName } = await this.resolveRefreshExportConfigContext();
++        return { configId, configName };
++    }
++
+     private async refreshLatestExportForAiChat(orchestrator: ExportOrchestratorService): Promise<string> {
+-        const currentRepo = this.configService.getRepoName();
+-        const wrapper = await this.historyService.getFullWrapper(currentRepo);
+-        const repoEntry = wrapper.config.repo.find((r: any) => r.repo === currentRepo);
+-        const lastRunId = repoEntry ? repoEntry.lastRunConfigId : 'default';
+-        const foundEntry = lastRunId !== 'default'
+-            ? wrapper.history.find((h: any) => h.id === lastRunId)
+-            : undefined;
+-        const cfg = foundEntry?.config;
++        const { cfg } = await this.resolveRefreshExportConfigContext();
+         const extensionConfig = this.configService.getConfiguration();
+         const workspacePath = this.configService.getWorkspaceRootPath();

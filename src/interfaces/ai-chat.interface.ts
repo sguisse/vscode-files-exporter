@@ -228,6 +228,8 @@ export interface AiChatLatestExportInfo {
     staleReason?: string;
     modifiedWorkspaceFilesCount: number;
     hasNewerCommit: boolean;
+    refreshConfigId?: string;
+    refreshConfigName?: string;
 }
 
 export interface AiChatReferencesSelection {
