@@ -923,8 +923,9 @@ export class AiChatHandler {
                 throw new Error('No AI Chat target configured.');
             }
             const provider = this.providerRegistry.getForTarget(target);
-            if (!provider.discoverNotebooks) {
-                vscode.window.showWarningMessage(`Notebooks are only supported for Web Chat targets (active: ${target.name}).`);
+            const capabilities = provider.getCapabilities(target);
+            if (!capabilities.supportsNotebooks || !provider.discoverNotebooks) {
+                vscode.window.showWarningMessage(`Notebooks are only supported when Google Gemini (Web Chat) is selected (active: ${target.name}).`);
                 return;
             }
             this.activeProvider = provider;
@@ -1283,7 +1284,7 @@ export class AiChatHandler {
             const selectedNotebookIds = capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
             if (!capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) && refs.notebookIds.length > 0) {
                 this.postTerminal(
-                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are Web Chat only; attach External Files or Latest Export instead).`,
+                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are only enabled for Google Gemini in Web Chat; attach External Files or Latest Export instead).`,
                     'warn'
                 );
             }

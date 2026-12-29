@@ -64,6 +64,13 @@ export class AiChatTab {
         this.referencesTab = new ReferencesTab(this.state, {
             onFetchNotebooks: () => {
                 if (this.state.isBusy) return;
+                if (!this.getActiveCapabilities().supportsNotebooks) {
+                    bridge.postMessage('showNotification', {
+                        type: 'info',
+                        text: 'Notebooks are only enabled when Google Gemini (Web Chat) is selected.'
+                    });
+                    return;
+                }
                 this.llmResultPane.hideErrorBanner();
                 this.leftTabsNav.switchTo('terminal');
                 this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching notebooks', state: 'running' });
@@ -121,7 +128,11 @@ export class AiChatTab {
             onRunPrompt: () => this.runPrompt(),
             onQuickOpenRefs: () => {
                 this.leftTabsNav.switchTo('references');
-                el('ai-chat-ref-notebooks-search')?.focus();
+                if (this.getActiveCapabilities().supportsNotebooks) {
+                    el('ai-chat-ref-notebooks-search')?.focus();
+                } else {
+                    el('btn-ai-chat-add-files')?.focus();
+                }
             },
             onModelChanged: () => this.referencesTab.renderContextBudgetBar(),
             onSetDefaultModel: (modelId) => {
@@ -166,13 +177,28 @@ export class AiChatTab {
         bridge.postMessage('aiChatLoadConfig');
     }
 
+    isGoogleGeminiWebTarget(target) {
+        if (!target) return false;
+        const transport = String(target.transport || 'playwright-web').trim();
+        const category = String(target.category || (transport === 'playwright-web' ? 'web-chat' : '')).trim();
+        if (category !== 'web-chat' || transport !== 'playwright-web') {
+            return false;
+        }
+        const id = String(target.id || '').trim().toLowerCase();
+        const name = String(target.name || '').trim().toLowerCase();
+        const baseUrl = String(target.baseUrl || '').trim().toLowerCase();
+        return id === 'google-gemini' || baseUrl.includes('gemini.google.com') || name === 'google gemini';
+    }
+
     getActiveCapabilities(targetId) {
         const id = targetId || this.headerToolbar.getSelectedTargetId();
+        const targets = this.state.bundle?.targetsDoc?.targets || [];
+        const target = targets.find((t) => t.id === id) || this.headerToolbar.getSelectedTarget();
+        const isGoogleGeminiWeb = this.isGoogleGeminiWebTarget(target);
         const fromBundle = this.state.providerCapabilitiesByTarget?.[id];
         if (fromBundle) {
-            return fromBundle;
+            return { ...fromBundle, supportsNotebooks: Boolean(fromBundle.supportsNotebooks) && isGoogleGeminiWeb };
         }
-        const target = this.headerToolbar.getSelectedTarget();
         const transport = target?.transport || 'playwright-web';
         const isWeb = transport === 'playwright-web';
         return {
@@ -180,7 +206,7 @@ export class AiChatTab {
             transport,
             referenceInjection: isWeb ? 'dom-upload' : 'inline-envelope',
             sessionMemory: isWeb ? 'remote-tab' : 'client-replay',
-            supportsNotebooks: isWeb,
+            supportsNotebooks: isGoogleGeminiWeb,
             supportsFileAttachments: true,
             supportsHeadlessToggle: isWeb,
             supportsSessionUrl: isWeb,
@@ -422,7 +448,7 @@ export class AiChatTab {
                 break;
             case 'aiChatPromptCopied': {
                 this.state.activeHistoryId = message.historyEntry?.id || '';
-                const nbCount = this.state.selectedNotebookIds.length;
+                const nbCount = this.getActiveCapabilities().supportsNotebooks ? this.state.selectedNotebookIds.length : 0;
                 const fileCount = this.state.externalFiles.length + (this.state.includeLatestExport ? 1 : 0);
                 const refNote = (nbCount > 0 || fileCount > 0)
                     ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`

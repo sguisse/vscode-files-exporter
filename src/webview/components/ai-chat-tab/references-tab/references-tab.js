@@ -83,6 +83,7 @@ export class ReferencesTab {
     applyCapabilities(capabilities) {
         this.notebooksCard.applyCapabilities(capabilities);
         this.contextBudgetBar.render();
+        this.onRefsChanged?.();
     }
 
     syncControls() {
@@ -160,7 +161,11 @@ export class ReferencesTab {
     }
 
     collectSelection() {
-        return this.referenceKitsBar.collectSelection();
+        const selection = this.referenceKitsBar.collectSelection();
+        if (this.getActiveCapabilities?.()?.supportsNotebooks === false) {
+            return { ...selection, notebookIds: [] };
+        }
+        return selection;
     }
 
     getNotebooksForCurrentTarget() {

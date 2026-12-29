@@ -203,7 +203,8 @@ export class LeftFooterComponent {
     renderActiveRefsBar() {
         const chipsEl = el('ai-chat-active-refs-chips');
         const tabBadge = el('ai-chat-references-badge');
-        const totalCount = this.state.selectedNotebookIds.length
+        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
+        const totalCount = (notebooksSupported ? this.state.selectedNotebookIds.length : 0)
             + (this.state.includeLatestExport ? 1 : 0)
             + this.state.externalFiles.length
             + this.state.selectedExtraSkillIds.length;
@@ -214,21 +215,18 @@ export class LeftFooterComponent {
         }
         if (!chipsEl) return;
 
-        const notebooksSupported = this.activeCapabilities?.supportsNotebooks !== false;
-        const notebooks = this.referencesTab.getNotebooksForCurrentTarget();
+        const notebooks = notebooksSupported ? this.referencesTab.getNotebooksForCurrentTarget() : [];
         const byId = new Map(notebooks.map((nb) => [nb.id, nb]));
-        const chips = this.state.selectedNotebookIds.map((id) => {
+        const chips = notebooksSupported ? this.state.selectedNotebookIds.map((id) => {
             const nb = byId.get(id);
             const title = nb?.title || id;
-            const isMissing = notebooksSupported && !nb;
-            const st = (notebooksSupported && !isMissing) ? this.referencesTab.getNotebookAttachStatus(id) : null;
-            const details = !notebooksSupported
-                ? `${title} — Web Chat only (ignored by active SDK/Local target)`
-                : (nb
-                    ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
-                    : `${id} (missing in notebooks.yaml)`);
+            const isMissing = !nb;
+            const st = !isMissing ? this.referencesTab.getNotebookAttachStatus(id) : null;
+            const details = nb
+                ? [nb.title, st ? st.label : '', typeof nb.sourcesCount === 'number' ? `${nb.sourcesCount} sources` : '', nb.createdLabel || ''].filter(Boolean).join(' • ')
+                : `${id} (missing in notebooks.yaml)`;
             return `
-                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}${!notebooksSupported ? ' is-unsupported' : ''}" data-tooltip="${escapeAttr(details)}">
+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(details)}">
                     <span class="codicon codicon-book"></span>
                     ${st ? `<span class="ai-chat-ref-chip-dot is-${st.shortDot}"></span>` : ''}
                     <span class="ai-chat-ref-chip-text">${escapeHtml(title)}</span>
@@ -237,7 +235,7 @@ export class LeftFooterComponent {
                     </button>
                 </span>
             `;
-        });
+        }) : [];
         if (this.state.includeLatestExport) {
             const exportFiles = Array.isArray(this.state.latestExportInfo?.files) ? this.state.latestExportInfo.files : [];
             const exportMissing = exportFiles.length === 0;

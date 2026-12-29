@@ -26,13 +26,24 @@ export class PlaywrightWebProvider implements IAiChatProvider {
         private readonly playwrightService: AiChatPlaywrightService
     ) {}
 
-    public getCapabilities(_target: AiChatTargetConfig): AiChatProviderCapabilities {
+    private isGoogleGeminiWebTarget(target: AiChatTargetConfig): boolean {
+        const category = String(target.category || 'web-chat').trim();
+        if (category !== 'web-chat' || target.transport !== 'playwright-web') {
+            return false;
+        }
+        const id = String(target.id || '').trim().toLowerCase();
+        const name = String(target.name || '').trim().toLowerCase();
+        const baseUrl = String(target.baseUrl || '').trim().toLowerCase();
+        return id === 'google-gemini' || baseUrl.includes('gemini.google.com') || name === 'google gemini';
+    }
+
+    public getCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
         return {
             category: 'web-chat',
             transport: 'playwright-web',
             referenceInjection: 'dom-upload',
             sessionMemory: 'remote-tab',
-            supportsNotebooks: true,
+            supportsNotebooks: this.isGoogleGeminiWebTarget(target),
             supportsFileAttachments: true,
             supportsHeadlessToggle: true,
             supportsSessionUrl: true,
@@ -128,6 +139,9 @@ export class PlaywrightWebProvider implements IAiChatProvider {
         target: AiChatTargetConfig,
         ctx: AiChatProviderContext
     ): Promise<{ notebooks: AiChatNotebookItem[]; sourceUrl: string }> {
+        if (!this.isGoogleGeminiWebTarget(target)) {
+            throw new Error(`Notebooks are only supported when Google Gemini (Web Chat) is selected (active: ${target.name}).`);
+        }
         return this.playwrightService.fetchNotebooksFromTarget(target, {
             profileDir: ctx.profileDir,
             headless: ctx.headless,

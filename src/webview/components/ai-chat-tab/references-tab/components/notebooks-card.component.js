@@ -17,6 +17,7 @@ export class NotebooksCardComponent {
         this.onFetchNotebooks = onFetchNotebooks;
         this.onSelectionChanged = onSelectionChanged;
         this.supportsNotebooks = true;
+        this.collapsedBeforeDisable = undefined;
     }
 
     init() {
@@ -24,12 +25,15 @@ export class NotebooksCardComponent {
             this.setCollapsed(!this.state.notebooksCardCollapsed);
         });
         el('btn-ai-chat-fetch-notebooks')?.addEventListener('click', () => {
+            if (!this.supportsNotebooks) return;
             this.onFetchNotebooks?.();
         });
         el('btn-ai-chat-open-notebooks-yaml')?.addEventListener('click', () => {
+            if (!this.supportsNotebooks) return;
             bridge.postMessage('aiChatOpenNotebooksConfig');
         });
         el('btn-ai-chat-clear-notebooks')?.addEventListener('click', () => {
+            if (!this.supportsNotebooks) return;
             if (this.state.selectedNotebookIds.length === 0) return;
             this.state.selectedNotebookIds = [];
             savePersistedReferencesForRepo(this.state);
@@ -37,10 +41,12 @@ export class NotebooksCardComponent {
             this.onSelectionChanged?.();
         });
         el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
+            if (!this.supportsNotebooks) return;
             this.state.notebookSearchQuery = String(e.target?.value || '');
             this.render();
         });
         el('ai-chat-ref-notebooks-sort')?.addEventListener('change', (e) => {
+            if (!this.supportsNotebooks) return;
             this.state.notebookSortMode = normalizeNotebookSortMode(e.target?.value);
             savePersistedReferencesForRepo(this.state);
             this.render();
@@ -48,18 +54,38 @@ export class NotebooksCardComponent {
     }
 
     applyCapabilities(capabilities) {
-        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : true;
+        const prevSupported = this.supportsNotebooks;
+        const supported = capabilities ? Boolean(capabilities.supportsNotebooks) : false;
         this.supportsNotebooks = supported;
         const card = el('ai-chat-ref-notebooks-card');
         const fetchBtn = el('btn-ai-chat-fetch-notebooks');
+        const openYamlBtn = el('btn-ai-chat-open-notebooks-yaml');
+        const searchEl = el('ai-chat-ref-notebooks-search');
+        const sortEl = el('ai-chat-ref-notebooks-sort');
         if (card) {
             card.classList.toggle('is-unsupported', !supported);
+            card.setAttribute('aria-disabled', supported ? 'false' : 'true');
         }
         if (fetchBtn) {
             fetchBtn.disabled = this.state.isBusy || !supported;
         }
+        if (openYamlBtn) {
+            openYamlBtn.disabled = !supported;
+        }
+        if (searchEl) {
+            searchEl.disabled = !supported;
+        }
+        if (sortEl) {
+            sortEl.disabled = !supported;
+        }
         if (!supported) {
+            if (prevSupported) {
+                this.collapsedBeforeDisable = Boolean(this.state.notebooksCardCollapsed);
+            }
             this.setCollapsed(true);
+        } else if (!prevSupported && typeof this.collapsedBeforeDisable === 'boolean') {
+            this.setCollapsed(this.collapsedBeforeDisable);
+            this.collapsedBeforeDisable = undefined;
         }
         this.render();
     }
@@ -128,9 +154,12 @@ export class NotebooksCardComponent {
     }
 
     getNotebooksForCurrentTarget() {
+        if (!this.supportsNotebooks) {
+            return [];
+        }
         const targetId = el('ai-chat-target-select')?.value || this.state.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
         const targets = this.state.bundle?.notebooksDoc?.targets || [];
-        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
+        const targetCfg = targets.find((t) => t.targetId === targetId);
         return this.sortNotebooksByMode(targetCfg?.notebooks || [], this.state.notebookSortMode);
     }
 
@@ -192,6 +221,7 @@ export class NotebooksCardComponent {
     }
 
     toggleSelection(notebookId) {
+        if (!this.supportsNotebooks) return;
         const id = String(notebookId || '').trim();
         if (!id) return;
         if (this.state.selectedNotebookIds.includes(id)) {
@@ -213,16 +243,16 @@ export class NotebooksCardComponent {
 
         if (!this.supportsNotebooks) {
             if (countEl) {
-                countEl.textContent = 'Web Chat only';
+                countEl.textContent = 'Google Gemini only';
                 countEl.className = 'ai-chat-pill ai-chat-pill-muted';
             }
             if (metaEl) {
-                metaEl.textContent = 'Unavailable for SDK / Local targets';
+                metaEl.textContent = 'Disabled — select Google Gemini (Web Chat)';
             }
             if (clearBtn) {
-                clearBtn.disabled = this.state.selectedNotebookIds.length === 0;
+                clearBtn.disabled = true;
             }
-            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are supported for <strong>Web Chat</strong> targets (e.g., Google Gemini). For SDK and Local targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">Notebooks are only enabled and used when <strong>Google Gemini</strong> (Web Chat) is selected. For other targets, attach <strong>External Files</strong> or <strong>+ Latest Export</strong> below.</div>';
             return;
         }
 
