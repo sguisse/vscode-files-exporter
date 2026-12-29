@@ -1,0 +1,566 @@
+import { bridge } from '../../js/core/vscode.bridge.js';
+import {
+    createAiChatState,
+    el,
+    getRefsStorageKey,
+    loadPersistedReferencesForRepo,
+    savePersistedReferencesForRepo
+} from './ai-chat-state.js';
+import { initTextareaCopyButtons } from './components/textarea-actions.component.js';
+import { initSplitPane, initResultVerticalSplit } from './components/split-resizers.component.js';
+import { HeaderToolbarComponent } from './components/header-toolbar.component.js';
+import { SessionBarComponent } from './components/session-bar.component.js';
+import { ModelsSyncBarComponent } from './components/models-sync-bar.component.js';
+import { HistoryDrawerComponent } from './components/history-drawer.component.js';
+import { LeftTabsNavComponent } from './components/left-tabs-nav.component.js';
+import { LeftFooterComponent } from './components/left-footer.component.js';
+import { PresetModalComponent } from './components/preset-modal.component.js';
+import { SkillModalComponent } from './components/skill-modal.component.js';
+import { ContextPromptTab } from './context-prompt-tab/context-prompt-tab.js';
+import { ReferencesTab } from './references-tab/references-tab.js';
+import { AiChatTerminalTab } from './terminal-tab/terminal-tab.js';
+import { LlmResultPane } from './llm-result/llm-result-pane.js';
+
+export class AiChatTab {
+    constructor() {
+        this.state = createAiChatState();
+
+        this.terminalTab = new AiChatTerminalTab(this.state);
+        this.presetModal = new PresetModalComponent(this.state);
+        this.modelsSyncBar = new ModelsSyncBarComponent(this.state);
+
+        this.headerToolbar = new HeaderToolbarComponent(this.state, {
+            onTargetChanged: (targetId) => {
+                this.leftFooter.populateModelsForTarget(targetId);
+                this.referencesTab.renderNotebooks();
+                this.syncActiveRefsDisplay();
+            },
+            onToggleHistory: () => this.historyDrawer.toggle()
+        });
+
+        this.sessionBar = new SessionBarComponent(this.state, {
+            onNewSessionChanged: () => {
+                this.referencesTab.renderNotebooks();
+                this.referencesTab.renderExternalFiles();
+                this.syncActiveRefsDisplay();
+            }
+        });
+
+        this.leftTabsNav = new LeftTabsNavComponent(this.state, {
+            onTabActivated: (target) => {
+                if (target === 'terminal') {
+                    this.terminalTab.onActivated();
+                } else if (target === 'references') {
+                    this.referencesTab.refreshHealthOnFocus();
+                }
+            }
+        });
+
+        this.referencesTab = new ReferencesTab(this.state, {
+            onFetchNotebooks: () => {
+                if (this.state.isBusy) return;
+                this.llmResultPane.hideErrorBanner();
+                this.leftTabsNav.switchTo('terminal');
+                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching notebooks', state: 'running' });
+                this.setBusy(true, 'Fetching notebooks from web chat...');
+                bridge.postMessage('aiChatFetchNotebooksFromTarget', {
+                    targetId: this.headerToolbar.getSelectedTargetId(),
+                    headless: this.sessionBar.isHeadless()
+                });
+            },
+            onOpenSkillModal: (skillId) => this.skillModal.open(skillId),
+            onOpenReferencesTab: () => this.leftTabsNav.switchTo('references'),
+            onStatus: (text) => this.sessionBar.setStatus(text),
+            onRefsChanged: () => this.leftFooter.renderActiveRefsBar()
+        });
+
+        this.skillModal = new SkillModalComponent(this.state, {
+            findExtraSkillById: (skillId) => this.referencesTab.findExtraSkillById(skillId),
+            onSyncSkill: (skillId) => {
+                this.setBusy(true, 'Syncing local YAML from Gemini Skill...');
+                bridge.postMessage('aiChatSyncSkillFromTarget', {
+                    targetId: this.headerToolbar.getSelectedTargetId(),
+                    skillId,
+                    headless: this.sessionBar.isHeadless()
+                });
+            }
+        });
+
+        this.contextPromptTab = new ContextPromptTab(this.state, {
+            onOpenPresetModal: (kind) => this.presetModal.open(kind),
+            onOpenSkillModal: (skillId) => this.skillModal.open(skillId),
+            onBudgetChanged: () => this.referencesTab.renderContextBudgetBar(),
+            onOutputContractChanged: () => this.referencesTab.renderExtraSkills(),
+            onSubmitShortcut: () => this.runPrompt()
+        });
+
+        this.leftFooter = new LeftFooterComponent(this.state, {
+            referencesTab: this.referencesTab,
+            onFetchModels: () => {
+                if (this.state.isBusy) return;
+                this.llmResultPane.hideErrorBanner();
+                this.leftTabsNav.switchTo('terminal');
+                this.headerToolbar.updateProgress({ step: 1, total: 3, label: 'Starting', detail: 'Fetching models', state: 'running' });
+                this.setBusy(true, 'Fetching models from web chat...');
+                bridge.postMessage('aiChatFetchModelsFromTarget', {
+                    targetId: this.headerToolbar.getSelectedTargetId(),
+                    headless: this.sessionBar.isHeadless()
+                });
+            },
+            onCopyPrompt: () => {
+                bridge.postMessage('aiChatCopyPrompt', { request: this.collectPromptRequest() });
+            },
+            onRunPrompt: () => this.runPrompt(),
+            onQuickOpenRefs: () => {
+                this.leftTabsNav.switchTo('references');
+                el('ai-chat-ref-notebooks-search')?.focus();
+            }
+        });
+
+        this.llmResultPane = new LlmResultPane(this.state, {
+            onCollectPromptRequest: () => this.collectPromptRequest(),
+            onApplyPatch: (commitAfterValidation) => this.applyPatch(commitAfterValidation),
+            onSendErrorBackToChat: () => this.sendErrorBackToChat()
+        });
+
+        this.historyDrawer = new HistoryDrawerComponent(this.state, {
+            onRestoreEntry: (entry) => this.restoreHistoryEntry(entry)
+        });
+    }
+
+    init() {
+        if (this.state.initialized) {
+            return;
+        }
+        this.state.initialized = true;
+        this.headerToolbar.init();
+        this.sessionBar.init();
+        this.leftTabsNav.init();
+        this.contextPromptTab.init();
+        this.referencesTab.init();
+        this.terminalTab.init();
+        this.leftFooter.init();
+        this.llmResultPane.init();
+        this.historyDrawer.init();
+        this.skillModal.init();
+        this.presetModal.init();
+        this.modelsSyncBar.init();
+        initSplitPane();
+        initResultVerticalSplit();
+        initTextareaCopyButtons();
+        this.llmResultPane.refreshActionButtons();
+        bridge.postMessage('aiChatLoadConfig');
+    }
+
+    syncActiveRefsDisplay() {
+        this.leftFooter.renderActiveRefsBar();
+        this.referencesTab.renderContextBudgetBar();
+        this.referencesTab.refreshReferenceKitButtons();
+    }
+
+    setBusy(busy, statusText) {
+        this.state.isBusy = busy;
+        this.leftFooter.setBusy(busy);
+        if (statusText) {
+            this.sessionBar.setStatus(statusText);
+        }
+        this.llmResultPane.refreshActionButtons();
+    }
+
+    collectPromptRequest(overrideExpected) {
+        const promptFields = this.contextPromptTab.collectPromptFields(overrideExpected);
+        return {
+            targetId: this.headerToolbar.getSelectedTargetId(),
+            modelId: this.leftFooter.getSelectedModelId(),
+            responseTimeoutSeconds: this.leftFooter.getResponseTimeoutSeconds(),
+            ...promptFields,
+            newSession: this.sessionBar.isNewSession(),
+            sessionName: this.sessionBar.getSessionName(),
+            sessionUrl: this.state.activeSession?.sessionUrl || '',
+            headless: this.sessionBar.isHeadless(),
+            references: this.referencesTab.collectSelection()
+        };
+    }
+
+    runPrompt(overrideExpected) {
+        if (this.state.isBusy) return;
+        const request = this.collectPromptRequest(overrideExpected);
+        if (!request.contextText.trim() && !request.expectedText.trim() && !request.outputText.trim()) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'Fill at least one prompt block before sending.' });
+            return;
+        }
+        const totalBroken = this.referencesTab.countBrokenReferences();
+        if (totalBroken > 0) {
+            this.leftTabsNav.switchTo('references');
+            bridge.postMessage('showNotification', {
+                type: 'warn',
+                text: `Pre-flight check blocked send: ${totalBroken} missing reference(s). Remove, replace, or refresh them in References first.`
+            });
+            return;
+        }
+        this.llmResultPane.startStreaming();
+        this.leftTabsNav.switchTo('terminal');
+        this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: 'Launching Playwright', state: 'running' });
+        this.setBusy(true, 'Launching Playwright prompt run...');
+        bridge.postMessage('aiChatRunPrompt', { request });
+    }
+
+    applyPatch(commitAfterValidation) {
+        if (this.state.isBusy) return;
+        const patchText = this.llmResultPane.getPatchText().trim();
+        const commitMessage = this.llmResultPane.getCommitMessage().trim();
+
+        if (!patchText) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'Git patch block is empty.' });
+            return;
+        }
+        if (commitAfterValidation && !commitMessage) {
+            bridge.postMessage('showNotification', {
+                type: 'warn',
+                text: 'Commit message in the footer block must be filled before committing.'
+            });
+            this.llmResultPane.focusCommitMessage();
+            return;
+        }
+
+        this.llmResultPane.hideErrorBanner();
+        this.setBusy(true, commitAfterValidation ? 'Applying, validating & committing...' : 'Applying & validating...');
+        bridge.postMessage('aiChatApplyPatch', {
+            patchText,
+            commitMessage,
+            commitAfterValidation,
+            historyId: this.state.activeHistoryId || undefined
+        });
+    }
+
+    sendErrorBackToChat() {
+        if (!this.state.lastErrorContextForChat || this.state.isBusy) return;
+        this.sessionBar.setNewSession(false);
+        this.contextPromptTab.setExpectedText(this.state.lastErrorContextForChat);
+        this.runPrompt(this.state.lastErrorContextForChat);
+    }
+
+    restoreHistoryEntry(entry) {
+        this.state.activeHistoryId = entry.id || '';
+        if (entry.targetId) {
+            this.headerToolbar.setSelectedTargetId(entry.targetId);
+            this.leftFooter.populateModelsForTarget(entry.targetId, entry.modelId);
+        }
+        this.contextPromptTab.restoreFromHistory(entry);
+        this.llmResultPane.restoreFromHistory(entry);
+        this.sessionBar.setSessionName(entry.sessionName || '');
+        this.sessionBar.setNewSession(false);
+
+        if (entry.sessionUrl) {
+            this.sessionBar.updateActiveSession({
+                targetId: entry.targetId,
+                sessionUrl: entry.sessionUrl,
+                sessionName: entry.sessionName,
+                turnCount: 0
+            });
+        }
+        if (entry.references) {
+            this.referencesTab.restoreFromHistory(entry.references);
+        }
+        this.historyDrawer.setOpen(false);
+        this.sessionBar.setStatus(`Loaded history entry (${entry.dateKey} ${entry.timeKey})`);
+        this.llmResultPane.refreshActionButtons();
+    }
+
+    handleMessage(message) {
+        switch (message.command) {
+            case 'aiChatSettingsChanged':
+                bridge.postMessage('aiChatLoadConfig');
+                break;
+            case 'aiChatConfigLoaded': {
+                const firstLoad = !this.state.bundle;
+                this.state.bundle = message.bundle;
+                this.state.currentRepo = message.currentRepo || '';
+                this.state.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
+                if (message.latestExport) {
+                    this.state.latestExportInfo = message.latestExport;
+                }
+                if (message.sessionLedger) {
+                    this.state.sessionLedger = message.sessionLedger;
+                }
+                const repoKey = getRefsStorageKey(this.state);
+                const repoChanged = firstLoad || this.state.persistedRepoKey !== repoKey;
+                if (repoChanged) {
+                    loadPersistedReferencesForRepo(this.state);
+                }
+                this.headerToolbar.populateTargets(
+                    this.state.bundle?.targetsDoc?.targets || [],
+                    this.state.bundle?.targetsDoc?.defaultTargetId
+                );
+                this.leftFooter.populateModelsForTarget(
+                    this.headerToolbar.getSelectedTargetId(),
+                    this.leftFooter.getSelectedModelId()
+                );
+                this.contextPromptTab.onConfigLoaded(firstLoad);
+                if (firstLoad) {
+                    this.sessionBar.setHeadless(Boolean(this.state.bundle?.headless));
+                    this.leftFooter.setResponseTimeoutSeconds(this.state.bundle?.responseTimeoutSeconds || 60);
+                }
+                this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
+                this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                if (message.activeSession) {
+                    this.sessionBar.updateActiveSession(message.activeSession);
+                }
+                if (Array.isArray(message.history)) {
+                    this.historyDrawer.renderList(message.history);
+                }
+                this.referencesTab.syncControls();
+                this.referencesTab.renderAll();
+                if (repoChanged && this.state.externalFiles.length > 0) {
+                    this.referencesTab.inspectExternalFilesHealth();
+                }
+                this.llmResultPane.refreshActionButtons();
+                break;
+            }
+            case 'aiChatTerminalLog':
+                this.terminalTab.appendLog(message.text, message.level, message.timestamp);
+                break;
+            case 'aiChatProgress':
+                this.headerToolbar.updateProgress(message.progress);
+                break;
+            case 'aiChatPresetSelected':
+                this.contextPromptTab.applyPresetSelected(
+                    message.kind === 'outputs' ? 'outputs' : 'contexts',
+                    message.id
+                );
+                break;
+            case 'aiChatRunStatus':
+                this.sessionBar.setStatus(message.text);
+                break;
+            case 'aiChatPromptCopied': {
+                this.state.activeHistoryId = message.historyEntry?.id || '';
+                const nbCount = this.state.selectedNotebookIds.length;
+                const fileCount = this.state.externalFiles.length + (this.state.includeLatestExport ? 1 : 0);
+                const refNote = (nbCount > 0 || fileCount > 0)
+                    ? ` (${nbCount} notebook(s) & ${fileCount} file ref(s) require Playwright Send or manual upload.)`
+                    : '';
+                this.sessionBar.setStatus(`Prompt copied to clipboard.${refNote}`);
+                this.historyDrawer.searchIfOpen();
+                break;
+            }
+            case 'aiChatStreamChunk':
+                this.llmResultPane.handleStreamChunk(message.rawText);
+                break;
+            case 'aiChatRunResult': {
+                this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
+                this.state.activeHistoryId = message.historyEntry?.id || '';
+                this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                this.sessionBar.updateActiveSession(message.activeSession);
+                this.sessionBar.setNewSession(false);
+                if (message.sessionLedger) {
+                    this.state.sessionLedger = message.sessionLedger;
+                }
+                this.referencesTab.renderNotebooks();
+                this.referencesTab.renderExternalFiles();
+                this.syncActiveRefsDisplay();
+                this.llmResultPane.renderParsedOutput(message.result?.parsed);
+                this.llmResultPane.renderValidators([]);
+                this.leftTabsNav.switchTo('prompt');
+                this.historyDrawer.searchIfOpen();
+                break;
+            }
+            case 'aiChatRunError':
+                this.state.pendingContinueAfterApply = false;
+                this.llmResultPane.stopStreaming();
+                this.setBusy(false, 'Playwright run failed.');
+                this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                this.leftTabsNav.switchTo('terminal');
+                this.llmResultPane.showErrorBanner(message.error || 'Playwright execution failed.');
+                break;
+            case 'aiChatResponseParsed':
+                if (message.historyEntry?.id) {
+                    this.state.activeHistoryId = message.historyEntry.id;
+                }
+                this.llmResultPane.renderParsedOutput(message.parsed);
+                this.sessionBar.setStatus(`Parsed response (${message.parsed?.responseKind || 'text'}).`);
+                break;
+            case 'aiChatPatchResult': {
+                const res = message.result || {};
+                this.setBusy(false, res.committed
+                    ? `Committed (${res.commitSha || 'HEAD'}).`
+                    : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
+                this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
+                this.llmResultPane.refreshActionButtons();
+                this.llmResultPane.renderAffectedFiles(res.affectedFiles || []);
+                this.llmResultPane.renderValidators(res.validators || []);
+
+                if (res.error) {
+                    this.state.pendingContinueAfterApply = false;
+                    this.leftTabsNav.switchTo('terminal');
+                    this.llmResultPane.showErrorBanner(res.error);
+                    this.state.lastErrorContextForChat = res.errorContextForChat || '';
+                    this.llmResultPane.setFixErrorVisible(Boolean(this.state.lastErrorContextForChat));
+                } else {
+                    this.llmResultPane.hideErrorBanner();
+                    this.state.lastErrorContextForChat = '';
+                    if (this.state.pendingContinueAfterApply && res.applied && res.allValidatorsPassed) {
+                        this.state.pendingContinueAfterApply = false;
+                        this.sessionBar.setNewSession(false);
+                        this.runPrompt('Continue');
+                    }
+                }
+                this.historyDrawer.searchIfOpen();
+                break;
+            }
+            case 'aiChatPatchReverted':
+                this.llmResultPane.hideErrorBanner();
+                this.sessionBar.setStatus('Reverted last patch from recovery snapshot.');
+                break;
+            case 'aiChatSkillSaved':
+                if (message.skill) {
+                    this.sessionBar.setStatus(`Saved local skill YAML: ${message.skill.name}`);
+                }
+                break;
+            case 'aiChatSkillSynced':
+                this.setBusy(false, `Synced local skill "${message.skill?.name || ''}" from Gemini Skills.`);
+                this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                this.skillModal.updateSyncedSkill(message.skill);
+                break;
+            case 'aiChatYamlSyncPreview': {
+                const isNotebooks = message.kind === 'notebooks';
+                const statusText = isNotebooks
+                    ? `Opened VS Code Diff for ${message.notebooksSummary?.total || 0} notebook(s) from ${message.targetName || 'web chat'}.`
+                    : `Opened VS Code Diff for ${message.optionCount || 0} model option(s) from ${message.targetName || 'web chat'}.`;
+                this.setBusy(false, statusText);
+                this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                this.leftTabsNav.switchTo(isNotebooks ? 'references' : 'prompt');
+                this.modelsSyncBar.show(message);
+                break;
+            }
+            case 'aiChatYamlSyncSaved':
+                this.modelsSyncBar.hide();
+                this.sessionBar.setStatus(`Updated ${message.fileName || 'YAML configuration'}.`);
+                break;
+            case 'aiChatYamlSyncDiscarded':
+                this.modelsSyncBar.hide();
+                this.sessionBar.setStatus(`Discarded pending ${message.fileName || 'YAML'} update.`);
+                break;
+            case 'aiChatYamlSyncSaveError':
+                this.modelsSyncBar.showSaveError(message.error);
+                break;
+            case 'aiChatHistoryResults':
+                this.historyDrawer.renderList(message.entries || []);
+                break;
+            case 'aiChatBrowserStatus':
+                this.headerToolbar.updateDaemonStatus(message.daemonStatus);
+                break;
+            case 'aiChatLatestExportResolved':
+                this.state.isRefreshingExport = false;
+                this.state.latestExportInfo = message.latestExport || null;
+                this.referencesTab.renderExternalFiles();
+                this.syncActiveRefsDisplay();
+                if (message.refreshed) {
+                    const cnt = this.state.latestExportInfo?.files?.length || 0;
+                    this.sessionBar.setStatus(`Latest Export refreshed (${cnt} file(s)).`);
+                }
+                break;
+            case 'aiChatLatestExportRefreshError':
+                this.state.isRefreshingExport = false;
+                this.referencesTab.renderExternalFiles();
+                this.sessionBar.setStatus(`Latest Export refresh failed: ${message.error || 'unknown error'}`);
+                break;
+            case 'aiChatExternalFilesAdded': {
+                const added = this.referencesTab.mergeExternalFiles(message.files || []);
+                this.sessionBar.setStatus(`Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
+                break;
+            }
+            case 'aiChatExternalFileReplaced':
+                if (message.oldPath && message.file) {
+                    this.state.externalFiles = this.state.externalFiles.filter((f) => f.path !== message.oldPath);
+                    this.referencesTab.mergeExternalFiles([message.file]);
+                    this.sessionBar.setStatus(`Replaced external file with ${message.file.label}.`);
+                }
+                break;
+            case 'aiChatExternalFilesInspected':
+                if (Array.isArray(message.files)) {
+                    const inspectedMap = new Map(message.files.map((f) => [f.path, f]));
+                    this.state.externalFiles = this.state.externalFiles.map((f) => {
+                        const fresh = inspectedMap.get(f.path);
+                        return fresh ? { ...fresh, pendingInspection: false } : f;
+                    });
+                    this.referencesTab.renderExternalFiles();
+                    this.syncActiveRefsDisplay();
+                }
+                break;
+            case 'aiChatMissingFilesAttachedToRefs': {
+                const incoming = Array.isArray(message.files) ? message.files : [];
+                const existing = incoming.filter((f) => f.exists && f.isFile);
+                this.referencesTab.mergeExternalFiles(message.autoResend ? existing : incoming);
+                if (message.autoResend && existing.length > 0 && !this.state.isBusy) {
+                    this.sessionBar.setNewSession(false);
+                    if (existing.length < incoming.length) {
+                        bridge.postMessage('showNotification', {
+                            type: 'warn',
+                            text: `Skipped ${incoming.length - existing.length} non-existent requested path(s); attaching ${existing.length} existing file(s).`
+                        });
+                    }
+                    const pathsList = existing.map((f) => `- ${f.displayPath || f.label}`).join('\n');
+                    const followUp = `I attached the requested missing file(s) to References:\n${pathsList}\nPlease continue from the previous turn.`;
+                    this.contextPromptTab.setExpectedText(followUp);
+                    this.runPrompt(followUp);
+                } else {
+                    this.leftTabsNav.switchTo('references');
+                    this.sessionBar.setStatus(`Attached ${existing.length}/${incoming.length} missing file(s) to External Files.`);
+                }
+                break;
+            }
+            case 'aiChatReferenceKitSaved':
+                if (message.kit?.id) {
+                    this.state.selectedReferenceKitId = message.kit.id;
+                    this.referencesTab.renderReferenceKitsSelect();
+                }
+                break;
+            case 'aiChatReferenceKitDeleted':
+                if (this.state.selectedReferenceKitId === message.id) {
+                    this.state.selectedReferenceKitId = '';
+                }
+                this.referencesTab.renderReferenceKitsSelect();
+                break;
+            case 'aiChatSessionLedgerUpdated':
+                this.state.sessionLedger = message.sessionLedger || { sessionUrl: '', notebooks: {}, files: {} };
+                this.referencesTab.renderNotebooks();
+                this.referencesTab.renderExternalFiles();
+                this.syncActiveRefsDisplay();
+                break;
+            case 'aiChatExtraSkillCreated':
+                if (message.skill?.id) {
+                    if (!this.state.selectedExtraSkillIds.includes(message.skill.id)) {
+                        this.state.selectedExtraSkillIds = [...this.state.selectedExtraSkillIds, message.skill.id];
+                        savePersistedReferencesForRepo(this.state);
+                    }
+                    this.referencesTab.setExtraSkillsCardCollapsed(false);
+                    this.referencesTab.renderExtraSkills();
+                    this.syncActiveRefsDisplay();
+                    this.skillModal.open(message.skill.id);
+                }
+                break;
+            case 'aiChatExtraSkillDeleted':
+                if (message.skillId) {
+                    const id = String(message.skillId);
+                    if (this.state.selectedExtraSkillIds.includes(id)) {
+                        this.state.selectedExtraSkillIds = this.state.selectedExtraSkillIds.filter((item) => item !== id);
+                        savePersistedReferencesForRepo(this.state);
+                    }
+                    this.skillModal.closeIfActive(id);
+                    this.referencesTab.renderExtraSkills();
+                    this.syncActiveRefsDisplay();
+                    this.sessionBar.setStatus(`Deleted Extra Skill "${id}".`);
+                }
+                break;
+            case 'aiChatMissingFilesAdded':
+                if (message.autoRunExport) {
+                    const panels = document.getElementById('main-mode-panels');
+                    if (panels) {
+                        panels.setAttribute('activeid', 'tab-main-export');
+                    }
+                    document.getElementById('tab-main-export')?.click();
+                }
+                break;
+        }
+    }
+}
