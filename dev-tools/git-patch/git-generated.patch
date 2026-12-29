@@ -1,1625 +1,601 @@
-diff --git a/src/webview/components/help-tab/help-content.js b/src/webview/components/help-tab/help-content.js
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/help-tab/help-content.js
-@@ -0,0 +1,452 @@
-+export const HELP_SUBTABS = [
-+    { id: 'overview', label: 'Overview', icon: 'codicon-book', accentClass: 'is-overview' },
-+    { id: 'export', label: 'Export', icon: 'codicon-cloud-upload', accentClass: 'is-export' },
-+    { id: 'ai-chat', label: 'AI Chat', icon: 'codicon-comment-discussion', accentClass: 'is-ai-chat' },
-+    { id: 'import', label: 'Import', icon: 'codicon-cloud-download', accentClass: 'is-import' },
-+    { id: 'config', label: 'Config & Themes', icon: 'codicon-settings-gear', accentClass: 'is-config' }
-+];
++++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
+@@ -0,0 +1,226 @@
++export const BACKTICKS_3 = String.fromCharCode(96).repeat(3);
 +
-+const renderCard = ({ id, icon, title, accentClass = '', collapsed = false, bodyHtml }) => `
-+    <div class="collapsible-block help-collapsible help-card ${accentClass}" id="${id}">
-+        <div class="collapsible-block-header">
-+            <div class="collapsible-title-group">
-+                <span class="codicon ${collapsed ? 'codicon-chevron-right' : 'codicon-chevron-down'}" id="icon-${id}"></span>
-+                <span class="codicon ${icon} help-card-icon" aria-hidden="true"></span>
-+                <span>${title}</span>
-+            </div>
-+        </div>
-+        <div class="collapsible-block-content help-card-body" id="content-${id}" style="display: ${collapsed ? 'none' : 'block'};">
-+            ${bodyHtml}
-+        </div>
-+    </div>
-+`;
++export const el = (id) => document.getElementById(id);
 +
-+const renderOverviewPanel = () => `
-+    <div class="help-tab-intro">
-+        <div class="help-tab-intro-main">
-+            <div class="help-tab-intro-title">
-+                <span class="codicon codicon-book" aria-hidden="true"></span>
-+                <span>Files Exporter — User Guide &amp; Quick Reference</span>
-+            </div>
-+            <div class="help-tab-intro-desc">
-+                Aggregate workspace slices into LLM-ready chunks, drive automated Playwright AI Chat patch/commit loops, inspect or restore export archives, and share reusable workspace kits.
-+            </div>
-+        </div>
-+    </div>
++export function createAiChatState() {
++    return {
++        bundle: null,
++        currentRepo: '',
++        repoGitInfo: { headTimestampMs: null, recentCommitTimestampsMs: [] },
++        activeSession: null,
++        activeHistoryId: '',
++        activeSkillModalId: '',
++        activePresetModalKind: '',
++        activeLeftTab: 'prompt',
++        terminalUnreadCount: 0,
++        terminalLines: [],
++        lastParsed: null,
++        lastErrorContextForChat: '',
++        lastMissingFiles: [],
++        resultMode: 'patch',
++        hasRevertSnapshot: false,
++        rawViewOverride: false,
++        isStreamingResponse: false,
++        pendingYamlSync: null,
++        selectedNotebookIds: [],
++        notebookSearchQuery: '',
++        notebookSortMode: 'alpha-asc',
++        notebooksCardCollapsed: true,
++        persistedRepoKey: '',
++        includeLatestExport: false,
++        latestExportInfo: null,
++        externalFiles: [],
++        externalFilesCardCollapsed: true,
++        isRefreshingExport: false,
++        selectedExtraSkillIds: [],
++        extraSkillSearchQuery: '',
++        extraSkillSortMode: 'alpha-asc',
++        extraSkillsCardCollapsed: true,
++        selectedReferenceKitId: '',
++        attachPolicy: 'new-session-or-changed',
++        sessionLedger: { sessionUrl: '', notebooks: {}, files: {} },
++        pendingContinueAfterApply: false,
++        isBusy: false,
++        initialized: false
++    };
++}
 +
-+    ${renderCard({
-+        id: 'help-overview-workflow',
-+        icon: 'codicon-milestone',
-+        title: 'End-to-End 4-Tab Workflow',
-+        accentClass: 'is-sky',
-+        bodyHtml: `
-+            <div class="help-steps-grid">
-+                <div class="help-step-card">
-+                    <div class="help-step-num">1. Export</div>
-+                    <div class="help-step-text">Select source folders/files, apply regex &amp; <code>.gitignore</code> filters, mask secrets, and generate chunked context files or sync to Gemini Notebook.</div>
-+                </div>
-+                <div class="help-step-card">
-+                    <div class="help-step-num">2. AI Chat</div>
-+                    <div class="help-step-text">Compose <code>&lt;context&gt;</code>, <code>&lt;expected&gt;</code>, and <code>&lt;output&gt;</code> blocks, attach Notebooks or Latest Export, send via warm Chrome Playwright, then preview, validate, and commit patches.</div>
-+                </div>
-+                <div class="help-step-card">
-+                    <div class="help-step-num">3. Import</div>
-+                    <div class="help-step-text">Browse workspace or home-directory export reports, inspect KPIs and lazy-loaded file trees, extract back into any folder, or export standalone CLI/ZIP bundles.</div>
-+                </div>
-+                <div class="help-step-card">
-+                    <div class="help-step-num">4. Config</div>
-+                    <div class="help-step-text">Configure Workspace or Global defaults, regex presets, kit search paths, and switch between Calm Workbench, Pastel (UX-1/2/3), and Classic VS Code themes.</div>
-+                </div>
-+            </div>
-+        `
-+    })}
++export function populateSelect(selectEl, items, selectedId, labelKey = 'label') {
++    if (!selectEl) return;
++    selectEl.innerHTML = '';
++    (items || []).forEach((item) => {
++        const opt = document.createElement('option');
++        opt.value = item.id;
++        opt.textContent = item[labelKey] || item.id;
++        if (item.id === selectedId) {
++            opt.selected = true;
++        }
++        selectEl.appendChild(opt);
++    });
++}
 +
-+    ${renderCard({
-+        id: 'help-overview-prereqs',
-+        icon: 'codicon-checklist',
-+        title: 'Prerequisites & Top Toolbar Controls',
-+        accentClass: 'is-amber',
-+        bodyHtml: `
-+            <div class="help-grid-2">
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title"><span class="codicon codicon-tools" aria-hidden="true"></span> Runtime Prerequisites</div>
-+                    <ul class="help-list">
-+                        <li><strong>Python 3 (3.8+ recommended, 3.11+ for stdlib <code>tomllib</code>):</strong> Executes local export/import engines.</li>
-+                        <li><strong>Git (<code>.git</code> at workspace root):</strong> Required for workspace file removal, dynamic kit toggle-off, and AI Chat patch apply/commit. Replacing an export outside Git prompts for confirmation.</li>
-+                    </ul>
-+                </div>
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title"><span class="codicon codicon-layout-menubar" aria-hidden="true"></span> Main Header Toolbar</div>
-+                    <ul class="help-list">
-+                        <li><strong>Workspace Kit Toggles:</strong> Mount or unmount <em>Toggable config</em> bundles directly into the active workspace, plus <span class="codicon codicon-refresh"></span> to rescan search paths.</li>
-+                        <li><strong>Collapse / Expand All:</strong> <span class="codicon codicon-collapse-all"></span> and <span class="codicon codicon-expand-all"></span> toggle all collapsible sections in the active tab.</li>
-+                        <li><strong>Theme Combobox:</strong> <span class="codicon codicon-symbol-color"></span> switches all tabs between <strong>Calm Workbench</strong>, <strong>Pastel (UX-1/2/3)</strong>, and <strong>Classic VS Code</strong> (persisted locally).</li>
-+                    </ul>
-+                </div>
-+            </div>
-+        `
-+    })}
++export function normalizeNotebookKey(text) {
++    const raw = String(text || '').trim();
++    const stripped = raw
++        .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
++        .trim();
++    return (stripped || raw)
++        .normalize('NFD')
++        .replace(/[\u0300-\u036f]/g, '')
++        .replace(/\s+/g, ' ')
++        .trim()
++        .toLowerCase();
++}
 +
-+    ${renderCard({
-+        id: 'help-overview-bmad',
-+        icon: 'codicon-sparkle',
-+        title: 'Pro-Tips: BMAD v6.12 Deterministic Manifest & NotebookLM',
-+        accentClass: 'is-lavender',
-+        bodyHtml: `
-+            <div class="help-callout">
-+                <strong>External LLM Clients (Gemini, Claude, ChatGPT):</strong> Export only the minimal context slice (<code>AGENTS.md</code> + 2–5 target files) in <strong>YAML</strong> or <strong>XML</strong> with <strong>Secret Guardrails</strong> enabled, then drag-and-drop from the <strong>FILES</strong> tab or apply via <code>node apply-generation-manifest.js &lt;manifest.yaml&gt;</code>.
-+            </div>
-+            <div class="help-prompt-box">
-+                <div class="help-prompt-toolbar">
-+                    <strong>Deterministic YAML Generation Manifest Prompt</strong>
-+                    <div class="help-prompt-actions">
-+                        <vscode-button id="btn-copy-sample-prompt" appearance="secondary" class="tooltip-left" aria-label="Copy sample prompt to OS clipboard" data-tooltip="Copy sample prompt to OS clipboard">
-+                            <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
-+                        </vscode-button>
-+                        <vscode-button id="btn-copy-output-rules" appearance="secondary" class="tooltip-left" aria-label="Copy Output guidelines block to clipboard" data-tooltip="Copy Output guidelines block to clipboard">
-+                            <span class="codicon codicon-list-selection" style="margin-right: 4px;"></span>Copy Output Rules
-+                        </vscode-button>
-+                    </div>
-+                </div>
-+                <ul id="sample-prompt-content" class="help-list">
-+                    <li><strong>Role</strong>
-+                        <ul>
-+                            <li>Act as a Principal Software Architect and Senior Engineer following BMAD v6.12 and repository invariants in <code>AGENTS.md</code>.</li>
-+                        </ul>
-+                    </li>
-+                    <li><strong>Context</strong>
-+                        <ul>
-+                            <li>Analyze the attached exported codebase slice completely before proposing changes.</li>
-+                        </ul>
-+                    </li>
-+                    <li><strong>Expected</strong>
-+                        <ul>
-+                            <li>Implement the requested story/batch with complete, production-ready code and unit tests.</li>
-+                        </ul>
-+                    </li>
-+                    <li><strong>Output</strong>
-+                        <ul id="sample-output-rules-content">
-+                            <li>All code, variables, comments, documentation, and log statements MUST be in English.</li>
-+                            <li>Output MUST be a SINGLE YAML document wrapped in a 4-tilde YAML code block (<code>&tilde;&tilde;&tilde;&tilde;yaml</code>). Do NOT output a bash script.</li>
-+                            <li>Every entry under <code>generation.files</code> MUST have exact keys: <code>filename</code> (no extension), <code>extension</code> (no leading dot), <code>path</code> (workspace-relative directory), <code>action</code> (<code>create | update | delete</code>), and <code>content: |-</code> (full verbatim file, no placeholders or truncation comments).</li>
-+                            <li>Batch tightly-coupled files (2–4 files per manifest) and include only changed files.</li>
-+                            <li>Set <code>commit.message</code> to a single conventional-commit line prefixed with an emoji and echo it at the end.</li>
-+                        </ul>
-+                    </li>
-+                </ul>
-+            </div>
-+            <div class="help-subcard" style="margin-top: 8px;">
-+                <div class="help-subcard-title"><span class="codicon codicon-notebook" aria-hidden="true"></span> Working with NotebookLM</div>
-+                <ul class="help-list">
-+                    <li>Select only the needed folders/files to keep sources focused.</li>
-+                    <li>Enable <strong>Notebook</strong> mode (or <strong>Split by extension</strong> with <strong>TXT</strong> / <strong>MD</strong> format) for optimal NotebookLM ingestion.</li>
-+                    <li>Use <strong>Auto Sync</strong> with a <strong>Notebook ID</strong>, or open the Destination folder and drag-and-drop generated files manually.</li>
-+                </ul>
-+            </div>
-+        `
-+    })}
++export function normalizeNotebookSortMode(raw) {
++    const allowed = ['alpha-asc', 'alpha-desc', 'created-desc', 'created-asc', 'modified-desc', 'modified-asc'];
++    const candidate = String(raw || '').trim();
++    return allowed.includes(candidate) ? candidate : 'alpha-asc';
++}
 +
-+    ${renderCard({
-+        id: 'help-overview-resources',
-+        icon: 'codicon-link-external',
-+        title: 'Documentation & External Icon Resources',
-+        accentClass: 'is-mint',
-+        bodyHtml: `
-+            <div class="help-grid-2">
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title"><span class="codicon codicon-file-text" aria-hidden="true"></span> Project Documentation</div>
-+                    <ul class="help-list">
-+                        <li><a href="https://github.com/sguisse/vscode-files-exporter/blob/main/user-guide.md" target="_blank">Files Exporter — User Guide</a></li>
-+                        <li><a href="https://github.com/sguisse/vscode-files-exporter/blob/main/scenario.md" target="_blank">Sample Complete Use-Case</a></li>
-+                        <li><a href="https://github.com/sguisse/vscode-files-exporter/blob/main/faq.md" target="_blank">Frequently Asked Questions (FAQ)</a></li>
-+                    </ul>
-+                </div>
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title"><span class="codicon codicon-symbol-misc" aria-hidden="true"></span> Brand &amp; UI Icon Catalogs</div>
-+                    <ul class="help-list">
-+                        <li><a href="https://zonalogo.com/" target="_blank">Zonalogo</a> — Brand icons for exchange buttons</li>
-+                        <li><a href="https://simpleicons.org/" target="_blank">SimpleIcons</a> — 3400+ SVG brand icons</li>
-+                        <li><a href="https://github.com/microsoft/vscode-codicons" target="_blank">VS Code Codicons</a> — Native editor icons</li>
-+                        <li><a href="https://primer.style/octicons/" target="_blank">GitHub Octicons</a> — Scalable UI icon set</li>
-+                        <li><a href="https://icon-sets.iconify.design/" target="_blank">Iconify Design</a> — 295k+ icons across 212 sets</li>
-+                    </ul>
-+                </div>
-+            </div>
-+        `
-+    })}
-+`;
++export function getNotebookSortMetaLabel(mode) {
++    switch (mode) {
++        case 'alpha-desc': return 'Z→A';
++        case 'created-desc': return 'Created ↓';
++        case 'created-asc': return 'Created ↑';
++        case 'modified-desc': return 'Modified ↓';
++        case 'modified-asc': return 'Modified ↑';
++        default: return 'A→Z';
++    }
++}
 +
-+const renderExportPanel = () => `
-+    <div class="help-tab-intro">
-+        <div class="help-tab-intro-main">
-+            <div class="help-tab-intro-title">
-+                <span class="codicon codicon-cloud-upload" aria-hidden="true"></span>
-+                <span>Export Tab — User Guide</span>
-+            </div>
-+            <div class="help-tab-intro-desc">
-+                Configure repeatable source slices, filter with regex or <code>.gitignore</code>, sanitize secrets, sync directly to Gemini Notebooks, and inspect token costs and file trees.
-+            </div>
-+        </div>
-+        <vscode-button appearance="secondary" class="help-jump-btn" data-jump-tab="tab-main-export">
-+            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open Export Tab
-+        </vscode-button>
-+    </div>
++export function parseNotebookDateMs(raw) {
++    const input = String(raw || '').trim();
++    if (!input) return null;
++    if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(input)) {
++        const parsedIso = Date.parse(input);
++        return Number.isFinite(parsedIso) ? parsedIso : null;
++    }
++    const stripped = input
++        .replace(/^(?:date\s+de\s+cr[eé]ation|derni[eè]re\s+modification|last\s+modified|modified|updated|modifi[eé]e?\s*(?:le)?|cr[eé][eé]e?\s*(?:le)?|created(?:\s+on)?)\s*[:\-]?\s*/i, '')
++        .trim();
++    if (!stripped) return null;
++    const monthMap = {
++        jan: 0, january: 0, janv: 0, janvier: 0,
++        feb: 1, february: 1, fev: 1, fevr: 1, fevrier: 1,
++        mar: 2, march: 2, mars: 2,
++        apr: 3, april: 3, avr: 3, avril: 3,
++        may: 4, mai: 4,
++        jun: 5, june: 5, juin: 5,
++        jul: 6, july: 6, juil: 6, juillet: 6,
++        aug: 7, august: 7, aout: 7,
++        sep: 8, sept: 8, september: 8, septembre: 8,
++        oct: 9, october: 9, octobre: 9,
++        nov: 10, november: 10, novembre: 10,
++        dec: 11, december: 11, decembre: 11
++    };
++    const folded = stripped
++        .normalize('NFD')
++        .replace(/[\u0300-\u036f]/g, '')
++        .replace(/\./g, '')
++        .replace(/\s+/g, ' ')
++        .trim()
++        .toLowerCase();
++    const monthFirst = folded.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);
++    if (monthFirst) {
++        const monthIdx = monthMap[monthFirst[1]];
++        const day = Number(monthFirst[2]);
++        const year = Number(monthFirst[3]);
++        if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
++            return Date.UTC(year, monthIdx, day);
++        }
++    }
++    const dayFirst = folded.match(/^(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})$/);
++    if (dayFirst) {
++        const day = Number(dayFirst[1]);
++        const monthIdx = monthMap[dayFirst[2]];
++        const year = Number(dayFirst[3]);
++        if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
++            return Date.UTC(year, monthIdx, day);
++        }
++    }
++    const slashDate = folded.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
++    if (slashDate) {
++        const day = Number(slashDate[1]);
++        const month = Number(slashDate[2]);
++        const year = Number(slashDate[3]);
++        if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1970) {
++            return Date.UTC(year, month - 1, day);
++        }
++    }
++    const fallback = Date.parse(stripped);
++    return Number.isFinite(fallback) ? fallback : null;
++}
 +
-+    ${renderCard({
-+        id: 'help-export-profiles',
-+        icon: 'codicon-history',
-+        title: '1. Configuration History & Source Paths',
-+        accentClass: 'is-sky',
-+        bodyHtml: `
-+            <div class="help-grid-2">
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title">Sticky Configuration History</div>
-+                    <ul class="help-list">
-+                        <li><strong>Scope Toggle:</strong> Switch between Current Repo (<code>🏠</code>) and All Repos (<code>🌐</code>).</li>
-+                        <li><strong>Freeze / Lock (<span class="codicon codicon-lock"></span> / <span class="codicon codicon-unlock"></span>):</strong> Frozen profiles protect saved parameters from being overwritten on run; unfreeze to rename or update.</li>
-+                        <li><strong>Team Profiles:</strong> Commit shared presets in <code>.vscode/files-exporter.profiles.json</code>.</li>
-+                    </ul>
-+                </div>
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title">Source Paths &amp; Quick-Add Actions</div>
-+                    <ul class="help-list">
-+                        <li>Paste absolute or workspace-relative files/folders (one per line) or add from VS Code Explorer context menu.</li>
-+                        <li><strong>Quick Buttons:</strong> Sort A→Z, Copy file paths, Export &amp; Copy YAML, Add Open Files, Add <code>git diff</code> modified files, or extract paths from Crash Logs/Stack Traces.</li>
-+                        <li><strong>Cursor Helpers:</strong> Reveal or open the exact path under your text cursor, or watch the amber banner for paths blocked by active filters.</li>
-+                    </ul>
-+                </div>
-+            </div>
-+        `
-+    })}
++export function compareNullableSortNumbers(a, b, descending) {
++    if (a !== null && b !== null) {
++        if (a !== b) return descending ? (b - a) : (a - b);
++        return 0;
++    }
++    if (a !== null) return -1;
++    if (b !== null) return 1;
++    return 0;
++}
 +
-+    ${renderCard({
-+        id: 'help-export-filters',
-+        icon: 'codicon-filter',
-+        title: '2. Filters, .gitignore & Regex Specifications',
-+        accentClass: 'is-lavender',
-+        bodyHtml: `
-+            <ul class="help-list" style="margin-bottom: 10px;">
-+                <li><strong>Max File (KB) &amp; Use <code>.gitignore</code>:</strong> Skip oversized assets and automatically inspect active <code>.gitignore</code> rules in a side-by-side read-only panel.</li>
-+                <li><strong>Filter Helpers:</strong> Sort alphabetically, group extensions by category (<span class="codicon codicon-library"></span>), explode regexes into individual lines (<span class="codicon codicon-unfold"></span>), or insert predefined sets (<span class="codicon codicon-kebab-vertical"></span>).</li>
-+                <li><strong>Filters Simulator:</strong> Type any relative path to test inclusion/exclusion rules in real time before running an export.</li>
-+            </ul>
-+            <div class="help-grid-2">
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title"><span class="codicon codicon-pass" aria-hidden="true"></span> Path Inclusion / Exclusion Regex</div>
-+                    <div class="help-hint">Evaluated line-by-line relative to the target directory root:</div>
-+                    <pre class="help-code-box"><code>.*/node_modules/.*   # Skip dependency trees
-+.*/(src|lib)/.*      # Target business logic only</code></pre>
-+                </div>
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title"><span class="codicon codicon-file-code" aria-hidden="true"></span> Extension Inclusion / Exclusion Regex</div>
-+                    <div class="help-hint">Matches explicit file extensions before reading content:</div>
-+                    <pre class="help-code-box"><code>.*\\.(ts|js|py)$      # Allow source languages
-+.*\\.(png|jpg|zip)$   # Skip binary archives</code></pre>
-+                </div>
-+            </div>
-+        `
-+    })}
++export function formatFileSize(bytes) {
++    const num = Number(bytes) || 0;
++    if (num <= 0) return '0 B';
++    if (num < 1024) return `${num} B`;
++    if (num < 1024 * 1024) return `${(num / 1024).toFixed(num < 10240 ? 1 : 0)} KB`;
++    return `${(num / (1024 * 1024)).toFixed(2)} MB`;
++}
 +
-+    ${renderCard({
-+        id: 'help-export-destination',
-+        icon: 'codicon-folder-opened',
-+        title: '3. Destination Directory, Workspace Kits & Notebook Auto Sync',
-+        accentClass: 'is-cyan',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>Directory Scope (<span class="codicon codicon-home"></span>):</strong> Toggle between the local workspace export folder and your persistent <code>USER_HOME/.exported-files/save</code> archive.</li>
-+                <li><strong>Base Filename &amp; Icon:</strong> Customize export prefixes and assign an emoji, HTTPS URL, or <code>file://</code> icon shown in the Import list and top toolbar toggle.</li>
-+                <li><strong>Toggable config:</strong> For structured formats (YAML, JSON, XML, TOML), exposes a quick mount/unmount icon in the top toolbar with pre-removal ZIP snapshots and Git dirty-tree safety.</li>
-+                <li><strong>Override existing &amp; Timestamp:</strong> Reuse the same <code>00X_&lt;MD5&gt;</code> folder cleanly or keep timestamped output filenames.</li>
-+                <li><strong>Gemini Notebook Integration:</strong> Check <strong>Notebook</strong> to generate TXT-compatible sources; enable <strong>Auto Sync</strong> (optionally <strong>Headless Sync</strong>) with your <strong>Notebook ID</strong> to replace matching sources automatically, preview diffs via <strong>Interactive</strong>, or download a standalone <code>notebook_autonomous_sync.zip</code> via <strong>Export script</strong>.</li>
-+            </ul>
-+        `
-+    })}
++export function formatRelativeAge(mtimeMs) {
++    if (!mtimeMs || !Number.isFinite(mtimeMs)) return '';
++    const diffSec = Math.max(0, Math.floor((Date.now() - mtimeMs) / 1000));
++    if (diffSec < 60) return 'just now';
++    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
++    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
++    return `${Math.floor(diffSec / 86400)}d ago`;
++}
 +
-+    ${renderCard({
-+        id: 'help-export-options',
-+        icon: 'codicon-settings',
-+        title: '4. Output Formatting, Anonymization & Optimization Parameters',
-+        accentClass: 'is-mint',
-+        bodyHtml: `
-+            <table class="help-table">
-+                <thead>
-+                    <tr>
-+                        <th style="width: 26%;">Option / Parameter</th>
-+                        <th>Behavior &amp; Best Practice</th>
-+                    </tr>
-+                </thead>
-+                <tbody>
-+                    <tr>
-+                        <td><strong>Output Format</strong></td>
-+                        <td>Choose <code>YAML</code>, <code>JSON</code>, <code>XML</code>, <code>TOML</code>, <code>TXT</code>, or <code>MD</code>. Structured formats support Import re-extraction and Workspace Toggles.</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Max File (KB)</strong></td>
-+                        <td>Skips single files above the threshold. Rejected counts and min/max sizes are reported in the <strong>Size Rejected</strong> column.</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Max Chunk (KB)</strong></td>
-+                        <td>Splits outputs into indexed parts (<code>_01.yaml</code>, <code>_02.yaml</code>). Set <code>0</code> for unlimited single-file output.</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Split by extension</strong></td>
-+                        <td>Partitions output chunks whenever file extensions change (e.g., <code>_ts_01.yaml</code>, <code>_py_01.yaml</code>).</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Content Optimisation</strong></td>
-+                        <td>Enable <strong>Minify Content</strong> to reduce tokens, <strong>Line Numbers</strong> for exact AI references, or <strong>Compress Content</strong> (DEFLATE base64, auto-restored by <code>files-importer.py</code>).</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Anonymization</strong></td>
-+                        <td>Define custom regex/token rules or load <strong>Secret Guardrails</strong> (AWS, GCP, GitHub, JWT, Private Keys, Bearer, <code>.env</code>) with a reversible <code>-anonymization-map.json</code>.</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>AI Context &amp; Manifests</strong></td>
-+                        <td>Embed an <strong>ASCII Tree</strong>, custom <strong>Header Text</strong>, or local <strong>Instruction File</strong> (e.g., <code>AGENTS.md</code>) into the dedicated AI context manifest.</td>
-+                    </tr>
-+                </tbody>
-+            </table>
-+        `
-+    })}
++export function formatFileSourceLabel(source) {
++    switch (source) {
++        case 'latest-export': return 'Latest Export';
++        case 'active-editor': return 'Active Editor';
++        case 'open-tabs': return 'Open Tabs';
++        case 'git-diff': return 'Git Diff';
++        case 'missing-files': return 'Missing Files';
++        default: return 'Disk';
++    }
++}
 +
-+    ${renderCard({
-+        id: 'help-export-results',
-+        icon: 'codicon-graph',
-+        title: '5. Results Tabs (REPORT, FILES, TERMINAL)',
-+        accentClass: 'is-sky',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>REPORT:</strong> Inspect multi-LLM <strong>Cost Estimation</strong>, sort the <strong>Export Report</strong> table alongside the resizable <strong>Tree View</strong> (Standard/Extension modes, regex search, Name/Size sort, and <em>Max parent exclusion level</em> for quick exclusions), and view the extension <strong>Pie Chart</strong>.</li>
-+                <li><strong>FILES:</strong> Open generated Reports, Exported Files (filterable by File Name and File Content regexes), Auxiliary Manifests, and Logs directly in VS Code.</li>
-+                <li><strong>TERMINAL:</strong> Inspect the exact Bash command, copy it, export a runnable standalone <code>.zip</code> or folder bundle, and stream live Python execution logs.</li>
-+            </ul>
-+        `
-+    })}
-+`;
++export function estimateTokens(text) {
++    const len = String(text || '').length;
++    return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
++}
 +
-+const renderAiChatPanel = () => `
-+    <div class="help-tab-intro">
-+        <div class="help-tab-intro-main">
-+            <div class="help-tab-intro-title">
-+                <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
-+                <span>AI Chat Tab — User Guide</span>
-+            </div>
-+            <div class="help-tab-intro-desc">
-+                Automate Google Gemini web sessions with warm Playwright Chrome, manage reusable prompt presets and Reference Kits, preview unified Git patches in VS Code Diff, validate, and commit safely.
-+            </div>
-+        </div>
-+        <vscode-button appearance="secondary" class="help-jump-btn" data-jump-tab="tab-main-ai-chat">
-+            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open AI Chat Tab
-+        </vscode-button>
-+    </div>
++export function isDiffContent(text) {
++    const value = String(text || '');
++    return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));
++}
 +
-+    ${renderCard({
-+        id: 'help-aichat-header',
-+        icon: 'codicon-globe',
-+        title: '1. Target Toolbar, Warm Chrome Daemon & Floating History',
-+        accentClass: 'is-lavender',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>Target &amp; YAML Configs:</strong> Pick an AI web target (<code>targets.yaml</code>), reload all AI Chat YAML configurations (<span class="codicon codicon-refresh"></span>), or open <code>validators.yaml</code> (<span class="codicon codicon-checklist"></span>) to configure polyglot pre-commit checks.</li>
-+                <li><strong>Warm Chrome Daemon:</strong> Keeps an authenticated Chrome tab ready for fast multi-turn runs. Click <span class="codicon codicon-debug-disconnect"></span> to close the daemon cleanly when needed.</li>
-+                <li><strong>Session Bar:</strong> Displays the auto-detected chat session name, Turn counter, and external link (<span class="codicon codicon-link-external"></span>). Check <strong>New chat session</strong> to start fresh, or uncheck <strong>Headless</strong> for interactive Google SSO sign-in.</li>
-+                <li><strong>Floating History Drawer:</strong> Toggle <strong>History</strong> to search previous runs by text, prompt, commit, patch, SHA, session, date, time range, or repo scope. Drag the bottom pill grip to resize or press <kbd class="help-kbd">Esc</kbd> to close.</li>
-+            </ul>
-+        `
-+    })}
++export function buildClientFileFingerprint(file) {
++    const size = Number.isFinite(Number(file?.sizeBytes)) ? Math.max(0, Math.floor(Number(file.sizeBytes))) : 0;
++    const mtime = typeof file?.mtimeMs === 'number' && Number.isFinite(file.mtimeMs) ? Math.floor(file.mtimeMs) : 0;
++    return `${file?.path || ''}|${size}|${mtime}`;
++}
 +
-+    ${renderCard({
-+        id: 'help-aichat-prompt',
-+        icon: 'codicon-edit',
-+        title: '2. Left Pane — Context & Prompt Authoring',
-+        accentClass: 'is-sky',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong><code>&lt;context&gt;</code> &amp; <code>&lt;output&gt;</code> Presets:</strong> Load, add (<span class="codicon codicon-add"></span>), save (<span class="codicon codicon-save"></span>), delete (<span class="codicon codicon-trash"></span>), or edit presets directly in <code>contexts.yaml</code> and <code>outputs.yaml</code>.</li>
-+                <li><strong><code>&lt;expected&gt;</code> Prompt Box:</strong> Automatically fills all remaining vertical space as you resize <code>&lt;context&gt;</code> or <code>&lt;output&gt;</code>. Press <kbd class="help-kbd">Ctrl</kbd>/<kbd class="help-kbd">Cmd</kbd> + <kbd class="help-kbd">Enter</kbd> to send immediately.</li>
-+                <li><strong>Output Skills:</strong> Check <code>git-patch-manifest-builder</code> or <code>missing-files-list-builder</code> to embed instructions directly, or click <span class="codicon codicon-edit"></span> to inspect, edit YAML, or sync live from Gemini Skills.</li>
-+                <li><strong>Pinned Footer:</strong> Review <strong>Active Refs</strong> chips, choose the <strong>Model</strong> (click <span class="codicon codicon-cloud-download"></span> to fetch models and review <code>models.yaml</code> in VS Code Diff), adjust response <strong>Timeout (s)</strong>, copy the assembled prompt, or run via <strong>Send (Playwright)</strong> / <strong>Stop</strong>.</li>
-+            </ul>
-+        `
-+    })}
++export function getRefsStorageKey(state) {
++    return `vfe.aiChat.refs.${state.currentRepo || 'default'}`;
++}
 +
-+    ${renderCard({
-+        id: 'help-aichat-refs',
-+        icon: 'codicon-references',
-+        title: '3. Left Pane — References, Kits, Budget & Terminal',
-+        accentClass: 'is-cyan',
-+        bodyHtml: `
-+            <div class="help-grid-2">
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title">Reference Kits &amp; Attach Policy</div>
-+                    <ul class="help-list">
-+                        <li><strong>Reference Kits:</strong> Save and one-click apply combinations of Notebooks, External Files, Extra Skills, and Attach Policy (<code>reference-kits.yaml</code>). An amber selector warns when modified unsaved changes exist.</li>
-+                        <li><strong>Attach Policy:</strong> Use <em>New session or changed only (delta)</em> to avoid redundant uploads on follow-up turns, or click <strong>Force re-attach</strong> to reset the session ledger.</li>
-+                    </ul>
-+                </div>
-+                <div class="help-subcard">
-+                    <div class="help-subcard-title">Sources, Health &amp; Context Budget</div>
-+                    <ul class="help-list">
-+                        <li><strong>Notebooks:</strong> Search/sort cached notebooks or fetch updates with VS Code Diff review (<code>notebooks.yaml</code>).</li>
-+                        <li><strong>External Files:</strong> Toggle <strong>+ Latest Export</strong>, attach from Disk, Active Editor, Open Tabs, Git Diff, or drag-and-drop directly onto the dropzone.</li>
-+                        <li><strong>Extra Skills &amp; Budget:</strong> Inject domain skills and watch the <strong>Pre-flight Context Budget</strong> gauge and <strong>Terminal</strong> sub-tab for real-time Playwright diagnostics.</li>
-+                    </ul>
-+                </div>
-+            </div>
-+        `
-+    })}
++export function loadPersistedReferencesForRepo(state) {
++    const key = getRefsStorageKey(state);
++    state.persistedRepoKey = key;
++    const resetDefaults = () => {
++        state.selectedNotebookIds = [];
++        state.includeLatestExport = false;
++        state.externalFiles = [];
++        state.selectedExtraSkillIds = [];
++        state.attachPolicy = 'new-session-or-changed';
++        state.notebookSortMode = 'alpha-asc';
++        state.extraSkillSortMode = 'alpha-asc';
++    };
++    try {
++        const raw = window.localStorage.getItem(key);
++        if (!raw) {
++            resetDefaults();
++            return;
++        }
++        const parsed = JSON.parse(raw);
++        state.selectedNotebookIds = Array.isArray(parsed?.notebookIds)
++            ? Array.from(new Set(parsed.notebookIds.map((v) => String(v || '').trim()).filter(Boolean)))
++            : [];
++        state.includeLatestExport = Boolean(parsed?.includeLatestExport);
++        state.externalFiles = Array.isArray(parsed?.externalFiles)
++            ? parsed.externalFiles
++                .map((f) => {
++                    const p = String(f?.path || '').trim();
++                    if (!p) return null;
++                    return {
++                        path: p,
++                        label: String(f?.label || p.split(/[\\/]/).pop() || p),
++                        displayPath: p,
++                        source: String(f?.source || 'disk'),
++                        exists: true,
++                        isFile: true,
++                        sizeBytes: 0,
++                        isEmpty: false,
++                        pendingInspection: true
++                    };
++                })
++                .filter(Boolean)
++            : [];
++        state.selectedExtraSkillIds = Array.isArray(parsed?.extraSkillIds)
++            ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
++            : [];
++        state.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
++        state.notebookSortMode = normalizeNotebookSortMode(parsed?.notebookSortMode);
++        state.extraSkillSortMode = normalizeNotebookSortMode(parsed?.extraSkillSortMode);
++    } catch {
++        resetDefaults();
++    }
++}
 +
-+    ${renderCard({
-+        id: 'help-aichat-delivery',
-+        icon: 'codicon-git-compare',
-+        title: '4. Right Pane — Delivery, Patch Preview, Validation & Commit',
-+        accentClass: 'is-mint',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>Git Patch / LLM Response:</strong> Auto-populates after Playwright finishes (or paste any manual reply and click <strong>Parse</strong> to split patch, commit message, and missing files). Use <strong>Raw</strong> to switch between streamed HTML and editable text on standard responses.</li>
-+                <li><strong>Smart Recovery Banners:</strong> When the LLM requests missing files, click <strong>Attach to References</strong>, <strong>Attach &amp; Re-send</strong>, or <strong>Add to Export</strong>. Multi-phase patches offer <strong>Apply &amp; Send &quot;Continue&quot;</strong>; apply/validator errors expose <strong>Fix in Chat</strong>.</li>
-+                <li><strong>Safe Patch Pipeline:</strong> Click <strong>Preview Diff</strong> for a non-destructive VS Code Diff dry-run, <strong>Apply &amp; Validate</strong> to write files and run polyglot validators without committing, <strong>Revert</strong> to restore the pre-apply snapshot, or <strong>Apply &amp; Commit</strong> (requires a Git Commit Message and passing validators).</li>
-+            </ul>
-+        `
-+    })}
-+`;
++export function savePersistedReferencesForRepo(state) {
++    try {
++        window.localStorage.setItem(getRefsStorageKey(state), JSON.stringify({
++            notebookIds: state.selectedNotebookIds,
++            includeLatestExport: Boolean(state.includeLatestExport),
++            externalFiles: state.externalFiles.map((f) => ({
++                path: f.path,
++                label: f.label,
++                source: f.source || 'disk'
++            })),
++            extraSkillIds: [...state.selectedExtraSkillIds],
++            attachPolicy: state.attachPolicy,
++            notebookSortMode: state.notebookSortMode,
++            extraSkillSortMode: state.extraSkillSortMode
++        }));
++    } catch {
++        // ignore storage errors in restricted webviews
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/components/textarea-actions.component.js b/src/webview/components/ai-chat-tab/components/textarea-actions.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/components/textarea-actions.component.js
+@@ -0,0 +1,91 @@
++import { bridge } from '../../../js/core/vscode.bridge.js';
++import { el } from '../ai-chat-state.js';
 +
-+const renderImportPanel = () => `
-+    <div class="help-tab-intro">
-+        <div class="help-tab-intro-main">
-+            <div class="help-tab-intro-title">
-+                <span class="codicon codicon-cloud-download" aria-hidden="true"></span>
-+                <span>Import Tab — User Guide</span>
-+            </div>
-+            <div class="help-tab-intro-desc">
-+                Explore historical export reports from your workspace or home archive, inspect token and extension metrics, browse lazy-loaded trees, and extract files or standalone import bundles.
-+            </div>
-+        </div>
-+        <vscode-button appearance="secondary" class="help-jump-btn" data-jump-tab="tab-main-import">
-+            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open Import Tab
-+        </vscode-button>
-+    </div>
-+
-+    ${renderCard({
-+        id: 'help-import-browse',
-+        icon: 'codicon-file-submodule',
-+        title: '1. Browsing Archives & Resizable Reports Sidebar',
-+        accentClass: 'is-cyan',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>Archive Scope Toggle (<span class="codicon codicon-home"></span>):</strong> Switch between the workspace target export directory and <code>USER_HOME/.exported-files/save</code> (the path input highlights when browsing the home archive).</li>
-+                <li><strong>Search &amp; Sort:</strong> Filter reports by configuration name or timestamp keywords, toggle Newest/Oldest order (<span class="codicon codicon-arrow-down"></span> / <span class="codicon codicon-arrow-up"></span>), and drag the vertical split handle to resize the sidebar.</li>
-+                <li><strong>Compressed Indicators &amp; Cleanup:</strong> Compressed exports display a ZIP icon and highlighted title. Click <span class="codicon codicon-trash"></span> on any item to move its export folder safely to OS Trash.</li>
-+            </ul>
-+        `
-+    })}
-+
-+    ${renderCard({
-+        id: 'help-import-inspect',
-+        icon: 'codicon-graph-line',
-+        title: '2. Inspecting Report KPIs, Tree View & Generated Files',
-+        accentClass: 'is-lavender',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>KPI Strip &amp; Summary Card:</strong> Review Exported Files, Chunks, Estimated Tokens, Size Rejected, and Excluded counts at a glance, along with original Source directories, Destination path, Limits, and AI option badges.</li>
-+                <li><strong>Lazy-Loaded Tree View:</strong> Expand directories on demand in 50-item pages, switch between <strong>Folder Hierarchy</strong> and <strong>Grouped by Extension</strong>, and click any file to open or reveal it.</li>
-+                <li><strong>Generated Files &amp; Metrics Table:</strong> Click any generated chunk to inspect it in VS Code, or review per-extension token estimates and rejection counts.</li>
-+            </ul>
-+        `
-+    })}
-+
-+    ${renderCard({
-+        id: 'help-import-extract',
-+        icon: 'codicon-desktop-download',
-+        title: '3. Extracting Files & Exporting Standalone CLI Bundles',
-+        accentClass: 'is-mint',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>Extract to Workspace:</strong> Restores exported files relatively into the currently open VS Code workspace and streams progress in <strong>Python script Logs</strong>.</li>
-+                <li><strong>Extract to Folder...:</strong> Prompts for any external directory so you can unpack an export snapshot cleanly outside your repo.</li>
-+                <li><strong>Standalone Import Bundle:</strong> In the <strong>Bash command</strong> card, copy the CLI command, download a self-contained <code>.zip</code> (<span class="codicon codicon-cloud-download"></span>), or copy to a folder (<span class="codicon codicon-folder-library"></span>) with <code>files-importer.py</code>, <code>run-import.sh</code>, and all export chunks.</li>
-+            </ul>
-+        `
-+    })}
-+`;
-+
-+const renderConfigPanel = () => `
-+    <div class="help-tab-intro">
-+        <div class="help-tab-intro-main">
-+            <div class="help-tab-intro-title">
-+                <span class="codicon codicon-settings-gear" aria-hidden="true"></span>
-+                <span>Config &amp; Themes — User Guide</span>
-+            </div>
-+            <div class="help-tab-intro-desc">
-+                Manage workspace vs. user-level extension settings, configure default regex filters and kit discovery paths, and customize visual themes across every tab.
-+            </div>
-+        </div>
-+        <vscode-button appearance="secondary" class="help-jump-btn" data-jump-tab="tab-main-config">
-+            <span class="codicon codicon-go-to-file" style="margin-right: 4px;"></span>Open Config Tab
-+        </vscode-button>
-+    </div>
-+
-+    ${renderCard({
-+        id: 'help-config-scope',
-+        icon: 'codicon-save',
-+        title: '1. Workspace vs. Global Settings Scope',
-+        accentClass: 'is-mint',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>Save Scope Dropdown:</strong> Choose <strong>Workspace</strong> to write project-specific defaults into <code>.vscode/settings.json</code>, or <strong>Global (User)</strong> to share defaults across all repositories.</li>
-+                <li><strong>Native VS Code Settings:</strong> Click <strong>Open in VS Code Settings</strong> to access advanced properties such as <code>filesExporter.aiChat.*</code>, exchange buttons, and category extension groups.</li>
-+            </ul>
-+        `
-+    })}
-+
-+    ${renderCard({
-+        id: 'help-config-defaults',
-+        icon: 'codicon-sliders',
-+        title: '2. General Defaults, Kit Search Paths & Default Regex Filters',
-+        accentClass: 'is-sky',
-+        bodyHtml: `
-+            <ul class="help-list">
-+                <li><strong>General &amp; Import Defaults:</strong> Set default Output Format, Max File Size (KB), Import target path (<code>\${workspaceFolder}/import</code>), Max Parent Exclusion Level (0–10), Tooltip Delay, Clipboard Timeout, History YAML path, and Notebook Base URL.</li>
-+                <li><strong>Toggled Config Search Paths:</strong> List one directory per line (supports <code>\${workspaceFolder}</code>, <code>\${targetWorkspaceFolderName}</code>, and <code>~</code>) scanned for exports with <em>Toggable config</em> enabled.</li>
-+                <li><strong>Default Regex Filters:</strong> Pre-seed Include/Exclude Paths and Extensions for new profiles, using <span class="codicon codicon-unfold"></span> to explode compact regex groups into readable lines.</li>
-+            </ul>
-+        `
-+    })}
-+
-+    ${renderCard({
-+        id: 'help-config-themes',
-+        icon: 'codicon-symbol-color',
-+        title: '3. UI Themes & Accessibility',
-+        accentClass: 'is-lavender',
-+        bodyHtml: `
-+            <table class="help-table">
-+                <thead>
-+                    <tr>
-+                        <th style="width: 24%;">Theme Preset</th>
-+                        <th>Visual Design &amp; Intended Use</th>
-+                    </tr>
-+                </thead>
-+                <tbody>
-+                    <tr>
-+                        <td><strong>Calm Workbench</strong></td>
-+                        <td>Low-fatigue 2-hue neutral workbench (soft canvas, elevated cards, brand blue focus accent, flat WCAG-AA CTAs, adaptive light/dark terminals). Recommended for long coding sessions.</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Pastel (UX-1/2/3)</strong></td>
-+                        <td>Semantic color-coded zones across all tabs (Sky, Lavender, Cyan, Mint/Sage) with left accent stripes for quick spatial recognition.</td>
-+                    </tr>
-+                    <tr>
-+                        <td><strong>Classic VS Code</strong></td>
-+                        <td>Standard native VS Code borders and surfaces with zero elevation shadows for minimalists and strict native theme matching.</td>
-+                    </tr>
-+                </tbody>
-+            </table>
-+            <div class="help-callout" style="margin-top: 8px;">
-+                <strong>Consistent Input Contrast:</strong> Editable inputs stay crisp white on Light themes across every preset (while reserving the blue tint exclusively for AI Chat <code>&lt;expected&gt;</code>), and automatically adapt to VS Code Dark and High-Contrast themes.
-+            </div>
-+        `
-+    })}
-+`;
-+
-+const PANEL_RENDERERS = {
-+    overview: renderOverviewPanel,
-+    export: renderExportPanel,
-+    'ai-chat': renderAiChatPanel,
-+    import: renderImportPanel,
-+    config: renderConfigPanel
++const TEXTAREA_LABELS = {
++    'ai-chat-context-text': 'Context',
++    'ai-chat-expected-text': 'Expected prompt',
++    'ai-chat-output-text': 'Output contract',
++    'ai-chat-patch-output': 'Git Patch / LLM Response',
++    'ai-chat-commit-message': 'Git Commit Message',
++    'ai-chat-skill-description': 'Skill description',
++    'ai-chat-skill-instructions': 'Skill instructions',
++    'ai-chat-preset-content': 'Preset content'
 +};
 +
-+export function renderHelpLayout(activeSubTab = 'overview') {
-+    const tabButtonsHtml = HELP_SUBTABS.map((tab) => {
-+        const isActive = tab.id === activeSubTab;
-+        return `
-+            <button id="btn-help-subtab-${tab.id}" type="button" class="help-subtab ${tab.accentClass} ${isActive ? 'active' : ''}" role="tab" aria-selected="${isActive ? 'true' : 'false'}" aria-controls="help-panel-${tab.id}" data-help-tab="${tab.id}">
-+                <span class="codicon ${tab.icon}" aria-hidden="true"></span>
-+                <span>${tab.label}</span>
-+                <span id="help-subtab-badge-${tab.id}" class="help-subtab-badge" hidden>0</span>
-+            </button>
-+        `;
-+    }).join('');
++export function initTextareaCopyButtons() {
++    const root = el('view-main-ai-chat');
++    if (!root) return;
 +
-+    const panelsHtml = HELP_SUBTABS.map((tab) => {
-+        const isActive = tab.id === activeSubTab;
-+        const body = PANEL_RENDERERS[tab.id]?.() || '';
-+        return `
-+            <section id="help-panel-${tab.id}" class="help-tabpanel" role="tabpanel" aria-labelledby="btn-help-subtab-${tab.id}" data-help-panel="${tab.id}" ${isActive ? '' : 'hidden'}>
-+                ${body}
-+                <div class="help-empty-search" hidden>
-+                    <span class="codicon codicon-search" aria-hidden="true"></span>
-+                    <span>No matching guide sections in <strong>${tab.label}</strong>. Try another tab badge above or clear the filter.</span>
-+                </div>
-+            </section>
-+        `;
-+    }).join('');
++    root.querySelectorAll('textarea').forEach((textarea) => {
++        if (textarea.parentElement?.classList.contains('ai-chat-textarea-wrap')) {
++            return;
++        }
++        const wrap = document.createElement('div');
++        wrap.className = 'ai-chat-textarea-wrap';
++        if (textarea.classList.contains('ai-chat-textarea-expected')) {
++            wrap.classList.add('is-grow');
++        }
++        if (
++            textarea.classList.contains('ai-chat-textarea-patch') ||
++            textarea.classList.contains('ai-chat-textarea-commit')
++        ) {
++            wrap.classList.add('is-fill');
++        }
 +
-+    return `
-+        <div class="help-root">
-+            <div class="help-header-shell">
-+                <div class="help-hero-bar">
-+                    <div class="help-hero-title-group">
-+                        <span class="codicon codicon-book help-hero-icon" aria-hidden="true"></span>
-+                        <div>
-+                            <div class="help-hero-title">User Guide &amp; Tab Reference</div>
-+                            <div class="help-hero-subtitle">Interactive guide organized by tab — aligned with Calm Workbench, Pastel, and Classic VS Code themes</div>
-+                        </div>
-+                    </div>
-+                    <div class="help-hero-controls">
-+                        <div class="help-search-wrap">
-+                            <span class="codicon codicon-search help-search-icon" aria-hidden="true"></span>
-+                            <input id="help-search-input" type="search" class="help-search-input" placeholder="Filter guide topics..." aria-label="Filter Help guide topics" />
-+                            <button id="btn-help-search-clear" type="button" class="help-search-clear" aria-label="Clear guide filter" hidden>
-+                                <span class="codicon codicon-close"></span>
-+                            </button>
-+                        </div>
-+                        <div class="vertical-divider"></div>
-+                        <vscode-button id="btn-help-collapse-all" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Collapse all guide sections in this Help tab" aria-label="Collapse all guide sections">
-+                            <span class="codicon codicon-collapse-all"></span>
-+                        </vscode-button>
-+                        <vscode-button id="btn-help-expand-all" appearance="icon" class="tooltip-left icon-btn" data-tooltip="Expand all guide sections in this Help tab" aria-label="Expand all guide sections">
-+                            <span class="codicon codicon-expand-all"></span>
-+                        </vscode-button>
-+                    </div>
-+                </div>
-+                <div class="help-subtabs" role="tablist" aria-label="User Guide Tabs">
-+                    ${tabButtonsHtml}
-+                </div>
-+            </div>
-+            <div class="help-content-stage">
-+                ${panelsHtml}
-+            </div>
-+        </div>
-+    `;
++        const label = TEXTAREA_LABELS[textarea.id] || 'Textarea content';
++        const actions = document.createElement('div');
++        actions.className = 'ai-chat-textarea-actions';
++
++        const clearBtn = document.createElement('button');
++        clearBtn.type = 'button';
++        clearBtn.className = 'ai-chat-textarea-action-btn ai-chat-textarea-clear-btn';
++        clearBtn.setAttribute('aria-label', `Clear ${label}`);
++        clearBtn.setAttribute('data-tooltip', `Clear ${label}`);
++
++        const clearIcon = document.createElement('span');
++        clearIcon.className = 'codicon codicon-trash';
++        clearBtn.appendChild(clearIcon);
++
++        clearBtn.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            if (textarea.disabled || textarea.readOnly) {
++                return;
++            }
++            if (textarea.value) {
++                textarea.value = '';
++                textarea.dispatchEvent(new Event('input', { bubbles: true }));
++            }
++            textarea.focus();
++        });
++
++        const copyBtn = document.createElement('button');
++        copyBtn.type = 'button';
++        copyBtn.className = 'ai-chat-textarea-action-btn ai-chat-textarea-copy-btn';
++        copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
++        copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
++
++        const icon = document.createElement('span');
++        icon.className = 'codicon codicon-copy';
++        copyBtn.appendChild(icon);
++
++        let resetTimer = null;
++        copyBtn.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            const value = textarea.value || '';
++            const currentLabel = textarea.dataset.copyLabel || label;
++            bridge.postMessage('aiChatCopyText', { text: value, label: currentLabel });
++            if (value.trim()) {
++                copyBtn.classList.add('is-copied');
++                icon.className = 'codicon codicon-check';
++                if (resetTimer) clearTimeout(resetTimer);
++                resetTimer = setTimeout(() => {
++                    copyBtn.classList.remove('is-copied');
++                    icon.className = 'codicon codicon-copy';
++                }, 1500);
++            }
++        });
++
++        textarea.parentNode?.insertBefore(wrap, textarea);
++        wrap.appendChild(textarea);
++        actions.appendChild(clearBtn);
++        actions.appendChild(copyBtn);
++        wrap.appendChild(actions);
++    });
 +}
-diff --git a/src/webview/components/help-tab.js b/src/webview/components/help-tab.js
+diff --git a/src/webview/components/ai-chat-tab/components/split-resizers.component.js b/src/webview/components/ai-chat-tab/components/split-resizers.component.js
+new file mode 100644
 index 0000000..0000000
---- a/src/webview/components/help-tab.js
-+++ b/src/webview/components/help-tab.js
-@@ -1,8 +1,119 @@
- import { bridge } from '../js/core/vscode.bridge.js';
-+import { HELP_SUBTABS, renderHelpLayout } from './help-tab/help-content.js';
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/components/split-resizers.component.js
+@@ -0,0 +1,93 @@
++import { el } from '../ai-chat-state.js';
 +
-+const HELP_SUBTAB_STORAGE_KEY = 'vfe.helpSubTab';
-+const VALID_HELP_SUBTABS = HELP_SUBTABS.map((t) => t.id);
-
- export class HelpTab {
-     constructor() {
-         this.containerId = 'view-main-help';
-+        this.activeSubTab = this.loadSavedSubTab();
++export function initSplitPane() {
++    const resizer = el('ai-chat-split-resizer');
++    const left = el('ai-chat-split-left');
++    const container = resizer?.parentElement;
++    if (!resizer || !left || !container) {
++        return;
 +    }
 +
-+    loadSavedSubTab() {
-+        try {
-+            const stored = window.localStorage.getItem(HELP_SUBTAB_STORAGE_KEY);
-+            if (stored && VALID_HELP_SUBTABS.includes(stored)) {
-+                return stored;
-+            }
-+        } catch {
-+            // ignore storage errors in restricted webviews
-+        }
-+        return 'overview';
++    let dragging = false;
++    resizer.addEventListener('pointerdown', (e) => {
++        if (e.button !== 0) return;
++        dragging = true;
++        resizer.setPointerCapture(e.pointerId);
++        e.preventDefault();
++    });
++    resizer.addEventListener('pointermove', (e) => {
++        if (!dragging) return;
++        const rect = container.getBoundingClientRect();
++        if (rect.width <= 0) return;
++        const pct = ((e.clientX - rect.left) / rect.width) * 100;
++        const clamped = Math.max(25, Math.min(75, pct));
++        left.style.width = `${clamped.toFixed(1)}%`;
++    });
++    const stopDrag = () => {
++        dragging = false;
++    };
++    resizer.addEventListener('pointerup', stopDrag);
++    resizer.addEventListener('pointercancel', stopDrag);
++}
++
++export function initResultVerticalSplit() {
++    const resizer = el('ai-chat-result-resizer');
++    const footer = el('ai-chat-commit-footer');
++    const rightPane = el('ai-chat-split-right');
++    if (!resizer || !footer || !rightPane) {
++        return;
 +    }
 +
-+    setActiveSubTab(container, tabId) {
-+        const nextTab = VALID_HELP_SUBTABS.includes(tabId) ? tabId : 'overview';
-+        this.activeSubTab = nextTab;
-+        try {
-+            window.localStorage.setItem(HELP_SUBTAB_STORAGE_KEY, nextTab);
-+        } catch {
-+            // ignore storage errors in restricted webviews
-+        }
++    let dragging = false;
++    resizer.addEventListener('pointerdown', (e) => {
++        if (e.button !== 0) return;
++        dragging = true;
++        resizer.setPointerCapture(e.pointerId);
++        e.preventDefault();
++    });
++    resizer.addEventListener('pointermove', (e) => {
++        if (!dragging) return;
++        const paneRect = rightPane.getBoundingClientRect();
++        if (paneRect.height <= 0) return;
++        const desiredFooterHeight = paneRect.bottom - e.clientY;
++        const minFooter = 92;
++        const maxFooter = Math.max(minFooter, paneRect.height - 200);
++        const clamped = Math.max(minFooter, Math.min(maxFooter, desiredFooterHeight));
++        footer.style.flex = `0 0 ${Math.round(clamped)}px`;
++    });
++    const stopDrag = () => {
++        dragging = false;
++    };
++    resizer.addEventListener('pointerup', stopDrag);
++    resizer.addEventListener('pointercancel', stopDrag);
++}
 +
-+        container.querySelectorAll('.help-subtab').forEach((btn) => {
-+            const isActive = btn.getAttribute('data-help-tab') === nextTab;
-+            btn.classList.toggle('active', isActive);
-+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
++export function initHistoryVerticalSplit() {
++    const resizer = el('ai-chat-history-resizer');
++    const panel = el('ai-chat-history-panel');
++    const stage = panel?.parentElement;
++    if (!resizer || !panel || !stage) {
++        return;
++    }
++
++    let dragging = false;
++    resizer.addEventListener('pointerdown', (e) => {
++        if (e.button !== 0) return;
++        dragging = true;
++        resizer.setPointerCapture(e.pointerId);
++        e.preventDefault();
++    });
++    resizer.addEventListener('pointermove', (e) => {
++        if (!dragging) return;
++        const panelRect = panel.getBoundingClientRect();
++        const stageRect = stage.getBoundingClientRect();
++        const minHeight = 140;
++        const maxHeight = Math.max(minHeight, stageRect.height - 24);
++        const desiredHeight = e.clientY - panelRect.top;
++        const clamped = Math.max(minHeight, Math.min(maxHeight, desiredHeight));
++        panel.style.maxHeight = 'none';
++        panel.style.height = `${Math.round(clamped)}px`;
++    });
++    const stopDrag = () => {
++        dragging = false;
++    };
++    resizer.addEventListener('pointerup', stopDrag);
++    resizer.addEventListener('pointercancel', stopDrag);
++}
+diff --git a/src/webview/components/ai-chat-tab/terminal-tab/components/log-stream.component.js b/src/webview/components/ai-chat-tab/terminal-tab/components/log-stream.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/terminal-tab/components/log-stream.component.js
+@@ -0,0 +1,48 @@
++import { bridge } from '../../../../js/core/vscode.bridge.js';
++import { el } from '../../ai-chat-state.js';
++
++export class LogStreamComponent {
++    constructor(state, { onCleared } = {}) {
++        this.state = state;
++        this.onCleared = onCleared;
++    }
++
++    init() {
++        el('btn-ai-chat-terminal-copy')?.addEventListener('click', () => {
++            const text = this.state.terminalLines.join('\n');
++            bridge.postMessage('aiChatCopyText', { text, label: 'AI Chat terminal logs' });
 +        });
-+        container.querySelectorAll('.help-tabpanel').forEach((panel) => {
-+            const isActive = panel.getAttribute('data-help-panel') === nextTab;
-+            panel.hidden = !isActive;
++        el('btn-ai-chat-terminal-clear')?.addEventListener('click', () => {
++            this.clear();
++            this.onCleared?.();
 +        });
-+
-+        const stage = container.querySelector('.help-content-stage');
-+        if (stage) {
-+            stage.scrollTop = 0;
-+        }
 +    }
 +
-+    setCardCollapsed(card, collapsed) {
-+        const content = card.querySelector(':scope > .collapsible-block-content');
-+        const chevron = card.querySelector(':scope > .collapsible-block-header .collapsible-title-group > .codicon');
-+        if (!content || !chevron) return;
-+        content.style.display = collapsed ? 'none' : 'block';
-+        chevron.className = collapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
++    append(text, level = 'info', timestamp = '') {
++        const out = el('ai-chat-terminal-output');
++        if (!out) return false;
++        const lineText = timestamp ? `[${timestamp}] ${text}` : String(text || '');
++        this.state.terminalLines.push(lineText);
++        if (this.state.terminalLines.length > 1000) {
++            this.state.terminalLines.shift();
++            if (out.firstChild) out.removeChild(out.firstChild);
++        }
++        const row = document.createElement('div');
++        row.className = `ai-chat-log-line is-${level || 'info'}`;
++        row.textContent = lineText;
++        out.appendChild(row);
++        out.scrollTop = out.scrollHeight;
++        return true;
 +    }
 +
-+    applySearchFilter(container, rawQuery) {
-+        const query = String(rawQuery || '').trim().toLowerCase();
-+        const terms = query ? query.split(/\s+/).filter(Boolean) : [];
-+        const clearBtn = container.querySelector('#btn-help-search-clear');
-+        if (clearBtn) {
-+            clearBtn.hidden = terms.length === 0;
-+        }
++    clear() {
++        this.state.terminalLines = [];
++        const out = el('ai-chat-terminal-output');
++        if (out) out.textContent = '';
++    }
 +
-+        HELP_SUBTABS.forEach((tab) => {
-+            const panel = container.querySelector(`#help-panel-${tab.id}`);
-+            const badge = container.querySelector(`#help-subtab-badge-${tab.id}`);
-+            if (!panel) return;
++    scrollToBottom() {
++        const out = el('ai-chat-terminal-output');
++        if (out) out.scrollTop = out.scrollHeight;
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/terminal-tab/terminal-tab.js b/src/webview/components/ai-chat-tab/terminal-tab/terminal-tab.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/terminal-tab/terminal-tab.js
+@@ -0,0 +1,42 @@
++import { el } from '../ai-chat-state.js';
++import { LogStreamComponent } from './components/log-stream.component.js';
 +
-+            const cards = Array.from(panel.querySelectorAll('.help-card'));
-+            let visibleCount = 0;
-+            cards.forEach((card) => {
-+                const text = (card.textContent || '').toLowerCase();
-+                const matches = terms.length === 0 || terms.every((term) => text.includes(term));
-+                card.hidden = !matches;
-+                if (matches) {
-+                    visibleCount++;
-+                    if (terms.length > 0) {
-+                        this.setCardCollapsed(card, false);
-+                    }
-+                }
-+            });
++export class AiChatTerminalTab {
++    constructor(state) {
++        this.state = state;
++        this.logStream = new LogStreamComponent(state, {
++            onCleared: () => this.resetUnreadBadge()
++        });
++    }
 +
-+            const emptyHint = panel.querySelector('.help-empty-search');
-+            if (emptyHint) {
-+                emptyHint.hidden = !(terms.length > 0 && visibleCount === 0);
-+            }
++    init() {
++        this.logStream.init();
++    }
 +
++    appendLog(text, level = 'info', timestamp = '') {
++        const appended = this.logStream.append(text, level, timestamp);
++        if (!appended) return;
++        if (this.state.activeLeftTab !== 'terminal') {
++            this.state.terminalUnreadCount += 1;
++            const badge = el('ai-chat-terminal-badge');
 +            if (badge) {
-+                if (terms.length > 0) {
-+                    badge.textContent = String(visibleCount);
-+                    badge.hidden = false;
-+                    badge.classList.toggle('is-zero', visibleCount === 0);
-+                } else {
-+                    badge.hidden = true;
-+                    badge.classList.remove('is-zero');
-+                }
++                badge.hidden = false;
++                badge.textContent = this.state.terminalUnreadCount > 99 ? '99+' : String(this.state.terminalUnreadCount);
 +            }
-+        });
++        }
 +    }
 +
-+    bindCopyAction(buttonId, sourceId, successText, errorText) {
-+        const btn = document.getElementById(buttonId);
-+        const sourceEl = document.getElementById(sourceId);
-+        if (!btn || !sourceEl) return;
++    clear() {
++        this.logStream.clear();
++        this.resetUnreadBadge();
++    }
 +
-+        btn.addEventListener('click', () => {
-+            const textToCopy = sourceEl.innerText || sourceEl.textContent || '';
-+            navigator.clipboard.writeText(textToCopy).then(() => {
-+                bridge.postMessage('showNotification', { type: 'info', text: successText });
-+            }).catch((err) => {
-+                console.error(errorText, err);
-+                bridge.postMessage('showNotification', { type: 'error', text: errorText });
-+            });
-+        });
-     }
-
-     render() {
-@@ -12,200 +123,67 @@
-             return;
-         }
-
--        container.innerHTML = `
--            <div style="width: 100%; display: flex; flex-direction: column; gap: 15px; font-family: var(--vscode-font-family); font-size: 13px; color: var(--vscode-foreground); line-height: 1.5; padding: 10px; box-sizing: border-box;">
--
--    <div class="section-title">📖 User Guide &amp; Cheat Sheet</div>
--
--    <div style="background: var(--vscode-textBlockQuote-background); border-left: 4px solid var(--vscode-textLink-foreground); padding: 10px; margin-bottom: 5px; border-radius: 0 4px 4px 0;">
--        <strong>Welcome to Files Exporter!</strong> This tool aggregates and serializes multiple workspace files into unified multi-format text structures (chunks) ideal for LLM context injection, BMAD v6.12 workflows, compliance auditing, and portable workspace kit toggles.
--    </div>
--
--    <h3 style="margin: 5px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">🛑 Prerequisites</h3>
--    <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px;">
--        <li><strong>Python 3 (3.8+ recommended, 3.11+ for stdlib <code>tomllib</code>):</strong> Required to execute the local Python export/import engines.</li>
--        <li><strong>Git (<code>.git</code> at workspace root):</strong> Required for workspace file removal and dynamic kit toggle-off. Replacing an existing export in a non-Git workspace or outside the workspace requires confirmation.</li>
--    </ul>
--
--    <h3 style="margin: 5px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">➡️ Core Workflows</h3>
--    <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 5px;">
--        <li><strong>Source Specification:</strong> Paste multi-line absolute or relative folder/file paths inside <em>Source Paths</em>, or use quick-add buttons (Open Files, Git Diff, Crash Stack Trace).</li>
--        <li><strong>Adaptive &amp; Team Profiles:</strong> Personal profiles auto-save on execution (use <span class="codicon codicon-lock"></span>/<span class="codicon codicon-unlock"></span> to freeze). Shared team profiles can be committed in <code>.vscode/files-exporter.profiles.json</code>.</li>
--        <li><strong>Secret Guardrails:</strong> Use <strong>🛡️ Load Secret Guardrails</strong> in the Anonymization card to mask AWS, GCP, GitHub, JWT, Private Key, Bearer, and <code>.env</code> secrets before sharing context with external LLMs.</li>
--        <li><strong>Dynamic Workspace Toggles:</strong> Check <em>Toggable config</em> (structured formats: YAML, JSON, XML, TOML) to mount/unmount reusable kits with pre-removal ZIP snapshots and Git dirty-tree protection.</li>
--    </ul>
--
--    <h3 style="margin: 10px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">🎯 Advanced Filtering Regex Specifications</h3>
--    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
--        <div style="background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); padding: 10px; border-radius: 4px;">
--            <strong style="color: var(--vscode-charts-green);">✅ Path Inclusion / Exclusion Rules</strong>
--            <p style="margin: 5px 0; font-size: 12px; color: var(--vscode-descriptionForeground);">Evaluated line-by-line relative to the target directory root:</p>
--            <p style="font-family: var(--vscode-editor-font-family); font-size: 11px;">
--                .*/node_modules/.* -&gt; Skips dependency trees<br>
--                .*/(src|lib)/.* -&gt; Targets business logic only
--            </p>
--        </div>
--        <div style="background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); padding: 10px; border-radius: 4px;">
--            <strong style="color: var(--vscode-charts-green);">🟢 Extension Inclusion / Exclusion Rules</strong>
--            <p style="margin: 5px 0; font-size: 12px; color: var(--vscode-descriptionForeground);">Matches explicit file signatures before executing read routines:</p>
--            <p style="font-family: var(--vscode-editor-font-family); font-size: 11px;">
--                .*\\.(ts|js|py)$ -&gt; Allows specific languages<br>
--                .*\\.(png|jpg|exe|zip)$ -&gt; Disallows binaries
--            </p>
--        </div>
--    </div>
--
--    <h3 style="margin: 10px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">📦 Optimization Parameters</h3>
--    <table style="width: 100%; border-collapse: collapse; font-size: 12px; border: 1px solid var(--vscode-panel-border);">
--        <thead>
--            <tr style="background: var(--vscode-sideBar-background); color: var(--vscode-textLink-foreground); text-align: left;">
--                <th style="padding: 6px; border: 1px solid var(--vscode-panel-border); width: 25%;">Parameter</th>
--                <th style="padding: 6px; border: 1px solid var(--vscode-panel-border);">Functional Specification</th>
--            </tr>
--        </thead>
--        <tbody>
--            <tr>
--                <td style="padding: 5px; border: 1px solid var(--vscode-panel-border);"><strong>Max File (KB)</strong></td>
--                <td style="padding: 5px; border: 1px solid var(--vscode-panel-border);">Rejects single source files exceeding this size limit. Rejected counts and min/max sizes appear in the <strong>Size Rejected</strong> column so you can tune limits accurately.</td>
--            </tr>
--            <tr>
--                <td style="padding: 5px; border: 1px solid var(--vscode-panel-border);"><strong>Max Chunk (KB)</strong></td>
--                <td style="padding: 5px; border: 1px solid var(--vscode-panel-border);">Automatically rotates output manifests into indexed part files (e.g., <code>_01.yaml</code>, <code>_02.yaml</code>) when hitting the size threshold. Set to <code>0</code> for unlimited.</td>
--            </tr>
--            <tr>
--                <td style="padding: 5px; border: 1px solid var(--vscode-panel-border);"><strong>Split by Ext</strong></td>
--                <td style="padding: 5px; border: 1px solid var(--vscode-panel-border);">Partitions output chunks whenever the source file extension changes (e.g., <code>_ts_01.yaml</code>, <code>_py_01.yaml</code>, <code>_md_01.yaml</code>).</td>
--            </tr>
--        </tbody>
--    </table>
--
--    <h3 style="margin: 10px 0 0 0; color: var(--vscode-textLink-foreground); font-size: 14px;">💡 Pro-Tips &amp; BMAD v6.12 Deterministic Manifest Workflow</h3>
--    <div style="background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); padding: 10px; border-radius: 4px; font-size: 12px;">
--        <div>
--            💡 <strong>Work with External LLM Clients (Gemini, Claude, ChatGPT) using Deterministic YAML Manifests:</strong>
--            <ul>
--                <li>Export only the minimal context slice (<code>AGENTS.md</code> + 2–5 target files) to keep token usage lean and prevent context rot.</li>
--                <li>Select <strong>YAML</strong> or <strong>XML</strong> as <strong>Output Format</strong> and enable <strong>🛡️ Load Secret Guardrails</strong> if exporting config files.</li>
--                <li>After <strong>Run Export</strong>, open the <strong>FILES</strong> tab and drag-and-drop the generated file into your LLM chat.</li>
--                <li>Use this deterministic <strong>YAML Generation Manifest</strong> prompt template (applied locally via <code>node apply-generation-manifest.js &lt;manifest.yaml&gt;</code>):
--                    <vscode-button id="btn-copy-sample-prompt" appearance="secondary" class="tooltip-right icon-btn" aria-label="Copy sample prompt to OS clipboard" data-tooltip="Copy sample prompt to OS clipboard" style="height: 22px; width: 22px; margin-left: 5px; vertical-align: middle;">
--                        <span class="codicon codicon-copy"></span>
--                    </vscode-button>
--                    <ul id="sample-prompt-content" style="margin-top: 5px;">
--                        <li><strong>Role</strong>
--                            <ul>
--                                <li>Act as a Principal Software Architect and Senior Engineer following BMAD v6.12 and repository invariants in <code>AGENTS.md</code>.</li>
--                            </ul>
--                        </li>
--                        <li><strong>Context</strong>
--                            <ul>
--                                <li>Analyze the attached exported codebase slice completely before proposing changes.</li>
--                            </ul>
--                        </li>
--                        <li><strong>Expected</strong>
--                            <ul>
--                                <li>Implement the requested story/batch with complete, production-ready code and unit tests.</li>
--                            </ul>
--                        </li>
--                        <li><strong>Output</strong>
--                            <vscode-button id="btn-copy-output-rules" appearance="secondary" class="tooltip-right icon-btn" aria-label="Copy Output guidelines block to clipboard" data-tooltip="Copy Output guidelines block to clipboard" style="height: 22px; width: 22px; margin-left: 5px; vertical-align: middle;">
--                                <span class="codicon codicon-copy"></span>
--                            </vscode-button>
--                            <ul id="sample-output-rules-content" style="margin-top: 5px;">
--                                <li>All code, variables, comments, documentation, and log statements MUST be in English.</li>
--                                <li>Output MUST be a SINGLE YAML document wrapped in a 4-tilde YAML code block (<code>&tilde;&tilde;&tilde;&tilde;yaml</code>). Do NOT output a bash script.</li>
--                                <li>Every entry under <code>generation.files</code> MUST have exact keys: <code>filename</code> (no extension), <code>extension</code> (no leading dot), <code>path</code> (workspace-relative directory), <code>action</code> (<code>create | update | delete</code>), and <code>content: |-</code> (full verbatim file, no placeholders or truncation comments).</li>
--                                <li>Batch tightly-coupled files (2–4 files per manifest) and include only changed files.</li>
--                                <li>Set <code>commit.message</code> to a single conventional-commit line prefixed with an emoji and echo it at the end.</li>
--                            </ul>
--                        </li>
--                    </ul>
--                </li>
--            </ul>
--        </div>
--    </div>
--
--    <div style="background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); padding: 10px; border-radius: 4px; font-size: 12px;">
--        <div>
--            💡 <strong>Work with NotebookLM</strong>
--            <ul>
--                <li>Select only the needed folders/files to keep the context focused.</li>
--                <li>Enable ☑️ <strong>Split by Ext</strong> and select <strong>TXT</strong> or <strong>MD</strong> as <strong>Output Format</strong> for NotebookLM compatibility.</li>
--                <li>Click 📂 next to <strong>Destination Directory</strong> and drag-and-drop the generated files into NotebookLM.</li>
--            </ul>
--        </div>
--    </div>
--
--    <div style="background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); padding: 10px; border-radius: 4px; font-size: 12px;">
--        <div>
--            💡 <strong>Other information resources</strong>
--            <ul>
--                <li><a href="[https://github.com/sguisse/vscode-files-exporter/blob/main/user-guide.md](https://github.com/sguisse/vscode-files-exporter/blob/main/user-guide.md)" target="_blank">Files Exporter - User Guide</a></li>
--                <li><a href="[https://github.com/sguisse/vscode-files-exporter/blob/main/scenario.md](https://github.com/sguisse/vscode-files-exporter/blob/main/scenario.md)" target="_blank">Sample complete Use-Case</a></li>
--                <li><a href="[https://github.com/sguisse/vscode-files-exporter/blob/main/faq.md](https://github.com/sguisse/vscode-files-exporter/blob/main/faq.md)" target="_blank">FAQ</a></li>
--            </ul>
--        </div>
--    </div>
--
--    <div style="background: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); padding: 10px; border-radius: 4px; font-size: 12px;">
--        <div>
--            💡 <strong>External information resources</strong>
--            <ul>
--                <li>To use for settings, config, development
--                    <ul>
--                        <li><a href="https://zonalogo.com/" target="_blank">Zonalogo - Find other brand icons to use in exchange config</a></li>
--                        <li><a href="https://simpleicons.org/" target="_blank">SimpleIcons - 3446 SVG icons for popular brands</a></li>
--                        <li><a href="https://github.com/microsoft/vscode-codicons" target="_blank">VSCode specific icons - codicons</a></li>
--                        <li><a href="https://primer.style/octicons/" target="_blank">Octicons - A scalable set of icons handcrafted by GitHub</a></li>
--                        <li><a href="https://icon-sets.iconify.design/" target="_blank">Iconify Design - Search 295307 icons from 212 icon sets...</a></li>
--                    </ul>
--                </li>
--            </ul>
--        </div>
--    </div>
--
--</div>
--        `;
--
--        const copyBtn = document.getElementById('btn-copy-sample-prompt');
--        const promptContent = document.getElementById('sample-prompt-content');
--
--        if (copyBtn && promptContent) {
--            copyBtn.addEventListener('click', () => {
--                const textToCopy = promptContent.innerText || promptContent.textContent;
--                navigator.clipboard.writeText(textToCopy).then(() => {
--                    bridge.postMessage('showNotification', {
--                        type: 'info',
--                        text: 'Sample prompt template copied to clipboard successfully!'
--                    });
--                }).catch((err) => {
--                    console.error('Failed to copy sample prompt layout text: ', err);
--                    bridge.postMessage('showNotification', {
--                        type: 'error',
--                        text: 'Failed to access clipboard layout structures.'
--                    });
--                });
--            });
--        }
--
--        const copyOutputBtn = document.getElementById('btn-copy-output-rules');
--        const outputContent = document.getElementById('sample-output-rules-content');
--
--        if (copyOutputBtn && outputContent) {
--            copyOutputBtn.addEventListener('click', () => {
--                const textToCopy = outputContent.innerText || outputContent.textContent;
--                navigator.clipboard.writeText(textToCopy).then(() => {
--                    bridge.postMessage('showNotification', {
--                        type: 'info',
--                        text: 'Output formatting guidelines copied to clipboard successfully!'
--                    });
--                }).catch((err) => {
--                    console.error('Failed to copy output rules layout text: ', err);
--                    bridge.postMessage('showNotification', {
--                        type: 'error',
--                        text: 'Failed to access clipboard for output guidelines.'
--                    });
--                });
--            });
--        }
-+        container.innerHTML = renderHelpLayout(this.activeSubTab);
++    resetUnreadBadge() {
++        this.state.terminalUnreadCount = 0;
++        const badge = el('ai-chat-terminal-badge');
++        if (badge) {
++            badge.hidden = true;
++            badge.textContent = '0';
++        }
++    }
 +
-+        container.querySelectorAll('.help-subtab').forEach((btn) => {
-+            btn.addEventListener('click', () => {
-+                const target = btn.getAttribute('data-help-tab');
-+                if (target) {
-+                    this.setActiveSubTab(container, target);
-+                }
-+            });
-+        });
-+
-+        container.querySelectorAll('.help-collapsible > .collapsible-block-header').forEach((header) => {
-+            header.addEventListener('click', () => {
-+                const card = header.parentElement;
-+                const content = card?.querySelector(':scope > .collapsible-block-content');
-+                if (!card || !content) return;
-+                this.setCardCollapsed(card, content.style.display !== 'none');
-+            });
-+        });
-+
-+        container.querySelector('#btn-help-collapse-all')?.addEventListener('click', () => {
-+            const panel = container.querySelector(`#help-panel-${this.activeSubTab}`);
-+            panel?.querySelectorAll('.help-card').forEach((card) => this.setCardCollapsed(card, true));
-+        });
-+
-+        container.querySelector('#btn-help-expand-all')?.addEventListener('click', () => {
-+            const panel = container.querySelector(`#help-panel-${this.activeSubTab}`);
-+            panel?.querySelectorAll('.help-card').forEach((card) => this.setCardCollapsed(card, false));
-+        });
-+
-+        const searchInput = container.querySelector('#help-search-input');
-+        searchInput?.addEventListener('input', (e) => {
-+            this.applySearchFilter(container, e.target?.value || '');
-+        });
-+        container.querySelector('#btn-help-search-clear')?.addEventListener('click', () => {
-+            if (searchInput) {
-+                searchInput.value = '';
-+                searchInput.focus();
-+            }
-+            this.applySearchFilter(container, '');
-+        });
-+
-+        container.querySelectorAll('.help-jump-btn').forEach((btn) => {
-+            btn.addEventListener('click', () => {
-+                const mainTabId = btn.getAttribute('data-jump-tab');
-+                if (mainTabId) {
-+                    document.getElementById(mainTabId)?.click();
-+                }
-+            });
-+        });
-+
-+        this.bindCopyAction(
-+            'btn-copy-sample-prompt',
-+            'sample-prompt-content',
-+            'Sample prompt template copied to clipboard successfully!',
-+            'Failed to copy sample prompt template to clipboard.'
-+        );
-+        this.bindCopyAction(
-+            'btn-copy-output-rules',
-+            'sample-output-rules-content',
-+            'Output formatting guidelines copied to clipboard successfully!',
-+            'Failed to copy output guidelines to clipboard.'
-+        );
-     }
-diff --git a/src/webview/webview.css b/src/webview/webview.css
-index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -1742,32 +1742,276 @@
- /* Help Tab & Shared Dialogs Homogeneous Styling */
-+.help-root {
-+    width: 100%;
-+    max-width: 100%;
-+    min-width: 0;
-+    height: calc(100vh - 64px);
-+    min-height: 560px;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 8px;
-+    padding-top: 6px;
-+    font-family: var(--vscode-font-family);
-+    font-size: 12.5px;
-+    line-height: 1.5;
-+    color: var(--vscode-foreground);
-+}
-+.help-header-shell {
-+    display: flex;
-+    flex-direction: column;
-+    border: 1px solid var(--vscode-panel-border);
-+    border-radius: 4px;
-+    background: var(--vscode-sideBar-background);
-+    overflow: hidden;
-+    flex-shrink: 0;
-+}
-+.help-hero-bar {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    flex-wrap: wrap;
-+    gap: 8px;
-+    padding: 8px 12px;
-+}
-+.help-hero-title-group {
-+    display: flex;
-+    align-items: center;
-+    gap: 8px;
-+    min-width: 0;
-+}
-+.help-hero-icon {
-+    font-size: 18px !important;
-+    color: var(--vscode-textLink-foreground, #3794ff);
-+    flex-shrink: 0;
-+}
-+.help-hero-title {
-+    font-size: 14px;
-+    font-weight: 600;
-+}
-+.help-hero-subtitle {
-+    font-size: 11px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+.help-hero-controls {
-+    display: flex;
-+    align-items: center;
-+    gap: 6px;
-+    flex-wrap: wrap;
-+}
-+.help-search-wrap {
-+    position: relative;
-+    display: inline-flex;
-+    align-items: center;
-+    width: 220px;
-+}
-+.help-search-icon {
-+    position: absolute;
-+    left: 8px;
-+    font-size: 12px;
-+    color: var(--vscode-descriptionForeground);
-+    pointer-events: none;
-+}
-+.help-search-input {
-+    width: 100%;
-+    height: 26px;
-+    padding: 3px 24px 3px 26px;
-+    border-radius: 3px;
-+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-+    background: var(--vfe-input-bg);
-+    color: var(--vscode-input-foreground, var(--vscode-foreground));
-+    font-family: var(--vscode-font-family);
-+    font-size: 12px;
-+}
-+.help-search-input:focus {
-+    outline: 1px solid var(--vscode-focusBorder);
-+    border-color: var(--vscode-focusBorder);
-+}
-+.help-search-clear {
-+    position: absolute;
-+    right: 3px;
-+    width: 20px;
-+    height: 20px;
-+    padding: 0;
-+    border: none;
-+    border-radius: 3px;
-+    background: transparent;
-+    color: var(--vscode-descriptionForeground);
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    cursor: pointer;
-+}
-+.help-search-clear:hover {
-+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
-+    color: var(--vscode-foreground);
-+}
-+.help-subtabs {
-+    display: flex;
-+    align-items: flex-end;
-+    gap: 4px;
-+    padding: 0 10px;
-+    border-top: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-editor-background);
-+    overflow-x: auto;
-+}
-+.help-subtab {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 6px;
-+    padding: 7px 12px;
-+    border: none;
-+    border-bottom: 2px solid transparent;
-+    border-radius: 4px 4px 0 0;
-+    background: transparent;
-+    color: var(--vscode-descriptionForeground);
-+    font-family: var(--vscode-font-family);
-+    font-size: 12px;
-+    font-weight: 500;
-+    white-space: nowrap;
-+    cursor: pointer;
-+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
-+}
-+.help-subtab:hover {
-+    color: var(--vscode-foreground);
-+    background: var(--vscode-list-hoverBackground);
-+}
-+.help-subtab.active {
-+    color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
-+    font-weight: 600;
-+    border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc));
-+}
-+.help-subtab-badge {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    min-width: 16px;
-+    height: 16px;
-+    padding: 0 5px;
-+    border-radius: 999px;
-+    font-size: 10px;
-+    font-weight: 600;
-+    background: var(--vscode-badge-background);
-+    color: var(--vscode-badge-foreground);
-+}
-+.help-subtab-badge.is-zero {
-+    opacity: 0.5;
-+}
-+.help-content-stage {
-+    flex: 1;
-+    min-height: 0;
-+    overflow-y: auto;
-+    padding-right: 2px;
-+}
-+.help-tabpanel {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 10px;
-+    padding-bottom: 12px;
-+}
-+.help-tabpanel[hidden] {
-+    display: none;
-+}
-+.help-tab-intro {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    flex-wrap: wrap;
-+    gap: 10px;
-+    padding: 10px 12px;
-+    border: 1px solid var(--vscode-panel-border);
-+    border-radius: 4px;
-+    background: var(--vscode-sideBar-background);
-+}
-+.help-tab-intro-main {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 2px;
-+    min-width: 0;
-+    flex: 1;
-+}
-+.help-tab-intro-title {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 6px;
-+    font-size: 13.5px;
-+    font-weight: 600;
-+}
-+.help-tab-intro-desc {
-+    font-size: 12px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+.help-card {
-+    border: 1px solid var(--vscode-panel-border);
-+    border-radius: 4px;
-+    background: var(--vscode-editor-background);
-+    overflow: hidden;
-+}
-+.help-card[hidden] {
-+    display: none;
-+}
-+.help-card > .collapsible-block-header {
-+    font-size: 13px;
-+    padding: 8px 12px;
-+    margin-bottom: 0;
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-sideBar-background);
-+}
-+.help-card:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header {
-+    border-bottom-color: transparent;
-+    background: var(--vscode-editor-background);
-+}
-+.help-card-icon {
-+    color: var(--vscode-textLink-foreground, #3794ff);
-+}
-+.help-card-body {
-+    padding: 10px 12px;
-+    margin-bottom: 0;
-+}
-+.help-steps-grid {
-+    display: grid;
-+    grid-template-columns: repeat(4, minmax(0, 1fr));
-+    gap: 8px;
-+}
-+@media (max-width: 900px) {
-+    .help-steps-grid {
-+        grid-template-columns: repeat(2, minmax(0, 1fr));
++    onActivated() {
++        this.resetUnreadBadge();
++        this.logStream.scrollToBottom();
 +    }
 +}
-+.help-step-card {
-+    border: 1px solid var(--vscode-panel-border);
-+    border-radius: 4px;
-+    padding: 8px 10px;
-+    background: var(--vscode-sideBar-background);
-+    display: flex;
-+    flex-direction: column;
-+    gap: 4px;
-+}
-+.help-step-num {
-+    font-size: 12px;
-+    font-weight: 700;
-+    color: var(--vscode-textLink-foreground, #3794ff);
-+}
-+.help-step-text {
-+    font-size: 11.5px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+.help-grid-2 {
-+    display: grid;
-+    grid-template-columns: repeat(2, minmax(0, 1fr));
-+    gap: 10px;
-+}
-+@media (max-width: 780px) {
-+    .help-grid-2 {
-+        grid-template-columns: 1fr;
-+    }
-+}
-+.help-subcard {
-+    border: 1px solid var(--vscode-panel-border);
-+    border-radius: 4px;
-+    padding: 8px 10px;
-+    background: var(--vscode-sideBar-background);
-+}
-+.help-subcard-title {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 6px;
-+    font-size: 12px;
-+    font-weight: 600;
-+    margin-bottom: 5px;
-+}
-+.help-hint {
-+    font-size: 11.5px;
-+    color: var(--vscode-descriptionForeground);
-+    margin-bottom: 6px;
-+}
-+.help-list {
-+    margin: 0;
-+    padding-left: 18px;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 4px;
-+    font-size: 12px;
-+}
-+.help-list ul {
-+    margin: 3px 0 2px 0;
-+    padding-left: 18px;
-+}
-+.help-list a {
-+    color: var(--vscode-textLink-foreground, #3794ff);
-+    text-decoration: none;
-+}
-+.help-list a:hover {
-+    text-decoration: underline;
-+}
-+.help-callout {
-+    padding: 8px 10px;
-+    border-radius: 4px;
-+    border: 1px solid var(--vscode-panel-border);
-+    border-left: 3px solid var(--vscode-textLink-foreground, #3794ff);
-+    background: var(--vscode-textBlockQuote-background, var(--vscode-sideBar-background));
-+    font-size: 12px;
-+    margin-bottom: 8px;
-+}
-+.help-prompt-box {
-+    border: 1px solid var(--vscode-panel-border);
-+    border-radius: 4px;
-+    padding: 8px 10px;
-+    background: var(--vscode-sideBar-background);
-+}
-+.help-prompt-toolbar {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    flex-wrap: wrap;
-+    gap: 8px;
-+    margin-bottom: 6px;
-+    padding-bottom: 6px;
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+    font-size: 12px;
-+}
-+.help-prompt-actions {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 6px;
-+    flex-wrap: wrap;
-+}
-+.help-code-box {
-+    margin: 0;
-+    padding: 7px 9px;
-+    border-radius: 4px;
-+    border: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-editor-background);
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 11px;
-+    overflow-x: auto;
-+}
-+.help-table {
-+    width: 100%;
-+    border-collapse: collapse;
-+    font-size: 12px;
-+}
-+.help-table thead tr {
-+    background: var(--vscode-sideBar-background);
-+    color: var(--vscode-textLink-foreground, #3794ff);
-+    text-align: left;
-+}
-+.help-table th,
-+.help-table td {
-+    padding: 6px 8px;
-+    border: 1px solid var(--vscode-panel-border);
-+    vertical-align: top;
-+}
-+.help-kbd {
-+    display: inline-block;
-+    padding: 0 5px;
-+    border-radius: 3px;
-+    border: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-sideBar-background);
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 11px;
-+}
-+.help-empty-search {
-+    display: flex;
-+    align-items: center;
-+    justify-content: center;
-+    gap: 8px;
-+    padding: 24px 16px;
-+    border: 1px dashed var(--vscode-panel-border);
-+    border-radius: 4px;
-+    color: var(--vscode-descriptionForeground);
-+    font-size: 12px;
-+}
-+.help-empty-search[hidden] {
-+    display: none;
-+}
-+
- html[data-ui-theme="calm"] #view-main-help,
- html[data-ui-theme="pastel"] #view-main-help {
-     padding-top: 8px;
- }
--html[data-ui-theme="calm"] #view-main-help > *,
--html[data-ui-theme="pastel"] #view-main-help > * {
-+html[data-ui-theme="calm"] .help-root,
-+html[data-ui-theme="pastel"] .help-root {
-     background: var(--vfe-canvas-bg);
-     border-radius: var(--vfe-radius-lg);
--    padding: 10px 12px;
-+    padding: 6px;
-+    gap: 8px;
-+}
-+html[data-ui-theme="calm"] .help-header-shell,
-+html[data-ui-theme="pastel"] .help-header-shell {
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-lg);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="calm"] .help-hero-bar {
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="pastel"] .help-hero-bar {
-+    background: var(--vfe-surface-muted);
-+}
-+html[data-ui-theme="calm"] .help-hero-icon,
-+html[data-ui-theme="calm"] .help-card-icon,
-+html[data-ui-theme="calm"] .help-step-num,
-+html[data-ui-theme="calm"] .help-tab-intro-title > .codicon {
-+    color: var(--vfe-brand);
-+}
-+html[data-ui-theme="calm"] .help-search-input,
-+html[data-ui-theme="pastel"] .help-search-input {
-+    border-color: var(--vfe-border-subtle);
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-input-bg);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .help-search-input:focus,
-+html[data-ui-theme="pastel"] .help-search-input:focus {
-+    outline: none;
-+    border-color: var(--vscode-focusBorder);
-+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--vscode-focusBorder) 20%, transparent);
-+}
-+html[data-ui-theme="calm"] .help-subtabs,
-+html[data-ui-theme="pastel"] .help-subtabs {
-+    border-top-color: var(--vfe-border-hairline);
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="calm"] .help-subtab,
-+html[data-ui-theme="pastel"] .help-subtab {
-+    border-radius: var(--vfe-radius-sm) var(--vfe-radius-sm) 0 0;
-+}
-+html[data-ui-theme="calm"] .help-subtab:hover,
-+html[data-ui-theme="pastel"] .help-subtab:hover {
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="calm"] .help-subtab.active {
-+    color: var(--vscode-foreground);
-+    background: var(--vfe-tint-brand-soft);
-+    border-bottom: 2px solid var(--vfe-brand);
-+}
-+html[data-ui-theme="calm"] .help-subtab.active > .codicon {
-+    color: var(--vfe-brand);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-overview.active {
-+    color: var(--vscode-foreground);
-+    background: var(--vfe-tint-brand-soft);
-+    border-bottom: 2px solid var(--vfe-brand);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-overview.active > .codicon {
-+    color: var(--vfe-text-info);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-export.active {
-+    color: var(--vscode-foreground);
-+    background: var(--vfe-tint-sky);
-+    border-bottom: 2px solid var(--vfe-accent-sky);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-export.active > .codicon {
-+    color: var(--vfe-text-info);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-ai-chat.active {
-+    color: var(--vscode-foreground);
-+    background: var(--vfe-tint-lavender);
-+    border-bottom: 2px solid var(--vfe-accent-lavender);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-ai-chat.active > .codicon {
-+    color: color-mix(in srgb, #7c3aed 82%, var(--vscode-foreground));
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-import.active {
-+    color: var(--vscode-foreground);
-+    background: var(--vfe-tint-cyan);
-+    border-bottom: 2px solid var(--vfe-accent-cyan);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-import.active > .codicon {
-+    color: color-mix(in srgb, #0284c7 82%, var(--vscode-foreground));
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-config.active {
-+    color: var(--vscode-foreground);
-+    background: var(--vfe-tint-mint);
-+    border-bottom: 2px solid var(--vfe-accent-mint);
-+}
-+html[data-ui-theme="pastel"] .help-subtab.is-config.active > .codicon {
-+    color: var(--vfe-text-ok);
-+}
-+html[data-ui-theme="calm"] .help-subtab-badge,
-+html[data-ui-theme="pastel"] .help-subtab-badge {
-+    background: var(--vfe-tint-brand-soft);
-+    color: var(--vfe-text-info);
-+    border: 1px solid var(--vfe-border-brand);
-+}
-+body.vscode-high-contrast .help-subtab.active {
-+    border-bottom-color: var(--vscode-focusBorder, var(--vscode-contrastActiveBorder, currentColor)) !important;
- }
- html[data-ui-theme="calm"] .section-title,
- html[data-ui-theme="pastel"] .section-title {
-     color: var(--vscode-foreground);
-     border-bottom-color: var(--vfe-border-hairline);
- }
--html[data-ui-theme="calm"] #view-main-help .collapsible-block,
--html[data-ui-theme="pastel"] #view-main-help .collapsible-block {
-+html[data-ui-theme="calm"] .help-tab-intro,
-+html[data-ui-theme="pastel"] .help-tab-intro {
-+    border: 1px solid var(--vfe-border-subtle);
-+    border-left: 3px solid var(--vfe-brand);
-+    border-radius: var(--vfe-radius-lg);
-     background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-sm);
-+}
-+html[data-ui-theme="calm"] #view-main-help .help-card,
-+html[data-ui-theme="pastel"] #view-main-help .help-card {
-+    background: var(--vfe-surface);
-     border: 1px solid var(--vfe-border-subtle);
-     border-radius: var(--vfe-radius-lg);
--    padding: 10px 12px;
--    margin-bottom: 8px;
-     box-shadow: var(--vfe-shadow-sm);
- }
--html[data-ui-theme="calm"] #view-main-help .collapsible-block-header,
--html[data-ui-theme="pastel"] #view-main-help .collapsible-block-header {
-+html[data-ui-theme="calm"] #view-main-help .help-card > .collapsible-block-header,
-+html[data-ui-theme="pastel"] #view-main-help .help-card > .collapsible-block-header {
-     border-bottom-color: var(--vfe-border-hairline);
-+    background: var(--vfe-surface-soft);
-+}
-+html[data-ui-theme="calm"] #view-main-help .help-card:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header,
-+html[data-ui-theme="pastel"] #view-main-help .help-card:has(> .collapsible-block-content[style*="display: none"]) > .collapsible-block-header {
-+    border-bottom-color: transparent;
-+    background: var(--vfe-surface);
-+}
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-sky { border-left: 3px solid var(--vfe-accent-sky); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-sky > .collapsible-block-header { background: var(--vfe-tint-sky); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-lavender { border-left: 3px solid var(--vfe-accent-lavender); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-lavender > .collapsible-block-header { background: var(--vfe-tint-lavender); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-cyan { border-left: 3px solid var(--vfe-accent-cyan); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-cyan > .collapsible-block-header { background: var(--vfe-tint-cyan); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-mint { border-left: 3px solid var(--vfe-accent-mint); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-mint > .collapsible-block-header { background: var(--vfe-tint-mint); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-amber { border-left: 3px solid var(--vfe-border-amber); }
-+html[data-ui-theme="pastel"] #view-main-help .help-card.is-amber > .collapsible-block-header { background: var(--vfe-tint-amber); }
-+html[data-ui-theme="calm"] .help-step-card,
-+html[data-ui-theme="pastel"] .help-step-card,
-+html[data-ui-theme="calm"] .help-subcard,
-+html[data-ui-theme="pastel"] .help-subcard,
-+html[data-ui-theme="calm"] .help-prompt-box,
-+html[data-ui-theme="pastel"] .help-prompt-box {
-+    border-color: var(--vfe-border-hairline);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface-soft);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .help-callout,
-+html[data-ui-theme="pastel"] .help-callout {
-+    border-color: var(--vfe-border-brand);
-+    border-left: 3px solid var(--vfe-brand);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-tint-brand-soft);
-+}
-+html[data-ui-theme="calm"] .help-prompt-toolbar,
-+html[data-ui-theme="pastel"] .help-prompt-toolbar,
-+html[data-ui-theme="calm"] .help-table th,
-+html[data-ui-theme="calm"] .help-table td,
-+html[data-ui-theme="pastel"] .help-table th,
-+html[data-ui-theme="pastel"] .help-table td,
-+html[data-ui-theme="calm"] .help-code-box,
-+html[data-ui-theme="pastel"] .help-code-box {
-+    border-color: var(--vfe-border-hairline);
-+}
-+html[data-ui-theme="calm"] .help-table thead tr {
-+    background: var(--vfe-surface-soft);
-+    color: var(--vfe-text-info);
-+}
-+html[data-ui-theme="pastel"] .help-table thead tr {
-+    background: var(--vfe-tint-sky);
-+    color: var(--vfe-text-info);
-+}
-+html[data-ui-theme="calm"] .help-code-box,
-+html[data-ui-theme="pastel"] .help-code-box {
-+    border-radius: var(--vfe-radius-sm);
-+    background: var(--vfe-surface-recessed);
-+}
-+html[data-ui-theme="calm"] .help-kbd,
-+html[data-ui-theme="pastel"] .help-kbd {
-+    border-color: var(--vfe-border-subtle);
-+    background: var(--vfe-surface);
-+    box-shadow: var(--vfe-shadow-xs);
-+}
-+html[data-ui-theme="calm"] .help-empty-search,
-+html[data-ui-theme="pastel"] .help-empty-search {
-+    border-color: var(--vfe-border-strong);
-+    border-radius: var(--vfe-radius-md);
-+    background: var(--vfe-surface);
- }
- html[data-ui-theme="calm"] dialog.vfe-modal,
- html[data-ui-theme="pastel"] dialog.vfe-modal {
-     border-color: var(--vfe-border-subtle);
