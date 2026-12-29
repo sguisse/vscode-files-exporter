@@ -1,259 +1,391 @@
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/attach-policy-bar.component.js b/src/webview/components/ai-chat-tab/references-tab/components/attach-policy-bar.component.js
+diff --git a/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/attach-policy-bar.component.js
-@@ -0,0 +1,82 @@
++++ b/src/webview/components/ai-chat-tab/references-tab/components/external-files-card.component.js
+@@ -0,0 +1,288 @@
 +import { bridge } from '../../../../js/core/vscode.bridge.js';
-+import { el, buildClientFileFingerprint, savePersistedReferencesForRepo } from '../../ai-chat-state.js';
++import { escapeHtml, escapeAttr } from '../../../../js/core/dom-safe.js';
++import {
++    el,
++    formatFileSize,
++    formatRelativeAge,
++    formatFileSourceLabel,
++    savePersistedReferencesForRepo
++} from '../../ai-chat-state.js';
 +
-+export class AttachPolicyBarComponent {
-+    constructor(state, { onPolicyChanged } = {}) {
++export class ExternalFilesCardComponent {
++    constructor(state, { getFileAttachStatus, getLatestExportAttachStatus, onSelectionChanged } = {}) {
 +        this.state = state;
-+        this.onPolicyChanged = onPolicyChanged;
++        this.getFileAttachStatus = getFileAttachStatus;
++        this.getLatestExportAttachStatus = getLatestExportAttachStatus;
++        this.onSelectionChanged = onSelectionChanged;
 +    }
 +
 +    init() {
-+        el('ai-chat-ref-attach-policy')?.addEventListener('change', (e) => {
-+            this.state.attachPolicy = e.target?.value === 'always' ? 'always' : 'new-session-or-changed';
++        el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
++            this.setCollapsed(!this.state.externalFilesCardCollapsed);
++        });
++        el('btn-ai-chat-ref-inspect-files')?.addEventListener('click', () => {
++            this.resolveLatestExport();
++            this.inspectHealth();
++        });
++        el('btn-ai-chat-ref-add-disk')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatPickExternalFiles');
++        });
++        el('btn-ai-chat-ref-quick-disk')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatPickExternalFiles');
++        });
++        el('btn-ai-chat-ref-toggle-latest-export')?.addEventListener('click', () => {
++            this.state.includeLatestExport = !this.state.includeLatestExport;
 +            savePersistedReferencesForRepo(this.state);
-+            this.onPolicyChanged?.();
-+        });
-+        el('btn-ai-chat-ref-force-reattach')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatResetSessionLedger');
-+        });
-+    }
-+
-+    syncControl() {
-+        const selectEl = el('ai-chat-ref-attach-policy');
-+        if (selectEl) {
-+            selectEl.value = this.state.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-+        }
-+    }
-+
-+    getNotebookAttachStatus(nbId) {
-+        if (!this.state.selectedNotebookIds.includes(nbId)) return null;
-+        const isNew = Boolean(el('ai-chat-new-session')?.checked);
-+        const hasActiveSession = Boolean(this.state.activeSession?.sessionUrl);
-+        if (isNew) {
-+            return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will attach on next send' };
-+        }
-+        if (this.state.attachPolicy === 'always') {
-+            return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
-+        }
-+        const ledgerMatches = hasActiveSession && this.state.sessionLedger?.sessionUrl === this.state.activeSession?.sessionUrl;
-+        const attachedTurn = ledgerMatches ? this.state.sessionLedger?.notebooks?.[nbId] : undefined;
-+        if (attachedTurn) {
-+            return { cls: 'is-attached', label: `Attached (T${attachedTurn})`, shortDot: 'attached', title: `Already attached in this session on Turn ${attachedTurn} (skipped on next send)` };
-+        }
-+        return { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Will attach as delta on next send' };
-+    }
-+
-+    getFileAttachStatus(file) {
-+        if (!file?.path) return null;
-+        const isNew = Boolean(el('ai-chat-new-session')?.checked);
-+        const hasActiveSession = Boolean(this.state.activeSession?.sessionUrl);
-+        if (isNew) {
-+            return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will upload on next send' };
-+        }
-+        if (this.state.attachPolicy === 'always') {
-+            return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
-+        }
-+        const ledgerMatches = hasActiveSession && this.state.sessionLedger?.sessionUrl === this.state.activeSession?.sessionUrl;
-+        const prev = ledgerMatches ? this.state.sessionLedger?.files?.[file.path] : undefined;
-+        const fp = buildClientFileFingerprint(file);
-+        if (prev && prev.fingerprint === fp) {
-+            return { cls: 'is-attached', label: `Attached (T${prev.turn})`, shortDot: 'attached', title: `Uploaded unchanged on Turn ${prev.turn} (skipped on next send)` };
-+        }
-+        if (prev && prev.fingerprint !== fp) {
-+            return { cls: 'is-pending', label: 'Pending (Changed)', shortDot: 'pending', title: 'File content changed since previous upload — will re-upload on next send' };
-+        }
-+        return { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Will upload as delta on next send' };
-+    }
-+
-+    getLatestExportAttachStatus() {
-+        const files = Array.isArray(this.state.latestExportInfo?.files) ? this.state.latestExportInfo.files : [];
-+        if (!this.state.includeLatestExport || files.length === 0) return null;
-+        const statuses = files.map((f) => this.getFileAttachStatus(f)).filter(Boolean);
-+        if (statuses.length === 0) return null;
-+        if (statuses.some((s) => s.cls === 'is-will-attach')) {
-+            return statuses.find((s) => s.cls === 'is-will-attach');
-+        }
-+        if (statuses.every((s) => s.cls === 'is-attached')) {
-+            return statuses[0];
-+        }
-+        return statuses.find((s) => s.label.includes('Changed'))
-+            || { cls: 'is-pending', label: 'Pending', shortDot: 'pending', title: 'Latest Export will upload on next send' };
-+    }
-+}
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/reference-kits-bar.component.js b/src/webview/components/ai-chat-tab/references-tab/components/reference-kits-bar.component.js
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/reference-kits-bar.component.js
-@@ -0,0 +1,148 @@
-+import { bridge } from '../../../../js/core/vscode.bridge.js';
-+import { el, savePersistedReferencesForRepo } from '../../ai-chat-state.js';
-+
-+export class ReferenceKitsBarComponent {
-+    constructor(state, { onKitApplied } = {}) {
-+        this.state = state;
-+        this.onKitApplied = onKitApplied;
-+    }
-+
-+    init() {
-+        el('ai-chat-ref-kit-select')?.addEventListener('change', (e) => {
-+            this.state.selectedReferenceKitId = String(e.target?.value || '');
-+            this.refreshButtons();
-+            if (this.state.selectedReferenceKitId) {
-+                this.applyKit(this.state.selectedReferenceKitId);
++            if (this.state.includeLatestExport) {
++                this.resolveLatestExport();
 +            }
++            this.render();
++            this.onSelectionChanged?.();
 +        });
-+        el('btn-ai-chat-ref-kit-save')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatPromptSaveReferenceKit', {
-+                selectedKitId: this.state.selectedReferenceKitId || undefined,
-+                selection: this.collectSelection()
++        el('btn-ai-chat-ref-add-active')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'active-editor' });
++        });
++        el('btn-ai-chat-ref-add-open-tabs')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'open-tabs' });
++        });
++        el('btn-ai-chat-ref-add-git-diff')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'git-diff' });
++        });
++        el('btn-ai-chat-ref-remove-missing-files')?.addEventListener('click', () => {
++            this.removeMissing();
++        });
++        el('btn-ai-chat-ref-clean-broken')?.addEventListener('click', () => {
++            this.removeMissing();
++        });
++        el('btn-ai-chat-clear-files')?.addEventListener('click', () => {
++            if (!this.state.includeLatestExport && this.state.externalFiles.length === 0) return;
++            this.state.includeLatestExport = false;
++            this.state.externalFiles = [];
++            savePersistedReferencesForRepo(this.state);
++            this.render();
++            this.onSelectionChanged?.();
++        });
++
++        const card = el('ai-chat-ref-files-card');
++        const dropzone = el('ai-chat-ref-files-dropzone');
++        let dragDepth = 0;
++        const setDragHighlight = (active) => {
++            card?.classList.toggle('is-dragover', active);
++            dropzone?.classList.toggle('is-dragover', active);
++        };
++        if (card) {
++            card.addEventListener('dragenter', (e) => {
++                e.preventDefault();
++                dragDepth++;
++                setDragHighlight(true);
++            });
++            card.addEventListener('dragover', (e) => {
++                e.preventDefault();
++                if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
++            });
++            card.addEventListener('dragleave', () => {
++                dragDepth = Math.max(0, dragDepth - 1);
++                if (dragDepth === 0) setDragHighlight(false);
++            });
++            card.addEventListener('drop', (e) => {
++                e.preventDefault();
++                dragDepth = 0;
++                setDragHighlight(false);
++                const rawItems = [];
++                const uriList = e.dataTransfer?.getData('text/uri-list') || '';
++                if (uriList) {
++                    rawItems.push(...uriList.split(/\r?\n/));
++                }
++                const plainText = e.dataTransfer?.getData('text/plain') || '';
++                if (rawItems.length === 0 && plainText) {
++                    rawItems.push(...plainText.split(/\r?\n/));
++                }
++                if (e.dataTransfer?.files?.length) {
++                    Array.from(e.dataTransfer.files).forEach((f) => {
++                        if (f?.path) rawItems.push(f.path);
++                    });
++                }
++                if (rawItems.length > 0) {
++                    bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'drop', rawItems });
++                }
++            });
++        }
++    }
++
++    setCollapsed(collapsed) {
++        this.state.externalFilesCardCollapsed = Boolean(collapsed);
++        const card = el('ai-chat-ref-files-card');
++        const body = el('ai-chat-ref-files-body');
++        const btn = el('btn-ai-chat-ref-files-toggle');
++        const chev = el('ai-chat-ref-files-chevron');
++        if (card) card.classList.toggle('is-collapsed', this.state.externalFilesCardCollapsed);
++        if (body) body.hidden = this.state.externalFilesCardCollapsed;
++        if (btn) btn.setAttribute('aria-expanded', this.state.externalFilesCardCollapsed ? 'false' : 'true');
++        if (chev) chev.className = this.state.externalFilesCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
++    }
++
++    resolveLatestExport() {
++        bridge.postMessage('aiChatResolveLatestExport', {});
++    }
++
++    inspectHealth() {
++        if (this.state.externalFiles.length === 0) return;
++        bridge.postMessage('aiChatInspectExternalFiles', {
++            files: this.state.externalFiles.map((f) => ({
++                path: f.path,
++                label: f.label,
++                source: f.source || 'disk'
++            }))
++        });
++    }
++
++    mergeFiles(incomingFiles) {
++        const byPath = new Map(this.state.externalFiles.map((f) => [f.path, f]));
++        let added = 0;
++        for (const raw of (incomingFiles || [])) {
++            const p = String(raw?.path || '').trim();
++            if (!p) continue;
++            const prev = byPath.get(p);
++            if (!prev) added++;
++            byPath.set(p, {
++                path: p,
++                label: String(raw?.label || p.split(/[\\/]/).pop() || p),
++                displayPath: String(raw?.displayPath || prev?.displayPath || p),
++                source: String(raw?.source || prev?.source || 'disk'),
++                exists: raw?.exists !== false,
++                isFile: raw?.isFile !== false,
++                sizeBytes: Number(raw?.sizeBytes) || 0,
++                mtimeMs: raw?.mtimeMs,
++                isEmpty: Boolean(raw?.isEmpty),
++                pendingInspection: false
++            });
++        }
++        this.state.externalFiles = Array.from(byPath.values());
++        savePersistedReferencesForRepo(this.state);
++        this.render();
++        this.onSelectionChanged?.();
++        return added;
++    }
++
++    removeFile(filePath) {
++        const target = String(filePath || '');
++        this.state.externalFiles = this.state.externalFiles.filter((f) => f.path !== target);
++        savePersistedReferencesForRepo(this.state);
++        this.render();
++        this.onSelectionChanged?.();
++    }
++
++    removeMissing() {
++        const before = this.state.externalFiles.length;
++        this.state.externalFiles = this.state.externalFiles.filter((f) => f.pendingInspection || (f.exists && f.isFile));
++        if (this.state.externalFiles.length !== before) {
++            savePersistedReferencesForRepo(this.state);
++            this.render();
++            this.onSelectionChanged?.();
++        }
++    }
++
++    triggerRefreshLatestExport() {
++        if (this.state.isRefreshingExport) return;
++        this.state.isRefreshingExport = true;
++        this.render();
++        bridge.postMessage('aiChatRefreshLatestExport', {});
++    }
++
++    render() {
++        const listEl = el('ai-chat-ref-files-list');
++        const countEl = el('ai-chat-ref-files-count');
++        const clearBtn = el('btn-ai-chat-clear-files');
++        const toggleExportBtn = el('btn-ai-chat-ref-toggle-latest-export');
++        const healthBar = el('ai-chat-ref-files-health');
++        const healthText = el('ai-chat-ref-files-health-text');
++        const cleanBtn = el('btn-ai-chat-ref-clean-broken');
++        const removeMissingIconBtn = el('btn-ai-chat-ref-remove-missing-files');
++        if (!listEl) return;
++
++        const exportInfo = this.state.latestExportInfo;
++        const exportFiles = Array.isArray(exportInfo?.files) ? exportInfo.files : [];
++        const totalSelected = (this.state.includeLatestExport ? 1 : 0) + this.state.externalFiles.length;
++        const missingFiles = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
++        const emptyFiles = this.state.externalFiles.filter((f) => !f.pendingInspection && f.exists && f.isFile && f.isEmpty);
++        const exportMissing = this.state.includeLatestExport && exportFiles.length === 0;
++        const totalBytes = this.state.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
++            + (this.state.includeLatestExport ? (Number(exportInfo?.totalSizeBytes) || 0) : 0);
++
++        if (countEl) {
++            countEl.textContent = `${totalSelected} selected`;
++            countEl.className = missingFiles.length > 0 || exportMissing
++                ? 'ai-chat-pill ai-chat-pill-error'
++                : (totalSelected > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle');
++        }
++        if (clearBtn) {
++            clearBtn.disabled = totalSelected === 0;
++        }
++        if (toggleExportBtn) {
++            toggleExportBtn.classList.toggle('is-active', this.state.includeLatestExport);
++            const exportTooltip = exportFiles.length > 0
++                ? `Toggle Latest Export: ${exportFiles.map((f) => f.label).join(', ')} (${formatFileSize(exportInfo.totalSizeBytes)})`
++                : 'Toggle dynamic Latest Export (auto) attachment';
++            toggleExportBtn.setAttribute('data-tooltip', exportTooltip);
++        }
++        if (removeMissingIconBtn) {
++            removeMissingIconBtn.hidden = missingFiles.length === 0;
++        }
++        if (healthBar && healthText) {
++            if (totalSelected === 0) {
++                healthBar.hidden = true;
++            } else {
++                const parts = [`${totalSelected} ref${totalSelected === 1 ? '' : 's'}`, formatFileSize(totalBytes)];
++                if (missingFiles.length > 0) parts.push(`${missingFiles.length} missing`);
++                if (exportMissing) parts.push('Latest Export missing');
++                if (emptyFiles.length > 0) parts.push(`${emptyFiles.length} empty`);
++                if (this.state.includeLatestExport && exportInfo?.isStale) parts.push('Export stale');
++                healthText.textContent = parts.join(' • ');
++                healthBar.className = `ai-chat-ref-health-bar${(missingFiles.length > 0 || exportMissing) ? ' is-error' : ((emptyFiles.length > 0 || (this.state.includeLatestExport && exportInfo?.isStale)) ? ' is-warn' : '')}`;
++                healthBar.hidden = false;
++                if (cleanBtn) {
++                    cleanBtn.hidden = missingFiles.length === 0;
++                }
++            }
++        }
++
++        const htmlParts = [];
++        if (this.state.includeLatestExport) {
++            const isStale = Boolean(exportInfo?.isStale);
++            const ageStr = formatRelativeAge(exportInfo?.latestMtimeMs);
++            const previewNames = exportFiles.length === 1
++                ? exportFiles[0].label
++                : (exportFiles.length > 1 ? `${exportFiles.length} files (${exportFiles.slice(0, 2).map((f) => f.label).join(', ')}${exportFiles.length > 2 ? ', …' : ''})` : 'No export artifact found yet');
++            const metaParts = [previewNames];
++            if (exportFiles.length > 0) {
++                metaParts.push(formatFileSize(exportInfo?.totalSizeBytes || 0));
++                if (ageStr) metaParts.push(ageStr);
++            }
++            const badges = ['<span class="ai-chat-ref-mini-pill is-repo">Auto</span>'];
++            if (exportMissing) {
++                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Run an export in the Export tab or click Refresh Export">Missing</span>');
++            } else if (isStale) {
++                badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="${escapeAttr(exportInfo?.staleReason || 'Workspace changed since last export')}">Stale</span>`);
++            }
++            const exportStatus = !exportMissing ? this.getLatestExportAttachStatus?.() : null;
++            if (exportStatus) {
++                badges.push(`<span class="ai-chat-ref-mini-pill ${exportStatus.cls}" data-tooltip="${escapeAttr(exportStatus.title)}">${escapeHtml(exportStatus.label)}</span>`);
++            }
++            const fullListTip = exportFiles.length > 0
++                ? exportFiles.map((f) => `${f.displayPath} (${formatFileSize(f.sizeBytes)})`).join('\n')
++                : (exportInfo?.destDir || 'Export directory');
++            htmlParts.push(`
++                <div class="ai-chat-ref-row is-latest-export${exportMissing ? ' is-error' : ''}" data-latest-export-row="1">
++                    <input type="checkbox" class="ai-chat-ref-row-check" checked tabindex="-1" aria-label="Include Latest Export (auto)" />
++                    <div class="ai-chat-ref-row-main">
++                        <div class="ai-chat-ref-row-top">
++                            <span class="codicon codicon-zap"></span>
++                            <span class="ai-chat-ref-row-title" title="${escapeAttr(fullListTip)}">Latest Export (auto)</span>
++                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
++                        </div>
++                        <div class="ai-chat-ref-row-meta">
++                            <span title="${escapeAttr(fullListTip)}">${escapeHtml(metaParts.join(' • '))}</span>
++                        </div>
++                    </div>
++                    <div class="ai-chat-ref-row-actions">
++                        <button type="button" id="btn-ai-chat-ref-refresh-export" class="ai-chat-ref-sync-btn${isStale || exportMissing ? ' is-warn' : ''}" ${this.state.isRefreshingExport ? 'disabled' : ''} data-tooltip="Re-run the last Export configuration and update Latest Export">
++                            <span class="codicon codicon-sync${this.state.isRefreshingExport ? ' spin-anim' : ''}"></span>
++                            <span>${this.state.isRefreshingExport ? 'Exporting…' : 'Refresh Export'}</span>
++                        </button>
++                    </div>
++                </div>
++            `);
++        }
++
++        for (const f of this.state.externalFiles) {
++            const isMissing = !f.pendingInspection && (!f.exists || !f.isFile);
++            const isEmpty = !f.pendingInspection && f.exists && f.isFile && f.isEmpty;
++            const metaParts = [f.displayPath || f.path];
++            if (f.pendingInspection) {
++                metaParts.push('checking…');
++            } else if (!isMissing) {
++                metaParts.push(formatFileSize(f.sizeBytes));
++            }
++            const badges = [`<span class="ai-chat-ref-mini-pill">${escapeHtml(formatFileSourceLabel(f.source))}</span>`];
++            if (isMissing) {
++                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="File not found on disk">Missing</span>');
++            } else if (isEmpty) {
++                badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="File exists but is empty (0 bytes)">Empty</span>');
++            }
++            const fileStatus = (!isMissing && !f.pendingInspection) ? this.getFileAttachStatus?.(f) : null;
++            if (fileStatus) {
++                badges.push(`<span class="ai-chat-ref-mini-pill ${fileStatus.cls}" data-tooltip="${escapeAttr(fileStatus.title)}">${escapeHtml(fileStatus.label)}</span>`);
++            }
++            htmlParts.push(`
++                <div class="ai-chat-ref-row${isMissing ? ' is-error' : ''}" data-file-path="${escapeAttr(f.path)}">
++                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}" style="margin-top: 2px; flex-shrink: 0;"></span>
++                    <div class="ai-chat-ref-row-main">
++                        <div class="ai-chat-ref-row-top">
++                            <span class="ai-chat-ref-row-title" title="${escapeAttr(f.path)}">${escapeHtml(f.label)}</span>
++                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
++                        </div>
++                        <div class="ai-chat-ref-row-meta">
++                            <span title="${escapeAttr(f.path)}">${escapeHtml(metaParts.join(' • '))}</span>
++                        </div>
++                    </div>
++                    <div class="ai-chat-ref-row-actions">
++                        ${isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-replace-file-path="${escapeAttr(f.path)}" title="Replace missing file"><span class="codicon codicon-replace"></span></button>` : `<button type="button" class="ai-chat-ref-icon-btn" data-open-file-path="${escapeAttr(f.path)}" title="Open file in VS Code"><span class="codicon codicon-go-to-file"></span></button>`}
++                        <button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-file-path="${escapeAttr(f.path)}" title="Remove file reference"><span class="codicon codicon-close"></span></button>
++                    </div>
++                </div>
++            `);
++        }
++
++        if (htmlParts.length === 0) {
++            listEl.innerHTML = '<div class="ai-chat-empty-hint">No external files attached. Toggle <strong>+ Latest Export</strong>, add workspace/disk files, or drop files below.</div>';
++            return;
++        }
++
++        listEl.innerHTML = htmlParts.join('');
++        el('btn-ai-chat-ref-refresh-export')?.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            this.triggerRefreshLatestExport();
++        });
++        listEl.querySelector('[data-latest-export-row]')?.addEventListener('click', (e) => {
++            if (e.target.closest('#btn-ai-chat-ref-refresh-export')) return;
++            this.state.includeLatestExport = false;
++            savePersistedReferencesForRepo(this.state);
++            this.render();
++            this.onSelectionChanged?.();
++        });
++        listEl.querySelectorAll('[data-open-file-path]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                bridge.postMessage('aiChatOpenExternalFile', { path: btn.dataset.openFilePath });
 +            });
 +        });
-+        el('btn-ai-chat-ref-kit-delete')?.addEventListener('click', () => {
-+            if (!this.state.selectedReferenceKitId) return;
-+            bridge.postMessage('aiChatDeleteReferenceKit', { id: this.state.selectedReferenceKitId });
++        listEl.querySelectorAll('[data-replace-file-path]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                bridge.postMessage('aiChatReplaceExternalFile', { oldPath: btn.dataset.replaceFilePath });
++            });
 +        });
-+        el('btn-ai-chat-ref-kit-open-yaml')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatOpenReferenceKitsConfig');
++        listEl.querySelectorAll('[data-delete-file-path]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                this.removeFile(btn.dataset.deleteFilePath);
++            });
 +        });
-+    }
-+
-+    collectSelection() {
-+        return {
-+            notebookIds: [...this.state.selectedNotebookIds],
-+            includeLatestExport: Boolean(this.state.includeLatestExport),
-+            externalFiles: this.state.externalFiles.map((f) => ({
-+                path: f.path,
-+                ...(f.label ? { label: f.label } : {}),
-+                source: f.source || 'disk'
-+            })),
-+            extraSkillIds: [...this.state.selectedExtraSkillIds],
-+            attachPolicy: this.state.attachPolicy
-+        };
-+    }
-+
-+    renderSelect() {
-+        const selectEl = el('ai-chat-ref-kit-select');
-+        if (!selectEl) return;
-+        const kits = this.state.bundle?.referenceKitsDoc?.items || [];
-+        const current = this.state.selectedReferenceKitId;
-+        selectEl.innerHTML = '<option value="">— Select Reference Kit —</option>';
-+        kits.forEach((kit) => {
-+            const opt = document.createElement('option');
-+            opt.value = kit.id;
-+            opt.textContent = kit.label;
-+            if (kit.id === current) opt.selected = true;
-+            selectEl.appendChild(opt);
-+        });
-+        if (!kits.some((k) => k.id === current)) {
-+            this.state.selectedReferenceKitId = '';
-+        }
-+        this.refreshButtons();
-+    }
-+
-+    getKitDiffParts(kit) {
-+        if (!kit) return [];
-+        const normalizeIds = (arr) => Array.from(new Set(
-+            (Array.isArray(arr) ? arr : []).map((v) => String(v || '').trim()).filter(Boolean)
-+        )).sort();
-+        const normalizeFiles = (arr) => Array.from(new Set(
-+            (Array.isArray(arr) ? arr : [])
-+                .map((f) => {
-+                    const p = String(f?.path || '').trim();
-+                    if (!p) return '';
-+                    const src = String(f?.source || 'disk').trim().toLowerCase() || 'disk';
-+                    return `${p}|${src}`;
-+                })
-+                .filter(Boolean)
-+        )).sort();
-+        const normalizePolicy = (val) => (val === 'always' ? 'always' : 'new-session-or-changed');
-+
-+        const changed = [];
-+        if (JSON.stringify(normalizeIds(this.state.selectedNotebookIds)) !== JSON.stringify(normalizeIds(kit.notebookIds))) {
-+            changed.push('Notebooks');
-+        }
-+        if (Boolean(this.state.includeLatestExport) !== Boolean(kit.includeLatestExport)) {
-+            changed.push('Latest Export');
-+        }
-+        if (JSON.stringify(normalizeFiles(this.state.externalFiles)) !== JSON.stringify(normalizeFiles(kit.externalFiles))) {
-+            changed.push('External Files');
-+        }
-+        if (JSON.stringify(normalizeIds(this.state.selectedExtraSkillIds)) !== JSON.stringify(normalizeIds(kit.extraSkillIds))) {
-+            changed.push('Extra Skills');
-+        }
-+        if (normalizePolicy(this.state.attachPolicy) !== normalizePolicy(kit.attachPolicy)) {
-+            changed.push('Attach Policy');
-+        }
-+        return changed;
-+    }
-+
-+    refreshButtons() {
-+        const selectEl = el('ai-chat-ref-kit-select');
-+        const saveBtn = el('btn-ai-chat-ref-kit-save');
-+        const hasSelection = Boolean(this.state.selectedReferenceKitId);
-+        const delBtn = el('btn-ai-chat-ref-kit-delete');
-+        if (delBtn) delBtn.disabled = !hasSelection;
-+
-+        const kit = hasSelection
-+            ? (this.state.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === this.state.selectedReferenceKitId)
-+            : null;
-+        const diffParts = kit ? this.getKitDiffParts(kit) : [];
-+        const isDirty = diffParts.length > 0;
-+        if (selectEl) {
-+            selectEl.classList.toggle('is-dirty', isDirty);
-+            selectEl.setAttribute(
-+                'data-tooltip',
-+                isDirty
-+                    ? `Configuration changed (${diffParts.join(', ')}) — save Reference Kit "${kit.label}" or unsaved changes will be lost on refresh`
-+                    : 'Select a Reference Kit to immediately apply its Notebooks, External Files, Extra Skills, and Attach Policy'
-+            );
-+        }
-+        if (saveBtn) {
-+            saveBtn.setAttribute(
-+                'data-tooltip',
-+                isDirty
-+                    ? `Save unsaved changes (${diffParts.join(', ')}) to Reference Kit "${kit.label}" in reference-kits.yaml`
-+                    : 'Save current References selection as a Reference Kit in reference-kits.yaml'
-+            );
-+        }
-+    }
-+
-+    applyKit(kitId) {
-+        const kit = (this.state.bundle?.referenceKitsDoc?.items || []).find((k) => k.id === kitId);
-+        if (!kit) return;
-+        this.state.selectedNotebookIds = Array.isArray(kit.notebookIds) ? [...kit.notebookIds] : [];
-+        this.state.includeLatestExport = Boolean(kit.includeLatestExport);
-+        this.state.externalFiles = Array.isArray(kit.externalFiles)
-+            ? kit.externalFiles.map((f) => ({
-+                path: f.path,
-+                label: f.label || String(f.path || '').split(/[\\/]/).pop() || f.path,
-+                displayPath: f.path,
-+                source: f.source || 'disk',
-+                exists: true,
-+                isFile: true,
-+                sizeBytes: 0,
-+                isEmpty: false,
-+                pendingInspection: true
-+            }))
-+            : [];
-+        this.state.selectedExtraSkillIds = Array.isArray(kit.extraSkillIds) ? [...kit.extraSkillIds] : [];
-+        this.state.attachPolicy = kit.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-+        savePersistedReferencesForRepo(this.state);
-+        this.onKitApplied?.(kit);
 +    }
 +}
-diff --git a/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
+diff --git a/src/webview/components/ai-chat-tab/references-tab/components/extra-skills-card.component.js b/src/webview/components/ai-chat-tab/references-tab/components/extra-skills-card.component.js
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/ai-chat-tab/references-tab/components/notebooks-card.component.js
-@@ -0,0 +1,277 @@
++++ b/src/webview/components/ai-chat-tab/references-tab/components/extra-skills-card.component.js
+@@ -0,0 +1,227 @@
 +import { bridge } from '../../../../js/core/vscode.bridge.js';
 +import { escapeHtml, escapeAttr } from '../../../../js/core/dom-safe.js';
 +import {
@@ -263,179 +395,119 @@ index 0000000..0000000
 +    getNotebookSortMetaLabel,
 +    parseNotebookDateMs,
 +    compareNullableSortNumbers,
++    estimateTokens,
 +    savePersistedReferencesForRepo
 +} from '../../ai-chat-state.js';
 +
-+export class NotebooksCardComponent {
-+    constructor(state, { getNotebookAttachStatus, onFetchNotebooks, onSelectionChanged } = {}) {
++export class ExtraSkillsCardComponent {
++    constructor(state, { onOpenSkillModal, onSelectionChanged } = {}) {
 +        this.state = state;
-+        this.getNotebookAttachStatus = getNotebookAttachStatus;
-+        this.onFetchNotebooks = onFetchNotebooks;
++        this.onOpenSkillModal = onOpenSkillModal;
 +        this.onSelectionChanged = onSelectionChanged;
 +    }
 +
 +    init() {
-+        el('btn-ai-chat-ref-notebooks-toggle')?.addEventListener('click', () => {
-+            this.setCollapsed(!this.state.notebooksCardCollapsed);
++        el('btn-ai-chat-ref-skills-toggle')?.addEventListener('click', () => {
++            this.setCollapsed(!this.state.extraSkillsCardCollapsed);
 +        });
-+        el('btn-ai-chat-fetch-notebooks')?.addEventListener('click', () => {
-+            this.onFetchNotebooks?.();
++        el('btn-ai-chat-ref-skills-new')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatPromptCreateExtraSkill');
 +        });
-+        el('btn-ai-chat-open-notebooks-yaml')?.addEventListener('click', () => {
-+            bridge.postMessage('aiChatOpenNotebooksConfig');
++        el('btn-ai-chat-ref-skills-open-dir')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenSkillsDir');
 +        });
-+        el('btn-ai-chat-clear-notebooks')?.addEventListener('click', () => {
-+            if (this.state.selectedNotebookIds.length === 0) return;
-+            this.state.selectedNotebookIds = [];
++        el('btn-ai-chat-ref-skills-clear')?.addEventListener('click', () => {
++            if (this.state.selectedExtraSkillIds.length === 0) return;
++            this.state.selectedExtraSkillIds = [];
 +            savePersistedReferencesForRepo(this.state);
 +            this.render();
 +            this.onSelectionChanged?.();
 +        });
-+        el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
-+            this.state.notebookSearchQuery = String(e.target?.value || '');
++        el('ai-chat-ref-skills-search')?.addEventListener('input', (e) => {
++            this.state.extraSkillSearchQuery = String(e.target?.value || '');
 +            this.render();
 +        });
-+        el('ai-chat-ref-notebooks-sort')?.addEventListener('change', (e) => {
-+            this.state.notebookSortMode = normalizeNotebookSortMode(e.target?.value);
++        el('ai-chat-ref-skills-sort')?.addEventListener('change', (e) => {
++            this.state.extraSkillSortMode = normalizeNotebookSortMode(e.target?.value);
 +            savePersistedReferencesForRepo(this.state);
 +            this.render();
 +        });
 +    }
 +
 +    setCollapsed(collapsed) {
-+        this.state.notebooksCardCollapsed = Boolean(collapsed);
-+        const card = el('ai-chat-ref-notebooks-card');
-+        const body = el('ai-chat-ref-notebooks-body');
-+        const btn = el('btn-ai-chat-ref-notebooks-toggle');
-+        const chev = el('ai-chat-ref-notebooks-chevron');
-+        if (card) card.classList.toggle('is-collapsed', this.state.notebooksCardCollapsed);
-+        if (body) body.hidden = this.state.notebooksCardCollapsed;
-+        if (btn) btn.setAttribute('aria-expanded', this.state.notebooksCardCollapsed ? 'false' : 'true');
-+        if (chev) chev.className = this.state.notebooksCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
++        this.state.extraSkillsCardCollapsed = Boolean(collapsed);
++        const card = el('ai-chat-ref-skills-card');
++        const body = el('ai-chat-ref-skills-body');
++        const btn = el('btn-ai-chat-ref-skills-toggle');
++        const chev = el('ai-chat-ref-skills-chevron');
++        if (card) card.classList.toggle('is-collapsed', this.state.extraSkillsCardCollapsed);
++        if (body) body.hidden = this.state.extraSkillsCardCollapsed;
++        if (btn) btn.setAttribute('aria-expanded', this.state.extraSkillsCardCollapsed ? 'false' : 'true');
++        if (chev) chev.className = this.state.extraSkillsCardCollapsed ? 'codicon codicon-chevron-right' : 'codicon codicon-chevron-down';
 +    }
 +
 +    syncSortControl() {
-+        const sortEl = el('ai-chat-ref-notebooks-sort');
-+        if (sortEl) {
-+            sortEl.value = normalizeNotebookSortMode(this.state.notebookSortMode);
++        const skillsSortEl = el('ai-chat-ref-skills-sort');
++        if (skillsSortEl) {
++            skillsSortEl.value = normalizeNotebookSortMode(this.state.extraSkillSortMode);
 +        }
 +    }
 +
-+    sortNotebooksAlpha(list) {
-+        return [...(list || [])].sort((a, b) => {
-+            const keyA = normalizeNotebookKey(a.title);
-+            const keyB = normalizeNotebookKey(b.title);
-+            const cmp = keyA.localeCompare(keyB, undefined, { numeric: true, sensitivity: 'base' });
-+            if (cmp !== 0) return cmp;
-+            return String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-+        });
-+    }
-+
-+    sortNotebooksByMode(list, mode = this.state.notebookSortMode) {
++    sortByMode(list, mode = this.state.extraSkillSortMode) {
 +        const normalized = normalizeNotebookSortMode(mode);
++        const labelOf = (s) => String(s?.name || s?.id || '');
++        const compareAlpha = (a, b) => {
++            const cmp = normalizeNotebookKey(labelOf(a)).localeCompare(normalizeNotebookKey(labelOf(b)), undefined, { numeric: true, sensitivity: 'base' });
++            return cmp !== 0 ? cmp : labelOf(a).localeCompare(labelOf(b), undefined, { numeric: true, sensitivity: 'variant' });
++        };
 +        if (normalized === 'alpha-asc') {
-+            return this.sortNotebooksAlpha(list);
++            return [...(list || [])].sort(compareAlpha);
 +        }
 +        if (normalized === 'alpha-desc') {
-+            return this.sortNotebooksAlpha(list).reverse();
++            return [...(list || [])].sort((a, b) => compareAlpha(b, a));
 +        }
-+        const compareAlpha = (a, b) => {
-+            const cmp = normalizeNotebookKey(a.title).localeCompare(normalizeNotebookKey(b.title), undefined, { numeric: true, sensitivity: 'base' });
-+            return cmp !== 0 ? cmp : String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true, sensitivity: 'variant' });
-+        };
 +        if (normalized === 'created-desc' || normalized === 'created-asc') {
 +            const desc = normalized === 'created-desc';
 +            return [...(list || [])].sort((a, b) => {
-+                const cmp = compareNullableSortNumbers(parseNotebookDateMs(a.createdLabel), parseNotebookDateMs(b.createdLabel), desc);
++                const cmp = compareNullableSortNumbers(parseNotebookDateMs(a.createdAt), parseNotebookDateMs(b.createdAt), desc);
 +                return cmp !== 0 ? cmp : compareAlpha(a, b);
 +            });
 +        }
 +        const desc = normalized === 'modified-desc';
 +        return [...(list || [])].sort((a, b) => {
-+            const modA = parseNotebookDateMs(a.lastModifiedAt) ?? parseNotebookDateMs(a.updatedLabel);
-+            const modB = parseNotebookDateMs(b.lastModifiedAt) ?? parseNotebookDateMs(b.updatedLabel);
-+            const modCmp = compareNullableSortNumbers(modA, modB, desc);
++            const modCmp = compareNullableSortNumbers(parseNotebookDateMs(a.modifiedAt), parseNotebookDateMs(b.modifiedAt), desc);
 +            if (modCmp !== 0) return modCmp;
-+            const rankA = (typeof a.recentOrder === 'number' && Number.isFinite(a.recentOrder) && a.recentOrder > 0) ? a.recentOrder : null;
-+            const rankB = (typeof b.recentOrder === 'number' && Number.isFinite(b.recentOrder) && b.recentOrder > 0) ? b.recentOrder : null;
-+            const rankCmp = compareNullableSortNumbers(rankA, rankB, !desc);
-+            if (rankCmp !== 0) return rankCmp;
-+            const createdCmp = compareNullableSortNumbers(parseNotebookDateMs(a.createdLabel), parseNotebookDateMs(b.createdLabel), desc);
++            const createdCmp = compareNullableSortNumbers(parseNotebookDateMs(a.createdAt), parseNotebookDateMs(b.createdAt), desc);
 +            return createdCmp !== 0 ? createdCmp : compareAlpha(a, b);
 +        });
 +    }
 +
-+    getNotebooksForCurrentTarget() {
-+        const targetId = el('ai-chat-target-select')?.value || this.state.bundle?.targetsDoc?.defaultTargetId || 'google-gemini';
-+        const targets = this.state.bundle?.notebooksDoc?.targets || [];
-+        const targetCfg = targets.find((t) => t.targetId === targetId) || targets[0];
-+        return this.sortNotebooksByMode(targetCfg?.notebooks || [], this.state.notebookSortMode);
++    getExtraSkills() {
++        const list = Array.isArray(this.state.bundle?.extraSkills) ? this.state.bundle.extraSkills : [];
++        return this.sortByMode(list, this.state.extraSkillSortMode);
 +    }
 +
-+    tokenizeRepoMatcher(text) {
-+        return normalizeNotebookKey(text)
-+            .split(/[^a-z0-9]+/)
-+            .map((tok) => (tok.length > 3 && tok.endsWith('s') ? tok.slice(0, -1) : tok))
-+            .filter((tok) => tok.length >= 2);
++    findById(skillId) {
++        return this.getExtraSkills().find((s) => s.id === skillId) || null;
 +    }
 +
-+    isCurrentRepoNotebook(notebook) {
-+        if (!this.state.currentRepo || this.state.currentRepo === 'no-workspace' || !notebook) {
-+            return false;
-+        }
-+        const repoTokens = this.tokenizeRepoMatcher(this.state.currentRepo);
-+        if (repoTokens.length === 0) return false;
-+        const candidateText = `${notebook.title || ''} ${notebook.alias || ''} ${notebook.id || ''}`;
-+        const nbTokens = new Set(this.tokenizeRepoMatcher(candidateText));
-+        if (repoTokens.every((t) => nbTokens.has(t))) {
-+            return true;
-+        }
-+        const coreTitle = String(notebook.title || '').replace(/\s*[-–—]\s*codebase\s*sync.*$/i, '');
-+        const coreTokens = this.tokenizeRepoMatcher(coreTitle);
-+        const repoSet = new Set(repoTokens);
-+        return coreTokens.length >= 2 && coreTokens.every((t) => repoSet.has(t));
++    hasPatchConflict(skill) {
++        if (!skill) return false;
++        const patchInjected = Boolean(el('ai-chat-inject-skill-patch')?.checked);
++        const outputText = String(el('ai-chat-output-text')?.value || '');
++        const outputIsPatch = patchInjected || /unified\s+git\s+diff|git\s+apply|```diff/i.test(outputText);
++        if (!outputIsPatch) return false;
++        const body = `${skill.description || ''}\n${skill.instructions || ''}`;
++        return /no\s+diff|plain\s+prose|free-?form|markdown\s+report\s+only|do\s+not\s+output\s+a?\s*patch/i.test(body);
 +    }
 +
-+    computeNotebookFreshness(notebook) {
-+        const timestamps = this.state.repoGitInfo?.recentCommitTimestampsMs || [];
-+        if (!notebook || timestamps.length === 0) {
-+            return { commitsBehind: 0, isBehind: false };
-+        }
-+        const parsedMs = parseNotebookDateMs(notebook.lastModifiedAt)
-+            ?? parseNotebookDateMs(notebook.updatedLabel)
-+            ?? parseNotebookDateMs(notebook.createdLabel);
-+        if (parsedMs === null || !Number.isFinite(parsedMs)) {
-+            return { commitsBehind: 0, isBehind: false };
-+        }
-+        const endOfDayMs = parsedMs + (24 * 60 * 60 * 1000) - 1;
-+        const commitsBehind = timestamps.filter((ts) => ts > endOfDayMs).length;
-+        return { commitsBehind, isBehind: commitsBehind > 0 };
-+    }
-+
-+    triggerRepoNotebookSync() {
-+        const panels = document.getElementById('main-mode-panels');
-+        if (panels) {
-+            panels.setAttribute('activeid', 'tab-main-export');
-+        }
-+        document.getElementById('tab-main-export')?.click();
-+        const openNbBtn = document.getElementById('openNotebook');
-+        if (openNbBtn && !openNbBtn.classList.contains('is-disabled')) {
-+            setTimeout(() => openNbBtn.click(), 60);
-+        } else {
-+            bridge.postMessage('showNotification', {
-+                type: 'info',
-+                text: 'Configure a Notebook ID in the Export tab to run Notebook Auto Sync for this repository.'
-+            });
-+        }
-+    }
-+
-+    toggleSelection(notebookId) {
-+        const id = String(notebookId || '').trim();
++    toggleSelection(skillId) {
++        const id = String(skillId || '').trim();
 +        if (!id) return;
-+        if (this.state.selectedNotebookIds.includes(id)) {
-+            this.state.selectedNotebookIds = this.state.selectedNotebookIds.filter((item) => item !== id);
++        if (this.state.selectedExtraSkillIds.includes(id)) {
++            this.state.selectedExtraSkillIds = this.state.selectedExtraSkillIds.filter((item) => item !== id);
 +        } else {
-+            this.state.selectedNotebookIds = [...this.state.selectedNotebookIds, id];
++            this.state.selectedExtraSkillIds = [...this.state.selectedExtraSkillIds, id];
 +        }
 +        savePersistedReferencesForRepo(this.state);
 +        this.render();
@@ -443,152 +515,1267 @@ index 0000000..0000000
 +    }
 +
 +    render() {
-+        const listEl = el('ai-chat-ref-notebooks-list');
-+        const countEl = el('ai-chat-ref-notebooks-count');
-+        const metaEl = el('ai-chat-ref-notebooks-meta');
-+        const clearBtn = el('btn-ai-chat-clear-notebooks');
++        const listEl = el('ai-chat-ref-skills-list');
++        const countEl = el('ai-chat-ref-skills-count');
++        const metaEl = el('ai-chat-ref-skills-meta');
++        const clearBtn = el('btn-ai-chat-ref-skills-clear');
 +        if (!listEl) return;
 +
-+        const allNotebooks = this.getNotebooksForCurrentTarget();
-+        const byId = new Map(allNotebooks.map((nb) => [nb.id, nb]));
-+        const selectedSet = new Set(this.state.selectedNotebookIds);
-+        const queryNorm = normalizeNotebookKey(this.state.notebookSearchQuery);
-+
-+        const matchesQuery = (nb) => {
++        const allSkills = this.getExtraSkills();
++        const byId = new Map(allSkills.map((s) => [s.id, s]));
++        const selectedSet = new Set(this.state.selectedExtraSkillIds);
++        const queryNorm = normalizeNotebookKey(this.state.extraSkillSearchQuery);
++        const matchesQuery = (s) => {
 +            if (!queryNorm) return true;
-+            const hay = normalizeNotebookKey(
-+                `${nb.title || ''} ${nb.alias || ''} ${nb.createdLabel || ''} ${(nb.tags || []).join(' ')} ${nb.id || ''}`
-+            );
-+            return hay.includes(queryNorm);
++            return normalizeNotebookKey(`${s.name || ''} ${s.id || ''} ${s.description || ''}`).includes(queryNorm);
 +        };
 +
-+        const selectedPresent = allNotebooks.filter((nb) => selectedSet.has(nb.id));
-+        const missingSelected = this.state.selectedNotebookIds
++        const selectedPresent = allSkills.filter((s) => selectedSet.has(s.id));
++        const missingSelected = this.state.selectedExtraSkillIds
 +            .filter((id) => !byId.has(id))
-+            .map((id) => ({ id, title: id, missingOnTarget: true }));
++            .map((id) => ({ id, name: id, description: '', instructions: '', missingSkill: true }));
 +        const selectedItems = [...selectedPresent, ...missingSelected];
-+        const unselectedItems = allNotebooks.filter((nb) => !selectedSet.has(nb.id) && matchesQuery(nb));
++        const unselectedItems = allSkills.filter((s) => !selectedSet.has(s.id) && matchesQuery(s));
 +
 +        if (countEl) {
 +            countEl.textContent = `${selectedItems.length} selected`;
 +            countEl.className = selectedItems.length > 0 ? 'ai-chat-pill ai-chat-pill-warm' : 'ai-chat-pill ai-chat-pill-idle';
 +        }
-+        const sortEl = el('ai-chat-ref-notebooks-sort');
-+        if (sortEl && sortEl.value !== this.state.notebookSortMode) {
-+            sortEl.value = this.state.notebookSortMode;
++        const sortEl = el('ai-chat-ref-skills-sort');
++        if (sortEl && sortEl.value !== this.state.extraSkillSortMode) {
++            sortEl.value = this.state.extraSkillSortMode;
 +        }
 +        if (metaEl) {
-+            metaEl.textContent = `${allNotebooks.length} cached • ${getNotebookSortMetaLabel(this.state.notebookSortMode)}`;
++            metaEl.textContent = `${allSkills.length} available • ${getNotebookSortMetaLabel(this.state.extraSkillSortMode)}`;
 +        }
 +        if (clearBtn) {
 +            clearBtn.disabled = selectedItems.length === 0;
 +        }
 +
-+        if (allNotebooks.length === 0 && selectedItems.length === 0) {
-+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No cached notebooks yet. Click the cloud-download icon above to sync from Gemini and review notebooks.yaml in VS Code Diff.</div>';
++        if (allSkills.length === 0 && selectedItems.length === 0) {
++            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills are managed under &lt;output&gt;).</div>';
 +            return;
 +        }
 +
-+        const renderRow = (nb, isSelected) => {
-+            const isMissing = Boolean(nb.missingOnTarget);
-+            const isCurrentRepo = !isMissing && this.isCurrentRepoNotebook(nb);
-+            const freshness = isCurrentRepo ? this.computeNotebookFreshness(nb) : { commitsBehind: 0, isBehind: false };
-+            const unmatchedWhileSearching = isSelected && Boolean(queryNorm) && !matchesQuery(nb);
++        const renderRow = (skill, isSelected) => {
++            const isMissing = Boolean(skill.missingSkill);
++            const tokens = isMissing ? 0 : estimateTokens(`${skill.name}\n${skill.description}\n${skill.instructions}`);
++            const hasConflict = !isMissing && isSelected && this.hasPatchConflict(skill);
++            const unmatched = isSelected && Boolean(queryNorm) && !matchesQuery(skill);
 +            const rowClasses = [
 +                'ai-chat-ref-row',
 +                isSelected ? 'is-selected' : '',
-+                unmatchedWhileSearching ? 'is-unmatched-selected' : '',
++                unmatched ? 'is-unmatched-selected' : '',
 +                isMissing ? 'is-missing' : ''
 +            ].filter(Boolean).join(' ');
-+
-+            const metaParts = [];
-+            if (typeof nb.sourcesCount === 'number') {
-+                metaParts.push(`${nb.sourcesCount} source${nb.sourcesCount === 1 ? '' : 's'}`);
-+            }
-+            if (nb.createdLabel) {
-+                metaParts.push(nb.createdLabel);
-+            }
-+            if (nb.updatedLabel) {
-+                metaParts.push(nb.updatedLabel);
-+            } else if (nb.lastModifiedAt) {
-+                const modMs = parseNotebookDateMs(nb.lastModifiedAt);
-+                if (modMs !== null) {
-+                    metaParts.push(`Modified ${new Date(modMs).toISOString().slice(0, 10)}`);
-+                }
-+            } else if (
-+                (this.state.notebookSortMode === 'modified-desc' || this.state.notebookSortMode === 'modified-asc')
-+                && typeof nb.recentOrder === 'number'
-+                && nb.recentOrder > 0
-+            ) {
-+                metaParts.push(`Recent #${nb.recentOrder}`);
-+            }
-+            if (nb.alias) {
-+                metaParts.push(`Alias: ${nb.alias}`);
-+            }
-+
 +            const badges = [];
-+            if (isCurrentRepo) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-repo" data-tooltip="Matches active VS Code repository">Current Repo</span>');
++            if (!isMissing) {
++                badges.push(`<span class="ai-chat-ref-mini-pill is-token" data-tooltip="Estimated prompt token cost">~${tokens} tok</span>`);
 +            }
-+            if (freshness.isBehind) {
-+                const lbl = freshness.commitsBehind >= 50 ? '50+ commits' : `${freshness.commitsBehind} commit${freshness.commitsBehind === 1 ? '' : 's'}`;
-+                badges.push(`<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="Local Git HEAD has newer commits than this notebook date">Behind HEAD (${escapeHtml(lbl)})</span>`);
++            if (hasConflict) {
++                badges.push('<span class="ai-chat-ref-mini-pill is-stale" data-tooltip="Potential output format conflict with active Git Patch mode">Patch conflict</span>');
 +            }
 +            if (isMissing) {
-+                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Not found in current notebooks.yaml">Missing on Gemini</span>');
++                badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
 +            }
-+            const nbStatus = (isSelected && !isMissing) ? this.getNotebookAttachStatus?.(nb.id) : null;
-+            if (nbStatus) {
-+                badges.push(`<span class="ai-chat-ref-mini-pill ${nbStatus.cls}" data-tooltip="${escapeAttr(nbStatus.title)}">${escapeHtml(nbStatus.label)}</span>`);
++            const metaParts = [skill.description || skill.id];
++            if (!isMissing) {
++                const createdMs = parseNotebookDateMs(skill.createdAt);
++                const modifiedMs = parseNotebookDateMs(skill.modifiedAt);
++                const createdDateStr = createdMs !== null ? new Date(createdMs).toISOString().slice(0, 10) : '';
++                const modifiedDateStr = modifiedMs !== null ? new Date(modifiedMs).toISOString().slice(0, 10) : '';
++                if (createdDateStr) {
++                    metaParts.push(`Created ${createdDateStr}`);
++                }
++                if (modifiedDateStr && (modifiedDateStr !== createdDateStr || this.state.extraSkillSortMode === 'modified-desc' || this.state.extraSkillSortMode === 'modified-asc')) {
++                    metaParts.push(`Modified ${modifiedDateStr}`);
++                }
 +            }
-+
-+            const syncBtn = isCurrentRepo
-+                ? '<button type="button" class="ai-chat-ref-sync-btn" data-tooltip="Open Notebook Auto Sync in Export tab"><span class="codicon codicon-sync"></span><span>Sync Notebook</span></button>'
-+                : '';
-+
 +            return `
-+                <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-notebook-id="${escapeAttr(nb.id)}">
-+                    <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(nb.title)}" />
++                <div class="${rowClasses}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-extra-skill-id="${escapeAttr(skill.id)}">
++                    <input type="checkbox" class="ai-chat-ref-row-check" ${isSelected ? 'checked' : ''} tabindex="-1" aria-label="Select ${escapeAttr(skill.name || skill.id)}" />
 +                    <div class="ai-chat-ref-row-main">
 +                        <div class="ai-chat-ref-row-top">
-+                            <span class="ai-chat-ref-row-title" title="${escapeAttr(nb.title)}">${escapeHtml(nb.title)}</span>
-+                            ${badges.length > 0 ? `<span class="ai-chat-ref-row-badges">${badges.join('')}</span>` : ''}
++                            <span class="ai-chat-ref-row-title" title="${escapeAttr(skill.name || skill.id)}">${escapeHtml(skill.name || skill.id)}</span>
++                            <span class="ai-chat-ref-row-badges">${badges.join('')}</span>
 +                        </div>
 +                        <div class="ai-chat-ref-row-meta">
-+                            <span>${escapeHtml(metaParts.join(' • ') || (isMissing ? 'Previously selected notebook' : 'Cached notebook'))}</span>
++                            <span>${escapeHtml(metaParts.join(' • '))}</span>
 +                        </div>
 +                    </div>
-+                    ${syncBtn}
++                    <div class="ai-chat-ref-row-actions">
++                        ${!isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button>` : ''}
++                        ${!isMissing
++                            ? `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-skill-id="${escapeAttr(skill.id)}" title="Delete Extra Skill YAML"><span class="codicon codicon-trash"></span></button>`
++                            : `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-remove-missing-skill-id="${escapeAttr(skill.id)}" title="Remove missing skill reference"><span class="codicon codicon-trash"></span></button>`}
++                    </div>
 +                </div>
 +            `;
 +        };
 +
 +        const htmlParts = [];
 +        if (selectedItems.length > 0) {
-+            htmlParts.push(...selectedItems.map((nb) => renderRow(nb, true)));
++            htmlParts.push(...selectedItems.map((s) => renderRow(s, true)));
 +            htmlParts.push(`<div class="ai-chat-ref-divider">Selected (${selectedItems.length}) above</div>`);
 +        }
 +        if (unselectedItems.length > 0) {
-+            htmlParts.push(...unselectedItems.map((nb) => renderRow(nb, false)));
++            htmlParts.push(...unselectedItems.map((s) => renderRow(s, false)));
 +        } else if (queryNorm) {
-+            htmlParts.push('<div class="ai-chat-empty-hint">No other notebooks match your search.</div>');
++            htmlParts.push('<div class="ai-chat-empty-hint">No other extra skills match your filter.</div>');
 +        }
-+
 +        listEl.innerHTML = htmlParts.join('');
 +        listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
 +            row.addEventListener('click', (e) => {
-+                if (e.target.closest('.ai-chat-ref-sync-btn')) {
-+                    return;
-+                }
-+                this.toggleSelection(row.dataset.notebookId);
++                if (e.target.closest('.ai-chat-ref-row-actions')) return;
++                this.toggleSelection(row.dataset.extraSkillId);
 +            });
 +        });
-+        listEl.querySelectorAll('.ai-chat-ref-sync-btn').forEach((btn) => {
++        listEl.querySelectorAll('[data-peek-skill-id]').forEach((btn) => {
 +            btn.addEventListener('click', (e) => {
 +                e.preventDefault();
 +                e.stopPropagation();
-+                this.triggerRepoNotebookSync();
++                this.onOpenSkillModal?.(btn.dataset.peekSkillId);
 +            });
 +        });
++        listEl.querySelectorAll('[data-delete-skill-id]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                bridge.postMessage('aiChatDeleteExtraSkill', { skillId: btn.dataset.deleteSkillId });
++            });
++        });
++        listEl.querySelectorAll('[data-remove-missing-skill-id]').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.preventDefault();
++                e.stopPropagation();
++                this.toggleSelection(btn.dataset.removeMissingSkillId);
++            });
++        });
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js b/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/references-tab/components/context-budget-bar.component.js
+@@ -0,0 +1,91 @@
++import { el, estimateTokens, formatFileSize } from '../../ai-chat-state.js';
++
++export class ContextBudgetBarComponent {
++    constructor(state, { getNotebooksForCurrentTarget, getExtraSkills, onOpenReferencesTab } = {}) {
++        this.state = state;
++        this.getNotebooksForCurrentTarget = getNotebooksForCurrentTarget;
++        this.getExtraSkills = getExtraSkills;
++        this.onOpenReferencesTab = onOpenReferencesTab;
++    }
++
++    init() {
++        el('ai-chat-send-health-pill')?.addEventListener('click', () => {
++            this.onOpenReferencesTab?.();
++        });
++    }
++
++    render() {
++        const statusEl = el('ai-chat-ref-budget-status');
++        const fillEl = el('ai-chat-ref-budget-fill');
++        const textEl = el('ai-chat-ref-budget-text');
++        if (!statusEl || !fillEl || !textEl) return;
++
++        const embeddedOutputSkills = [];
++        if (el('ai-chat-inject-skill-patch')?.checked && this.state.bundle?.skills?.['git-patch-manifest-builder']) {
++            const sk = this.state.bundle.skills['git-patch-manifest-builder'];
++            embeddedOutputSkills.push(`${sk.name}\n${sk.description}\n${sk.instructions}`);
++        }
++        if (el('ai-chat-inject-skill-missing')?.checked && this.state.bundle?.skills?.['missing-files-list-builder']) {
++            const sk = this.state.bundle.skills['missing-files-list-builder'];
++            embeddedOutputSkills.push(`${sk.name}\n${sk.description}\n${sk.instructions}`);
++        }
++        const promptText = [
++            el('ai-chat-context-text')?.value || '',
++            el('ai-chat-expected-text')?.value || '',
++            el('ai-chat-output-text')?.value || '',
++            ...embeddedOutputSkills
++        ].join('\n');
++        const promptTokens = estimateTokens(promptText);
++        const skillMap = new Map((this.getExtraSkills?.() || []).map((s) => [s.id, s]));
++        const extraSkillTokens = this.state.selectedExtraSkillIds.reduce((sum, id) => {
++            const sk = skillMap.get(id);
++            return sum + (sk ? estimateTokens(`${sk.name}\n${sk.description}\n${sk.instructions}`) : 0);
++        }, 0);
++        const totalTokens = promptTokens + extraSkillTokens;
++        const fileBytes = this.state.externalFiles.reduce((sum, f) => sum + ((f.exists && f.isFile) ? (Number(f.sizeBytes) || 0) : 0), 0)
++            + (this.state.includeLatestExport ? (Number(this.state.latestExportInfo?.totalSizeBytes) || 0) : 0);
++        const availableNbIds = new Set((this.getNotebooksForCurrentTarget?.() || []).map((nb) => nb.id));
++        const missingNotebookCount = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id)).length;
++        const missingCount = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile)).length
++            + (this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length) ? 1 : 0)
++            + missingNotebookCount;
++        const pct = Math.min(100, Math.round((totalTokens / 32000) * 100));
++
++        fillEl.style.width = `${pct}%`;
++        fillEl.className = `ai-chat-ref-budget-fill${missingCount > 0 || totalTokens >= 24000 ? ' is-error' : (totalTokens >= 12000 ? ' is-warn' : '')}`;
++        if (missingCount > 0) {
++            statusEl.textContent = `${missingCount} Missing`;
++            statusEl.className = 'ai-chat-pill ai-chat-pill-error';
++        } else if (totalTokens >= 24000) {
++            statusEl.textContent = 'High Budget';
++            statusEl.className = 'ai-chat-pill ai-chat-pill-error';
++        } else if (totalTokens >= 12000) {
++            statusEl.textContent = 'Moderate';
++            statusEl.className = 'ai-chat-pill ai-chat-pill-warn';
++        } else {
++            statusEl.textContent = 'Healthy';
++            statusEl.className = 'ai-chat-pill ai-chat-pill-warm';
++        }
++        textEl.textContent = `Prompt: ~${promptTokens} tok • Extra Skills: ~${extraSkillTokens} tok • Files: ${formatFileSize(fileBytes)}`;
++
++        const sendHealthPill = el('ai-chat-send-health-pill');
++        if (sendHealthPill) {
++            if (missingCount > 0) {
++                sendHealthPill.hidden = false;
++                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
++                sendHealthPill.textContent = `${missingCount} missing ref`;
++                sendHealthPill.setAttribute('data-tooltip', 'Missing reference(s) detected — click to review in References');
++            } else if (totalTokens >= 24000) {
++                sendHealthPill.hidden = false;
++                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-error ai-chat-send-health-pill';
++                sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
++                sendHealthPill.setAttribute('data-tooltip', 'High prompt token budget — click to review References');
++            } else if (totalTokens >= 12000) {
++                sendHealthPill.hidden = false;
++                sendHealthPill.className = 'ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill';
++                sendHealthPill.textContent = `~${Math.round(totalTokens / 1000)}k tok`;
++                sendHealthPill.setAttribute('data-tooltip', 'Moderate prompt token budget — click to review References');
++            } else {
++                sendHealthPill.hidden = true;
++            }
++        }
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/references-tab/references-tab.js b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/references-tab/references-tab.js
+@@ -0,0 +1,226 @@
++import { savePersistedReferencesForRepo } from '../ai-chat-state.js';
++import { AttachPolicyBarComponent } from './components/attach-policy-bar.component.js';
++import { ReferenceKitsBarComponent } from './components/reference-kits-bar.component.js';
++import { NotebooksCardComponent } from './components/notebooks-card.component.js';
++import { ExternalFilesCardComponent } from './components/external-files-card.component.js';
++import { ExtraSkillsCardComponent } from './components/extra-skills-card.component.js';
++import { ContextBudgetBarComponent } from './components/context-budget-bar.component.js';
++
++export class ReferencesTab {
++    constructor(state, { onFetchNotebooks, onOpenSkillModal, onOpenReferencesTab, onStatus, onRefsChanged } = {}) {
++        this.state = state;
++        this.onStatus = onStatus;
++        this.onRefsChanged = onRefsChanged;
++
++        this.attachPolicyBar = new AttachPolicyBarComponent(state, {
++            onPolicyChanged: () => {
++                this.notebooksCard.render();
++                this.externalFilesCard.render();
++                this.notifyRefsChanged();
++            }
++        });
++        this.notebooksCard = new NotebooksCardComponent(state, {
++            getNotebookAttachStatus: (nbId) => this.attachPolicyBar.getNotebookAttachStatus(nbId),
++            onFetchNotebooks,
++            onSelectionChanged: () => this.notifyRefsChanged()
++        });
++        this.externalFilesCard = new ExternalFilesCardComponent(state, {
++            getFileAttachStatus: (f) => this.attachPolicyBar.getFileAttachStatus(f),
++            getLatestExportAttachStatus: () => this.attachPolicyBar.getLatestExportAttachStatus(),
++            onSelectionChanged: () => this.notifyRefsChanged()
++        });
++        this.extraSkillsCard = new ExtraSkillsCardComponent(state, {
++            onOpenSkillModal,
++            onSelectionChanged: () => {
++                this.notifyRefsChanged();
++                this.contextBudgetBar.render();
++            }
++        });
++        this.contextBudgetBar = new ContextBudgetBarComponent(state, {
++            getNotebooksForCurrentTarget: () => this.notebooksCard.getNotebooksForCurrentTarget(),
++            getExtraSkills: () => this.extraSkillsCard.getExtraSkills(),
++            onOpenReferencesTab
++        });
++        this.referenceKitsBar = new ReferenceKitsBarComponent(state, {
++            onKitApplied: (kit) => {
++                this.syncControls();
++                if (this.state.selectedExtraSkillIds.length > 0) {
++                    this.extraSkillsCard.setCollapsed(false);
++                }
++                this.renderAll();
++                this.refreshHealthOnFocus();
++                this.onStatus?.(`Applied Reference Kit "${kit.label}".`);
++            }
++        });
++    }
++
++    init() {
++        this.attachPolicyBar.init();
++        this.referenceKitsBar.init();
++        this.notebooksCard.init();
++        this.externalFilesCard.init();
++        this.extraSkillsCard.init();
++        this.contextBudgetBar.init();
++    }
++
++    notifyRefsChanged() {
++        this.onRefsChanged?.();
++        this.contextBudgetBar.render();
++        this.referenceKitsBar.refreshButtons();
++    }
++
++    syncControls() {
++        this.attachPolicyBar.syncControl();
++        this.notebooksCard.syncSortControl();
++        this.extraSkillsCard.syncSortControl();
++    }
++
++    renderAll() {
++        this.notebooksCard.render();
++        this.externalFilesCard.render();
++        this.extraSkillsCard.render();
++        this.referenceKitsBar.renderSelect();
++        this.notifyRefsChanged();
++    }
++
++    renderNotebooks() {
++        this.notebooksCard.render();
++    }
++
++    renderExternalFiles() {
++        this.externalFilesCard.render();
++    }
++
++    renderExtraSkills() {
++        this.extraSkillsCard.render();
++    }
++
++    renderReferenceKitsSelect() {
++        this.referenceKitsBar.renderSelect();
++    }
++
++    refreshReferenceKitButtons() {
++        this.referenceKitsBar.refreshButtons();
++    }
++
++    renderContextBudgetBar() {
++        this.contextBudgetBar.render();
++    }
++
++    refreshHealthOnFocus() {
++        this.externalFilesCard.resolveLatestExport();
++        this.externalFilesCard.inspectHealth();
++    }
++
++    inspectExternalFilesHealth() {
++        this.externalFilesCard.inspectHealth();
++    }
++
++    mergeExternalFiles(incomingFiles) {
++        return this.externalFilesCard.mergeFiles(incomingFiles);
++    }
++
++    removeExternalFile(filePath) {
++        this.externalFilesCard.removeFile(filePath);
++    }
++
++    disableLatestExport() {
++        this.state.includeLatestExport = false;
++        savePersistedReferencesForRepo(this.state);
++        this.externalFilesCard.render();
++        this.notifyRefsChanged();
++    }
++
++    toggleNotebookSelection(notebookId) {
++        this.notebooksCard.toggleSelection(notebookId);
++    }
++
++    toggleExtraSkillSelection(skillId) {
++        this.extraSkillsCard.toggleSelection(skillId);
++    }
++
++    setExtraSkillsCardCollapsed(collapsed) {
++        this.extraSkillsCard.setCollapsed(collapsed);
++    }
++
++    collectSelection() {
++        return this.referenceKitsBar.collectSelection();
++    }
++
++    getNotebooksForCurrentTarget() {
++        return this.notebooksCard.getNotebooksForCurrentTarget();
++    }
++
++    getExtraSkills() {
++        return this.extraSkillsCard.getExtraSkills();
++    }
++
++    findExtraSkillById(skillId) {
++        return this.extraSkillsCard.findById(skillId);
++    }
++
++    getNotebookAttachStatus(nbId) {
++        return this.attachPolicyBar.getNotebookAttachStatus(nbId);
++    }
++
++    getFileAttachStatus(file) {
++        return this.attachPolicyBar.getFileAttachStatus(file);
++    }
++
++    getLatestExportAttachStatus() {
++        return this.attachPolicyBar.getLatestExportAttachStatus();
++    }
++
++    countBrokenReferences() {
++        const missingExt = this.state.externalFiles.filter((f) => !f.pendingInspection && (!f.exists || !f.isFile));
++        const exportMissing = this.state.includeLatestExport && !(this.state.latestExportInfo?.files?.length);
++        const availableNbIds = new Set(this.getNotebooksForCurrentTarget().map((nb) => nb.id));
++        const missingNotebooks = this.state.selectedNotebookIds.filter((id) => !availableNbIds.has(id));
++        return missingExt.length + (exportMissing ? 1 : 0) + missingNotebooks.length;
++    }
++
++    restoreFromHistory(refs) {
++        if (!refs) return;
++        if (Array.isArray(refs.notebookIds)) {
++            this.state.selectedNotebookIds = [...refs.notebookIds];
++        }
++        if (typeof refs.includeLatestExport === 'boolean') {
++            this.state.includeLatestExport = refs.includeLatestExport;
++        }
++        if (Array.isArray(refs.externalFiles)) {
++            this.state.externalFiles = refs.externalFiles
++                .map((f) => {
++                    const p = String(f?.path || '').trim();
++                    if (!p) return null;
++                    return {
++                        path: p,
++                        label: String(f?.label || p.split(/[\\/]/).pop() || p),
++                        displayPath: p,
++                        source: String(f?.source || 'disk'),
++                        exists: true,
++                        isFile: true,
++                        sizeBytes: 0,
++                        isEmpty: false,
++                        pendingInspection: true
++                    };
++                })
++                .filter(Boolean);
++        }
++        if (Array.isArray(refs.extraSkillIds)) {
++            this.state.selectedExtraSkillIds = [...refs.extraSkillIds];
++        }
++        if (refs.attachPolicy === 'always' || refs.attachPolicy === 'new-session-or-changed') {
++            this.state.attachPolicy = refs.attachPolicy;
++            this.syncControls();
++        }
++        if (this.state.selectedExtraSkillIds.length > 0) {
++            this.extraSkillsCard.setCollapsed(false);
++        }
++        savePersistedReferencesForRepo(this.state);
++        this.notebooksCard.render();
++        this.externalFilesCard.render();
++        this.extraSkillsCard.render();
++        this.notifyRefsChanged();
++        this.refreshHealthOnFocus();
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js b/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js
+@@ -0,0 +1,66 @@
++import { el } from '../../ai-chat-state.js';
++
++export class ResultHeaderComponent {
++    constructor({ onToggleRaw, onParse, onPreviewDiff, onRevert, onFixError } = {}) {
++        this.onToggleRaw = onToggleRaw;
++        this.onParse = onParse;
++        this.onPreviewDiff = onPreviewDiff;
++        this.onRevert = onRevert;
++        this.onFixError = onFixError;
++    }
++
++    init() {
++        el('btn-ai-chat-toggle-raw')?.addEventListener('click', () => this.onToggleRaw?.());
++        el('btn-ai-chat-parse-result')?.addEventListener('click', () => this.onParse?.());
++        el('btn-ai-chat-preview-diff')?.addEventListener('click', () => this.onPreviewDiff?.());
++        el('btn-ai-chat-revert-patch')?.addEventListener('click', () => this.onRevert?.());
++        el('btn-ai-chat-fix-error')?.addEventListener('click', () => this.onFixError?.());
++    }
++
++    updateMode({ isStdResponse, showRaw }) {
++        const titleText = el('ai-chat-result-title-text');
++        const titleIcon = el('ai-chat-result-title-icon');
++        const toggleRawBtn = el('btn-ai-chat-toggle-raw');
++        const toggleRawLabel = el('ai-chat-toggle-raw-label');
++        const toggleRawIcon = el('ai-chat-toggle-raw-icon');
++
++        if (toggleRawBtn) {
++            toggleRawBtn.hidden = !isStdResponse;
++        }
++        if (toggleRawLabel) {
++            toggleRawLabel.textContent = showRaw ? 'HTML' : 'Raw';
++        }
++        if (toggleRawIcon) {
++            toggleRawIcon.className = showRaw ? 'codicon codicon-preview' : 'codicon codicon-code';
++        }
++        if (titleText) {
++            titleText.textContent = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
++        }
++        if (titleIcon) {
++            titleIcon.className = isStdResponse ? 'codicon codicon-comment-discussion' : 'codicon codicon-git-compare';
++        }
++        if (isStdResponse) {
++            this.setFixErrorVisible(false);
++        }
++    }
++
++    setFixErrorVisible(visible) {
++        const fixBtn = el('btn-ai-chat-fix-error');
++        if (fixBtn) {
++            fixBtn.hidden = !visible;
++        }
++    }
++
++    refreshButtons({ isBusy, isPatchMode, rawText, hasDiffPatch, alreadyParsedAsStd, hasRevertSnapshot }) {
++        const parseBtn = el('btn-ai-chat-parse-result');
++        const previewBtn = el('btn-ai-chat-preview-diff');
++        const revertBtn = el('btn-ai-chat-revert-patch');
++
++        if (parseBtn) parseBtn.disabled = isBusy || !rawText || alreadyParsedAsStd;
++        if (previewBtn) previewBtn.disabled = isBusy || !hasDiffPatch;
++        if (revertBtn) revertBtn.disabled = isBusy || !isPatchMode || !hasRevertSnapshot;
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/llm-result/components/contextual-banners.component.js b/src/webview/components/ai-chat-tab/llm-result/components/contextual-banners.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/llm-result/components/contextual-banners.component.js
+@@ -0,0 +1,93 @@
++import { bridge } from '../../../../js/core/vscode.bridge.js';
++import { el } from '../../ai-chat-state.js';
++
++export class ContextualBannersComponent {
++    constructor(state, { onApplyContinue } = {}) {
++        this.state = state;
++        this.onApplyContinue = onApplyContinue;
++    }
++
++    init() {
++        el('btn-ai-chat-attach-missing-to-refs')?.addEventListener('click', () => {
++            if (this.state.lastMissingFiles.length > 0) {
++                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
++                    paths: this.state.lastMissingFiles,
++                    autoResend: false
++                });
++            }
++        });
++        el('btn-ai-chat-attach-missing-and-resend')?.addEventListener('click', () => {
++            if (this.state.lastMissingFiles.length > 0) {
++                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
++                    paths: this.state.lastMissingFiles,
++                    autoResend: true
++                });
++            }
++        });
++        el('btn-ai-chat-add-missing-files')?.addEventListener('click', () => {
++            if (this.state.lastMissingFiles.length > 0) {
++                bridge.postMessage('aiChatAddMissingFilesToExport', {
++                    paths: this.state.lastMissingFiles,
++                    autoRunExport: false
++                });
++            }
++        });
++        el('btn-ai-chat-add-missing-and-switch')?.addEventListener('click', () => {
++            if (this.state.lastMissingFiles.length > 0) {
++                bridge.postMessage('aiChatAddMissingFilesToExport', {
++                    paths: this.state.lastMissingFiles,
++                    autoRunExport: true
++                });
++            }
++        });
++        el('btn-ai-chat-apply-continue')?.addEventListener('click', () => {
++            this.onApplyContinue?.();
++        });
++    }
++
++    showError(message) {
++        const banner = el('ai-chat-error-banner');
++        if (!banner) return;
++        banner.textContent = message;
++        banner.hidden = false;
++    }
++
++    hideError() {
++        const banner = el('ai-chat-error-banner');
++        if (banner) {
++            banner.textContent = '';
++            banner.hidden = true;
++        }
++    }
++
++    renderMissingFiles(missingFiles) {
++        this.state.lastMissingFiles = Array.isArray(missingFiles) ? missingFiles : [];
++        const missingBanner = el('ai-chat-missing-files-banner');
++        const missingText = el('ai-chat-missing-files-text');
++        if (!missingBanner || !missingText) return;
++        if (this.state.lastMissingFiles.length > 0) {
++            missingText.textContent = `Detected ${this.state.lastMissingFiles.length} missing file path(s) requested by the LLM.`;
++            missingBanner.hidden = false;
++        } else {
++            missingBanner.hidden = true;
++        }
++    }
++
++    renderPhaseMarker(isPatch, phaseMarker) {
++        const phaseBanner = el('ai-chat-phase-banner');
++        const phaseText = el('ai-chat-phase-text');
++        if (!phaseBanner || !phaseText) return;
++        if (isPatch && phaseMarker?.hasNext) {
++            phaseText.textContent = `Multi-phase patch detected: Phase ${phaseMarker.current} / ${phaseMarker.total}.`;
++            phaseBanner.hidden = false;
++        } else {
++            phaseBanner.hidden = true;
++        }
++    }
++
++    hidePhaseBanner() {
++        const phaseBanner = el('ai-chat-phase-banner');
++        if (phaseBanner) phaseBanner.hidden = true;
++    }
++
++    clearAll() {
++        this.hideError();
++        this.renderMissingFiles([]);
++        this.hidePhaseBanner();
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/llm-result/components/meta-strip.component.js b/src/webview/components/ai-chat-tab/llm-result/components/meta-strip.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/llm-result/components/meta-strip.component.js
+@@ -0,0 +1,52 @@
++import { el } from '../../ai-chat-state.js';
++
++export class MetaStripComponent {
++    renderAffectedFiles(files) {
++        const strip = el('ai-chat-meta-strip');
++        const filesEl = el('ai-chat-affected-files');
++        const valsEl = el('ai-chat-validation-results');
++        if (!strip || !filesEl) return;
++
++        const list = Array.isArray(files) ? files : [];
++        filesEl.innerHTML = '';
++        if (list.length > 0) {
++            const label = document.createElement('span');
++            label.className = 'ai-chat-hint-inline';
++            label.textContent = `Files (${list.length}):`;
++            filesEl.appendChild(label);
++            list.forEach((file) => {
++                const chip = document.createElement('span');
++                chip.className = 'ai-chat-file-chip';
++                chip.textContent = file;
++                filesEl.appendChild(chip);
++            });
++        }
++        strip.hidden = list.length === 0 && (!valsEl || valsEl.children.length === 0);
++    }
++
++    renderValidators(validators) {
++        const strip = el('ai-chat-meta-strip');
++        const valsEl = el('ai-chat-validation-results');
++        const filesEl = el('ai-chat-affected-files');
++        if (!strip || !valsEl) return;
++
++        valsEl.innerHTML = '';
++        (validators || []).forEach((v) => {
++            const pill = document.createElement('span');
++            const cls = v.status === 'passed'
++                ? 'ai-chat-pill-warm'
++                : (v.status === 'failed' ? 'ai-chat-pill-error' : 'ai-chat-pill-idle');
++            const symbol = v.status === 'passed' ? '✓' : (v.status === 'failed' ? '✗' : '–');
++            pill.className = `ai-chat-pill ${cls}`;
++            pill.textContent = `${v.label} ${symbol}`;
++            pill.title = v.reason || v.output || v.commandDisplay || '';
++            valsEl.appendChild(pill);
++        });
++        strip.hidden = valsEl.children.length === 0 && (!filesEl || filesEl.children.length === 0);
++    }
++
++    clear() {
++        this.renderAffectedFiles([]);
++        this.renderValidators([]);
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/llm-result/components/response-viewer.component.js b/src/webview/components/ai-chat-tab/llm-result/components/response-viewer.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/llm-result/components/response-viewer.component.js
+@@ -0,0 +1,223 @@
++import { bridge } from '../../../../js/core/vscode.bridge.js';
++import { escapeHtml, escapeAttr } from '../../../../js/core/dom-safe.js';
++import { BACKTICKS_3, el } from '../../ai-chat-state.js';
++
++export class ResponseViewerComponent {
++    constructor(state, { onInputChanged, onPasteParse, onClearRequested } = {}) {
++        this.state = state;
++        this.onInputChanged = onInputChanged;
++        this.onPasteParse = onPasteParse;
++        this.onClearRequested = onClearRequested;
++    }
++
++    init() {
++        const patchEl = el('ai-chat-patch-output');
++        const htmlEl = el('ai-chat-response-html');
++
++        patchEl?.addEventListener('input', () => {
++            this.onInputChanged?.();
++        });
++        patchEl?.addEventListener('paste', () => {
++            setTimeout(() => {
++                const raw = patchEl.value || '';
++                if (raw.includes(BACKTICKS_3) || /^diff --git /m.test(raw)) {
++                    this.onPasteParse?.();
++                }
++            }, 30);
++        });
++        htmlEl?.addEventListener('paste', (e) => {
++            const pasted = e.clipboardData?.getData('text/plain') || '';
++            if (!pasted) return;
++            e.preventDefault();
++            if (patchEl) {
++                patchEl.value = pasted;
++            }
++            this.state.rawViewOverride = false;
++            this.state.isStreamingResponse = false;
++            this.onPasteParse?.();
++        });
++        el('btn-ai-chat-clear-response-html')?.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            this.onClearRequested?.();
++        });
++
++        const htmlCopyBtn = el('btn-ai-chat-copy-response-html');
++        let htmlCopyResetTimer = null;
++        htmlCopyBtn?.addEventListener('click', (e) => {
++            e.preventDefault();
++            e.stopPropagation();
++            const text = String(htmlEl?.innerText || htmlEl?.textContent || '')
++                .replace(/\r\n/g, '\n')
++                .trim();
++            bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
++            if (text) {
++                const icon = htmlCopyBtn.querySelector('.codicon');
++                htmlCopyBtn.classList.add('is-copied');
++                if (icon) icon.className = 'codicon codicon-check';
++                if (htmlCopyResetTimer) clearTimeout(htmlCopyResetTimer);
++                htmlCopyResetTimer = setTimeout(() => {
++                    htmlCopyBtn.classList.remove('is-copied');
++                    if (icon) icon.className = 'codicon codicon-copy';
++                }, 1500);
++            }
++        });
++    }
++
++    formatInlineMarkdown(raw) {
++        const placeholders = [];
++        const stash = (html) => {
++            const token = `\u0000MD${placeholders.length}\u0000`;
++            placeholders.push(html);
++            return token;
++        };
++        let text = String(raw || '').replace(/\u0000/g, '');
++        text = text.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
++        text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) =>
++            stash(`<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`)
++        );
++        text = escapeHtml(text);
++        text = text.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
++        text = text.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
++        text = text.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
++        text = text.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
++        return text.replace(/\u0000MD(\d+)\u0000/g, (_, idx) => placeholders[Number(idx)] || '');
++    }
++
++    renderMarkdownToSafeHtml(markdown) {
++        const lines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
++        const out = [];
++        const fenceOpenRe = /^(`{3,})([a-zA-Z0-9_-]*)\s*$/;
++        const fenceCloseRe = /^(`{3,})\s*$/;
++        const tableSepRe = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/;
++        const splitTableRow = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
++        let i = 0;
++        while (i < lines.length) {
++            const line = lines[i];
++            if (!line.trim()) {
++                i++;
++                continue;
++            }
++            const fenceOpen = line.match(fenceOpenRe);
++            if (fenceOpen) {
++                const minLen = fenceOpen[1].length;
++                const lang = fenceOpen[2] || '';
++                const codeLines = [];
++                i++;
++                while (i < lines.length) {
++                    const closeMatch = lines[i].match(fenceCloseRe);
++                    if (closeMatch && closeMatch[1].length >= minLen) {
++                        i++;
++                        break;
++                    }
++                    codeLines.push(lines[i]);
++                    i++;
++                }
++                const langAttr = lang ? ` class="language-${escapeAttr(lang)}"` : '';
++                out.push(`<pre><code${langAttr}>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
++                continue;
++            }
++            const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
++            if (headingMatch) {
++                const lvl = headingMatch[1].length;
++                out.push(`<h${lvl}>${this.formatInlineMarkdown(headingMatch[2].trim())}</h${lvl}>`);
++                i++;
++                continue;
++            }
++            if (/^(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
++                out.push('<hr />');
++                i++;
++                continue;
++            }
++            if (i + 1 < lines.length && line.includes('|') && tableSepRe.test(lines[i + 1])) {
++                const headers = splitTableRow(line);
++                i += 2;
++                const rows = [];
++                while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
++                    rows.push(splitTableRow(lines[i]));
++                    i++;
++                }
++                const thead = `<thead><tr>${headers.map((h) => `<th>${this.formatInlineMarkdown(h)}</th>`).join('')}</tr></thead>`;
++                const tbody = rows.length
++                    ? `<tbody>${rows.map((r) => `<tr>${headers.map((_, ci) => `<td>${this.formatInlineMarkdown(r[ci] || '')}</td>`).join('')}</tr>`).join('')}</tbody>`
++                    : '';
++                out.push(`<table>${thead}${tbody}</table>`);
++                continue;
++            }
++            if (/^>\s?/.test(line)) {
++                const quoteLines = [];
++                while (i < lines.length && /^>\s?/.test(lines[i])) {
++                    quoteLines.push(lines[i].replace(/^>\s?/, ''));
++                    i++;
++                }
++                out.push(`<blockquote>${quoteLines.map((l) => this.formatInlineMarkdown(l)).join('<br />')}</blockquote>`);
++                continue;
++            }
++            if (/^\s*[-*+]\s+/.test(line)) {
++                const items = [];
++                while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
++                    items.push(lines[i].replace(/^\s*[-*+]\s+/, ''));
++                    i++;
++                }
++                out.push(`<ul>${items.map((it) => `<li>${this.formatInlineMarkdown(it)}</li>`).join('')}</ul>`);
++                continue;
++            }
++            if (/^\s*\d+\.\s+/.test(line)) {
++                const items = [];
++                while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
++                    items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
++                    i++;
++                }
++                out.push(`<ol>${items.map((it) => `<li>${this.formatInlineMarkdown(it)}</li>`).join('')}</ol>`);
++                continue;
++            }
++            const paraLines = [];
++            while (
++                i < lines.length &&
++                lines[i].trim() &&
++                !fenceOpenRe.test(lines[i]) &&
++                !/^(#{1,6})\s+/.test(lines[i]) &&
++                !/^(?:---+|\*\*\*+|___+)\s*$/.test(lines[i]) &&
++                !/^>\s?/.test(lines[i]) &&
++                !/^\s*[-*+]\s+/.test(lines[i]) &&
++                !/^\s*\d+\.\s+/.test(lines[i]) &&
++                !(i + 1 < lines.length && lines[i].includes('|') && tableSepRe.test(lines[i + 1]))
++            ) {
++                paraLines.push(this.formatInlineMarkdown(lines[i]));
++                i++;
++            }
++            if (paraLines.length > 0) {
++                out.push(`<p>${paraLines.join('<br />')}</p>`);
++            }
++        }
++        return out.join('');
++    }
++
++    renderHtml(rawText, streaming = false) {
++        const htmlEl = el('ai-chat-response-html');
++        if (!htmlEl) return;
++        const wasNearBottom = (htmlEl.scrollHeight - htmlEl.scrollTop - htmlEl.clientHeight) < 48;
++        const text = String(rawText || '');
++        htmlEl.innerHTML = text.trim() ? this.renderMarkdownToSafeHtml(text) : '';
++        htmlEl.classList.toggle('is-streaming', Boolean(streaming));
++        if (streaming && wasNearBottom) {
++            htmlEl.scrollTop = htmlEl.scrollHeight;
++        }
++    }
++
++    stopStreamingIndicator() {
++        el('ai-chat-response-html')?.classList.remove('is-streaming');
++    }
++
++    updateMode({ isStdResponse, showHtml }) {
++        const htmlWrap = el('ai-chat-response-html-wrap');
++        const patchEl = el('ai-chat-patch-output');
++        if (htmlWrap) {
++            htmlWrap.hidden = !showHtml;
++        }
++        if (patchEl) {
++            const label = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
++            patchEl.dataset.copyLabel = label;
++            const copyBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-copy-btn');
++            if (copyBtn) {
++                copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
++                copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
++            }
++            const clearBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-clear-btn');
++            if (clearBtn) {
++                clearBtn.setAttribute('aria-label', `Clear ${label}`);
++                clearBtn.setAttribute('data-tooltip', `Clear ${label}`);
++            }
++        }
++    }
++
++    getValue() {
++        return el('ai-chat-patch-output')?.value || '';
++    }
++
++    setValue(text) {
++        const patchEl = el('ai-chat-patch-output');
++        if (patchEl) {
++            patchEl.value = text || '';
++        }
++    }
++
++    focusRaw() {
++        el('ai-chat-patch-output')?.focus();
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/llm-result/components/commit-footer.component.js b/src/webview/components/ai-chat-tab/llm-result/components/commit-footer.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/llm-result/components/commit-footer.component.js
+@@ -0,0 +1,53 @@
++import { el } from '../../ai-chat-state.js';
++
++export class CommitFooterComponent {
++    constructor({ onInputChanged, onApplyOnly, onApplyCommit } = {}) {
++        this.onInputChanged = onInputChanged;
++        this.onApplyOnly = onApplyOnly;
++        this.onApplyCommit = onApplyCommit;
++    }
++
++    init() {
++        el('ai-chat-commit-message')?.addEventListener('input', () => this.onInputChanged?.());
++        el('btn-ai-chat-apply-only')?.addEventListener('click', () => this.onApplyOnly?.());
++        el('btn-ai-chat-apply-commit')?.addEventListener('click', () => this.onApplyCommit?.());
++    }
++
++    updateMode({ isStdResponse }) {
++        const resizer = el('ai-chat-result-resizer');
++        const commitFooter = el('ai-chat-commit-footer');
++        const commitEl = el('ai-chat-commit-message');
++
++        if (resizer) resizer.hidden = isStdResponse;
++        if (commitFooter) commitFooter.hidden = isStdResponse;
++        if (commitEl) commitEl.disabled = isStdResponse;
++    }
++
++    refreshButtons({ isBusy, isPatchMode, hasDiffPatch, hasCommit }) {
++        const applyOnlyBtn = el('btn-ai-chat-apply-only');
++        const applyCommitBtn = el('btn-ai-chat-apply-commit');
++        const commitEl = el('ai-chat-commit-message');
++
++        if (applyOnlyBtn) applyOnlyBtn.disabled = isBusy || !hasDiffPatch;
++        if (applyCommitBtn) applyCommitBtn.disabled = isBusy || !hasDiffPatch || !hasCommit;
++        if (commitEl) commitEl.disabled = isBusy || !isPatchMode;
++    }
++
++    getValue() {
++        return el('ai-chat-commit-message')?.value || '';
++    }
++
++    setValue(text) {
++        const commitEl = el('ai-chat-commit-message');
++        if (commitEl) {
++            commitEl.value = text || '';
++        }
++    }
++
++    focus() {
++        el('ai-chat-commit-message')?.focus();
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js b/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js
+@@ -0,0 +1,226 @@
++import { bridge } from '../../../js/core/vscode.bridge.js';
++import { BACKTICKS_3, el, isDiffContent } from '../ai-chat-state.js';
++import { ResultHeaderComponent } from './components/result-header.component.js';
++import { ContextualBannersComponent } from './components/contextual-banners.component.js';
++import { MetaStripComponent } from './components/meta-strip.component.js';
++import { ResponseViewerComponent } from './components/response-viewer.component.js';
++import { CommitFooterComponent } from './components/commit-footer.component.js';
++
++export class LlmResultPane {
++    constructor(state, { onCollectPromptRequest, onApplyPatch, onSendErrorBackToChat } = {}) {
++        this.state = state;
++        this.onCollectPromptRequest = onCollectPromptRequest;
++        this.onApplyPatch = onApplyPatch;
++        this.onSendErrorBackToChat = onSendErrorBackToChat;
++
++        this.header = new ResultHeaderComponent({
++            onToggleRaw: () => {
++                if (this.state.resultMode !== 'text') return;
++                this.state.rawViewOverride = !this.state.rawViewOverride;
++                this.setResultMode('text');
++                if (!this.state.rawViewOverride) {
++                    this.viewer.renderHtml(this.viewer.getValue(), this.state.isStreamingResponse);
++                } else {
++                    this.viewer.focusRaw();
++                }
++            },
++            onParse: () => this.parseCurrentResponse(true),
++            onPreviewDiff: () => {
++                const patchText = this.viewer.getValue().trim();
++                if (!patchText) {
++                    bridge.postMessage('showNotification', { type: 'warn', text: 'Patch block is empty.' });
++                    return;
++                }
++                bridge.postMessage('aiChatPreviewDiff', { patchText });
++            },
++            onRevert: () => {
++                bridge.postMessage('aiChatRevertLastPatch');
++            },
++            onFixError: () => this.onSendErrorBackToChat?.()
++        });
++        this.banners = new ContextualBannersComponent(state, {
++            onApplyContinue: () => {
++                const commitMsg = this.commitFooter.getValue().trim();
++                this.state.pendingContinueAfterApply = true;
++                this.onApplyPatch?.(Boolean(commitMsg));
++            }
++        });
++        this.metaStrip = new MetaStripComponent();
++        this.viewer = new ResponseViewerComponent(state, {
++            onInputChanged: () => {
++                const raw = this.viewer.getValue().trim();
++                if (!raw) {
++                    this.clearOutput(false);
++                } else {
++                    this.state.lastParsed = null;
++                    const nextMode = isDiffContent(raw) ? 'patch' : 'text';
++                    this.setResultMode(nextMode);
++                    if (nextMode === 'text' && !this.state.rawViewOverride) {
++                        this.viewer.renderHtml(raw, false);
++                    }
++                }
++                this.refreshActionButtons();
++            },
++            onPasteParse: () => this.parseCurrentResponse(true),
++            onClearRequested: () => this.clearOutput(false)
++        });
++        this.commitFooter = new CommitFooterComponent({
++            onInputChanged: () => this.refreshActionButtons(),
++            onApplyOnly: () => this.onApplyPatch?.(false),
++            onApplyCommit: () => this.onApplyPatch?.(true)
++        });
++    }
++
++    init() {
++        this.header.init();
++        this.banners.init();
++        this.viewer.init();
++        this.commitFooter.init();
++    }
++
++    parseCurrentResponse(saveToHistory) {
++        const rawResponse = this.viewer.getValue();
++        bridge.postMessage('aiChatParseResponse', {
++            rawResponse,
++            saveToHistory: Boolean(saveToHistory),
++            historyId: this.state.activeHistoryId || undefined,
++            request: this.onCollectPromptRequest?.()
++        });
++    }
++
++    setResultMode(mode) {
++        const isStdResponse = mode === 'text';
++        this.state.resultMode = isStdResponse ? 'text' : 'patch';
++        if (!isStdResponse) {
++            this.state.rawViewOverride = false;
++        }
++
++        const showRaw = isStdResponse && this.state.rawViewOverride;
++        const showHtml = isStdResponse && !showRaw;
++        const rightPane = el('ai-chat-split-right');
++        if (rightPane) {
++            rightPane.classList.toggle('is-std-response', isStdResponse);
++            rightPane.classList.toggle('is-raw-view', showRaw);
++        }
++
++        this.header.updateMode({ isStdResponse, showRaw });
++        this.viewer.updateMode({ isStdResponse, showHtml });
++        this.commitFooter.updateMode({ isStdResponse });
++        if (isStdResponse) {
++            this.banners.hidePhaseBanner();
++        }
++    }
++
++    refreshActionButtons() {
++        const rawText = this.viewer.getValue().trim();
++        const isPatchMode = this.state.resultMode === 'patch';
++        const hasDiffPatch = isPatchMode && Boolean(rawText) && isDiffContent(rawText);
++        const hasCommit = isPatchMode && Boolean(this.commitFooter.getValue().trim());
++        const alreadyParsedAsStd = !isPatchMode && Boolean(this.state.lastParsed) && rawText === (this.state.lastParsed.rawResponse || '').trim();
++
++        this.header.refreshButtons({
++            isBusy: this.state.isBusy,
++            isPatchMode,
++            rawText,
++            hasDiffPatch,
++            alreadyParsedAsStd,
++            hasRevertSnapshot: this.state.hasRevertSnapshot
++        });
++        this.commitFooter.refreshButtons({
++            isBusy: this.state.isBusy,
++            isPatchMode,
++            hasDiffPatch,
++            hasCommit
++        });
++    }
++
++    clearOutput(includeCommit = true) {
++        this.state.rawViewOverride = false;
++        this.state.isStreamingResponse = false;
++        this.state.lastParsed = null;
++        this.state.lastMissingFiles = [];
++        this.state.lastErrorContextForChat = '';
++        this.viewer.setValue('');
++        if (includeCommit) {
++            this.commitFooter.setValue('');
++        }
++        this.viewer.renderHtml('', false);
++        this.hideErrorBanner();
++        this.banners.clearAll();
++        this.metaStrip.clear();
++        this.setResultMode('patch');
++        this.refreshActionButtons();
++    }
++
++    startStreaming() {
++        this.clearOutput(true);
++        this.state.isStreamingResponse = true;
++        this.viewer.renderHtml('', true);
++        this.setResultMode('text');
++    }
++
++    handleStreamChunk(rawText) {
++        const text = String(rawText || '');
++        this.viewer.setValue(text);
++        const looksLikeDiff = isDiffContent(text)
++            || text.includes(`${BACKTICKS_3}diff`)
++            || text.includes(`${BACKTICKS_3}patch`);
++        this.state.isStreamingResponse = true;
++        this.setResultMode(looksLikeDiff ? 'patch' : 'text');
++        if (!looksLikeDiff && !this.state.rawViewOverride) {
++            this.viewer.renderHtml(text, true);
++        }
++        this.refreshActionButtons();
++    }
++
++    stopStreaming() {
++        this.state.isStreamingResponse = false;
++        this.viewer.stopStreamingIndicator();
++    }
++
++    renderParsedOutput(parsed) {
++        if (!parsed) return;
++        this.state.lastParsed = parsed;
++        this.state.isStreamingResponse = false;
++
++        const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
++        this.viewer.setValue(isPatch ? parsed.patchText : (parsed.rawResponse || ''));
++        this.commitFooter.setValue(isPatch ? (parsed.commitMessage || '') : '');
++        this.state.rawViewOverride = false;
++        this.setResultMode(isPatch ? 'patch' : 'text');
++        this.viewer.renderHtml(isPatch ? '' : (parsed.rawResponse || ''), false);
++
++        this.banners.renderMissingFiles(parsed.missingFiles);
++        this.banners.renderPhaseMarker(isPatch, parsed.phaseMarker);
++        this.metaStrip.renderAffectedFiles(isPatch ? (parsed.affectedFiles || []) : []);
++        this.refreshActionButtons();
++    }
++
++    restoreFromHistory(entry) {
++        const hasDiff = Boolean((entry.patchText || '').trim()) || isDiffContent(entry.rawResponse || '');
++        this.viewer.setValue(hasDiff ? (entry.patchText || entry.rawResponse || '') : (entry.rawResponse || ''));
++        this.commitFooter.setValue(hasDiff ? (entry.commitMessage || '') : '');
++
++        this.state.isStreamingResponse = false;
++        this.state.rawViewOverride = false;
++        this.state.lastParsed = hasDiff ? null : { rawResponse: entry.rawResponse || '', responseKind: 'text' };
++        this.setResultMode(hasDiff ? 'patch' : 'text');
++        if (!hasDiff) {
++            this.viewer.renderHtml(entry.rawResponse || '', false);
++            this.metaStrip.clear();
++        } else {
++            this.viewer.renderHtml('', false);
++        }
++    }
++
++    renderAffectedFiles(files) {
++        this.metaStrip.renderAffectedFiles(files);
++    }
++
++    renderValidators(validators) {
++        this.metaStrip.renderValidators(validators);
++    }
++
++    showErrorBanner(message) {
++        this.banners.showError(message);
++    }
++
++    hideErrorBanner() {
++        this.banners.hideError();
++        this.header.setFixErrorVisible(false);
++    }
++
++    setFixErrorVisible(visible) {
++        this.header.setFixErrorVisible(visible);
++    }
++
++    getPatchText() {
++        return this.viewer.getValue();
++    }
++
++    getCommitMessage() {
++        return this.commitFooter.getValue();
++    }
++
++    focusCommitMessage() {
++        this.commitFooter.focus();
 +    }
 +}
