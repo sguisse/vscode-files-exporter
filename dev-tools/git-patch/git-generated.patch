@@ -1,679 +1,1115 @@
-diff --git a/src/interfaces/ai-chat.interface.ts b/src/interfaces/ai-chat.interface.ts
-index 0000000..0000000
---- a/src/interfaces/ai-chat.interface.ts
-+++ b/src/interfaces/ai-chat.interface.ts
-@@ -1,5 +1,46 @@
- export type AiChatSkillId = 'git-patch-manifest-builder' | 'missing-files-list-builder';
-
-+export type AiChatProviderCategory = 'web-chat' | 'sdk' | 'local';
-+
-+export type AiChatTransport =
-+    | 'playwright-web'
-+    | 'vscode-lm'
-+    | 'copilot-sdk'
-+    | 'claude-agent-sdk'
-+    | 'ollama'
-+    | 'openai-compatible';
-+
-+export type AiChatReferenceInjectionMode = 'dom-upload' | 'inline-envelope' | 'workspace-manifest';
-+export type AiChatSessionMemoryMode = 'remote-tab' | 'sdk-managed' | 'client-replay';
-+
-+export interface AiChatProviderCapabilities {
-+    category: AiChatProviderCategory;
-+    transport: AiChatTransport;
-+    referenceInjection: AiChatReferenceInjectionMode;
-+    sessionMemory: AiChatSessionMemoryMode;
-+    supportsNotebooks: boolean;
-+    supportsFileAttachments: boolean;
-+    supportsHeadlessToggle: boolean;
-+    supportsSessionUrl: boolean;
-+    supportsSkillSync: boolean;
-+    supportsModelDiscovery: boolean;
-+    supportsRuntimeDisconnect: boolean;
-+    supportsContextWindowControl: boolean;
-+    supportsThinkingToggle: boolean;
-+    sendButtonLabel: string;
-+    disconnectTooltip?: string;
-+}
-+
-+export interface AiChatRuntimeStatus {
-+    targetId?: string;
-+    transport: AiChatTransport;
-+    state: 'idle' | 'ready' | 'warm' | 'offline' | 'error';
-+    label: string;
-+    detail?: string;
-+    canDisconnect: boolean;
-+}
-+
- export interface AiChatTargetSelectors {
-     input: string[];
-     sendButton: string[];
-@@ -28,10 +69,19 @@ export interface AiChatTargetTiming {
-
- export interface AiChatTargetConfig {
-     id: string;
-     name: string;
-+    category: AiChatProviderCategory;
-+    transport: AiChatTransport;
-+    description?: string;
-     baseUrl: string;
-     newChatUrl: string;
-     skillsUrl?: string;
-+    vendor?: string;
-+    family?: string;
-+    defaultContextLength?: number;
-+    keepAlive?: string;
-+    secretRef?: string;
-+    executionMode?: 'patch-only' | 'agent-direct';
-     timing: AiChatTargetTiming;
-     selectors: AiChatTargetSelectors;
- }
-@@ -80,8 +130,12 @@ export interface AiChatModelOption {
-     model: string;
-     level: string;
-     modelMatchTexts: string[];
-     levelMatchTexts: string[];
-+    maxInputTokens?: number;
-+    supportsThinking?: boolean;
-+    family?: string;
-+    sizeLabel?: string;
- }
-
- export interface AiChatTargetModelsConfig {
-@@ -240,12 +294,23 @@ export interface AiChatPromptRequest {
- export interface AiChatPlaywrightRunResult {
-     targetId: string;
-     targetName: string;
-+    transport?: AiChatTransport;
-+    modelId?: string;
-+    modelLabel?: string;
-     sessionUrl: string;
-     sessionName: string;
-     turnCount: number;
-     rawResponse: string;
-     parsed: AiChatParsedResponse;
-     durationMs: number;
-+    usage?: {
-+        promptTokens?: number;
-+        completionTokens?: number;
-+        totalTokens?: number;
-+    };
- }
-
-+export type AiChatRunResult = AiChatPlaywrightRunResult;
-+
- export interface AiChatValidatorExecutionResult {
-@@ -282,11 +347,12 @@ export interface AiChatHistoryEntry {
-     repo: string;
-     targetId: string;
-     targetName: string;
-+    transport?: AiChatTransport;
-     modelId?: string;
-     modelLabel?: string;
-     sessionName: string;
-     sessionUrl: string;
-     isNewSession: boolean;
--    executionMode: 'clipboard' | 'playwright' | 'manual-paste';
-+    executionMode: 'clipboard' | 'playwright' | 'manual-paste' | 'sdk' | 'local';
-     contextPresetId: string;
-     contextText: string;
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
-index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -10,10 +10,12 @@ import {
-     AiChatPresetsDocument,
-     AiChatPromptPreset,
-+    AiChatProviderCategory,
-     AiChatReferenceKit,
-     AiChatReferenceKitsDocument,
-     AiChatSkillDefinition,
-     AiChatSkillId,
-     AiChatTargetConfig,
-     AiChatTargetModelsConfig,
-     AiChatTargetNotebooksConfig,
-     AiChatTargetsDocument,
-+    AiChatTransport,
-     AiChatValidatorRule,
-     AiChatValidatorsDocument
- } from '../interfaces/ai-chat.interface';
-@@ -137,48 +139,106 @@ export class AiChatConfigService {
-         return writablePath;
-     }
-
--    public loadTargets(): { doc: AiChatTargetsDocument; activePath: string } {
--        const loc = this.resolveFileLocations('targetsConfigPath', 'targets.yaml');
--        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatTargetsDocument>>(loc.writablePath, loc.bundledPath);
--        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
--        const targets: AiChatTargetConfig[] = rawTargets.map((t: any) => ({
-+    private normalizeTransport(raw: unknown): AiChatTransport {
-+        const allowed: AiChatTransport[] = [
-+            'playwright-web',
-+            'vscode-lm',
-+            'copilot-sdk',
-+            'claude-agent-sdk',
-+            'ollama',
-+            'openai-compatible'
-+        ];
-+        const candidate = String(raw || '').trim() as AiChatTransport;
-+        return allowed.includes(candidate) ? candidate : 'playwright-web';
-+    }
-+
-+    private inferCategory(transport: AiChatTransport, rawCategory?: unknown): AiChatProviderCategory {
-+        const candidate = String(rawCategory || '').trim() as AiChatProviderCategory;
-+        if (candidate === 'web-chat' || candidate === 'sdk' || candidate === 'local') {
-+            return candidate;
-+        }
-+        if (transport === 'vscode-lm' || transport === 'copilot-sdk' || transport === 'claude-agent-sdk') {
-+            return 'sdk';
-+        }
-+        if (transport === 'ollama' || transport === 'openai-compatible') {
-+            return 'local';
-+        }
-+        return 'web-chat';
-+    }
-+
-+    private parseTargetEntry(t: any): AiChatTargetConfig {
-+        const transport = this.normalizeTransport(t?.transport);
-+        const category = this.inferCategory(transport, t?.category);
-+        const defaultBaseUrl = transport === 'ollama'
-+            ? 'http://localhost:11434'
-+            : (transport === 'playwright-web' ? 'https://gemini.google.com/app' : '');
-+        const baseUrl = String(t?.baseUrl ?? defaultBaseUrl).trim();
-+        const newChatUrl = String(t?.newChatUrl ?? baseUrl).trim();
-+        const parsedCtx = Number(t?.defaultContextLength);
-+        const executionMode = t?.executionMode === 'agent-direct' ? 'agent-direct' : (t?.executionMode === 'patch-only' ? 'patch-only' : undefined);
-+
-+        return {
-             id: String(t?.id || 'google-gemini'),
-             name: String(t?.name || 'Google Gemini'),
--            baseUrl: String(t?.baseUrl || 'https://gemini.google.com/app'),
--            newChatUrl: String(t?.newChatUrl || t?.baseUrl || 'https://gemini.google.com/app'),
--            skillsUrl: normalizeGeminiSkillsUrl(t?.skillsUrl),
-+            category,
-+            transport,
-+            ...(t?.description ? { description: String(t.description).trim() } : {}),
-+            baseUrl,
-+            newChatUrl,
-+            ...(transport === 'playwright-web'
-+                ? { skillsUrl: normalizeGeminiSkillsUrl(t?.skillsUrl) }
-+                : (t?.skillsUrl ? { skillsUrl: String(t.skillsUrl).trim() } : {})),
-+            ...(t?.vendor !== undefined ? { vendor: String(t.vendor).trim() } : {}),
-+            ...(t?.family !== undefined ? { family: String(t.family).trim() } : {}),
-+            ...(Number.isFinite(parsedCtx) && parsedCtx > 0 ? { defaultContextLength: Math.floor(parsedCtx) } : {}),
-+            ...(t?.keepAlive ? { keepAlive: String(t.keepAlive).trim() } : {}),
-+            ...(t?.secretRef ? { secretRef: String(t.secretRef).trim() } : {}),
-+            ...(executionMode ? { executionMode } : {}),
-             timing: {
-                 stabilityMs: Number(t?.timing?.stabilityMs) || 1400,
-                 responseTimeoutMs: Number(t?.timing?.responseTimeoutMs) || 300000,
-                 signInTimeoutMs: Number(t?.timing?.signInTimeoutMs) || 300000
-             },
-             selectors: {
-                 input: Array.isArray(t?.selectors?.input) ? t.selectors.input.map(String) : [],
-                 sendButton: Array.isArray(t?.selectors?.sendButton) ? t.selectors.sendButton.map(String) : [],
-                 stopButton: Array.isArray(t?.selectors?.stopButton) ? t.selectors.stopButton.map(String) : [],
-                 newChatButton: Array.isArray(t?.selectors?.newChatButton) ? t.selectors.newChatButton.map(String) : [],
-                 responseContainer: Array.isArray(t?.selectors?.responseContainer) ? t.selectors.responseContainer.map(String) : [],
-                 copyResponseButton: Array.isArray(t?.selectors?.copyResponseButton) ? t.selectors.copyResponseButton.map(String) : [],
-                 sessionTitle: Array.isArray(t?.selectors?.sessionTitle) ? t.selectors.sessionTitle.map(String) : [],
-                 attachmentMenuButton: Array.isArray(t?.selectors?.attachmentMenuButton) ? t.selectors.attachmentMenuButton.map(String) : [],
-                 attachmentFilesItem: Array.isArray(t?.selectors?.attachmentFilesItem) ? t.selectors.attachmentFilesItem.map(String) : [],
-                 attachmentNotebooksItem: Array.isArray(t?.selectors?.attachmentNotebooksItem) ? t.selectors.attachmentNotebooksItem.map(String) : [],
-                 notebookModalContainer: Array.isArray(t?.selectors?.notebookModalContainer) ? t.selectors.notebookModalContainer.map(String) : [],
-                 notebookModalItem: Array.isArray(t?.selectors?.notebookModalItem) ? t.selectors.notebookModalItem.map(String) : [],
-                 notebookModalAddButton: Array.isArray(t?.selectors?.notebookModalAddButton) ? t.selectors.notebookModalAddButton.map(String) : [],
-                 notebookModalCancelButton: Array.isArray(t?.selectors?.notebookModalCancelButton) ? t.selectors.notebookModalCancelButton.map(String) : [],
-                 skillListItem: Array.isArray(t?.selectors?.skillListItem) ? t.selectors.skillListItem.map(String) : [],
-                 skillNameField: Array.isArray(t?.selectors?.skillNameField) ? t.selectors.skillNameField.map(String) : [],
-                 skillDescriptionField: Array.isArray(t?.selectors?.skillDescriptionField) ? t.selectors.skillDescriptionField.map(String) : [],
-                 skillInstructionsField: Array.isArray(t?.selectors?.skillInstructionsField) ? t.selectors.skillInstructionsField.map(String) : []
-             }
--        }));
-+        };
-+    }
-+
-+    public loadTargets(): { doc: AiChatTargetsDocument; activePath: string } {
-+        const loc = this.resolveFileLocations('targetsConfigPath', 'targets.yaml');
-+        const { data, activePath, isOverridden } = this.readYamlWithFallback<Partial<AiChatTargetsDocument>>(loc.writablePath, loc.bundledPath);
-+        const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-+        const targets: AiChatTargetConfig[] = rawTargets.map((t: any) => this.parseTargetEntry(t));
-+
-+        const isLegacyOverride = isOverridden
-+            && rawTargets.length > 0
-+            && rawTargets.every((t: any) => !t?.transport && !t?.category);
-+        if (isLegacyOverride && fs.existsSync(loc.bundledPath)) {
-+            const bundledData = parseSimpleYaml<Partial<AiChatTargetsDocument>>(fs.readFileSync(loc.bundledPath, 'utf8'));
-+            const bundledTargets = (Array.isArray(bundledData.targets) ? bundledData.targets : []).map((t: any) => this.parseTargetEntry(t));
-+            const existingIds = new Set(targets.map((t) => t.id));
-+            for (const bt of bundledTargets) {
-+                if (!existingIds.has(bt.id)) {
-+                    targets.push(bt);
-+                }
-+            }
-+        }
-
-         const defaultTargetId = String(data.defaultTargetId || targets[0]?.id || 'google-gemini');
-         return { doc: { defaultTargetId, targets }, activePath };
-     }
-@@ -276,29 +336,53 @@ export class AiChatConfigService {
-         return { doc: { validators }, activePath };
-     }
-
-+    private parseTargetModelsEntry(t: any): AiChatTargetModelsConfig {
-+        const rawOptions = Array.isArray(t?.options) ? t.options : [];
-+        const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => {
-+            const maxTokens = Number(opt?.maxInputTokens);
-+            return {
-+                id: String(opt?.id || `model-${idx + 1}`),
-+                label: String(opt?.label || opt?.model || `Model ${idx + 1}`),
-+                model: String(opt?.model || ''),
-+                level: String(opt?.level || ''),
-+                modelMatchTexts: Array.isArray(opt?.modelMatchTexts) ? opt.modelMatchTexts.map(String) : [],
-+                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : [],
-+                ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { maxInputTokens: Math.floor(maxTokens) } : {}),
-+                ...(typeof opt?.supportsThinking === 'boolean' ? { supportsThinking: opt.supportsThinking } : {}),
-+                ...(opt?.family ? { family: String(opt.family).trim() } : {}),
-+                ...(opt?.sizeLabel ? { sizeLabel: String(opt.sizeLabel).trim() } : {})
-+            };
-+        });
-+        return {
-+            targetId: String(t?.targetId || 'google-gemini'),
-+            defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
-+            pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
-+            levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
-+            options
-+        };
-+    }
-+
-     public loadModels(): { doc: AiChatModelsDocument; activePath: string } {
-         const loc = this.resolveFileLocations('modelsConfigPath', 'models.yaml');
--        const { data, activePath } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
-+        const { data, activePath, isOverridden } = this.readYamlWithFallback<Partial<AiChatModelsDocument>>(loc.writablePath, loc.bundledPath);
-         const rawTargets = Array.isArray(data.targets) ? data.targets : [];
--        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => {
--            const rawOptions = Array.isArray(t?.options) ? t.options : [];
--            const options: AiChatModelOption[] = rawOptions.map((opt: any, idx: number) => ({
--                id: String(opt?.id || `model-${idx + 1}`),
--                label: String(opt?.label || opt?.model || `Model ${idx + 1}`),
--                model: String(opt?.model || ''),
--                level: String(opt?.level || ''),
--                modelMatchTexts: Array.isArray(opt?.modelMatchTexts) ? opt.modelMatchTexts.map(String) : [],
--                levelMatchTexts: Array.isArray(opt?.levelMatchTexts) ? opt.levelMatchTexts.map(String) : []
--            }));
--            return {
--                targetId: String(t?.targetId || 'google-gemini'),
--                defaultOptionId: String(t?.defaultOptionId || options[0]?.id || 'auto'),
--                pickerSelectors: Array.isArray(t?.pickerSelectors) ? t.pickerSelectors.map(String) : [],
--                levelMenuTexts: Array.isArray(t?.levelMenuTexts) ? t.levelMenuTexts.map(String) : [],
--                options
--            };
--        });
-+        const targets: AiChatTargetModelsConfig[] = rawTargets.map((t: any) => this.parseTargetModelsEntry(t));
-+
-+        if (isOverridden && fs.existsSync(loc.bundledPath)) {
-+            const bundledData = parseSimpleYaml<Partial<AiChatModelsDocument>>(fs.readFileSync(loc.bundledPath, 'utf8'));
-+            const bundledTargets = (Array.isArray(bundledData.targets) ? bundledData.targets : []).map((t: any) => this.parseTargetModelsEntry(t));
-+            const existingIds = new Set(targets.map((t) => t.targetId));
-+            for (const bt of bundledTargets) {
-+                if (!existingIds.has(bt.targetId)) {
-+                    targets.push(bt);
-+                }
-+            }
-+        }
-         return { doc: { targets }, activePath };
-     }
-
-     public getTargetModelsConfig(targetId: string): AiChatTargetModelsConfig | undefined {
-         const { doc } = this.loadModels();
--        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
-+        if (!targetId) {
-+            return doc.targets[0];
-+        }
-+        return doc.targets.find((t) => t.targetId === targetId);
-     }
-@@ -435,6 +519,9 @@ export class AiChatConfigService {
-     public getTargetNotebooksConfig(targetId: string): AiChatTargetNotebooksConfig | undefined {
-         const { doc } = this.loadNotebooks();
--        return doc.targets.find((t) => t.targetId === targetId) || doc.targets[0];
-+        if (!targetId) {
-+            return doc.targets[0];
-+        }
-+        return doc.targets.find((t) => t.targetId === targetId);
-     }
-diff --git a/assets/ai-chat/targets.yaml b/assets/ai-chat/targets.yaml
-index 0000000..0000000
---- a/assets/ai-chat/targets.yaml
-+++ b/assets/ai-chat/targets.yaml
-@@ -1,7 +1,10 @@
- defaultTargetId: "google-gemini"
- targets:
-   - id: "google-gemini"
-     name: "Google Gemini"
-+    category: "web-chat"
-+    transport: "playwright-web"
-+    description: "Remote Gemini web chat with NotebookLM and Skills support"
-     baseUrl: "https://gemini.google.com/app"
-     newChatUrl: "https://gemini.google.com/app"
-     skillsUrl: "https://gemini.google.com/customize/skills"
-@@ -122,3 +125,21 @@ targets:
-         - '[contenteditable][aria-label*="Instruction" i]'
-         - 'textarea[name="instructions"]'
-         - '[data-test-id="skill-instructions"]'
-+  - id: "github-copilot-lm"
-+    name: "GitHub Copilot"
-+    category: "sdk"
-+    transport: "vscode-lm"
-+    description: "VS Code Language Model API (GitHub Copilot and registered LM providers)"
-+    baseUrl: ""
-+    newChatUrl: ""
-+    vendor: "copilot"
-+    family: ""
-+  - id: "ollama-local"
-+    name: "Ollama (Local)"
-+    category: "local"
-+    transport: "ollama"
-+    description: "Local Ollama REST API with native context window and live streaming"
-+    baseUrl: "http://localhost:11434"
-+    newChatUrl: "http://localhost:11434"
-+    defaultContextLength: 32768
-+    keepAlive: "10m"
-diff --git a/assets/ai-chat/models.yaml b/assets/ai-chat/models.yaml
-index 0000000..0000000
---- a/assets/ai-chat/models.yaml
-+++ b/assets/ai-chat/models.yaml
-@@ -94,3 +94,30 @@ targets:
-         levelMatchTexts:
-           - "Élevé"
-           - "High"
-+  - targetId: "github-copilot-lm"
-+    defaultOptionId: "copilot-auto"
-+    pickerSelectors: []
-+    levelMenuTexts: []
-+    options:
-+      - id: "copilot-auto"
-+        label: "Copilot Auto (Fetch to discover models)"
-+        model: ""
-+        level: ""
-+        modelMatchTexts: []
-+        levelMatchTexts: []
-+        maxInputTokens: 64000
-+  - targetId: "ollama-local"
-+    defaultOptionId: "qwen2.5-coder:latest"
-+    pickerSelectors: []
-+    levelMenuTexts: []
-+    options:
-+      - id: "qwen2.5-coder:latest"
-+        label: "qwen2.5-coder:latest (Fetch to discover installed models)"
-+        model: "qwen2.5-coder:latest"
-+        level: ""
-+        modelMatchTexts: []
-+        levelMatchTexts: []
-+        maxInputTokens: 32768
-+        supportsThinking: false
-+        family: "qwen2"
-+        sizeLabel: ""
-diff --git a/src/services/ai-chat/providers/ai-chat-provider.interface.ts b/src/services/ai-chat/providers/ai-chat-provider.interface.ts
+diff --git a/src/services/ai-chat/providers/ai-chat-provider.registry.ts b/src/services/ai-chat/providers/ai-chat-provider.registry.ts
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/services/ai-chat/providers/ai-chat-provider.interface.ts
-@@ -0,0 +1,81 @@
++++ b/src/services/ai-chat/providers/ai-chat-provider.registry.ts
+@@ -0,0 +1,169 @@
 +import {
-+    AiChatModelOption,
-+    AiChatNotebookItem,
-+    AiChatPromptRequest,
 +    AiChatProviderCapabilities,
-+    AiChatProviderCategory,
-+    AiChatRunResult,
 +    AiChatRuntimeStatus,
-+    AiChatSkillDefinition,
 +    AiChatTargetConfig,
-+    AiChatTargetModelsConfig,
 +    AiChatTransport
 +} from '../../../interfaces/ai-chat.interface';
-+import { AiChatProgressEvent } from '../../ai-chat-playwright.service';
++import { IAiChatProvider } from './ai-chat-provider.interface';
 +
-+export type AiChatLogLevel = 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success';
-+
-+export interface AiChatTranscriptMessage {
-+    role: 'system' | 'user' | 'assistant';
-+    content: string;
-+    timestamp?: number;
++function buildDefaultCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities {
++    switch (target.transport) {
++        case 'vscode-lm':
++            return {
++                category: 'sdk',
++                transport: 'vscode-lm',
++                referenceInjection: 'inline-envelope',
++                sessionMemory: 'client-replay',
++                supportsNotebooks: false,
++                supportsFileAttachments: true,
++                supportsHeadlessToggle: false,
++                supportsSessionUrl: false,
++                supportsSkillSync: false,
++                supportsModelDiscovery: true,
++                supportsRuntimeDisconnect: false,
++                supportsContextWindowControl: false,
++                supportsThinkingToggle: false,
++                sendButtonLabel: 'Send (Copilot)'
++            };
++        case 'copilot-sdk':
++            return {
++                category: 'sdk',
++                transport: 'copilot-sdk',
++                referenceInjection: 'workspace-manifest',
++                sessionMemory: 'sdk-managed',
++                supportsNotebooks: false,
++                supportsFileAttachments: true,
++                supportsHeadlessToggle: false,
++                supportsSessionUrl: false,
++                supportsSkillSync: false,
++                supportsModelDiscovery: true,
++                supportsRuntimeDisconnect: true,
++                supportsContextWindowControl: false,
++                supportsThinkingToggle: false,
++                sendButtonLabel: 'Send (Copilot SDK)',
++                disconnectTooltip: 'Stop local Copilot SDK runtime'
++            };
++        case 'claude-agent-sdk':
++            return {
++                category: 'sdk',
++                transport: 'claude-agent-sdk',
++                referenceInjection: 'workspace-manifest',
++                sessionMemory: 'sdk-managed',
++                supportsNotebooks: false,
++                supportsFileAttachments: true,
++                supportsHeadlessToggle: false,
++                supportsSessionUrl: false,
++                supportsSkillSync: false,
++                supportsModelDiscovery: true,
++                supportsRuntimeDisconnect: true,
++                supportsContextWindowControl: false,
++                supportsThinkingToggle: true,
++                sendButtonLabel: 'Send (Claude Agent)',
++                disconnectTooltip: 'Stop local Claude Agent runtime'
++            };
++        case 'ollama':
++            return {
++                category: 'local',
++                transport: 'ollama',
++                referenceInjection: 'inline-envelope',
++                sessionMemory: 'client-replay',
++                supportsNotebooks: false,
++                supportsFileAttachments: true,
++                supportsHeadlessToggle: false,
++                supportsSessionUrl: false,
++                supportsSkillSync: false,
++                supportsModelDiscovery: true,
++                supportsRuntimeDisconnect: true,
++                supportsContextWindowControl: true,
++                supportsThinkingToggle: true,
++                sendButtonLabel: 'Send (Ollama)',
++                disconnectTooltip: 'Unload active Ollama models from memory'
++            };
++        case 'openai-compatible':
++            return {
++                category: 'local',
++                transport: 'openai-compatible',
++                referenceInjection: 'inline-envelope',
++                sessionMemory: 'client-replay',
++                supportsNotebooks: false,
++                supportsFileAttachments: true,
++                supportsHeadlessToggle: false,
++                supportsSessionUrl: false,
++                supportsSkillSync: false,
++                supportsModelDiscovery: true,
++                supportsRuntimeDisconnect: false,
++                supportsContextWindowControl: true,
++                supportsThinkingToggle: false,
++                sendButtonLabel: 'Send (Local API)'
++            };
++        default:
++            return {
++                category: 'web-chat',
++                transport: 'playwright-web',
++                referenceInjection: 'dom-upload',
++                sessionMemory: 'remote-tab',
++                supportsNotebooks: true,
++                supportsFileAttachments: true,
++                supportsHeadlessToggle: true,
++                supportsSessionUrl: true,
++                supportsSkillSync: true,
++                supportsModelDiscovery: true,
++                supportsRuntimeDisconnect: true,
++                supportsContextWindowControl: false,
++                supportsThinkingToggle: false,
++                sendButtonLabel: 'Send (Playwright)',
++                disconnectTooltip: 'Close warm persistent Chrome browser daemon'
++            };
++    }
 +}
 +
-+export interface AiChatInjectedReferences {
-+    systemInstructions: string;
-+    inlineContextEnvelope: string;
-+    filesToUpload: string[];
++export class AiChatProviderRegistry {
++    private readonly providers = new Map<AiChatTransport, IAiChatProvider>();
++
++    public register(provider: IAiChatProvider): void {
++        this.providers.set(provider.transport, provider);
++    }
++
++    public has(transport: AiChatTransport): boolean {
++        return this.providers.has(transport);
++    }
++
++    public get(transport: AiChatTransport): IAiChatProvider | undefined {
++        return this.providers.get(transport);
++    }
++
++    public getForTarget(target: AiChatTargetConfig): IAiChatProvider {
++        const provider = this.providers.get(target.transport);
++        if (!provider) {
++            throw new Error(
++                `Provider transport "${target.transport}" for target "${target.name}" is not registered yet.`
++            );
++        }
++        return provider;
++    }
++
++    public getCapabilitiesForTarget(target: AiChatTargetConfig): AiChatProviderCapabilities {
++        const provider = this.providers.get(target.transport);
++        return provider ? provider.getCapabilities(target) : buildDefaultCapabilities(target);
++    }
++
++    public getCapabilitiesByTarget(targets: AiChatTargetConfig[]): Record<string, AiChatProviderCapabilities> {
++        const out: Record<string, AiChatProviderCapabilities> = {};
++        for (const target of targets || []) {
++            out[target.id] = this.getCapabilitiesForTarget(target);
++        }
++        return out;
++    }
++
++    public async getRuntimeStatusSafe(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
++        const provider = this.providers.get(target.transport);
++        if (!provider) {
++            return {
++                targetId: target.id,
++                transport: target.transport,
++                state: 'offline',
++                label: `${target.name}: Unavailable`,
++                detail: `Transport "${target.transport}" adapter is not enabled in this build.`,
++                canDisconnect: false
++            };
++        }
++        try {
++            return await provider.getRuntimeStatus(target);
++        } catch (err: unknown) {
++            const msg = err instanceof Error ? err.message : String(err);
++            return {
++                targetId: target.id,
++                transport: target.transport,
++                state: 'error',
++                label: `${target.name}: Error`,
++                detail: msg,
++                canDisconnect: false
++            };
++        }
++    }
++
++    public abortAll(): void {
++        for (const provider of this.providers.values()) {
++            try {
++                provider.abort();
++            } catch {
++                // ignore abort errors during shutdown
++            }
++        }
++    }
++}
+diff --git a/src/services/ai-chat/providers/reference-injection.service.ts b/src/services/ai-chat/providers/reference-injection.service.ts
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/services/ai-chat/providers/reference-injection.service.ts
+@@ -0,0 +1,173 @@
++import * as fs from 'fs';
++import * as path from 'path';
++import {
++    AiChatNotebookItem,
++    AiChatReferenceInjectionMode,
++    AiChatSkillDefinition
++} from '../../../interfaces/ai-chat.interface';
++import { assembleAiChatPrompt } from '../../ai-chat-response-parser.util';
++import { AiChatInjectedReferences } from './ai-chat-provider.interface';
++
++const BINARY_EXTENSIONS = new Set([
++    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.svgz',
++    '.pdf', '.zip', '.tar', '.gz', '.bz2', '.xz', '.7z', '.rar',
++    '.exe', '.dll', '.so', '.dylib', '.vsix', '.pyc', '.class', '.jar',
++    '.woff', '.woff2', '.ttf', '.otf', '.eot', '.mp3', '.mp4', '.mov', '.wav'
++]);
++
++export interface ReferenceInjectionParams {
++    mode: AiChatReferenceInjectionMode;
++    contextText: string;
++    expectedText: string;
++    outputText: string;
++    injectedSkills: AiChatSkillDefinition[];
++    filesToAttach: string[];
 +    notebooksToAttach: AiChatNotebookItem[];
-+    skippedFiles: Array<{ path: string; reason: string }>;
-+    estimatedTokens: number;
++    workspaceRoot?: string;
++    maxContextTokens?: number;
 +}
 +
-+export interface AiChatPreparedTurn {
-+    sessionId: string;
++export interface ReferenceInjectionResult {
 +    assembledPrompt: string;
 +    userTurnContent: string;
 +    systemInstructions: string;
-+    priorTranscript: AiChatTranscriptMessage[];
 +    injectedReferences: AiChatInjectedReferences;
-+    targetModelsConfig?: AiChatTargetModelsConfig;
-+    selectedModelOption?: AiChatModelOption;
-+    responseTimeoutMs: number;
 +}
 +
-+export interface AiChatProviderContext {
-+    profileDir: string;
-+    headless: boolean;
-+    idleTimeoutMs: number;
-+    debugDir: string;
-+    workspaceRoot?: string;
-+    onStatus?: (message: string) => void;
-+    onProgress?: (event: AiChatProgressEvent) => void;
-+    onLog?: (line: string, level?: AiChatLogLevel) => void;
-+    onStreamChunk?: (rawText: string) => void;
-+    signal?: AbortSignal;
-+}
++export class ReferenceInjectionService {
++    private formatDisplayPath(absPath: string, workspaceRoot?: string): string {
++        if (workspaceRoot) {
++            const rel = path.relative(workspaceRoot, absPath);
++            if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
++                return rel.replace(/\\/g, '/');
++            }
++        }
++        return absPath;
++    }
 +
-+export interface AiChatModelDiscoveryResult {
-+    targetModelsConfig: AiChatTargetModelsConfig;
-+    detectedModels: string[];
-+    detectedLevels: string[];
-+    sourceUrl?: string;
-+    runtimeDetail?: string;
-+}
++    private isLikelyBinaryFile(filePath: string, rawBuffer: Buffer): boolean {
++        const ext = path.extname(filePath).toLowerCase();
++        if (BINARY_EXTENSIONS.has(ext)) {
++            return true;
++        }
++        const sampleLen = Math.min(rawBuffer.length, 8192);
++        for (let i = 0; i < sampleLen; i++) {
++            if (rawBuffer[i] === 0) {
++                return true;
++            }
++        }
++        return false;
++    }
 +
-+export interface IAiChatProvider {
-+    readonly transport: AiChatTransport;
-+    readonly category: AiChatProviderCategory;
-+    getCapabilities(target: AiChatTargetConfig): AiChatProviderCapabilities;
-+    getRuntimeStatus(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus>;
-+    discoverModels(
-+        target: AiChatTargetConfig,
-+        existingModels: AiChatTargetModelsConfig | undefined,
-+        ctx: AiChatProviderContext
-+    ): Promise<AiChatModelDiscoveryResult>;
-+    sendPrompt(
-+        target: AiChatTargetConfig,
-+        request: AiChatPromptRequest,
-+        prepared: AiChatPreparedTurn,
-+        ctx: AiChatProviderContext
-+    ): Promise<AiChatRunResult>;
-+    abort(): void;
-+    disconnect?(target: AiChatTargetConfig): Promise<void>;
-+    discoverNotebooks?(
-+        target: AiChatTargetConfig,
-+        ctx: AiChatProviderContext
-+    ): Promise<{ notebooks: AiChatNotebookItem[]; sourceUrl: string }>;
-+    syncSkill?(
-+        target: AiChatTargetConfig,
-+        skill: AiChatSkillDefinition,
-+        ctx: AiChatProviderContext
-+    ): Promise<{ name: string; description: string; instructions: string; sourceUrl: string }>;
++    private formatSkillsAsSystemInstructions(skills: AiChatSkillDefinition[]): string {
++        if (!skills || skills.length === 0) {
++            return '';
++        }
++        const blocks = skills.map((skill) => [
++            `### Skill: ${skill.name}`,
++            ...(skill.description ? [`Description: ${skill.description}`] : []),
++            skill.instructions.trim()
++        ].filter(Boolean).join('\n'));
++        return `<skills>\n${blocks.join('\n\n')}\n</skills>`;
++    }
++
++    private estimateTokens(text: string): number {
++        const len = text.length;
++        return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
++    }
++
++    public prepare(params: ReferenceInjectionParams): ReferenceInjectionResult {
++        const assembledPrompt = assembleAiChatPrompt({
++            contextText: params.contextText || '',
++            expectedText: params.expectedText || '',
++            outputText: params.outputText || '',
++            injectedSkills: params.injectedSkills || []
++        });
++
++        if (params.mode === 'dom-upload') {
++            return {
++                assembledPrompt,
++                userTurnContent: assembledPrompt,
++                systemInstructions: '',
++                injectedReferences: {
++                    systemInstructions: '',
++                    inlineContextEnvelope: '',
++                    filesToUpload: [...params.filesToAttach],
++                    notebooksToAttach: [...params.notebooksToAttach],
++                    skippedFiles: [],
++                    estimatedTokens: this.estimateTokens(assembledPrompt)
++                }
++            };
++        }
++
++        const systemInstructions = this.formatSkillsAsSystemInstructions(params.injectedSkills || []);
++        const baseUserPrompt = assembleAiChatPrompt({
++            contextText: params.contextText || '',
++            expectedText: params.expectedText || '',
++            outputText: params.outputText || '',
++            injectedSkills: []
++        });
++
++        if (params.mode === 'workspace-manifest') {
++            const manifestLines = params.filesToAttach.map((fp) => `- ${this.formatDisplayPath(fp, params.workspaceRoot)}`);
++            const envelope = manifestLines.length > 0
++                ? `<workspace_reference_files>\n${manifestLines.join('\n')}\n</workspace_reference_files>`
++                : '';
++            const userTurnContent = envelope ? `${envelope}\n\n${baseUserPrompt}` : baseUserPrompt;
++            return {
++                assembledPrompt,
++                userTurnContent,
++                systemInstructions,
++                injectedReferences: {
++                    systemInstructions,
++                    inlineContextEnvelope: envelope,
++                    filesToUpload: [...params.filesToAttach],
++                    notebooksToAttach: [],
++                    skippedFiles: [],
++                    estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
++                }
++            };
++        }
++
++        // inline-envelope mode (used by vscode-lm, ollama, openai-compatible)
++        const contextTokens = Math.max(4096, Number(params.maxContextTokens) || 32768);
++        const maxEnvelopeChars = Math.max(12000, Math.floor(contextTokens * 4 * 0.65) - baseUserPrompt.length - systemInstructions.length);
++        let remainingChars = Math.max(4000, maxEnvelopeChars);
++        const fileBlocks: string[] = [];
++        const skippedFiles: Array<{ path: string; reason: string }> = [];
++
++        for (const filePath of params.filesToAttach) {
++            const displayPath = this.formatDisplayPath(filePath, params.workspaceRoot);
++            try {
++                if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
++                    skippedFiles.push({ path: displayPath, reason: 'file not found' });
++                    continue;
++                }
++                const rawBuffer = fs.readFileSync(filePath);
++                if (this.isLikelyBinaryFile(filePath, rawBuffer)) {
++                    skippedFiles.push({ path: displayPath, reason: 'binary file skipped for inline injection' });
++                    continue;
++                }
++                let content = rawBuffer.toString('utf8').replace(/\r\n/g, '\n');
++                if (remainingChars < 500) {
++                    skippedFiles.push({ path: displayPath, reason: 'context window budget exhausted' });
++                    continue;
++                }
++                if (content.length > remainingChars) {
++                    const kept = content.slice(0, Math.max(200, remainingChars - 120));
++                    content = `${kept}\n...[truncated ${content.length - kept.length} chars to fit model context budget]`;
++                }
++                remainingChars -= content.length;
++                fileBlocks.push(`<attached_file path="${displayPath}" bytes="${rawBuffer.length}">\n${content}\n</attached_file>`);
++            } catch (err: unknown) {
++                const reason = err instanceof Error ? err.message : String(err);
++                skippedFiles.push({ path: displayPath, reason });
++            }
++        }
++
++        const inlineContextEnvelope = fileBlocks.length > 0
++            ? `<attached_references>\n${fileBlocks.join('\n\n')}\n</attached_references>`
++            : '';
++        const userTurnContent = inlineContextEnvelope
++            ? `${inlineContextEnvelope}\n\n${baseUserPrompt}`
++            : baseUserPrompt;
++
++        return {
++            assembledPrompt,
++            userTurnContent,
++            systemInstructions,
++            injectedReferences: {
++                systemInstructions,
++                inlineContextEnvelope,
++                filesToUpload: [],
++                notebooksToAttach: [],
++                skippedFiles,
++                estimatedTokens: this.estimateTokens(`${systemInstructions}\n${userTurnContent}`)
++            }
++        };
++    }
 +}
-diff --git a/src/services/ai-chat/providers/web/playwright-web.provider.ts b/src/services/ai-chat/providers/web/playwright-web.provider.ts
+diff --git a/src/services/ai-chat/providers/session-transcript.service.ts b/src/services/ai-chat/providers/session-transcript.service.ts
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/services/ai-chat/providers/web/playwright-web.provider.ts
-@@ -0,0 +1,123 @@
-+import {
-+    AiChatNotebookItem,
-+    AiChatPromptRequest,
-+    AiChatProviderCapabilities,
-+    AiChatRunResult,
-+    AiChatRuntimeStatus,
-+    AiChatSkillDefinition,
-+    AiChatTargetConfig,
-+    AiChatTargetModelsConfig
-+} from '../../../../interfaces/ai-chat.interface';
-+import { BrowserDaemonService } from '../../../browser-daemon.service';
-+import { AiChatPlaywrightService } from '../../../ai-chat-playwright.service';
-+import {
-+    AiChatModelDiscoveryResult,
-+    AiChatPreparedTurn,
-+    AiChatProviderContext,
-+    IAiChatProvider
-+} from '../ai-chat-provider.interface';
++++ b/src/services/ai-chat/providers/session-transcript.service.ts
+@@ -0,0 +1,73 @@
++import { AiChatTranscriptMessage } from './ai-chat-provider.interface';
 +
-+export class PlaywrightWebProvider implements IAiChatProvider {
-+    public readonly transport = 'playwright-web' as const;
-+    public readonly category = 'web-chat' as const;
++interface SessionRecord {
++    messages: AiChatTranscriptMessage[];
++    turnCount: number;
++    updatedAt: number;
++}
 +
-+    constructor(
-+        private readonly browserDaemon: BrowserDaemonService,
-+        private readonly playwrightService: AiChatPlaywrightService
-+    ) {}
++export class SessionTranscriptService {
++    private readonly maxMessagesPerSession = 40;
++    private readonly maxSessions = 24;
++    private readonly sessions = new Map<string, SessionRecord>();
++    private readonly locks = new Map<string, Promise<void>>();
 +
-+    public getCapabilities(_target: AiChatTargetConfig): AiChatProviderCapabilities {
-+        return {
-+            category: 'web-chat',
-+            transport: 'playwright-web',
-+            referenceInjection: 'dom-upload',
-+            sessionMemory: 'remote-tab',
-+            supportsNotebooks: true,
-+            supportsFileAttachments: true,
-+            supportsHeadlessToggle: true,
-+            supportsSessionUrl: true,
-+            supportsSkillSync: true,
-+            supportsModelDiscovery: true,
-+            supportsRuntimeDisconnect: true,
-+            supportsContextWindowControl: false,
-+            supportsThinkingToggle: false,
-+            sendButtonLabel: 'Send (Playwright)',
-+            disconnectTooltip: 'Close warm persistent Chrome browser daemon'
-+        };
++    public getMessages(sessionId: string): AiChatTranscriptMessage[] {
++        if (!sessionId) return [];
++        const rec = this.sessions.get(sessionId);
++        return rec ? rec.messages.map((m) => ({ ...m })) : [];
 +    }
 +
-+    public async getRuntimeStatus(target: AiChatTargetConfig): Promise<AiChatRuntimeStatus> {
-+        const status = this.browserDaemon.getStatus();
-+        if (status.running) {
-+            const tabs = status.openPages || 1;
-+            return {
-+                targetId: target.id,
-+                transport: this.transport,
-+                state: 'warm',
-+                label: `Chrome: Warm (${tabs} tab${tabs === 1 ? '' : 's'})`,
-+                detail: `Persistent Chrome session active for ${target.name}`,
-+                canDisconnect: true
-+            };
++    public getTurnCount(sessionId: string): number {
++        if (!sessionId) return 0;
++        return this.sessions.get(sessionId)?.turnCount || 0;
++    }
++
++    public appendTurn(sessionId: string, userContent: string, assistantContent: string): number {
++        if (!sessionId) return 1;
++        const now = Date.now();
++        const existing = this.sessions.get(sessionId) || { messages: [], turnCount: 0, updatedAt: now };
++        existing.messages.push(
++            { role: 'user', content: userContent, timestamp: now },
++            { role: 'assistant', content: assistantContent, timestamp: now }
++        );
++        if (existing.messages.length > this.maxMessagesPerSession) {
++            existing.messages = existing.messages.slice(-this.maxMessagesPerSession);
 +        }
-+        return {
-+            targetId: target.id,
-+            transport: this.transport,
-+            state: 'idle',
-+            label: 'Chrome: Idle',
-+            detail: 'Warm Chrome daemon starts automatically on next run',
-+            canDisconnect: false
-+        };
++        existing.turnCount += 1;
++        existing.updatedAt = now;
++        this.sessions.set(sessionId, existing);
++        this.pruneOldSessions();
++        return existing.turnCount;
 +    }
 +
-+    public async discoverModels(
-+        target: AiChatTargetConfig,
-+        existingModels: AiChatTargetModelsConfig | undefined,
-+        ctx: AiChatProviderContext
-+    ): Promise<AiChatModelDiscoveryResult> {
-+        return this.playwrightService.fetchModelsFromTarget(target, existingModels, {
-+            profileDir: ctx.profileDir,
-+            headless: ctx.headless,
-+            idleTimeoutMs: ctx.idleTimeoutMs,
-+            debugDir: ctx.debugDir,
-+            onStatus: ctx.onStatus,
-+            onProgress: ctx.onProgress,
-+            onLog: ctx.onLog,
-+            signal: ctx.signal
++    public clearSession(sessionId: string): void {
++        if (!sessionId) return;
++        this.sessions.delete(sessionId);
++    }
++
++    public async withSessionLock<T>(sessionId: string, task: () => Promise<T>): Promise<T> {
++        const key = sessionId || '__default__';
++        const previous = this.locks.get(key) || Promise.resolve();
++        let release!: () => void;
++        const current = new Promise<void>((resolve) => {
++            release = resolve;
 +        });
++        const tail = previous.then(() => current);
++        this.locks.set(key, tail);
++        await previous;
++        try {
++            return await task();
++        } finally {
++            release();
++            if (this.locks.get(key) === tail) {
++                this.locks.delete(key);
++            }
++        }
 +    }
 +
-+    public async sendPrompt(
-+        target: AiChatTargetConfig,
-+        request: AiChatPromptRequest,
-+        prepared: AiChatPreparedTurn,
-+        ctx: AiChatProviderContext
-+    ): Promise<AiChatRunResult> {
-+        const result = await this.playwrightService.sendPrompt(target, request, prepared.assembledPrompt, {
-+            profileDir: ctx.profileDir,
-+            headless: ctx.headless,
-+            idleTimeoutMs: ctx.idleTimeoutMs,
-+            debugDir: ctx.debugDir,
-+            responseTimeoutMs: prepared.responseTimeoutMs,
-+            targetModelsConfig: prepared.targetModelsConfig,
-+            selectedModelOption: prepared.selectedModelOption,
-+            notebooksToAttach: prepared.injectedReferences.notebooksToAttach,
-+            filesToAttach: prepared.injectedReferences.filesToUpload,
-+            onStatus: ctx.onStatus,
-+            onProgress: ctx.onProgress,
-+            onLog: ctx.onLog,
-+            onStreamChunk: ctx.onStreamChunk,
-+            signal: ctx.signal
-+        });
-+        return {
-+            ...result,
-+            transport: this.transport,
-+            modelId: prepared.selectedModelOption?.id,
-+            modelLabel: prepared.selectedModelOption?.label
-+        };
-+    }
-+
-+    public abort(): void {
-+        this.playwrightService.abort();
-+    }
-+
-+    public async disconnect(_target: AiChatTargetConfig): Promise<void> {
-+        await this.browserDaemon.dispose();
-+    }
-+
-+    public async discoverNotebooks(
-+        target: AiChatTargetConfig,
-+        ctx: AiChatProviderContext
-+    ): Promise<{ notebooks: AiChatNotebookItem[]; sourceUrl: string }> {
-+        return this.playwrightService.fetchNotebooksFromTarget(target, {
-+            profileDir: ctx.profileDir,
-+            headless: ctx.headless,
-+            idleTimeoutMs: ctx.idleTimeoutMs,
-+            debugDir: ctx.debugDir,
-+            onStatus: ctx.onStatus,
-+            onProgress: ctx.onProgress,
-+            onLog: ctx.onLog,
-+            signal: ctx.signal
-+        });
-+    }
-+
-+    public async syncSkill(
-+        target: AiChatTargetConfig,
-+        skill: AiChatSkillDefinition,
-+        ctx: AiChatProviderContext
-+    ): Promise<{ name: string; description: string; instructions: string; sourceUrl: string }> {
-+        return this.playwrightService.syncSkillFromTarget(target, skill, {
-+            profileDir: ctx.profileDir,
-+            headless: ctx.headless,
-+            idleTimeoutMs: ctx.idleTimeoutMs,
-+            debugDir: ctx.debugDir,
-+            onStatus: ctx.onStatus,
-+            onProgress: ctx.onProgress,
-+            onLog: ctx.onLog,
-+            signal: ctx.signal
-+        });
++    private pruneOldSessions(): void {
++        if (this.sessions.size <= this.maxSessions) return;
++        const ordered = Array.from(this.sessions.entries()).sort((a, b) => a[1].updatedAt - b[1].updatedAt);
++        while (ordered.length > this.maxSessions) {
++            const oldest = ordered.shift();
++            if (oldest) this.sessions.delete(oldest[0]);
++        }
 +    }
 +}
+diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+index 0000000..0000000
+--- a/src/handlers/ai-chat.handler.ts
++++ b/src/handlers/ai-chat.handler.ts
+@@ -12,7 +12,9 @@ import {
+     AiChatNotebookItem,
+     AiChatPresetsDocument,
+     AiChatPromptRequest,
++    AiChatSkillDefinition,
+     AiChatSkillId,
++    AiChatTargetConfig,
+     AiChatYamlSyncKind
+ } from '../interfaces/ai-chat.interface';
+ import { ExtensionState } from '../interfaces/export.interface';
+@@ -23,6 +25,11 @@ import { BrowserDaemonService } from '../services/browser-daemon.service';
+ import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
+ import { AiChatPatchService } from '../services/ai-chat-patch.service';
+ import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
++import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/providers/ai-chat-provider.interface';
++import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
++import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
++import { SessionTranscriptService } from '../services/ai-chat/providers/session-transcript.service';
++import { PlaywrightWebProvider } from '../services/ai-chat/providers/web/playwright-web.provider';
+ import {
+     AttachableFileCandidate,
+     computeSessionAttachmentDelta,
+@@ -45,6 +52,10 @@ export class AiChatHandler {
+     private readonly playwrightService: AiChatPlaywrightService;
+     private readonly patchService: AiChatPatchService;
+     private readonly yamlDiffService: AiChatYamlDiffService;
++    private readonly providerRegistry: AiChatProviderRegistry;
++    private readonly referenceInjectionService: ReferenceInjectionService;
++    private readonly sessionTranscriptService: SessionTranscriptService;
++    private activeProvider?: IAiChatProvider;
+     private activeSession?: ActiveSessionInfo;
+     private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
+     private busy = false;
+@@ -66,6 +77,10 @@ export class AiChatHandler {
+         this.playwrightService = new AiChatPlaywrightService(this.browserDaemon);
+         this.patchService = new AiChatPatchService();
+         this.yamlDiffService = new AiChatYamlDiffService(this.context.globalStorageUri.fsPath);
++        this.providerRegistry = new AiChatProviderRegistry();
++        this.providerRegistry.register(new PlaywrightWebProvider(this.browserDaemon, this.playwrightService));
++        this.referenceInjectionService = new ReferenceInjectionService();
++        this.sessionTranscriptService = new SessionTranscriptService();
+     }
+
+     public async handleMessage(message: any): Promise<boolean> {
+@@ -191,12 +206,16 @@ export class AiChatHandler {
+             case 'aiChatRunPrompt':
+                 await this.handleRunPrompt(message);
+                 return true;
++            case 'aiChatProbeTarget':
++                await this.handleProbeTarget(message);
++                return true;
+             case 'aiChatStopRun':
++                this.activeProvider?.abort();
+                 this.playwrightService.abort();
+-                this.postStatus('Stopping active Playwright run...');
+-                this.postTerminal('Stop requested by user. Aborting active Playwright task...', 'warn');
++                this.postStatus('Stopping active AI Chat run...');
++                this.postTerminal('Stop requested by user. Aborting active AI Chat task...', 'warn');
+                 this.postProgress(0, 0, 'Stopped', 'Aborted by user', 'error');
+                 return true;
+             case 'aiChatParseResponse':
+@@ -220,7 +239,8 @@ export class AiChatHandler {
+             case 'aiChatClearHistory':
+                 await this.handleClearHistory();
+                 return true;
+             case 'aiChatCloseBrowser':
+-                await this.handleCloseBrowser();
++            case 'aiChatDisconnectRuntime':
++                await this.handleDisconnectRuntime(message);
+                 return true;
+             case 'aiChatOpenSessionUrl':
+                 await this.handleOpenSessionUrl(message);
+@@ -271,7 +291,7 @@ export class AiChatHandler {
+         return candidate;
+     }
+
+-    private buildAssembledPrompt(request: AiChatPromptRequest): string {
++    private loadRequestedSkills(request: AiChatPromptRequest): AiChatSkillDefinition[] {
+         const requestedIds = new Set<string>();
+         if (Array.isArray(request.injectSkills)) {
+             request.injectSkills.forEach((id) => {
+@@ -292,7 +312,11 @@ export class AiChatHandler {
+                 this.postTerminal(`Skipping missing skill YAML "${id}" during prompt assembly.`, 'warn');
+             }
+         }
+-        const injected = validIds.map((id) => this.aiConfigService.loadSkill(id));
++        return validIds.map((id) => this.aiConfigService.loadSkill(id));
++    }
++
++    private buildAssembledPrompt(request: AiChatPromptRequest): string {
++        const injected = this.loadRequestedSkills(request);
+         return assembleAiChatPrompt({
+             contextText: request.contextText || '',
+             expectedText: request.expectedText || '',
+@@ -300,6 +324,25 @@ export class AiChatHandler {
+             injectedSkills: injected
+         });
+     }
++
++    private buildProviderContext(
++        headless: boolean,
++        onStreamChunk?: (rawText: string) => void
++    ): AiChatProviderContext {
++        return {
++            profileDir: this.getProfileDir(),
++            headless,
++            idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
++            debugDir: this.getDebugDir(),
++            workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
++            onStatus: (text) => this.postStatus(text),
++            onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
++            onLog: (line, level) => this.postTerminal(line, level || 'info'),
++            ...(onStreamChunk ? { onStreamChunk } : {})
++        };
++    }
++
++    public getProviderRegistry(): AiChatProviderRegistry {
++        return this.providerRegistry;
++    }
+
+     private getRepoGitFreshnessInfo(): { headTimestampMs: number | null; recentCommitTimestampsMs: number[] } {
+         const wsPath = this.configService.getActiveWorkspaceRootPath();
+@@ -336,10 +379,17 @@ export class AiChatHandler {
+             const repoGitInfo = this.getRepoGitFreshnessInfo();
+             const latestExport = this.resolveLatestExportInfo(undefined, repoGitInfo.headTimestampMs);
+             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
++            const providerCapabilitiesByTarget = this.providerRegistry.getCapabilitiesByTarget(bundle.targetsDoc.targets);
++            const activeTarget = bundle.targetsDoc.targets.find((t) => t.id === (this.activeSession?.targetId || bundle.targetsDoc.defaultTargetId))
++                || bundle.targetsDoc.targets[0];
++            const runtimeStatus = activeTarget
++                ? await this.providerRegistry.getRuntimeStatusSafe(activeTarget)
++                : undefined;
+             this.panel.webview.postMessage({
+                 command: 'aiChatConfigLoaded',
+                 bundle,
+                 daemonStatus: this.browserDaemon.getStatus(),
++                providerCapabilitiesByTarget,
++                runtimeStatus,
+                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
+                 currentRepo,
+                 repoGitInfo,
+@@ -356,6 +406,19 @@ export class AiChatHandler {
+             vscode.window.showErrorMessage(`Failed to load AI Chat configuration: ${msg}`);
+         }
+     }
++
++    private async handleProbeTarget(message: any): Promise<void> {
++        const target = this.aiConfigService.getTargetById(String(message?.targetId || ''));
++        if (!target) return;
++        const capabilities = this.providerRegistry.getCapabilitiesForTarget(target);
++        const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
++        this.panel.webview.postMessage({
++            command: 'aiChatTargetProbed',
++            targetId: target.id,
++            capabilities,
++            runtimeStatus
++        });
++    }
+
+     private async handleOpenConfigFile(message: any): Promise<void> {
+         try {
+@@ -534,7 +597,7 @@ export class AiChatHandler {
+
+     private async handleSyncSkillFromTarget(message: any): Promise<void> {
+         if (this.busy) {
+-            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
++            vscode.window.showWarningMessage('An AI Chat operation is already running.');
+             return;
+         }
+         this.busy = true;
+@@ -544,21 +607,20 @@ export class AiChatHandler {
+             if (!target) {
+                 throw new Error('No AI Chat target configured.');
+             }
++            const provider = this.providerRegistry.getForTarget(target);
++            if (!provider.syncSkill) {
++                vscode.window.showWarningMessage(`Skill sync is only supported for Web Chat targets (active: ${target.name}).`);
++                return;
++            }
++            this.activeProvider = provider;
+             const currentSkill = this.aiConfigService.loadSkill(skillId);
+             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
+
+             this.postTerminal(`--- Skill Sync: ${currentSkill.name} (${target.name}) ---`, 'info');
+             this.postProgress(1, 4, 'Chrome session', `Syncing ${currentSkill.name}`, 'running');
+             this.postStatus(`Pulling "${currentSkill.name}" from ${target.name} Skills...`);
+-            const pulled = await this.playwrightService.syncSkillFromTarget(target, currentSkill, {
+-                profileDir: this.getProfileDir(),
+-                headless,
+-                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+-                debugDir: this.getDebugDir(),
+-                onStatus: (text) => this.postStatus(text),
+-                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line, level) => this.postTerminal(line, level || 'info')
+-            });
++            const pulled = await provider.syncSkill(target, currentSkill, this.buildProviderContext(headless));
+
+             const saved = await this.aiConfigService.saveSkill(skillId, {
+                 name: pulled.name,
+@@ -572,21 +634,24 @@ export class AiChatHandler {
+                 command: 'aiChatSkillSynced',
+                 skill: saved,
+                 sourceUrl: pulled.sourceUrl,
+-                daemonStatus: this.browserDaemon.getStatus()
++                daemonStatus: this.browserDaemon.getStatus(),
++                runtimeStatus: await this.providerRegistry.getRuntimeStatusSafe(target)
+             });
+             vscode.window.showInformationMessage(`Updated local skill "${saved.name}" from ${target.name}.`);
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             this.postTerminal(`Skill sync failed: ${msg}`, 'error');
+             this.postProgress(0, 4, 'Skill sync failed', msg, 'error');
+             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
+             vscode.window.showErrorMessage(`Skill sync failed: ${msg}`);
+         } finally {
++            this.activeProvider = undefined;
+             this.busy = false;
+         }
+     }
+
+     private async handleFetchModelsFromTarget(message: any): Promise<void> {
+         if (this.busy) {
+-            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
++            vscode.window.showWarningMessage('An AI Chat operation is already running.');
+             return;
+         }
+         this.busy = true;
+@@ -595,21 +660,19 @@ export class AiChatHandler {
+             if (!target) {
+                 throw new Error('No AI Chat target configured.');
+             }
++            const provider = this.providerRegistry.getForTarget(target);
++            this.activeProvider = provider;
+             const existingModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
+             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
+
+             this.postTerminal(`--- Fetch Models: ${target.name} ---`, 'info');
+-            this.postProgress(1, 3, 'Chrome session', `Fetching models from ${target.name}`, 'running');
++            this.postProgress(1, 3, 'Discovering models', target.name, 'running');
+             this.postStatus(`Fetching available models from ${target.name}...`);
+
+-            const pulled = await this.playwrightService.fetchModelsFromTarget(target, existingModelsConfig, {
+-                profileDir: this.getProfileDir(),
+-                headless,
+-                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+-                debugDir: this.getDebugDir(),
+-                onStatus: (text) => this.postStatus(text),
+-                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line, level) => this.postTerminal(line, level || 'info')
+-            });
++            const pulled = await provider.discoverModels(
++                target,
++                existingModelsConfig,
++                this.buildProviderContext(headless)
++            );
+
+             const preview = this.aiConfigService.buildProposedModelsYaml(pulled.targetModelsConfig);
+             const session = await this.yamlDiffService.openSession({
+@@ -628,6 +691,7 @@ export class AiChatHandler {
+             });
+
+             const hasChanges = session.currentYaml.trimEnd() !== session.proposedYaml.trimEnd();
++            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
+             const payload = {
+                 kind: 'models' as AiChatYamlSyncKind,
+                 fileName: session.fileName,
+@@ -638,7 +702,8 @@ export class AiChatHandler {
+                 detectedLevels: pulled.detectedLevels,
+                 optionCount: pulled.targetModelsConfig.options.length,
+                 hasChanges,
+                 sourceUrl: pulled.sourceUrl,
+-                daemonStatus: this.browserDaemon.getStatus()
++                daemonStatus: this.browserDaemon.getStatus(),
++                runtimeStatus
+             };
+             this.panel.webview.postMessage({ command: 'aiChatModelsSyncPreview', ...payload });
+             this.panel.webview.postMessage({ command: 'aiChatYamlSyncPreview', ...payload });
+@@ -659,12 +724,13 @@ export class AiChatHandler {
+             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
+             vscode.window.showErrorMessage(`Fetch models failed: ${msg}`);
+         } finally {
++            this.activeProvider = undefined;
+             this.busy = false;
+         }
+     }
+
+     private async handleFetchNotebooksFromTarget(message: any): Promise<void> {
+         if (this.busy) {
+-            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
++            vscode.window.showWarningMessage('An AI Chat operation is already running.');
+             return;
+         }
+         this.busy = true;
+@@ -673,21 +739,18 @@ export class AiChatHandler {
+             if (!target) {
+                 throw new Error('No AI Chat target configured.');
+             }
++            const provider = this.providerRegistry.getForTarget(target);
++            if (!provider.discoverNotebooks) {
++                vscode.window.showWarningMessage(`Notebooks are only supported for Web Chat targets (active: ${target.name}).`);
++                return;
++            }
++            this.activeProvider = provider;
+             const headless = typeof message.headless === 'boolean' ? message.headless : this.configService.getAiChatHeadless();
+
+             this.postTerminal(`--- Fetch Notebooks: ${target.name} ---`, 'info');
+             this.postProgress(1, 3, 'Chrome session', `Fetching notebooks from ${target.name}`, 'running');
+             this.postStatus(`Fetching available notebooks from ${target.name}...`);
+
+-            const pulled = await this.playwrightService.fetchNotebooksFromTarget(target, {
+-                profileDir: this.getProfileDir(),
+-                headless,
+-                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+-                debugDir: this.getDebugDir(),
+-                onStatus: (text) => this.postStatus(text),
+-                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line, level) => this.postTerminal(line, level || 'info')
+-            });
++            const pulled = await provider.discoverNotebooks(target, this.buildProviderContext(headless));
+
+             await this.openNotebooksDiffReview({
+                 targetId: target.id,
+@@ -703,6 +766,7 @@ export class AiChatHandler {
+             this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
+             vscode.window.showErrorMessage(`Fetch notebooks failed: ${msg}`);
+         } finally {
++            this.activeProvider = undefined;
+             this.busy = false;
+         }
+     }
+@@ -891,7 +955,7 @@ export class AiChatHandler {
+
+     private async handleRunPrompt(message: any): Promise<void> {
+         if (this.busy) {
+-            vscode.window.showWarningMessage('An AI Chat Playwright operation is already running.');
++            vscode.window.showWarningMessage('An AI Chat operation is already running.');
+             return;
+         }
+         this.busy = true;
+@@ -910,15 +974,31 @@ export class AiChatHandler {
+             return;
+         }
+
++        let provider: IAiChatProvider;
++        try {
++            provider = this.providerRegistry.getForTarget(target);
++        } catch (err: unknown) {
++            this.busy = false;
++            const msg = err instanceof Error ? err.message : String(err);
++            vscode.window.showErrorMessage(msg);
++            this.panel.webview.postMessage({ command: 'aiChatRunError', error: msg, daemonStatus: this.browserDaemon.getStatus() });
++            return;
++        }
++        const capabilities = provider.getCapabilities(target);
++        const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
++        const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
++            || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
++        const executionMode = capabilities.category === 'sdk' ? 'sdk' : (capabilities.category === 'local' ? 'local' : 'playwright');
++
+         const repo = this.configService.getRepoName();
+         const historyEntry = await this.aiHistoryService.append({
+             repo,
+             targetId: target.id,
+             targetName: target.name,
++            transport: target.transport,
++            modelId: selectedModelOption?.id,
++            modelLabel: selectedModelOption?.label,
+             sessionName: request.sessionName?.trim() || (request.newSession ? 'New Session' : (this.activeSession?.sessionName || target.name)),
+             sessionUrl: request.newSession ? (target.newChatUrl || target.baseUrl) : (request.sessionUrl || this.activeSession?.sessionUrl || target.baseUrl),
+             isNewSession: Boolean(request.newSession),
+-            executionMode: 'playwright',
++            executionMode,
+             contextPresetId: request.contextPresetId || '',
+             contextText: request.contextText || '',
+             expectedText: request.expectedText || '',
+@@ -932,14 +1012,26 @@ export class AiChatHandler {
+         });
+
+         try {
++            this.activeProvider = provider;
+             const headless = typeof request.headless === 'boolean' ? request.headless : this.configService.getAiChatHeadless();
++            const isNewSession = Boolean(request.newSession);
++            const reuseActive = !isNewSession && this.activeSession?.targetId === target.id && Boolean(this.activeSession?.sessionUrl);
++            let sessionKey = '';
++            if (capabilities.sessionMemory === 'remote-tab') {
++                sessionKey = isNewSession ? `${target.id}:new:${Date.now()}` : (request.sessionUrl || (reuseActive ? this.activeSession!.sessionUrl : `${target.id}:active`));
++            } else {
++                sessionKey = reuseActive ? this.activeSession!.sessionUrl : `${target.id}:${Date.now()}`;
++                if (isNewSession && this.activeSession?.targetId === target.id && this.activeSession.sessionUrl) {
++                    this.sessionTranscriptService.clearSession(this.activeSession.sessionUrl);
++                }
++            }
++
+             const effectiveRequest: AiChatPromptRequest = {
+                 ...request,
+-                sessionUrl: request.newSession ? undefined : (request.sessionUrl || this.activeSession?.sessionUrl)
++                sessionUrl: capabilities.sessionMemory === 'remote-tab'
++                    ? (isNewSession ? undefined : (request.sessionUrl || (reuseActive ? this.activeSession?.sessionUrl : undefined)))
++                    : sessionKey
+             };
+
+-            const targetModelsConfig = this.aiConfigService.getTargetModelsConfig(target.id);
+-            const selectedModelOption = targetModelsConfig?.options.find((o) => o.id === request.modelId)
+-                || targetModelsConfig?.options.find((o) => o.id === targetModelsConfig.defaultOptionId);
+             const reqTimeoutSec = Number(request.responseTimeoutSeconds);
+             const effectiveTimeoutSec = Number.isFinite(reqTimeoutSec) && reqTimeoutSec >= 5
+                 ? Math.min(600, Math.round(reqTimeoutSec))
+                 : this.configService.getAiChatResponseTimeoutSeconds();
+
+             const refs = request.references;
+-            const isNewSession = Boolean(request.newSession);
+             const attachPolicy = refs?.attachPolicy || 'new-session-or-changed';
+-            const currentSessionKey = effectiveRequest.sessionUrl || `${target.id}:active`;
+-            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(currentSessionKey);
++            const prevLedger = isNewSession ? undefined : this.sessionAttachmentLedger.get(sessionKey);
+
+             const targetNotebooksCfg = this.aiConfigService.getTargetNotebooksConfig(target.id);
+             const notebookById = new Map((targetNotebooksCfg?.notebooks || []).map((nb) => [nb.id, nb]));
+-            const selectedNotebookIds = Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
++            const selectedNotebookIds = capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) ? refs.notebookIds : [];
++            if (!capabilities.supportsNotebooks && Array.isArray(refs?.notebookIds) && refs.notebookIds.length > 0) {
++                this.postTerminal(
++                    `Ignoring ${refs.notebookIds.length} Notebook reference(s) for ${target.name} (Notebooks are Web Chat only; attach External Files or Latest Export instead).`,
++                    'warn'
++                );
++            }
+             const candidateFiles: AttachableFileCandidate[] = [];
+             if (refs?.includeLatestExport) {
+                 const exportInfo = this.resolveLatestExportInfo();
+@@ -977,42 +1069,75 @@ export class AiChatHandler {
+                 .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
+             const filesToAttach = delta.filesToAttach;
+
++            const injectedSkills = this.loadRequestedSkills(request);
++            const injection = this.referenceInjectionService.prepare({
++                mode: capabilities.referenceInjection,
++                contextText: request.contextText || '',
++                expectedText: request.expectedText || '',
++                outputText: request.outputText || '',
++                injectedSkills,
++                filesToAttach,
++                notebooksToAttach,
++                workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
++                maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength
++            });
++            for (const skipped of injection.injectedReferences.skippedFiles) {
++                this.postTerminal(`Skipped reference "${skipped.path}": ${skipped.reason}`, 'warn');
++            }
++
++            const priorTranscript = capabilities.sessionMemory === 'client-replay' && !isNewSession
++                ? this.sessionTranscriptService.getMessages(sessionKey)
++                : [];
++
+             const modelInfo = selectedModelOption ? `, model=${selectedModelOption.label}` : '';
+-            this.postTerminal(`--- Prompt Run: ${target.name} (${request.newSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
+-            this.postProgress(1, 5, 'Chrome session', target.name, 'running');
+-            const result = await this.playwrightService.sendPrompt(target, effectiveRequest, assembledPrompt, {
+-                profileDir: this.getProfileDir(),
+-                headless,
+-                idleTimeoutMs: this.configService.getAiChatChromeIdleTimeoutMs(),
+-                debugDir: this.getDebugDir(),
+-                responseTimeoutMs: effectiveTimeoutSec * 1000,
+-                targetModelsConfig,
+-                selectedModelOption,
+-                notebooksToAttach,
+-                filesToAttach,
+-                onStatus: (text) => this.postStatus(text),
+-                onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
+-                onLog: (line, level) => this.postTerminal(line, level || 'info'),
+-                onStreamChunk: (rawText) => {
++            this.postTerminal(`--- Prompt Run: ${target.name} [${target.transport}] (${isNewSession ? 'New Session' : 'Reuse Session'}${modelInfo}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
++            this.postProgress(1, 5, 'Preparing request', target.name, 'running');
++
++            const result = await this.sessionTranscriptService.withSessionLock(sessionKey, () =>
++                provider.sendPrompt(target, effectiveRequest, {
++                    sessionId: sessionKey,
++                    assembledPrompt: injection.assembledPrompt,
++                    userTurnContent: injection.userTurnContent,
++                    systemInstructions: injection.systemInstructions,
++                    priorTranscript,
++                    injectedReferences: injection.injectedReferences,
++                    targetModelsConfig,
++                    selectedModelOption,
++                    responseTimeoutMs: effectiveTimeoutSec * 1000
++                }, this.buildProviderContext(headless, (rawText) => {
+                     this.panel.webview.postMessage({
+                         command: 'aiChatStreamChunk',
+                         rawText
+                     });
+-                }
+-            });
++                }))
++            );
++
++            let finalTurnCount = result.turnCount;
++            if (capabilities.sessionMemory === 'client-replay') {
++                finalTurnCount = this.sessionTranscriptService.appendTurn(
++                    result.sessionUrl || sessionKey,
++                    injection.userTurnContent,
++                    result.rawResponse
++                );
++            }
+
++            const activeKey = result.sessionUrl || sessionKey;
+             this.activeSession = {
+                 targetId: result.targetId,
+-                sessionUrl: result.sessionUrl,
++                sessionUrl: activeKey,
+                 sessionName: result.sessionName,
+-                turnCount: result.turnCount
++                turnCount: finalTurnCount
+             };
+
+             const nextNotebooks = new Map<string, number>(prevLedger?.notebooks || []);
+-            notebooksToAttach.forEach((nb) => nextNotebooks.set(nb.id, result.turnCount));
++            notebooksToAttach.forEach((nb) => nextNotebooks.set(nb.id, finalTurnCount));
+             const nextFiles = new Map<string, { fingerprint: string; turn: number }>(prevLedger?.files || []);
+             filesToAttach.forEach((p) => {
+-                nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: result.turnCount });
++                nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: finalTurnCount });
+             });
+             const nextLedgerEntry: SessionAttachmentLedgerEntry = {
+                 notebooks: nextNotebooks,
+                 files: nextFiles
+             };
+-            this.sessionAttachmentLedger.set(result.sessionUrl, nextLedgerEntry);
++            this.sessionAttachmentLedger.set(activeKey, nextLedgerEntry);
+
+             const updated = await this.aiHistoryService.update(historyEntry.id, {
+                 sessionName: result.sessionName,
+-                sessionUrl: result.sessionUrl,
++                sessionUrl: activeKey,
++                modelId: result.modelId || selectedModelOption?.id,
++                modelLabel: result.modelLabel || selectedModelOption?.label,
+                 rawResponse: result.rawResponse,
+                 patchText: result.parsed.patchText,
+                 commitMessage: result.parsed.commitMessage,
+                 status: 'received'
+             });
+
+             postTerminalLog(
+                 this.panel,
+-                `\n🤖 [AI Chat] Response received from ${result.targetName} (${(result.durationMs / 1000).toFixed(1)}s, turn ${result.turnCount}, kind=${result.parsed.responseKind}).\n`
++                `\n🤖 [AI Chat] Response received from ${result.targetName} (${(result.durationMs / 1000).toFixed(1)}s, turn ${finalTurnCount}, kind=${result.parsed.responseKind}).\n`
+             );
++            const usageInfo = result.usage?.totalTokens ? `, tokens=${result.usage.totalTokens}` : '';
+             this.postTerminal(
+-                `Completed in ${(result.durationMs / 1000).toFixed(1)}s (turn ${result.turnCount}, kind=${result.parsed.responseKind}, files=${result.parsed.affectedFiles.length}).`,
++                `Completed in ${(result.durationMs / 1000).toFixed(1)}s (turn ${finalTurnCount}, kind=${result.parsed.responseKind}, files=${result.parsed.affectedFiles.length}${usageInfo}).`,
+                 'success'
+             );
+
++            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
+             this.panel.webview.postMessage({
+                 command: 'aiChatRunResult',
+-                result,
++                result: { ...result, turnCount: finalTurnCount },
+                 historyEntry: updated || historyEntry,
+                 activeSession: this.activeSession,
+-                sessionLedger: serializeSessionAttachmentLedger(result.sessionUrl, nextLedgerEntry),
+-                daemonStatus: this.browserDaemon.getStatus()
++                sessionLedger: serializeSessionAttachmentLedger(activeKey, nextLedgerEntry),
++                daemonStatus: this.browserDaemon.getStatus(),
++                runtimeStatus
+             });
+         } catch (err: unknown) {
+             const msg = err instanceof Error ? err.message : String(err);
+             await vscode.env.clipboard.writeText(assembledPrompt).then(undefined, () => {});
+             await this.aiHistoryService.update(historyEntry.id, {
+                 status: 'error',
+                 errorMessage: msg
+             });
+-            postTerminalLog(this.panel, `\n❌ [AI Chat] Playwright execution failed: ${msg}\n`);
+-            this.postTerminal(`Playwright execution failed: ${msg}`, 'error');
+-            this.postProgress(0, 5, 'Playwright failed', msg, 'error');
++            postTerminalLog(this.panel, `\n❌ [AI Chat] ${target.name} execution failed: ${msg}\n`);
++            this.postTerminal(`${target.name} execution failed: ${msg}`, 'error');
++            this.postProgress(0, 5, `${target.name} failed`, msg, 'error');
++            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
+             this.panel.webview.postMessage({
+                 command: 'aiChatRunError',
+                 error: `${msg} (Prompt copied to clipboard as fallback.)`,
+                 historyId: historyEntry.id,
+-                daemonStatus: this.browserDaemon.getStatus()
++                daemonStatus: this.browserDaemon.getStatus(),
++                runtimeStatus
+             });
+         } finally {
++            this.activeProvider = undefined;
+             this.busy = false;
+         }
+     }
+@@ -1198,11 +1323,33 @@ export class AiChatHandler {
+         this.panel.webview.postMessage({ command: 'aiChatHistoryResults', entries: [] });
+     }
+
+-    private async handleCloseBrowser(): Promise<void> {
++    private async handleDisconnectRuntime(message?: any): Promise<void> {
++        const requestedTargetId = String(message?.targetId || '').trim();
++        const target: AiChatTargetConfig | undefined = requestedTargetId
++            ? this.aiConfigService.getTargetById(requestedTargetId)
++            : undefined;
++        if (target && this.providerRegistry.has(target.transport)) {
++            const provider = this.providerRegistry.getForTarget(target);
++            if (provider.disconnect) {
++                await provider.disconnect(target);
++            } else {
++                await this.browserDaemon.dispose();
++            }
++            const runtimeStatus = await this.providerRegistry.getRuntimeStatusSafe(target);
++            this.panel.webview.postMessage({
++                command: 'aiChatRuntimeStatus',
++                targetId: target.id,
++                runtimeStatus
++            });
++            this.panel.webview.postMessage({
++                command: 'aiChatBrowserStatus',
++                daemonStatus: this.browserDaemon.getStatus()
++            });
++            const disconnectedMsg = target.transport === 'ollama'
++                ? `Unloaded active models for ${target.name}.`
++                : `Disconnected runtime for ${target.name}.`;
++            this.postStatus(disconnectedMsg);
++            vscode.window.showInformationMessage(disconnectedMsg);
++            return;
++        }
+         await this.browserDaemon.dispose();
+         this.panel.webview.postMessage({
+             command: 'aiChatBrowserStatus',
+             daemonStatus: this.browserDaemon.getStatus()
+         });
+         vscode.window.showInformationMessage('Warm AI Chat Chrome session closed.');
+     }
