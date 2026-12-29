@@ -434,14 +434,48 @@ export const UIController = {
     style.id = 'qa-validation-styles';
     style.innerHTML = `
       .field-invalid {
-        outline: 2px solid var(--vscode-inputValidation-errorBorder, #be1100) !important;
-        outline-offset: -2px;
-        --input-background: var(--vscode-inputValidation-errorBackground) !important;
-        --background-color: var(--vscode-inputValidation-errorBackground) !important;
+        outline: none !important;
+        background-color: transparent !important;
+        --input-background: transparent !important;
+        --background-color: transparent !important;
+        --vfe-error-bg: rgba(239, 68, 68, 0.08);
+        --vfe-error-border: rgba(220, 38, 38, 0.42);
+        --vfe-error-border-focus: rgba(220, 38, 38, 0.62);
+        --vfe-error-ring: rgba(239, 68, 68, 0.16);
       }
-      .field-invalid::part(control), .field-invalid::part(root) {
-        background-color: var(--vscode-inputValidation-errorBackground) !important;
-        color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground)) !important;
+      vscode-text-field.field-invalid::part(root),
+      vscode-text-area.field-invalid::part(control),
+      vscode-dropdown.field-invalid::part(control) {
+        background-color: var(--vfe-error-bg, rgba(239, 68, 68, 0.08)) !important;
+        border: 1px solid var(--vfe-error-border, rgba(220, 38, 38, 0.42)) !important;
+        color: var(--vscode-input-foreground, var(--vscode-foreground)) !important;
+      }
+      vscode-text-field.field-invalid::part(root) {
+        overflow: hidden;
+      }
+      vscode-text-field.field-invalid::part(control) {
+        background-color: transparent !important;
+        color: var(--vscode-input-foreground, var(--vscode-foreground)) !important;
+      }
+      vscode-text-field.field-invalid:focus-within::part(root),
+      vscode-text-area.field-invalid:focus-within::part(control),
+      vscode-dropdown.field-invalid:focus-within::part(control) {
+        border-color: var(--vfe-error-border-focus, rgba(220, 38, 38, 0.62)) !important;
+        box-shadow: 0 0 0 2px var(--vfe-error-ring, rgba(239, 68, 68, 0.16)) !important;
+      }
+      input.field-invalid,
+      textarea.field-invalid,
+      select.field-invalid {
+        outline: none !important;
+        background: var(--vfe-error-bg, rgba(239, 68, 68, 0.08)) !important;
+        border: 1px solid var(--vfe-error-border, rgba(220, 38, 38, 0.42)) !important;
+        color: var(--vscode-input-foreground, var(--vscode-foreground)) !important;
+      }
+      input.field-invalid:focus,
+      textarea.field-invalid:focus,
+      select.field-invalid:focus {
+        border-color: var(--vfe-error-border-focus, rgba(220, 38, 38, 0.62)) !important;
+        box-shadow: 0 0 0 2px var(--vfe-error-ring, rgba(239, 68, 68, 0.16)) !important;
       }
       .combo-warning {
         border: none !important;

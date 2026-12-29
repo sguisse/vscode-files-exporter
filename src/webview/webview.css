@@ -3287,9 +3287,35 @@ html[data-ui-theme="pastel"] .btn-run-override {
     color: var(--vfe-text-warn) !important;
     border: 1px solid var(--vfe-border-amber) !important;
 }
+html[data-ui-theme="calm"] .field-invalid,
+html[data-ui-theme="pastel"] .field-invalid {
+    --vfe-error-bg: color-mix(in srgb, #ef4444 8%, transparent);
+    --vfe-error-border: var(--vfe-border-rose, color-mix(in srgb, #dc2626 36%, transparent));
+    --vfe-error-border-focus: color-mix(in srgb, #dc2626 58%, transparent);
+    --vfe-error-ring: color-mix(in srgb, #ef4444 16%, transparent);
+}
+html[data-ui-theme="calm"] vscode-text-field.field-invalid::part(root),
+html[data-ui-theme="pastel"] vscode-text-field.field-invalid::part(root),
+html[data-ui-theme="calm"] vscode-text-area.field-invalid::part(control),
+html[data-ui-theme="pastel"] vscode-text-area.field-invalid::part(control),
+html[data-ui-theme="calm"] vscode-dropdown.field-invalid::part(control),
+html[data-ui-theme="pastel"] vscode-dropdown.field-invalid::part(control) {
+    border-radius: var(--vfe-radius-sm);
+}
+body.vscode-dark .field-invalid {
+    --vfe-error-bg: color-mix(in srgb, #f87171 12%, transparent);
+    --vfe-error-border: color-mix(in srgb, #f87171 46%, transparent);
+    --vfe-error-border-focus: color-mix(in srgb, #f87171 68%, transparent);
+    --vfe-error-ring: color-mix(in srgb, #f87171 20%, transparent);
+}
 body.vscode-high-contrast .combo-warning::part(control),
 body.vscode-high-contrast .field-warning::part(root),
-body.vscode-high-contrast .field-warning::part(control) {
+body.vscode-high-contrast .field-warning::part(control),
+body.vscode-high-contrast .field-invalid::part(root),
+body.vscode-high-contrast .field-invalid::part(control),
+body.vscode-high-contrast input.field-invalid,
+body.vscode-high-contrast textarea.field-invalid,
+body.vscode-high-contrast select.field-invalid {
     border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)) !important;
 }
 .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
