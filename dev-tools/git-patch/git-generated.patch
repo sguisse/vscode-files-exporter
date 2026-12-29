@@ -1,796 +1,604 @@
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
+diff --git a/src/webview/components/ai-chat-tab/components/history-drawer.component.js b/src/webview/components/ai-chat-tab/components/history-drawer.component.js
 index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
-@@ -1,28 +1,98 @@
- <!-- Searchable History Drawer -->
- <section id="ai-chat-history-panel" class="ai-chat-history-panel" hidden>
-+    <div class="ai-chat-history-header">
-+        <div class="ai-chat-history-header-left">
-+            <span class="ai-chat-history-title-badge"><span class="codicon codicon-history" aria-hidden="true"></span></span>
-+            <div class="ai-chat-history-title-group">
-+                <span class="ai-chat-history-title">Execution History</span>
-+                <span class="ai-chat-history-subtitle">Click a row to restore &bull; Click column headers to sort (Shift+Click for multi-column)</span>
-+            </div>
-+            <div id="ai-chat-history-kpis" class="ai-chat-history-kpis"></div>
-+        </div>
-+        <div class="ai-chat-history-header-actions">
-+            <vscode-button id="btn-ai-chat-history-open-file" appearance="icon" class="icon-btn" data-tooltip="Open JSONL history file in VS Code">
-+                <span class="codicon codicon-go-to-file"></span>
-+            </vscode-button>
-+            <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
-+                <span class="codicon codicon-trash"></span>
-+            </vscode-button>
-+            <div class="vertical-divider"></div>
-+            <vscode-button id="btn-ai-chat-history-close" appearance="icon" class="icon-btn" aria-label="Close history drawer" data-tooltip="Close history drawer (Esc)">
-+                <span class="codicon codicon-close"></span>
-+            </vscode-button>
-+        </div>
-+    </div>
-     <div class="ai-chat-history-filters">
--        <input id="ai-chat-history-query" type="text" class="ai-chat-input" placeholder="Search text, prompt, commit, patch, SHA..." />
--        <input id="ai-chat-history-session" type="text" class="ai-chat-input" placeholder="Session name..." />
-+        <div class="ai-chat-history-search-box is-grow">
-+            <span class="codicon codicon-search" aria-hidden="true"></span>
-+            <input id="ai-chat-history-query" type="search" class="ai-chat-input ai-chat-history-search-input" placeholder="Search prompt, commit, patch, model, SHA..." aria-label="Search history" />
-+        </div>
-+        <div class="ai-chat-history-search-box">
-+            <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
-+            <input id="ai-chat-history-session" type="search" class="ai-chat-input ai-chat-history-search-input" placeholder="Session name..." aria-label="Filter by session name" />
-+        </div>
-+        <select id="ai-chat-history-status" class="ai-chat-select ai-chat-input-compact" aria-label="Filter by status">
-+            <option value="all">All Statuses</option>
-+            <option value="committed">Committed</option>
-+            <option value="validated">Validated</option>
-+            <option value="received">Received</option>
-+            <option value="copied">Copied</option>
-+            <option value="sent">Sent</option>
-+            <option value="error">Error</option>
-+        </select>
-         <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
-         <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
-         <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />
-         <select id="ai-chat-history-repo" class="ai-chat-select ai-chat-input-compact" aria-label="Repository scope">
-             <option value="current">Current Repo</option>
-             <option value="all">All Repos</option>
-         </select>
--        <vscode-button id="btn-ai-chat-history-search" appearance="secondary">Search</vscode-button>
--        <vscode-button id="btn-ai-chat-history-open-file" appearance="icon" class="icon-btn" data-tooltip="Open JSONL history file in VS Code">
--            <span class="codicon codicon-go-to-file"></span>
-+        <vscode-button id="btn-ai-chat-history-search" appearance="secondary">
-+            <span class="codicon codicon-search" style="margin-right: 4px;"></span>Search
-         </vscode-button>
--        <vscode-button id="btn-ai-chat-history-clear" appearance="icon" class="icon-btn" data-tooltip="Clear all AI Chat history">
--            <span class="codicon codicon-trash"></span>
--        </vscode-button>
--        <div class="ai-chat-toolbar-spacer"></div>
--        <vscode-button id="btn-ai-chat-history-close" appearance="icon" class="icon-btn" aria-label="Close history drawer" data-tooltip="Close history drawer (Esc)">
--            <span class="codicon codicon-close"></span>
--        </vscode-button>
-+    </div>
-+    <div class="ai-chat-history-viewbar">
-+        <div class="ai-chat-history-viewbar-group">
-+            <button id="btn-ai-chat-history-group-session" type="button" class="ai-chat-history-pill-toggle" aria-pressed="false" data-tooltip="Group history entries by chat session">
-+                <span class="codicon codicon-list-tree" aria-hidden="true"></span>
-+                <span>Group by Session</span>
-+            </button>
-+            <div id="ai-chat-history-group-actions" class="ai-chat-history-group-actions" hidden>
-+                <button id="btn-ai-chat-history-expand-all" type="button" class="ai-chat-history-mini-btn" data-tooltip="Expand all session groups">
-+                    <span class="codicon codicon-expand-all" aria-hidden="true"></span>
-+                </button>
-+                <button id="btn-ai-chat-history-collapse-all" type="button" class="ai-chat-history-mini-btn" data-tooltip="Collapse all session groups">
-+                    <span class="codicon codicon-collapse-all" aria-hidden="true"></span>
-+                </button>
-+            </div>
-+        </div>
-+        <div class="ai-chat-history-sort-bar">
-+            <span class="ai-chat-history-sort-label"><span class="codicon codicon-sort-precedence" aria-hidden="true"></span> Order by</span>
-+            <div id="ai-chat-history-sort-chips" class="ai-chat-history-sort-chips"></div>
-+            <select id="ai-chat-history-sort-add" class="ai-chat-select ai-chat-history-sort-add" aria-label="Add secondary sort column" data-tooltip="Add another column to multi-column sort">
-+                <option value="">+ Add column...</option>
-+                <option value="timestamp">Date &amp; Time</option>
-+                <option value="session">Session</option>
-+                <option value="target">Provider / Model</option>
-+                <option value="status">Status</option>
-+                <option value="repo">Repository</option>
-+                <option value="prompt">Prompt / Commit</option>
-+            </select>
-+            <button id="btn-ai-chat-history-sort-reset" type="button" class="ai-chat-history-mini-btn" hidden data-tooltip="Reset sort order to Date &amp; Time (Newest first)">
-+                <span class="codicon codicon-discard" aria-hidden="true"></span><span>Reset</span>
-+            </button>
-+        </div>
-+    </div>
-+    <div id="ai-chat-history-col-header" class="ai-chat-history-col-header" role="row" aria-label="History columns (click to sort, Shift+Click to add multi-column sort)">
-+        <button type="button" class="ai-chat-history-col-btn is-col-time" data-sort-col="timestamp" data-tooltip="Sort by Date &amp; Time (Shift+Click to stack)"><span>Time</span><span class="ai-chat-sort-ind"></span></button>
-+        <button type="button" class="ai-chat-history-col-btn is-col-prompt" data-sort-col="prompt" data-tooltip="Sort by Prompt / Commit (Shift+Click to stack)"><span>Prompt &amp; Commit</span><span class="ai-chat-sort-ind"></span></button>
-+        <button type="button" class="ai-chat-history-col-btn is-col-session" data-sort-col="session" data-tooltip="Sort by Session (Shift+Click to stack)"><span>Session</span><span class="ai-chat-sort-ind"></span></button>
-+        <button type="button" class="ai-chat-history-col-btn is-col-target" data-sort-col="target" data-tooltip="Sort by Provider / Model (Shift+Click to stack)"><span>Provider / Model</span><span class="ai-chat-sort-ind"></span></button>
-+        <button type="button" class="ai-chat-history-col-btn is-col-repo" data-sort-col="repo" data-tooltip="Sort by Repository (Shift+Click to stack)"><span>Repo</span><span class="ai-chat-sort-ind"></span></button>
-+        <button type="button" class="ai-chat-history-col-btn is-col-status" data-sort-col="status" data-tooltip="Sort by Status (Shift+Click to stack)"><span>Status</span><span class="ai-chat-sort-ind"></span></button>
-+        <span class="ai-chat-history-col-actions">Actions</span>
-     </div>
-     <div id="ai-chat-history-list" class="ai-chat-history-list">
-         <div class="ai-chat-empty-hint">No AI Chat execution history recorded yet.</div>
-     </div>
-     <div id="ai-chat-history-resizer" class="ai-chat-history-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize history panel height"></div>
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-history.css b/src/webview/components/ai-chat-tab/ai-chat-history.css
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/ai-chat-history.css
-@@ -0,0 +1,468 @@
-+/* Redesigned AI Chat Execution History Drawer — Multi-Column Sort & Session Grouping */
-+.ai-chat-history-panel {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 0;
-+    padding: 0 !important;
-+    border-radius: 10px !important;
-+    border: 1px solid color-mix(in srgb, var(--vscode-focusBorder) 38%, var(--vscode-panel-border)) !important;
-+    border-top: 3px solid var(--vscode-focusBorder) !important;
-+    background: var(--vscode-editorWidget-background, var(--vscode-editor-background)) !important;
-+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14) !important;
-+    overflow: hidden;
-+}
-+
-+.ai-chat-history-panel[hidden] {
-+    display: none !important;
-+}
-+
-+/* Header Band */
-+.ai-chat-history-header {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 10px;
-+    padding: 10px 12px 9px;
-+    background: linear-gradient(
-+        90deg,
-+        color-mix(in srgb, var(--vscode-focusBorder) 12%, var(--vscode-sideBar-background, var(--vscode-editor-background))) 0%,
-+        color-mix(in srgb, var(--vscode-sideBar-background, var(--vscode-editor-background)) 96%, transparent) 100%
-+    );
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+}
-+
-+.ai-chat-history-header-left {
-+    display: flex;
-+    align-items: center;
-+    gap: 10px;
-+    min-width: 0;
-+    flex-wrap: wrap;
-+}
-+
-+.ai-chat-history-title-badge {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    width: 28px;
-+    height: 28px;
-+    border-radius: 7px;
-+    background: color-mix(in srgb, var(--vscode-focusBorder) 18%, transparent);
-+    border: 1px solid color-mix(in srgb, var(--vscode-focusBorder) 40%, transparent);
-+    color: var(--vscode-focusBorder);
-+    flex-shrink: 0;
-+}
-+
-+.ai-chat-history-title-group {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 1px;
-+    min-width: 0;
-+}
-+
-+.ai-chat-history-title {
-+    font-size: 13px;
-+    font-weight: 700;
-+    letter-spacing: 0.01em;
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-history-subtitle {
-+    font-size: 11px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-history-kpis {
-+    display: inline-flex;
-+    align-items: center;
-+    flex-wrap: wrap;
-+    gap: 5px;
-+    margin-left: 4px;
-+}
-+
-+.ai-chat-history-kpi {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    padding: 2px 8px;
-+    border-radius: 999px;
-+    font-size: 10.5px;
-+    font-weight: 600;
-+    border: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-editor-background);
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-history-kpi.is-sessions {
-+    border-color: color-mix(in srgb, #6366f1 42%, var(--vscode-panel-border));
-+    background: color-mix(in srgb, #6366f1 12%, var(--vscode-editor-background));
-+}
-+
-+.ai-chat-history-kpi.is-committed {
-+    border-color: color-mix(in srgb, #10b981 45%, var(--vscode-panel-border));
-+    background: color-mix(in srgb, #10b981 13%, var(--vscode-editor-background));
-+}
-+
-+.ai-chat-history-kpi.is-error {
-+    border-color: color-mix(in srgb, #ef4444 45%, var(--vscode-panel-border));
-+    background: color-mix(in srgb, #ef4444 13%, var(--vscode-editor-background));
-+}
-+
-+.ai-chat-history-header-actions {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    flex-shrink: 0;
-+}
-+
-+/* Filters Strip */
-+.ai-chat-history-filters {
-+    display: flex;
-+    flex-wrap: wrap;
-+    align-items: center;
-+    gap: 6px;
-+    padding: 8px 12px !important;
-+    background: var(--vscode-editor-background);
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+}
-+
-+.ai-chat-history-search-box {
-+    position: relative;
-+    display: inline-flex;
-+    align-items: center;
-+    min-width: 150px;
-+    flex: 1 1 170px;
-+}
-+
-+.ai-chat-history-search-box.is-grow {
-+    flex: 2 1 230px;
-+}
-+
-+.ai-chat-history-search-box > .codicon {
-+    position: absolute;
-+    left: 8px;
-+    font-size: 12px;
-+    opacity: 0.65;
-+    pointer-events: none;
-+}
-+
-+.ai-chat-history-search-input {
-+    width: 100%;
-+    padding-left: 26px !important;
-+}
-+
-+/* View & Multi-Column Sort Bar */
-+.ai-chat-history-viewbar {
-+    display: flex;
-+    flex-wrap: wrap;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 8px;
-+    padding: 6px 12px;
-+    background: color-mix(in srgb, var(--vscode-sideBar-background, var(--vscode-editor-background)) 85%, var(--vscode-editor-background));
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+}
-+
-+.ai-chat-history-viewbar-group,
-+.ai-chat-history-sort-bar,
-+.ai-chat-history-group-actions {
-+    display: inline-flex;
-+    align-items: center;
-+    flex-wrap: wrap;
-+    gap: 6px;
-+}
-+
-+.ai-chat-history-group-actions[hidden],
-+.ai-chat-history-mini-btn[hidden] {
-+    display: none !important;
-+}
-+
-+.ai-chat-history-pill-toggle {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 5px;
-+    height: 24px;
-+    padding: 0 10px;
-+    border-radius: 999px;
-+    border: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-editor-background);
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    font-size: 11.5px;
-+    font-weight: 600;
-+    cursor: pointer;
-+    transition: all 0.14s ease;
-+}
-+
-+.ai-chat-history-pill-toggle:hover {
-+    border-color: var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-history-pill-toggle.is-active {
-+    border-color: var(--vscode-focusBorder);
-+    background: color-mix(in srgb, var(--vscode-focusBorder) 18%, var(--vscode-editor-background));
-+    color: var(--vscode-foreground);
-+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder) 35%, transparent);
-+}
-+
-+.ai-chat-history-mini-btn {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    height: 23px;
-+    padding: 0 7px;
-+    border-radius: 4px;
-+    border: 1px solid var(--vscode-panel-border);
-+    background: var(--vscode-editor-background);
-+    color: var(--vscode-foreground);
-+    font-family: var(--vscode-font-family);
-+    font-size: 11px;
-+    cursor: pointer;
-+}
-+
-+.ai-chat-history-mini-btn:hover {
-+    border-color: var(--vscode-focusBorder);
-+    background: var(--vscode-list-hoverBackground);
-+}
-+
-+.ai-chat-history-sort-label {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    font-size: 11px;
-+    font-weight: 600;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-history-sort-chips {
-+    display: inline-flex;
-+    align-items: center;
-+    flex-wrap: wrap;
-+    gap: 4px;
-+}
-+
-+.ai-chat-sort-chip {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    height: 22px;
-+    padding: 0 4px 0 6px;
-+    border-radius: 999px;
-+    border: 1px solid color-mix(in srgb, var(--vscode-focusBorder) 48%, var(--vscode-panel-border));
-+    background: color-mix(in srgb, var(--vscode-focusBorder) 13%, var(--vscode-editor-background));
-+    color: var(--vscode-foreground);
-+    font-size: 11px;
-+    font-weight: 600;
-+}
-+
-+.ai-chat-sort-chip-priority {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    width: 14px;
-+    height: 14px;
-+    border-radius: 50%;
-+    background: var(--vscode-focusBorder);
-+    color: var(--vscode-button-foreground, #ffffff);
-+    font-size: 9.5px;
-+    font-weight: 700;
-+}
-+
-+.ai-chat-sort-chip-toggle,
-+.ai-chat-sort-chip-remove {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 3px;
-+    padding: 0 2px;
-+    border: none;
-+    background: transparent;
-+    color: inherit;
-+    font: inherit;
-+    cursor: pointer;
-+}
-+
-+.ai-chat-sort-chip-remove {
-+    opacity: 0.7;
-+    border-radius: 50%;
-+}
-+
-+.ai-chat-sort-chip-remove:hover {
-+    opacity: 1;
-+    background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
-+}
-+
-+.ai-chat-history-sort-add {
-+    height: 23px;
-+    font-size: 11px;
-+    min-width: 120px;
-+}
-+
-+/* Multi-Column Header Grid */
-+.ai-chat-history-col-header,
-+.ai-chat-history-item {
-+    display: grid !important;
-+    grid-template-columns: 112px minmax(200px, 2.2fr) minmax(110px, 1fr) minmax(125px, 1.05fr) minmax(90px, 0.75fr) 120px 88px;
-+    align-items: center;
-+    gap: 8px;
-+}
-+
-+.ai-chat-history-col-header {
-+    padding: 5px 14px 5px 16px;
-+    background: color-mix(in srgb, var(--vscode-sideBar-background, var(--vscode-editor-background)) 92%, var(--vscode-foreground) 3%);
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+    font-size: 10.5px;
-+    font-weight: 700;
-+    text-transform: uppercase;
-+    letter-spacing: 0.04em;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-history-col-btn {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    padding: 2px 4px;
-+    margin-left: -4px;
-+    border: none;
-+    border-radius: 4px;
-+    background: transparent;
-+    color: inherit;
-+    font: inherit;
-+    text-transform: uppercase;
-+    letter-spacing: 0.04em;
-+    cursor: pointer;
-+    text-align: left;
-+}
-+
-+.ai-chat-history-col-btn:hover {
-+    color: var(--vscode-foreground);
-+    background: var(--vscode-list-hoverBackground);
-+}
-+
-+.ai-chat-history-col-btn.is-sorted {
-+    color: var(--vscode-focusBorder);
-+}
-+
-+.ai-chat-sort-ind {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 2px;
-+    font-size: 10px;
-+}
-+
-+.ai-chat-sort-ind-num {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    min-width: 13px;
-+    height: 13px;
-+    padding: 0 3px;
-+    border-radius: 999px;
-+    background: var(--vscode-focusBorder);
-+    color: var(--vscode-button-foreground, #ffffff);
-+    font-size: 9px;
-+    font-weight: 700;
-+}
-+
-+.ai-chat-history-col-actions {
-+    text-align: right;
-+}
-+
-+/* Scrollable List Area */
-+.ai-chat-history-list {
-+    flex: 1 1 auto;
-+    overflow-y: auto;
-+    padding: 8px 10px !important;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 6px;
-+    background: color-mix(in srgb, var(--vscode-editor-background) 96%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
-+}
-+
-+/* Session Group Card */
-+.ai-chat-history-group {
-+    border: 1px solid var(--vscode-panel-border);
-+    border-left: 3px solid var(--vscode-focusBorder);
-+    border-radius: 8px;
-+    background: var(--vscode-editor-background);
-+    overflow: hidden;
-+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-+}
-+
-+.ai-chat-history-group.is-cat-web-chat { border-left-color: #0284c7; }
-+.ai-chat-history-group.is-cat-sdk { border-left-color: #7c3aed; }
-+.ai-chat-history-group.is-cat-local { border-left-color: #059669; }
-+
-+.ai-chat-history-group-header {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 8px;
-+    padding: 7px 10px;
-+    background: color-mix(in srgb, var(--vscode-focusBorder) 7%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
-+    border-bottom: 1px solid var(--vscode-panel-border);
-+    cursor: pointer;
-+    user-select: none;
-+}
-+
-+.ai-chat-history-group.is-collapsed .ai-chat-history-group-header {
-+    border-bottom: none;
-+}
-+
-+.ai-chat-history-group-header:hover {
-+    background: color-mix(in srgb, var(--vscode-focusBorder) 12%, var(--vscode-sideBar-background, var(--vscode-editor-background)));
-+}
-+
-+.ai-chat-history-group-left,
-+.ai-chat-history-group-right {
-+    display: flex;
-+    align-items: center;
-+    gap: 7px;
-+    min-width: 0;
-+}
-+
-+.ai-chat-history-group-title {
-+    font-size: 12px;
-+    font-weight: 700;
-+    color: var(--vscode-foreground);
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-history-group-meta {
-+    font-size: 11px;
-+    color: var(--vscode-descriptionForeground);
-+    white-space: nowrap;
-+}
-+
-+.ai-chat-history-group-body {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 4px;
-+    padding: 6px;
-+}
-+
-+.ai-chat-history-group.is-collapsed .ai-chat-history-group-body {
-+    display: none;
-+}
-+
-+/* Vibrant History Entry Row */
-+.ai-chat-history-item {
-+    padding: 7px 10px !important;
-+    border: 1px solid var(--vscode-panel-border) !important;
-+    border-left: 3px solid var(--vscode-panel-border) !important;
-+    border-radius: 6px !important;
-+    background: var(--vscode-editor-background);
-+    cursor: pointer;
-+    transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
-+}
-+
-+.ai-chat-history-item.is-status-committed,
-+.ai-chat-history-item.is-status-validated { border-left-color: #10b981 !important; }
-+.ai-chat-history-item.is-status-received { border-left-color: #0284c7 !important; }
-+.ai-chat-history-item.is-status-copied,
-+.ai-chat-history-item.is-status-sent { border-left-color: #6366f1 !important; }
-+.ai-chat-history-item.is-status-error { border-left-color: #ef4444 !important; }
-+
-+.ai-chat-history-item:hover {
-+    background: color-mix(in srgb, var(--vscode-list-hoverBackground) 85%, var(--vscode-focusBorder) 6%);
-+    border-color: color-mix(in srgb, var(--vscode-focusBorder) 55%, var(--vscode-panel-border)) !important;
-+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-+}
-+
-+.ai-chat-hist-cell {
-+    min-width: 0;
-+    overflow: hidden;
-+}
-+
-+.ai-chat-hist-time {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 1px;
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 11px;
-+}
-+
-+.ai-chat-hist-time-date {
-+    font-weight: 600;
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-hist-time-clock {
-+    font-size: 10.5px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-hist-prompt-main {
-+    font-size: 12px;
-+    font-weight: 600;
-+    color: var(--vscode-foreground);
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-hist-prompt-sub {
-+    display: flex;
-+    align-items: center;
-+    gap: 5px;
-+    margin-top: 2px;
-+    font-size: 11px;
-+    color: var(--vscode-descriptionForeground);
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-hist-prompt-sub.is-error {
-+    color: var(--vscode-errorForeground, #ef4444);
-+}
-+
-+.ai-chat-hist-session-text {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    max-width: 100%;
-+    font-size: 11.5px;
-+    font-weight: 500;
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-hist-truncate {
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-hist-provider {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 2px;
-+    min-width: 0;
-+}
-+
-+.ai-chat-hist-provider-top {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    min-width: 0;
-+    font-size: 11.5px;
-+    font-weight: 600;
-+}
-+
-+.ai-chat-hist-model-label {
-+    font-size: 10.5px;
-+    color: var(--vscode-descriptionForeground);
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-hist-repo-chip {
-+    display: inline-block;
-+    max-width: 100%;
-+    padding: 2px 6px;
-+    border-radius: 4px;
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 10.5px;
-+    background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
-+    border: 1px solid var(--vscode-panel-border);
-+    color: var(--vscode-foreground);
-+    white-space: nowrap;
-+    overflow: hidden;
-+    text-overflow: ellipsis;
-+}
-+
-+.ai-chat-hist-status-cell {
-+    display: flex;
-+    flex-direction: column;
-+    align-items: flex-start;
-+    gap: 3px;
-+}
-+
-+.ai-chat-hist-status-pill {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 4px;
-+    padding: 2px 7px;
-+    border-radius: 999px;
-+    font-size: 10.5px;
-+    font-weight: 700;
-+    text-transform: capitalize;
-+    border: 1px solid transparent;
-+}
-+
-+.ai-chat-hist-status-pill.is-committed,
-+.ai-chat-hist-status-pill.is-validated {
-+    background: color-mix(in srgb, #10b981 18%, var(--vscode-editor-background));
-+    border-color: color-mix(in srgb, #10b981 48%, transparent);
-+    color: color-mix(in srgb, #047857 75%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-hist-status-pill.is-received {
-+    background: color-mix(in srgb, #0284c7 16%, var(--vscode-editor-background));
-+    border-color: color-mix(in srgb, #0284c7 45%, transparent);
-+    color: color-mix(in srgb, #0369a1 75%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-hist-status-pill.is-copied,
-+.ai-chat-hist-status-pill.is-sent {
-+    background: color-mix(in srgb, #6366f1 15%, var(--vscode-editor-background));
-+    border-color: color-mix(in srgb, #6366f1 42%, transparent);
-+    color: color-mix(in srgb, #4338ca 72%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-hist-status-pill.is-error {
-+    background: color-mix(in srgb, #ef4444 18%, var(--vscode-editor-background));
-+    border-color: color-mix(in srgb, #ef4444 50%, transparent);
-+    color: var(--vscode-errorForeground, #dc2626);
-+}
-+
-+.ai-chat-history-item-actions {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: flex-end;
-+    gap: 2px;
-+    opacity: 0.78;
-+    transition: opacity 0.12s ease;
-+}
-+
-+.ai-chat-history-item:hover .ai-chat-history-item-actions {
-+    opacity: 1;
-+}
-+
-+/* Theme Parity: Calm Workbench & Pastel */
-+html[data-ui-theme="calm"] .ai-chat-history-panel,
-+html[data-ui-theme="pastel"] .ai-chat-history-panel {
-+    border-color: var(--vfe-border-subtle) !important;
-+    border-top-color: var(--vfe-accent-brand, var(--vscode-focusBorder)) !important;
-+    background: var(--vfe-surface) !important;
-+}
-+
-+html[data-ui-theme="pastel"] .ai-chat-history-group.is-cat-web-chat .ai-chat-history-group-header {
-+    background: var(--vfe-tint-sky);
-+}
-+
-+html[data-ui-theme="pastel"] .ai-chat-history-group.is-cat-sdk .ai-chat-history-group-header {
-+    background: var(--vfe-tint-lavender);
-+}
-+
-+html[data-ui-theme="pastel"] .ai-chat-history-group.is-cat-local .ai-chat-history-group-header {
-+    background: var(--vfe-tint-mint);
-+}
-+
-+@media (max-width: 960px) {
-+    .ai-chat-history-col-header,
-+    .ai-chat-history-item {
-+        grid-template-columns: 92px minmax(160px, 2fr) minmax(95px, 1fr) minmax(100px, 1fr) 98px 72px;
+--- a/src/webview/components/ai-chat-tab/components/history-drawer.component.js
++++ b/src/webview/components/ai-chat-tab/components/history-drawer.component.js
+@@ -3,10 +3,49 @@ import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
+ import { el } from '../ai-chat-state.js';
+ import { initHistoryVerticalSplit } from './split-resizers.component.js';
+
++const HISTORY_PREFS_KEY = 'vfe.aiChat.historyPrefs.v1';
++const DEFAULT_SORT_RULES = [{ col: 'timestamp', dir: 'desc' }];
++
++const SORT_COLUMNS = {
++    timestamp: { label: 'Time', defaultDir: 'desc' },
++    session: { label: 'Session', defaultDir: 'asc' },
++    target: { label: 'Provider / Model', defaultDir: 'asc' },
++    status: { label: 'Status', defaultDir: 'asc' },
++    repo: { label: 'Repo', defaultDir: 'asc' },
++    prompt: { label: 'Prompt / Commit', defaultDir: 'asc' }
++};
++
++const STATUS_RANK = {
++    committed: 1,
++    validated: 2,
++    received: 3,
++    copied: 4,
++    sent: 5,
++    error: 6
++};
++
++const STATUS_ICONS = {
++    committed: 'codicon-git-commit',
++    validated: 'codicon-pass',
++    received: 'codicon-check',
++    copied: 'codicon-copy',
++    sent: 'codicon-send',
++    error: 'codicon-error'
++};
++
++const CATEGORY_META = {
++    'web-chat': { label: 'Web', icon: 'codicon-globe', cls: 'is-cat-web-chat' },
++    sdk: { label: 'SDK', icon: 'codicon-plug', cls: 'is-cat-sdk' },
++    local: { label: 'Local', icon: 'codicon-server-environment', cls: 'is-cat-local' }
++};
++
+ export class HistoryDrawerComponent {
+     constructor(state, { onRestoreEntry } = {}) {
+         this.state = state;
+         this.onRestoreEntry = onRestoreEntry;
++        this.lastEntries = [];
++        this.groupBySession = false;
++        this.sortRules = DEFAULT_SORT_RULES.map((r) => ({ ...r }));
++        this.collapsedGroups = new Set();
++        this.lastGroupKeys = [];
++        this.loadPreferences();
+     }
+
+     init() {
+@@ -23,6 +62,48 @@ export class HistoryDrawerComponent {
+         ['ai-chat-history-date', 'ai-chat-history-time-from', 'ai-chat-history-time-to', 'ai-chat-history-repo'].forEach((id) => {
+             el(id)?.addEventListener('change', triggerSearch);
+         });
++        el('ai-chat-history-status')?.addEventListener('change', () => {
++            this.renderCurrent();
++        });
++        el('btn-ai-chat-history-group-session')?.addEventListener('click', () => {
++            this.groupBySession = !this.groupBySession;
++            this.savePreferences();
++            this.syncViewControls();
++            this.renderCurrent();
++        });
++        el('btn-ai-chat-history-expand-all')?.addEventListener('click', () => {
++            this.collapsedGroups.clear();
++            this.renderCurrent();
++        });
++        el('btn-ai-chat-history-collapse-all')?.addEventListener('click', () => {
++            this.lastGroupKeys.forEach((key) => this.collapsedGroups.add(key));
++            this.renderCurrent();
++        });
++        el('ai-chat-history-sort-add')?.addEventListener('change', (e) => {
++            const col = String(e.target?.value || '').trim();
++            if (e.target) {
++                e.target.value = '';
++            }
++            if (!col || !SORT_COLUMNS[col]) return;
++            this.addOrToggleSortRule(col, true);
++        });
++        el('btn-ai-chat-history-sort-reset')?.addEventListener('click', () => {
++            this.sortRules = DEFAULT_SORT_RULES.map((r) => ({ ...r }));
++            this.savePreferences();
++            this.syncViewControls();
++            this.renderCurrent();
++        });
++        el('ai-chat-history-col-header')?.querySelectorAll('.ai-chat-history-col-btn').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                const col = btn.dataset.sortCol;
++                if (!col || !SORT_COLUMNS[col]) return;
++                this.addOrToggleSortRule(col, Boolean(e.shiftKey));
++            });
++        });
+         el('btn-ai-chat-history-open-file')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenConfigFile', { kind: 'history' });
+         });
+@@ -44,13 +125,15 @@ export class HistoryDrawerComponent {
+             if (!panel || panel.hidden) return;
+             const target = e.target;
+             if (!(target instanceof Node)) return;
++            if (!target.isConnected) return;
+             if (panel.contains(target)) return;
+             const toggleBtn = el('btn-ai-chat-toggle-history');
+             if (toggleBtn && toggleBtn.contains(target)) return;
+-            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url')) return;
++            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
+             this.setOpen(false);
+         });
++        this.syncViewControls();
+         initHistoryVerticalSplit();
+     }
+
+@@ -101,67 +184,373 @@ export class HistoryDrawerComponent {
+         }
+     }
+
++    loadPreferences() {
++        try {
++            const raw = window.localStorage?.getItem(HISTORY_PREFS_KEY);
++            if (!raw) return;
++            const parsed = JSON.parse(raw);
++            if (typeof parsed?.groupBySession === 'boolean') {
++                this.groupBySession = parsed.groupBySession;
++            }
++            if (Array.isArray(parsed?.sortRules)) {
++                const valid = parsed.sortRules
++                    .filter((r) => r && SORT_COLUMNS[r.col] && (r.dir === 'asc' || r.dir === 'desc'))
++                    .map((r) => ({ col: r.col, dir: r.dir }));
++                if (valid.length > 0) {
++                    this.sortRules = valid;
++                }
++            }
++        } catch {
++            // ignore storage errors
++        }
 +    }
-+    .ai-chat-history-col-btn.is-col-repo,
-+    .ai-chat-hist-cell.is-col-repo {
-+        display: none;
++
++    savePreferences() {
++        try {
++            window.localStorage?.setItem(HISTORY_PREFS_KEY, JSON.stringify({
++                groupBySession: this.groupBySession,
++                sortRules: this.sortRules
++            }));
++        } catch {
++            // ignore storage errors
++        }
 +    }
-+}
-diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
-index 0000000..0000000
---- a/src/webview/webview.template.html
-+++ b/src/webview/webview.template.html
-@@ -9,6 +9,7 @@
-     <link href="vendor/codicons/codicon.css" rel="stylesheet">
-     <link href="webview.css" rel="stylesheet">
-     <link href="components/ai-chat-tab/ai-chat-providers.css" rel="stylesheet">
-+    <link href="components/ai-chat-tab/ai-chat-history.css" rel="stylesheet">
-     <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
-     <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
- </head>
++
++    isDefaultSort() {
++        return this.sortRules.length === 1
++            && this.sortRules[0].col === 'timestamp'
++            && this.sortRules[0].dir === 'desc';
++    }
++
++    addOrToggleSortRule(col, appendMulti) {
++        const existingIdx = this.sortRules.findIndex((r) => r.col === col);
++        if (appendMulti) {
++            if (existingIdx >= 0) {
++                const cur = this.sortRules[existingIdx];
++                this.sortRules[existingIdx] = { col, dir: cur.dir === 'asc' ? 'desc' : 'asc' };
++            } else {
++                this.sortRules.push({ col, dir: SORT_COLUMNS[col].defaultDir });
++            }
++        } else if (this.sortRules.length === 1 && existingIdx === 0) {
++            const cur = this.sortRules[0];
++            this.sortRules = [{ col, dir: cur.dir === 'asc' ? 'desc' : 'asc' }];
++        } else {
++            const nextDir = existingIdx === 0
++                ? (this.sortRules[0].dir === 'asc' ? 'desc' : 'asc')
++                : SORT_COLUMNS[col].defaultDir;
++            this.sortRules = [{ col, dir: nextDir }];
++        }
++        this.savePreferences();
++        this.syncViewControls();
++        this.renderCurrent();
++    }
++
++    removeSortRule(col) {
++        const next = this.sortRules.filter((r) => r.col !== col);
++        this.sortRules = next.length > 0 ? next : DEFAULT_SORT_RULES.map((r) => ({ ...r }));
++        this.savePreferences();
++        this.syncViewControls();
++        this.renderCurrent();
++    }
++
++    syncViewControls() {
++        const groupBtn = el('btn-ai-chat-history-group-session');
++        if (groupBtn) {
++            groupBtn.classList.toggle('is-active', this.groupBySession);
++            groupBtn.setAttribute('aria-pressed', this.groupBySession ? 'true' : 'false');
++        }
++        const groupActions = el('ai-chat-history-group-actions');
++        if (groupActions) {
++            groupActions.hidden = !this.groupBySession;
++        }
++        const resetBtn = el('btn-ai-chat-history-sort-reset');
++        if (resetBtn) {
++            resetBtn.hidden = this.isDefaultSort();
++        }
++
++        const chipsEl = el('ai-chat-history-sort-chips');
++        if (chipsEl) {
++            chipsEl.innerHTML = this.sortRules.map((rule, idx) => {
++                const meta = SORT_COLUMNS[rule.col] || { label: rule.col };
++                const dirIcon = rule.dir === 'asc' ? 'codicon-arrow-up' : 'codicon-arrow-down';
++                const dirLabel = rule.dir === 'asc' ? 'ASC' : 'DESC';
++                const showRemove = this.sortRules.length > 1 || !this.isDefaultSort();
++                return `
++                    <span class="ai-chat-sort-chip" data-sort-col="${escapeAttr(rule.col)}">
++                        <span class="ai-chat-sort-chip-priority">${idx + 1}</span>
++                        <button type="button" class="ai-chat-sort-chip-toggle" data-sort-col="${escapeAttr(rule.col)}" data-tooltip="Toggle ${escapeAttr(meta.label)} direction (${dirLabel})">
++                            <span>${escapeHtml(meta.label)}</span>
++                            <span class="codicon ${dirIcon}" aria-hidden="true"></span>
++                        </button>
++                        ${showRemove ? `<button type="button" class="ai-chat-sort-chip-remove" data-sort-col="${escapeAttr(rule.col)}" aria-label="Remove ${escapeAttr(meta.label)} sort" data-tooltip="Remove ${escapeAttr(meta.label)} from sort"><span class="codicon codicon-close" aria-hidden="true"></span></button>` : ''}
++                    </span>
++                `;
++            }).join('');
++
++            chipsEl.querySelectorAll('.ai-chat-sort-chip-toggle').forEach((btn) => {
++                btn.addEventListener('click', (e) => {
++                    e.stopPropagation();
++                    const col = btn.dataset.sortCol;
++                    if (col && SORT_COLUMNS[col]) {
++                        this.addOrToggleSortRule(col, true);
++                    }
++                });
++            });
++            chipsEl.querySelectorAll('.ai-chat-sort-chip-remove').forEach((btn) => {
++                btn.addEventListener('click', (e) => {
++                    e.stopPropagation();
++                    const col = btn.dataset.sortCol;
++                    if (col) {
++                        this.removeSortRule(col);
++                    }
++                });
++            });
++        }
++
++        const headerEl = el('ai-chat-history-col-header');
++        if (headerEl) {
++            headerEl.querySelectorAll('.ai-chat-history-col-btn').forEach((btn) => {
++                const col = btn.dataset.sortCol;
++                const idx = this.sortRules.findIndex((r) => r.col === col);
++                const ind = btn.querySelector('.ai-chat-sort-ind');
++                btn.classList.toggle('is-sorted', idx >= 0);
++                if (!ind) return;
++                if (idx < 0) {
++                    ind.innerHTML = '';
++                } else {
++                    const rule = this.sortRules[idx];
++                    const icon = rule.dir === 'asc' ? 'codicon-arrow-up' : 'codicon-arrow-down';
++                    const badge = this.sortRules.length > 1
++                        ? `<span class="ai-chat-sort-ind-num">${idx + 1}</span>`
++                        : '';
++                    ind.innerHTML = `<span class="codicon ${icon}" aria-hidden="true"></span>${badge}`;
++                }
++            });
++        }
++    }
++
++    inferEntryCategory(entry) {
++        const transport = String(entry?.transport || '').trim();
++        if (transport === 'vscode-lm' || transport === 'copilot-sdk' || transport === 'claude-agent-sdk') {
++            return 'sdk';
++        }
++        if (transport === 'ollama' || transport === 'openai-compatible') {
++            return 'local';
++        }
++        if (entry?.executionMode === 'sdk') return 'sdk';
++        if (entry?.executionMode === 'local') return 'local';
++        const targetCfg = (this.state.bundle?.targetsDoc?.targets || []).find((t) => t.id === entry?.targetId);
++        if (targetCfg?.category && CATEGORY_META[targetCfg.category]) {
++            return targetCfg.category;
++        }
++        return 'web-chat';
++    }
++
++    getEntryTimestampMs(entry) {
++        const ts = Date.parse(entry?.timestamp || '');
++        if (Number.isFinite(ts)) return ts;
++        const combined = Date.parse(`${entry?.dateKey || ''}T${entry?.timeKey || '00:00:00'}`);
++        return Number.isFinite(combined) ? combined : 0;
++    }
++
++    getEntrySessionKey(entry) {
++        const url = String(entry?.sessionUrl || '').trim();
++        const name = String(entry?.sessionName || '').trim();
++        const targetId = String(entry?.targetId || entry?.targetName || 'default').trim();
++        if (url && !/^https?:\/\/gemini\.google\.com\/app\/?$/i.test(url)) {
++            return `${targetId}::${url}`;
++        }
++        return `${targetId}::${(name || 'Unnamed Session').toLowerCase()}`;
++    }
++
++    getEntryPromptPreview(entry) {
++        return String(entry?.expectedText || entry?.commitMessage || entry?.assembledPrompt || '(no prompt text)')
++            .replace(/\s+/g, ' ')
++            .trim();
++    }
++
++    compareEntriesByCol(a, b, col) {
++        switch (col) {
++            case 'timestamp':
++                return this.getEntryTimestampMs(a) - this.getEntryTimestampMs(b);
++            case 'session':
++                return String(a.sessionName || a.targetName || '').localeCompare(
++                    String(b.sessionName || b.targetName || ''),
++                    undefined,
++                    { numeric: true, sensitivity: 'base' }
++                );
++            case 'target': {
++                const aLabel = `${a.targetName || a.targetId || ''} ${a.modelLabel || a.modelId || ''}`.trim();
++                const bLabel = `${b.targetName || b.targetId || ''} ${b.modelLabel || b.modelId || ''}`.trim();
++                return aLabel.localeCompare(bLabel, undefined, { numeric: true, sensitivity: 'base' });
++            }
++            case 'status': {
++                const aRank = STATUS_RANK[a.status] || 99;
++                const bRank = STATUS_RANK[b.status] || 99;
++                if (aRank !== bRank) return aRank - bRank;
++                return String(a.status || '').localeCompare(String(b.status || ''));
++            }
++            case 'repo':
++                return String(a.repo || '').localeCompare(String(b.repo || ''), undefined, { numeric: true, sensitivity: 'base' });
++            case 'prompt':
++                return this.getEntryPromptPreview(a).localeCompare(
++                    this.getEntryPromptPreview(b),
++                    undefined,
++                    { numeric: true, sensitivity: 'base' }
++                );
++            default:
++                return 0;
++        }
++    }
++
++    sortEntries(entries) {
++        const rules = this.sortRules.length > 0 ? this.sortRules : DEFAULT_SORT_RULES;
++        return [...entries].sort((a, b) => {
++            for (const rule of rules) {
++                const cmp = this.compareEntriesByCol(a, b, rule.col);
++                if (cmp !== 0) {
++                    return rule.dir === 'asc' ? cmp : -cmp;
++                }
++            }
++            return this.getEntryTimestampMs(b) - this.getEntryTimestampMs(a);
++        });
++    }
++
++    renderKpis(entries) {
++        const kpisEl = el('ai-chat-history-kpis');
++        if (!kpisEl) return;
++        const total = entries.length;
++        const sessionKeys = new Set(entries.map((e) => this.getEntrySessionKey(e)));
++        const committed = entries.filter((e) => e.status === 'committed' || e.status === 'validated').length;
++        const errors = entries.filter((e) => e.status === 'error').length;
++        kpisEl.innerHTML = [
++            `<span class="ai-chat-history-kpi"><span class="codicon codicon-list-flat" aria-hidden="true"></span>${total} run${total === 1 ? '' : 's'}</span>`,
++            `<span class="ai-chat-history-kpi is-sessions"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span>${sessionKeys.size} session${sessionKeys.size === 1 ? '' : 's'}</span>`,
++            committed > 0 ? `<span class="ai-chat-history-kpi is-committed"><span class="codicon codicon-git-commit" aria-hidden="true"></span>${committed} ok</span>` : '',
++            errors > 0 ? `<span class="ai-chat-history-kpi is-error"><span class="codicon codicon-error" aria-hidden="true"></span>${errors} err</span>` : ''
++        ].filter(Boolean).join('');
++    }
++
++    renderEntryRowHtml(entry) {
++        const preview = this.getEntryPromptPreview(entry).slice(0, 120);
++        const status = String(entry.status || 'sent').toLowerCase();
++        const statusIcon = STATUS_ICONS[status] || 'codicon-circle-outline';
++        const cat = this.inferEntryCategory(entry);
++        const catMeta = CATEGORY_META[cat] || CATEGORY_META['web-chat'];
++        const isExternalUrl = /^https?:\/\//i.test(String(entry.sessionUrl || '').trim());
++        const subtitleText = entry.errorMessage
++            ? entry.errorMessage
++            : (entry.commitMessage && entry.commitMessage.trim() !== preview ? entry.commitMessage : (entry.validationSummary || ''));
++        const shaBadge = entry.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : '';
++        const modelLabel = entry.modelLabel || entry.modelId || entry.executionMode || '';
++
++        return `
++            <div class="ai-chat-history-item is-status-${escapeAttr(status)}" data-history-id="${escapeAttr(entry.id)}">
++                <div class="ai-chat-hist-cell ai-chat-hist-time">
++                    <span class="ai-chat-hist-time-date">${escapeHtml(entry.dateKey || '')}</span>
++                    <span class="ai-chat-hist-time-clock">${escapeHtml(entry.timeKey || '')}</span>
++                </div>
++                <div class="ai-chat-hist-cell">
++                    <div class="ai-chat-hist-prompt-main" title="${escapeAttr(preview)}">${escapeHtml(preview)}</div>
++                    ${subtitleText ? `<div class="ai-chat-hist-prompt-sub${entry.errorMessage ? ' is-error' : ''}" title="${escapeAttr(subtitleText)}"><span class="codicon ${entry.errorMessage ? 'codicon-warning' : 'codicon-git-commit'}" aria-hidden="true"></span><span class="ai-chat-hist-truncate">${escapeHtml(subtitleText.split('\n')[0].slice(0, 110))}</span></div>` : ''}
++                </div>
++                <div class="ai-chat-hist-cell">
++                    <span class="ai-chat-hist-session-text" title="${escapeAttr(entry.sessionName || entry.targetName || '')}">
++                        <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
++                        <span class="ai-chat-hist-truncate">${escapeHtml(entry.sessionName || entry.targetName || 'Session')}</span>
++                    </span>
++                </div>
++                <div class="ai-chat-hist-cell ai-chat-hist-provider">
++                    <span class="ai-chat-hist-provider-top">
++                        <span class="ai-chat-cat-pill ${catMeta.cls}">${escapeHtml(catMeta.label)}</span>
++                        <span class="ai-chat-hist-truncate">${escapeHtml(entry.targetName || entry.targetId || '')}</span>
++                    </span>
++                    ${modelLabel ? `<span class="ai-chat-hist-model-label" title="${escapeAttr(modelLabel)}">${escapeHtml(modelLabel)}</span>` : ''}
++                </div>
++                <div class="ai-chat-hist-cell is-col-repo">
++                    ${entry.repo ? `<span class="ai-chat-hist-repo-chip" title="${escapeAttr(entry.repo)}">${escapeHtml(entry.repo)}</span>` : ''}
++                </div>
++                <div class="ai-chat-hist-cell ai-chat-hist-status-cell">
++                    <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}">
++                        <span class="codicon ${statusIcon}" aria-hidden="true"></span>
++                        <span>${escapeHtml(status)}</span>
++                    </span>
++                    ${shaBadge}
++                </div>
++                <div class="ai-chat-history-item-actions">
++                    <vscode-button appearance="icon" class="icon-btn ai-chat-hist-copy-prompt" data-id="${escapeAttr(entry.id)}" title="Copy assembled prompt"><span class="codicon codicon-copy"></span></vscode-button>
++                    ${isExternalUrl ? `<vscode-button appearance="icon" class="icon-btn ai-chat-hist-open-url" data-url="${escapeAttr(entry.sessionUrl)}" title="Open web session URL"><span class="codicon codicon-link-external"></span></vscode-button>` : ''}
++                    <vscode-button appearance="icon" class="icon-btn ai-chat-hist-delete" data-id="${escapeAttr(entry.id)}" title="Delete entry"><span class="codicon codicon-trash"></span></vscode-button>
++                </div>
++            </div>
++        `;
++    }
++
+     renderList(entries) {
++        this.lastEntries = Array.isArray(entries) ? entries : [];
++        this.renderCurrent();
++    }
++
++    renderCurrent() {
+         const listEl = el('ai-chat-history-list');
+         if (!listEl) return;
++        this.syncViewControls();
++
++        const statusFilter = String(el('ai-chat-history-status')?.value || 'all').toLowerCase();
++        const filtered = statusFilter === 'all'
++            ? this.lastEntries
++            : this.lastEntries.filter((e) => String(e?.status || '').toLowerCase() === statusFilter);
++
++        this.renderKpis(filtered);
+
+-        if (!Array.isArray(entries) || entries.length === 0) {
++        if (filtered.length === 0) {
++            this.lastGroupKeys = [];
+             listEl.innerHTML = '<div class="ai-chat-empty-hint">No matching AI Chat execution history entries.</div>';
+             return;
+         }
+
+-        listEl.innerHTML = entries.map((entry) => {
+-            const preview = (entry.expectedText || entry.commitMessage || '(no prompt text)').split('\n')[0].slice(0, 110);
+-            const statusClass = entry.status === 'committed' || entry.status === 'validated'
+-                ? 'ai-chat-pill-warm'
+-                : (entry.status === 'error' ? 'ai-chat-pill-error' : 'ai-chat-pill-idle');
+-            const shaBadge = entry.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : '';
+-            return `
+-                <div class="ai-chat-history-item" data-history-id="${escapeAttr(entry.id)}">
+-                    <div class="ai-chat-history-item-main">
+-                        <div class="ai-chat-history-item-title">${escapeHtml(preview)}</div>
+-                        <div class="ai-chat-history-item-meta">
+-                            <span>${escapeHtml(entry.dateKey)} ${escapeHtml(entry.timeKey)}</span>
+-                            <span>${escapeHtml(entry.sessionName || entry.targetName || '')}</span>
+-                            <span>${escapeHtml(entry.repo || '')}</span>
+-                            <span class="ai-chat-pill ${statusClass}">${escapeHtml(entry.status || '')}</span>
+-                            ${shaBadge}
++        const sorted = this.sortEntries(filtered);
++        const entryMap = new Map(sorted.map((e) => [e.id, e]));
++
++        if (!this.groupBySession) {
++            this.lastGroupKeys = [];
++            listEl.innerHTML = sorted.map((entry) => this.renderEntryRowHtml(entry)).join('');
++        } else {
++            const groupMap = new Map();
++            for (const entry of sorted) {
++                const key = this.getEntrySessionKey(entry);
++                if (!groupMap.has(key)) {
++                    groupMap.set(key, {
++                        key,
++                        entries: [],
++                        lead: entry
++                    });
++                }
++                const g = groupMap.get(key);
++                g.entries.push(entry);
++                if (this.getEntryTimestampMs(entry) > this.getEntryTimestampMs(g.lead)) {
++                    g.lead = entry;
++                }
++            }
++
++            const groups = Array.from(groupMap.values());
++            groups.sort((ga, gb) => {
++                for (const rule of this.sortRules) {
++                    const cmp = this.compareEntriesByCol(ga.lead, gb.lead, rule.col);
++                    if (cmp !== 0) {
++                        return rule.dir === 'asc' ? cmp : -cmp;
++                    }
++                }
++                return this.getEntryTimestampMs(gb.lead) - this.getEntryTimestampMs(ga.lead);
++            });
++            this.lastGroupKeys = groups.map((g) => g.key);
++
++            listEl.innerHTML = groups.map((group) => {
++                const isCollapsed = this.collapsedGroups.has(group.key);
++                const lead = group.lead;
++                const cat = this.inferEntryCategory(lead);
++                const catMeta = CATEGORY_META[cat] || CATEGORY_META['web-chat'];
++                const title = lead.sessionName || lead.targetName || 'Session';
++                const isExternalUrl = /^https?:\/\//i.test(String(lead.sessionUrl || '').trim());
++                const rowsHtml = group.entries.map((entry) => this.renderEntryRowHtml(entry)).join('');
++                return `
++                    <div class="ai-chat-history-group ${catMeta.cls}${isCollapsed ? ' is-collapsed' : ''}" data-group-key="${escapeAttr(group.key)}">
++                        <div class="ai-chat-history-group-header" role="button" tabindex="0" aria-expanded="${isCollapsed ? 'false' : 'true'}">
++                            <div class="ai-chat-history-group-left">
++                                <span class="codicon ${isCollapsed ? 'codicon-chevron-right' : 'codicon-chevron-down'}" aria-hidden="true"></span>
++                                <span class="codicon ${catMeta.icon}" aria-hidden="true"></span>
++                                <span class="ai-chat-history-group-title" title="${escapeAttr(title)}">${escapeHtml(title)}</span>
++                                <span class="ai-chat-cat-pill ${catMeta.cls}">${escapeHtml(lead.targetName || catMeta.label)}</span>
++                                <span class="ai-chat-history-kpi">${group.entries.length} turn${group.entries.length === 1 ? '' : 's'}</span>
++                            </div>
++                            <div class="ai-chat-history-group-right">
++                                <span class="ai-chat-history-group-meta">${escapeHtml(lead.dateKey || '')} ${escapeHtml(lead.timeKey || '')}</span>
++                                ${isExternalUrl ? `<vscode-button appearance="icon" class="icon-btn ai-chat-hist-open-url" data-url="${escapeAttr(lead.sessionUrl)}" title="Open web session URL"><span class="codicon codicon-link-external"></span></vscode-button>` : ''}
++                            </div>
++                        </div>
++                        <div class="ai-chat-history-group-body">
++                            ${rowsHtml}
+                         </div>
+                     </div>
+-                    <div class="ai-chat-history-item-actions">
+-                        ${entry.sessionUrl ? `<vscode-button appearance="icon" class="icon-btn ai-chat-hist-open-url" data-url="${escapeAttr(entry.sessionUrl)}" title="Open Gemini session URL"><span class="codicon codicon-link-external"></span></vscode-button>` : ''}
+-                        <vscode-button appearance="icon" class="icon-btn ai-chat-hist-delete" data-id="${escapeAttr(entry.id)}" title="Delete entry"><span class="codicon codicon-trash"></span></vscode-button>
+-                    </div>
+-                </div>
+-            `;
+-        }).join('');
++                `;
++            }).join('');
+
+-        const entryMap = new Map(entries.map((e) => [e.id, e]));
++            listEl.querySelectorAll('.ai-chat-history-group-header').forEach((header) => {
++                const toggleGroup = () => {
++                    const groupEl = header.closest('.ai-chat-history-group');
++                    const key = groupEl?.dataset.groupKey;
++                    if (!key) return;
++                    if (this.collapsedGroups.has(key)) {
++                        this.collapsedGroups.delete(key);
++                    } else {
++                        this.collapsedGroups.add(key);
++                    }
++                    this.renderCurrent();
++                };
++                header.addEventListener('click', (e) => {
++                    if (e.target.closest('.ai-chat-hist-open-url')) return;
++                    toggleGroup();
++                });
++                header.addEventListener('keydown', (e) => {
++                    if (e.key === 'Enter' || e.key === ' ') {
++                        e.preventDefault();
++                        toggleGroup();
++                    }
++                });
++            });
++        }
++
+         listEl.querySelectorAll('.ai-chat-history-item').forEach((row) => {
+             row.addEventListener('click', (e) => {
+-                if (e.target.closest('.ai-chat-hist-open-url') || e.target.closest('.ai-chat-hist-delete')) {
++                if (
++                    e.target.closest('.ai-chat-hist-open-url')
++                    || e.target.closest('.ai-chat-hist-delete')
++                    || e.target.closest('.ai-chat-hist-copy-prompt')
++                ) {
+                     return;
+                 }
+                 const selected = entryMap.get(row.dataset.historyId);
+                 if (selected) {
+                     this.onRestoreEntry?.(selected);
+                 }
+             });
+         });
++        listEl.querySelectorAll('.ai-chat-hist-copy-prompt').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.stopPropagation();
++                const selected = entryMap.get(btn.dataset.id);
++                const text = selected?.assembledPrompt || selected?.expectedText || '';
++                bridge.postMessage('aiChatCopyText', { text, label: 'History Prompt' });
++            });
++        });
+         listEl.querySelectorAll('.ai-chat-hist-open-url').forEach((btn) => {
+             btn.addEventListener('click', (e) => {
+                 e.stopPropagation();
+                 bridge.postMessage('aiChatOpenSessionUrl', { url: btn.dataset.url });
+             });
+         });
+         listEl.querySelectorAll('.ai-chat-hist-delete').forEach((btn) => {
+             btn.addEventListener('click', (e) => {
+                 e.stopPropagation();
+                 bridge.postMessage('aiChatDeleteHistoryEntry', {
+                     id: btn.dataset.id,
+                     filter: this.collectFilter()
+                 });
+             });
+         });
+     }
+ }
