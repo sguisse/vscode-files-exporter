@@ -1,601 +1,430 @@
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-state.js b/src/webview/components/ai-chat-tab/ai-chat-state.js
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/components/context-block.component.js b/src/webview/components/ai-chat-tab/context-prompt-tab/components/context-block.component.js
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/ai-chat-tab/ai-chat-state.js
-@@ -0,0 +1,226 @@
-+export const BACKTICKS_3 = String.fromCharCode(96).repeat(3);
-+
-+export const el = (id) => document.getElementById(id);
-+
-+export function createAiChatState() {
-+    return {
-+        bundle: null,
-+        currentRepo: '',
-+        repoGitInfo: { headTimestampMs: null, recentCommitTimestampsMs: [] },
-+        activeSession: null,
-+        activeHistoryId: '',
-+        activeSkillModalId: '',
-+        activePresetModalKind: '',
-+        activeLeftTab: 'prompt',
-+        terminalUnreadCount: 0,
-+        terminalLines: [],
-+        lastParsed: null,
-+        lastErrorContextForChat: '',
-+        lastMissingFiles: [],
-+        resultMode: 'patch',
-+        hasRevertSnapshot: false,
-+        rawViewOverride: false,
-+        isStreamingResponse: false,
-+        pendingYamlSync: null,
-+        selectedNotebookIds: [],
-+        notebookSearchQuery: '',
-+        notebookSortMode: 'alpha-asc',
-+        notebooksCardCollapsed: true,
-+        persistedRepoKey: '',
-+        includeLatestExport: false,
-+        latestExportInfo: null,
-+        externalFiles: [],
-+        externalFilesCardCollapsed: true,
-+        isRefreshingExport: false,
-+        selectedExtraSkillIds: [],
-+        extraSkillSearchQuery: '',
-+        extraSkillSortMode: 'alpha-asc',
-+        extraSkillsCardCollapsed: true,
-+        selectedReferenceKitId: '',
-+        attachPolicy: 'new-session-or-changed',
-+        sessionLedger: { sessionUrl: '', notebooks: {}, files: {} },
-+        pendingContinueAfterApply: false,
-+        isBusy: false,
-+        initialized: false
-+    };
-+}
-+
-+export function populateSelect(selectEl, items, selectedId, labelKey = 'label') {
-+    if (!selectEl) return;
-+    selectEl.innerHTML = '';
-+    (items || []).forEach((item) => {
-+        const opt = document.createElement('option');
-+        opt.value = item.id;
-+        opt.textContent = item[labelKey] || item.id;
-+        if (item.id === selectedId) {
-+            opt.selected = true;
-+        }
-+        selectEl.appendChild(opt);
-+    });
-+}
-+
-+export function normalizeNotebookKey(text) {
-+    const raw = String(text || '').trim();
-+    const stripped = raw
-+        .replace(/^[\s\uFE0F\u200D\p{Extended_Pictographic}\p{Symbol}]+/gu, '')
-+        .trim();
-+    return (stripped || raw)
-+        .normalize('NFD')
-+        .replace(/[\u0300-\u036f]/g, '')
-+        .replace(/\s+/g, ' ')
-+        .trim()
-+        .toLowerCase();
-+}
-+
-+export function normalizeNotebookSortMode(raw) {
-+    const allowed = ['alpha-asc', 'alpha-desc', 'created-desc', 'created-asc', 'modified-desc', 'modified-asc'];
-+    const candidate = String(raw || '').trim();
-+    return allowed.includes(candidate) ? candidate : 'alpha-asc';
-+}
-+
-+export function getNotebookSortMetaLabel(mode) {
-+    switch (mode) {
-+        case 'alpha-desc': return 'Z→A';
-+        case 'created-desc': return 'Created ↓';
-+        case 'created-asc': return 'Created ↑';
-+        case 'modified-desc': return 'Modified ↓';
-+        case 'modified-asc': return 'Modified ↑';
-+        default: return 'A→Z';
-+    }
-+}
-+
-+export function parseNotebookDateMs(raw) {
-+    const input = String(raw || '').trim();
-+    if (!input) return null;
-+    if (/^\d{4}-\d{2}-\d{2}(?:[T\s].*)?$/.test(input)) {
-+        const parsedIso = Date.parse(input);
-+        return Number.isFinite(parsedIso) ? parsedIso : null;
-+    }
-+    const stripped = input
-+        .replace(/^(?:date\s+de\s+cr[eé]ation|derni[eè]re\s+modification|last\s+modified|modified|updated|modifi[eé]e?\s*(?:le)?|cr[eé][eé]e?\s*(?:le)?|created(?:\s+on)?)\s*[:\-]?\s*/i, '')
-+        .trim();
-+    if (!stripped) return null;
-+    const monthMap = {
-+        jan: 0, january: 0, janv: 0, janvier: 0,
-+        feb: 1, february: 1, fev: 1, fevr: 1, fevrier: 1,
-+        mar: 2, march: 2, mars: 2,
-+        apr: 3, april: 3, avr: 3, avril: 3,
-+        may: 4, mai: 4,
-+        jun: 5, june: 5, juin: 5,
-+        jul: 6, july: 6, juil: 6, juillet: 6,
-+        aug: 7, august: 7, aout: 7,
-+        sep: 8, sept: 8, september: 8, septembre: 8,
-+        oct: 9, october: 9, octobre: 9,
-+        nov: 10, november: 10, novembre: 10,
-+        dec: 11, december: 11, decembre: 11
-+    };
-+    const folded = stripped
-+        .normalize('NFD')
-+        .replace(/[\u0300-\u036f]/g, '')
-+        .replace(/\./g, '')
-+        .replace(/\s+/g, ' ')
-+        .trim()
-+        .toLowerCase();
-+    const monthFirst = folded.match(/^([a-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);
-+    if (monthFirst) {
-+        const monthIdx = monthMap[monthFirst[1]];
-+        const day = Number(monthFirst[2]);
-+        const year = Number(monthFirst[3]);
-+        if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
-+            return Date.UTC(year, monthIdx, day);
-+        }
-+    }
-+    const dayFirst = folded.match(/^(\d{1,2})(?:er|st|nd|rd|th)?\s+([a-z]+),?\s+(\d{4})$/);
-+    if (dayFirst) {
-+        const day = Number(dayFirst[1]);
-+        const monthIdx = monthMap[dayFirst[2]];
-+        const year = Number(dayFirst[3]);
-+        if (monthIdx !== undefined && day >= 1 && day <= 31 && year >= 1970) {
-+            return Date.UTC(year, monthIdx, day);
-+        }
-+    }
-+    const slashDate = folded.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-+    if (slashDate) {
-+        const day = Number(slashDate[1]);
-+        const month = Number(slashDate[2]);
-+        const year = Number(slashDate[3]);
-+        if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && year >= 1970) {
-+            return Date.UTC(year, month - 1, day);
-+        }
-+    }
-+    const fallback = Date.parse(stripped);
-+    return Number.isFinite(fallback) ? fallback : null;
-+}
-+
-+export function compareNullableSortNumbers(a, b, descending) {
-+    if (a !== null && b !== null) {
-+        if (a !== b) return descending ? (b - a) : (a - b);
-+        return 0;
-+    }
-+    if (a !== null) return -1;
-+    if (b !== null) return 1;
-+    return 0;
-+}
-+
-+export function formatFileSize(bytes) {
-+    const num = Number(bytes) || 0;
-+    if (num <= 0) return '0 B';
-+    if (num < 1024) return `${num} B`;
-+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(num < 10240 ? 1 : 0)} KB`;
-+    return `${(num / (1024 * 1024)).toFixed(2)} MB`;
-+}
-+
-+export function formatRelativeAge(mtimeMs) {
-+    if (!mtimeMs || !Number.isFinite(mtimeMs)) return '';
-+    const diffSec = Math.max(0, Math.floor((Date.now() - mtimeMs) / 1000));
-+    if (diffSec < 60) return 'just now';
-+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-+    return `${Math.floor(diffSec / 86400)}d ago`;
-+}
-+
-+export function formatFileSourceLabel(source) {
-+    switch (source) {
-+        case 'latest-export': return 'Latest Export';
-+        case 'active-editor': return 'Active Editor';
-+        case 'open-tabs': return 'Open Tabs';
-+        case 'git-diff': return 'Git Diff';
-+        case 'missing-files': return 'Missing Files';
-+        default: return 'Disk';
-+    }
-+}
-+
-+export function estimateTokens(text) {
-+    const len = String(text || '').length;
-+    return len > 0 ? Math.max(1, Math.ceil(len / 4)) : 0;
-+}
-+
-+export function isDiffContent(text) {
-+    const value = String(text || '');
-+    return /^diff --git /m.test(value) || (/^---\s+\S+/m.test(value) && /^\+\+\+\s+\S+/m.test(value) && /^@@\s+-\d+/m.test(value));
-+}
-+
-+export function buildClientFileFingerprint(file) {
-+    const size = Number.isFinite(Number(file?.sizeBytes)) ? Math.max(0, Math.floor(Number(file.sizeBytes))) : 0;
-+    const mtime = typeof file?.mtimeMs === 'number' && Number.isFinite(file.mtimeMs) ? Math.floor(file.mtimeMs) : 0;
-+    return `${file?.path || ''}|${size}|${mtime}`;
-+}
-+
-+export function getRefsStorageKey(state) {
-+    return `vfe.aiChat.refs.${state.currentRepo || 'default'}`;
-+}
-+
-+export function loadPersistedReferencesForRepo(state) {
-+    const key = getRefsStorageKey(state);
-+    state.persistedRepoKey = key;
-+    const resetDefaults = () => {
-+        state.selectedNotebookIds = [];
-+        state.includeLatestExport = false;
-+        state.externalFiles = [];
-+        state.selectedExtraSkillIds = [];
-+        state.attachPolicy = 'new-session-or-changed';
-+        state.notebookSortMode = 'alpha-asc';
-+        state.extraSkillSortMode = 'alpha-asc';
-+    };
-+    try {
-+        const raw = window.localStorage.getItem(key);
-+        if (!raw) {
-+            resetDefaults();
-+            return;
-+        }
-+        const parsed = JSON.parse(raw);
-+        state.selectedNotebookIds = Array.isArray(parsed?.notebookIds)
-+            ? Array.from(new Set(parsed.notebookIds.map((v) => String(v || '').trim()).filter(Boolean)))
-+            : [];
-+        state.includeLatestExport = Boolean(parsed?.includeLatestExport);
-+        state.externalFiles = Array.isArray(parsed?.externalFiles)
-+            ? parsed.externalFiles
-+                .map((f) => {
-+                    const p = String(f?.path || '').trim();
-+                    if (!p) return null;
-+                    return {
-+                        path: p,
-+                        label: String(f?.label || p.split(/[\\/]/).pop() || p),
-+                        displayPath: p,
-+                        source: String(f?.source || 'disk'),
-+                        exists: true,
-+                        isFile: true,
-+                        sizeBytes: 0,
-+                        isEmpty: false,
-+                        pendingInspection: true
-+                    };
-+                })
-+                .filter(Boolean)
-+            : [];
-+        state.selectedExtraSkillIds = Array.isArray(parsed?.extraSkillIds)
-+            ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
-+            : [];
-+        state.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-+        state.notebookSortMode = normalizeNotebookSortMode(parsed?.notebookSortMode);
-+        state.extraSkillSortMode = normalizeNotebookSortMode(parsed?.extraSkillSortMode);
-+    } catch {
-+        resetDefaults();
-+    }
-+}
-+
-+export function savePersistedReferencesForRepo(state) {
-+    try {
-+        window.localStorage.setItem(getRefsStorageKey(state), JSON.stringify({
-+            notebookIds: state.selectedNotebookIds,
-+            includeLatestExport: Boolean(state.includeLatestExport),
-+            externalFiles: state.externalFiles.map((f) => ({
-+                path: f.path,
-+                label: f.label,
-+                source: f.source || 'disk'
-+            })),
-+            extraSkillIds: [...state.selectedExtraSkillIds],
-+            attachPolicy: state.attachPolicy,
-+            notebookSortMode: state.notebookSortMode,
-+            extraSkillSortMode: state.extraSkillSortMode
-+        }));
-+    } catch {
-+        // ignore storage errors in restricted webviews
-+    }
-+}
-diff --git a/src/webview/components/ai-chat-tab/components/textarea-actions.component.js b/src/webview/components/ai-chat-tab/components/textarea-actions.component.js
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/components/textarea-actions.component.js
-@@ -0,0 +1,91 @@
-+import { bridge } from '../../../js/core/vscode.bridge.js';
-+import { el } from '../ai-chat-state.js';
-+
-+const TEXTAREA_LABELS = {
-+    'ai-chat-context-text': 'Context',
-+    'ai-chat-expected-text': 'Expected prompt',
-+    'ai-chat-output-text': 'Output contract',
-+    'ai-chat-patch-output': 'Git Patch / LLM Response',
-+    'ai-chat-commit-message': 'Git Commit Message',
-+    'ai-chat-skill-description': 'Skill description',
-+    'ai-chat-skill-instructions': 'Skill instructions',
-+    'ai-chat-preset-content': 'Preset content'
-+};
-+
-+export function initTextareaCopyButtons() {
-+    const root = el('view-main-ai-chat');
-+    if (!root) return;
-+
-+    root.querySelectorAll('textarea').forEach((textarea) => {
-+        if (textarea.parentElement?.classList.contains('ai-chat-textarea-wrap')) {
-+            return;
-+        }
-+        const wrap = document.createElement('div');
-+        wrap.className = 'ai-chat-textarea-wrap';
-+        if (textarea.classList.contains('ai-chat-textarea-expected')) {
-+            wrap.classList.add('is-grow');
-+        }
-+        if (
-+            textarea.classList.contains('ai-chat-textarea-patch') ||
-+            textarea.classList.contains('ai-chat-textarea-commit')
-+        ) {
-+            wrap.classList.add('is-fill');
-+        }
-+
-+        const label = TEXTAREA_LABELS[textarea.id] || 'Textarea content';
-+        const actions = document.createElement('div');
-+        actions.className = 'ai-chat-textarea-actions';
-+
-+        const clearBtn = document.createElement('button');
-+        clearBtn.type = 'button';
-+        clearBtn.className = 'ai-chat-textarea-action-btn ai-chat-textarea-clear-btn';
-+        clearBtn.setAttribute('aria-label', `Clear ${label}`);
-+        clearBtn.setAttribute('data-tooltip', `Clear ${label}`);
-+
-+        const clearIcon = document.createElement('span');
-+        clearIcon.className = 'codicon codicon-trash';
-+        clearBtn.appendChild(clearIcon);
-+
-+        clearBtn.addEventListener('click', (e) => {
-+            e.preventDefault();
-+            e.stopPropagation();
-+            if (textarea.disabled || textarea.readOnly) {
-+                return;
-+            }
-+            if (textarea.value) {
-+                textarea.value = '';
-+                textarea.dispatchEvent(new Event('input', { bubbles: true }));
-+            }
-+            textarea.focus();
-+        });
-+
-+        const copyBtn = document.createElement('button');
-+        copyBtn.type = 'button';
-+        copyBtn.className = 'ai-chat-textarea-action-btn ai-chat-textarea-copy-btn';
-+        copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
-+        copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
-+
-+        const icon = document.createElement('span');
-+        icon.className = 'codicon codicon-copy';
-+        copyBtn.appendChild(icon);
-+
-+        let resetTimer = null;
-+        copyBtn.addEventListener('click', (e) => {
-+            e.preventDefault();
-+            e.stopPropagation();
-+            const value = textarea.value || '';
-+            const currentLabel = textarea.dataset.copyLabel || label;
-+            bridge.postMessage('aiChatCopyText', { text: value, label: currentLabel });
-+            if (value.trim()) {
-+                copyBtn.classList.add('is-copied');
-+                icon.className = 'codicon codicon-check';
-+                if (resetTimer) clearTimeout(resetTimer);
-+                resetTimer = setTimeout(() => {
-+                    copyBtn.classList.remove('is-copied');
-+                    icon.className = 'codicon codicon-copy';
-+                }, 1500);
-+            }
-+        });
-+
-+        textarea.parentNode?.insertBefore(wrap, textarea);
-+        wrap.appendChild(textarea);
-+        actions.appendChild(clearBtn);
-+        actions.appendChild(copyBtn);
-+        wrap.appendChild(actions);
-+    });
-+}
-diff --git a/src/webview/components/ai-chat-tab/components/split-resizers.component.js b/src/webview/components/ai-chat-tab/components/split-resizers.component.js
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/components/split-resizers.component.js
-@@ -0,0 +1,93 @@
-+import { el } from '../ai-chat-state.js';
-+
-+export function initSplitPane() {
-+    const resizer = el('ai-chat-split-resizer');
-+    const left = el('ai-chat-split-left');
-+    const container = resizer?.parentElement;
-+    if (!resizer || !left || !container) {
-+        return;
-+    }
-+
-+    let dragging = false;
-+    resizer.addEventListener('pointerdown', (e) => {
-+        if (e.button !== 0) return;
-+        dragging = true;
-+        resizer.setPointerCapture(e.pointerId);
-+        e.preventDefault();
-+    });
-+    resizer.addEventListener('pointermove', (e) => {
-+        if (!dragging) return;
-+        const rect = container.getBoundingClientRect();
-+        if (rect.width <= 0) return;
-+        const pct = ((e.clientX - rect.left) / rect.width) * 100;
-+        const clamped = Math.max(25, Math.min(75, pct));
-+        left.style.width = `${clamped.toFixed(1)}%`;
-+    });
-+    const stopDrag = () => {
-+        dragging = false;
-+    };
-+    resizer.addEventListener('pointerup', stopDrag);
-+    resizer.addEventListener('pointercancel', stopDrag);
-+}
-+
-+export function initResultVerticalSplit() {
-+    const resizer = el('ai-chat-result-resizer');
-+    const footer = el('ai-chat-commit-footer');
-+    const rightPane = el('ai-chat-split-right');
-+    if (!resizer || !footer || !rightPane) {
-+        return;
-+    }
-+
-+    let dragging = false;
-+    resizer.addEventListener('pointerdown', (e) => {
-+        if (e.button !== 0) return;
-+        dragging = true;
-+        resizer.setPointerCapture(e.pointerId);
-+        e.preventDefault();
-+    });
-+    resizer.addEventListener('pointermove', (e) => {
-+        if (!dragging) return;
-+        const paneRect = rightPane.getBoundingClientRect();
-+        if (paneRect.height <= 0) return;
-+        const desiredFooterHeight = paneRect.bottom - e.clientY;
-+        const minFooter = 92;
-+        const maxFooter = Math.max(minFooter, paneRect.height - 200);
-+        const clamped = Math.max(minFooter, Math.min(maxFooter, desiredFooterHeight));
-+        footer.style.flex = `0 0 ${Math.round(clamped)}px`;
-+    });
-+    const stopDrag = () => {
-+        dragging = false;
-+    };
-+    resizer.addEventListener('pointerup', stopDrag);
-+    resizer.addEventListener('pointercancel', stopDrag);
-+}
-+
-+export function initHistoryVerticalSplit() {
-+    const resizer = el('ai-chat-history-resizer');
-+    const panel = el('ai-chat-history-panel');
-+    const stage = panel?.parentElement;
-+    if (!resizer || !panel || !stage) {
-+        return;
-+    }
-+
-+    let dragging = false;
-+    resizer.addEventListener('pointerdown', (e) => {
-+        if (e.button !== 0) return;
-+        dragging = true;
-+        resizer.setPointerCapture(e.pointerId);
-+        e.preventDefault();
-+    });
-+    resizer.addEventListener('pointermove', (e) => {
-+        if (!dragging) return;
-+        const panelRect = panel.getBoundingClientRect();
-+        const stageRect = stage.getBoundingClientRect();
-+        const minHeight = 140;
-+        const maxHeight = Math.max(minHeight, stageRect.height - 24);
-+        const desiredHeight = e.clientY - panelRect.top;
-+        const clamped = Math.max(minHeight, Math.min(maxHeight, desiredHeight));
-+        panel.style.maxHeight = 'none';
-+        panel.style.height = `${Math.round(clamped)}px`;
-+    });
-+    const stopDrag = () => {
-+        dragging = false;
-+    };
-+    resizer.addEventListener('pointerup', stopDrag);
-+    resizer.addEventListener('pointercancel', stopDrag);
-+}
-diff --git a/src/webview/components/ai-chat-tab/terminal-tab/components/log-stream.component.js b/src/webview/components/ai-chat-tab/terminal-tab/components/log-stream.component.js
-new file mode 100644
-index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/terminal-tab/components/log-stream.component.js
-@@ -0,0 +1,48 @@
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/components/context-block.component.js
+@@ -0,0 +1,99 @@
 +import { bridge } from '../../../../js/core/vscode.bridge.js';
++import { el, populateSelect } from '../../ai-chat-state.js';
++
++export class ContextBlockComponent {
++    constructor(state, { onOpenPresetModal, onContentChanged } = {}) {
++        this.state = state;
++        this.onOpenPresetModal = onOpenPresetModal;
++        this.onContentChanged = onContentChanged;
++    }
++
++    init() {
++        el('ai-chat-context-select')?.addEventListener('change', (e) => {
++            this.applyPreset(e.target.value);
++        });
++        el('ai-chat-context-text')?.addEventListener('input', () => {
++            this.onContentChanged?.();
++        });
++        el('btn-ai-chat-add-context-preset')?.addEventListener('click', () => {
++            this.onOpenPresetModal?.('contexts');
++        });
++        el('btn-ai-chat-save-context-preset')?.addEventListener('click', () => {
++            this.saveCurrentPreset();
++        });
++        el('btn-ai-chat-delete-context-preset')?.addEventListener('click', () => {
++            this.deleteCurrentPreset();
++        });
++        el('btn-ai-chat-open-contexts-yaml')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenConfigFile', { kind: 'contexts' });
++        });
++    }
++
++    populate(items, selectedId) {
++        populateSelect(el('ai-chat-context-select'), items, selectedId, 'label');
++    }
++
++    applyPreset(presetId) {
++        const doc = this.state.bundle?.contextsDoc;
++        const textarea = el('ai-chat-context-text');
++        if (!doc || !textarea) return;
++        const found = (doc.items || []).find((item) => item.id === presetId);
++        if (found) {
++            textarea.value = found.content || '';
++        }
++        this.onContentChanged?.();
++    }
++
++    saveCurrentPreset() {
++        const doc = this.state.bundle?.contextsDoc;
++        const selectEl = el('ai-chat-context-select');
++        const textarea = el('ai-chat-context-text');
++        if (!doc || !selectEl || !textarea) return;
++
++        const selectedId = selectEl.value;
++        const items = (doc.items || []).map((item) =>
++            item.id === selectedId ? { ...item, content: textarea.value } : item
++        );
++        bridge.postMessage('aiChatSavePresets', {
++            kind: 'contexts',
++            doc: {
++                defaultId: doc.defaultId || selectedId,
++                items
++            }
++        });
++    }
++
++    deleteCurrentPreset() {
++        const id = el('ai-chat-context-select')?.value || '';
++        if (!id) return;
++        bridge.postMessage('aiChatDeletePreset', { kind: 'contexts', id });
++    }
++
++    refreshDeleteButton() {
++        const count = this.state.bundle?.contextsDoc?.items?.length || 0;
++        const btn = el('btn-ai-chat-delete-context-preset');
++        if (btn) btn.disabled = count <= 1;
++    }
++
++    getSelectedId() {
++        return el('ai-chat-context-select')?.value || '';
++    }
++
++    setSelectedId(id) {
++        const selectEl = el('ai-chat-context-select');
++        if (selectEl && id) {
++            selectEl.value = id;
++        }
++    }
++
++    getValue() {
++        return el('ai-chat-context-text')?.value || '';
++    }
++
++    setValue(text) {
++        const textarea = el('ai-chat-context-text');
++        if (textarea) {
++            textarea.value = text || '';
++        }
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/components/expected-block.component.js b/src/webview/components/ai-chat-tab/context-prompt-tab/components/expected-block.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/components/expected-block.component.js
+@@ -0,0 +1,35 @@
 +import { el } from '../../ai-chat-state.js';
 +
-+export class LogStreamComponent {
-+    constructor(state, { onCleared } = {}) {
-+        this.state = state;
-+        this.onCleared = onCleared;
++export class ExpectedBlockComponent {
++    constructor({ onContentChanged, onSubmitShortcut } = {}) {
++        this.onContentChanged = onContentChanged;
++        this.onSubmitShortcut = onSubmitShortcut;
 +    }
 +
 +    init() {
-+        el('btn-ai-chat-terminal-copy')?.addEventListener('click', () => {
-+            const text = this.state.terminalLines.join('\n');
-+            bridge.postMessage('aiChatCopyText', { text, label: 'AI Chat terminal logs' });
++        el('ai-chat-expected-text')?.addEventListener('input', () => {
++            this.onContentChanged?.();
 +        });
-+        el('btn-ai-chat-terminal-clear')?.addEventListener('click', () => {
-+            this.clear();
-+            this.onCleared?.();
++        el('ai-chat-expected-text')?.addEventListener('keydown', (e) => {
++            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
++                e.preventDefault();
++                this.onSubmitShortcut?.();
++            }
 +        });
 +    }
 +
-+    append(text, level = 'info', timestamp = '') {
-+        const out = el('ai-chat-terminal-output');
-+        if (!out) return false;
-+        const lineText = timestamp ? `[${timestamp}] ${text}` : String(text || '');
-+        this.state.terminalLines.push(lineText);
-+        if (this.state.terminalLines.length > 1000) {
-+            this.state.terminalLines.shift();
-+            if (out.firstChild) out.removeChild(out.firstChild);
++    getValue() {
++        return el('ai-chat-expected-text')?.value || '';
++    }
++
++    setValue(text) {
++        const textarea = el('ai-chat-expected-text');
++        if (textarea) {
++            textarea.value = text || '';
 +        }
-+        const row = document.createElement('div');
-+        row.className = `ai-chat-log-line is-${level || 'info'}`;
-+        row.textContent = lineText;
-+        out.appendChild(row);
-+        out.scrollTop = out.scrollHeight;
-+        return true;
 +    }
 +
-+    clear() {
-+        this.state.terminalLines = [];
-+        const out = el('ai-chat-terminal-output');
-+        if (out) out.textContent = '';
-+    }
-+
-+    scrollToBottom() {
-+        const out = el('ai-chat-terminal-output');
-+        if (out) out.scrollTop = out.scrollHeight;
++    focus() {
++        el('ai-chat-expected-text')?.focus();
 +    }
 +}
-diff --git a/src/webview/components/ai-chat-tab/terminal-tab/terminal-tab.js b/src/webview/components/ai-chat-tab/terminal-tab/terminal-tab.js
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-block.component.js b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-block.component.js
 new file mode 100644
 index 0000000..0000000
 --- /dev/null
-+++ b/src/webview/components/ai-chat-tab/terminal-tab/terminal-tab.js
-@@ -0,0 +1,42 @@
-+import { el } from '../ai-chat-state.js';
-+import { LogStreamComponent } from './components/log-stream.component.js';
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-block.component.js
+@@ -0,0 +1,103 @@
++import { bridge } from '../../../../js/core/vscode.bridge.js';
++import { el, populateSelect } from '../../ai-chat-state.js';
 +
-+export class AiChatTerminalTab {
-+    constructor(state) {
++export class OutputBlockComponent {
++    constructor(state, { onOpenPresetModal, onSelectDefaultSkills, onOutputChanged } = {}) {
 +        this.state = state;
-+        this.logStream = new LogStreamComponent(state, {
-+            onCleared: () => this.resetUnreadBadge()
++        this.onOpenPresetModal = onOpenPresetModal;
++        this.onSelectDefaultSkills = onSelectDefaultSkills;
++        this.onOutputChanged = onOutputChanged;
++    }
++
++    init() {
++        el('ai-chat-output-select')?.addEventListener('change', (e) => {
++            this.applyPreset(e.target.value, true);
++        });
++        el('ai-chat-output-text')?.addEventListener('input', () => {
++            this.onOutputChanged?.();
++        });
++        el('btn-ai-chat-add-output-preset')?.addEventListener('click', () => {
++            this.onOpenPresetModal?.('outputs');
++        });
++        el('btn-ai-chat-save-output-preset')?.addEventListener('click', () => {
++            this.saveCurrentPreset();
++        });
++        el('btn-ai-chat-delete-output-preset')?.addEventListener('click', () => {
++            this.deleteCurrentPreset();
++        });
++        el('btn-ai-chat-open-outputs-yaml')?.addEventListener('click', () => {
++            bridge.postMessage('aiChatOpenConfigFile', { kind: 'outputs' });
++        });
++    }
++
++    populate(items, selectedId) {
++        populateSelect(el('ai-chat-output-select'), items, selectedId, 'label');
++    }
++
++    applyPreset(presetId, selectDefaultSkills = false) {
++        const doc = this.state.bundle?.outputsDoc;
++        const textarea = el('ai-chat-output-text');
++        if (!doc || !textarea) return;
++        const found = (doc.items || []).find((item) => item.id === presetId);
++        if (found) {
++            textarea.value = found.content || '';
++            if (selectDefaultSkills && presetId === 'git-patch-manifest') {
++                this.onSelectDefaultSkills?.();
++            }
++        }
++        this.onOutputChanged?.();
++    }
++
++    saveCurrentPreset() {
++        const doc = this.state.bundle?.outputsDoc;
++        const selectEl = el('ai-chat-output-select');
++        const textarea = el('ai-chat-output-text');
++        if (!doc || !selectEl || !textarea) return;
++
++        const selectedId = selectEl.value;
++        const items = (doc.items || []).map((item) =>
++            item.id === selectedId ? { ...item, content: textarea.value } : item
++        );
++        bridge.postMessage('aiChatSavePresets', {
++            kind: 'outputs',
++            doc: {
++                defaultId: doc.defaultId || selectedId,
++                items
++            }
++        });
++    }
++
++    deleteCurrentPreset() {
++        const id = el('ai-chat-output-select')?.value || '';
++        if (!id) return;
++        bridge.postMessage('aiChatDeletePreset', { kind: 'outputs', id });
++    }
++
++    refreshDeleteButton() {
++        const count = this.state.bundle?.outputsDoc?.items?.length || 0;
++        const btn = el('btn-ai-chat-delete-output-preset');
++        if (btn) btn.disabled = count <= 1;
++    }
++
++    getSelectedId() {
++        return el('ai-chat-output-select')?.value || '';
++    }
++
++    setSelectedId(id) {
++        const selectEl = el('ai-chat-output-select');
++        if (selectEl && id) {
++            selectEl.value = id;
++        }
++    }
++
++    getValue() {
++        return el('ai-chat-output-text')?.value || '';
++    }
++
++    setValue(text) {
++        const textarea = el('ai-chat-output-text');
++        if (textarea) {
++            textarea.value = text || '';
++        }
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/components/output-skills-bar.component.js
+@@ -0,0 +1,60 @@
++import { el } from '../../ai-chat-state.js';
++
++export class OutputSkillsBarComponent {
++    constructor({ onOpenSkillModal, onPatchSkillToggled, onMissingSkillToggled } = {}) {
++        this.onOpenSkillModal = onOpenSkillModal;
++        this.onPatchSkillToggled = onPatchSkillToggled;
++        this.onMissingSkillToggled = onMissingSkillToggled;
++    }
++
++    init() {
++        el('ai-chat-inject-skill-patch')?.addEventListener('change', () => {
++            this.syncPills();
++            this.onPatchSkillToggled?.();
++        });
++        el('ai-chat-inject-skill-missing')?.addEventListener('change', () => {
++            this.syncPills();
++            this.onMissingSkillToggled?.();
++        });
++        el('btn-ai-chat-skill-patch')?.addEventListener('click', () => {
++            this.onOpenSkillModal?.('git-patch-manifest-builder');
++        });
++        el('btn-ai-chat-skill-missing')?.addEventListener('click', () => {
++            this.onOpenSkillModal?.('missing-files-list-builder');
++        });
++    }
++
++    syncPills() {
++        ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
++            const input = el(id);
++            input?.closest('.ai-chat-output-skill-pill')?.classList.toggle('is-selected', Boolean(input?.checked));
++        });
++    }
++
++    selectDefaultSkills() {
++        ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing'].forEach((id) => {
++            const input = el(id);
++            if (input) input.checked = true;
++        });
++        this.syncPills();
++    }
++
++    isPatchSkillChecked() {
++        return Boolean(el('ai-chat-inject-skill-patch')?.checked);
++    }
++
++    isMissingSkillChecked() {
++        return Boolean(el('ai-chat-inject-skill-missing')?.checked);
++    }
++
++    getSelectedSkillIds() {
++        const injectSkills = [];
++        if (this.isPatchSkillChecked()) {
++            injectSkills.push('git-patch-manifest-builder');
++        }
++        if (this.isMissingSkillChecked()) {
++            injectSkills.push('missing-files-list-builder');
++        }
++        return injectSkills;
++    }
++}
+diff --git a/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js b/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
+new file mode 100644
+index 0000000..0000000
+--- /dev/null
++++ b/src/webview/components/ai-chat-tab/context-prompt-tab/context-prompt-tab.js
+@@ -0,0 +1,103 @@
++import { ContextBlockComponent } from './components/context-block.component.js';
++import { ExpectedBlockComponent } from './components/expected-block.component.js';
++import { OutputBlockComponent } from './components/output-block.component.js';
++import { OutputSkillsBarComponent } from './components/output-skills-bar.component.js';
++
++export class ContextPromptTab {
++    constructor(state, { onOpenPresetModal, onOpenSkillModal, onBudgetChanged, onOutputContractChanged, onSubmitShortcut } = {}) {
++        this.state = state;
++        this.outputSkillsBar = new OutputSkillsBarComponent({
++            onOpenSkillModal,
++            onPatchSkillToggled: () => {
++                onOutputContractChanged?.();
++                onBudgetChanged?.();
++            },
++            onMissingSkillToggled: () => {
++                onBudgetChanged?.();
++            }
++        });
++        this.contextBlock = new ContextBlockComponent(state, {
++            onOpenPresetModal,
++            onContentChanged: () => onBudgetChanged?.()
++        });
++        this.expectedBlock = new ExpectedBlockComponent({
++            onContentChanged: () => onBudgetChanged?.(),
++            onSubmitShortcut
++        });
++        this.outputBlock = new OutputBlockComponent(state, {
++            onOpenPresetModal,
++            onSelectDefaultSkills: () => this.outputSkillsBar.selectDefaultSkills(),
++            onOutputChanged: () => {
++                onOutputContractChanged?.();
++                onBudgetChanged?.();
++            }
 +        });
 +    }
 +
 +    init() {
-+        this.logStream.init();
++        this.contextBlock.init();
++        this.expectedBlock.init();
++        this.outputBlock.init();
++        this.outputSkillsBar.init();
 +    }
 +
-+    appendLog(text, level = 'info', timestamp = '') {
-+        const appended = this.logStream.append(text, level, timestamp);
-+        if (!appended) return;
-+        if (this.state.activeLeftTab !== 'terminal') {
-+            this.state.terminalUnreadCount += 1;
-+            const badge = el('ai-chat-terminal-badge');
-+            if (badge) {
-+                badge.hidden = false;
-+                badge.textContent = this.state.terminalUnreadCount > 99 ? '99+' : String(this.state.terminalUnreadCount);
-+            }
++    onConfigLoaded(firstLoad) {
++        const bundle = this.state.bundle;
++        const prevCtxId = this.contextBlock.getSelectedId() || bundle?.contextsDoc?.defaultId;
++        const prevOutId = this.outputBlock.getSelectedId() || bundle?.outputsDoc?.defaultId;
++        this.contextBlock.populate(bundle?.contextsDoc?.items || [], prevCtxId);
++        this.outputBlock.populate(bundle?.outputsDoc?.items || [], prevOutId);
++
++        if (firstLoad || !this.contextBlock.getValue().trim()) {
++            this.contextBlock.applyPreset(this.contextBlock.getSelectedId());
 +        }
-+    }
-+
-+    clear() {
-+        this.logStream.clear();
-+        this.resetUnreadBadge();
-+    }
-+
-+    resetUnreadBadge() {
-+        this.state.terminalUnreadCount = 0;
-+        const badge = el('ai-chat-terminal-badge');
-+        if (badge) {
-+            badge.hidden = true;
-+            badge.textContent = '0';
++        if (firstLoad || !this.outputBlock.getValue().trim()) {
++            this.outputBlock.applyPreset(this.outputBlock.getSelectedId(), firstLoad);
 +        }
++        this.refreshPresetDeleteButtons();
 +    }
 +
-+    onActivated() {
-+        this.resetUnreadBadge();
-+        this.logStream.scrollToBottom();
++    applyPresetSelected(kind, id) {
++        if (!id) return;
++        if (kind === 'outputs') {
++            this.outputBlock.setSelectedId(id);
++            this.outputBlock.applyPreset(id, true);
++        } else {
++            this.contextBlock.setSelectedId(id);
++            this.contextBlock.applyPreset(id);
++        }
++        this.refreshPresetDeleteButtons();
++    }
++
++    refreshPresetDeleteButtons() {
++        this.contextBlock.refreshDeleteButton();
++        this.outputBlock.refreshDeleteButton();
++    }
++
++    setExpectedText(text) {
++        this.expectedBlock.setValue(text);
++    }
++
++    restoreFromHistory(entry) {
++        if (entry.contextPresetId) {
++            this.contextBlock.setSelectedId(entry.contextPresetId);
++        }
++        if (entry.outputPresetId) {
++            this.outputBlock.setSelectedId(entry.outputPresetId);
++        }
++        this.contextBlock.setValue(entry.contextText || '');
++        this.expectedBlock.setValue(entry.expectedText || '');
++        this.outputBlock.setValue(entry.outputText || '');
++    }
++
++    collectPromptFields(overrideExpected) {
++        return {
++            contextPresetId: this.contextBlock.getSelectedId(),
++            contextText: this.contextBlock.getValue(),
++            expectedText: overrideExpected !== undefined ? overrideExpected : this.expectedBlock.getValue(),
++            outputPresetId: this.outputBlock.getSelectedId(),
++            outputText: this.outputBlock.getValue(),
++            injectSkills: this.outputSkillsBar.getSelectedSkillIds()
++        };
 +    }
 +}
