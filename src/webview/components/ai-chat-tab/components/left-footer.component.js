@@ -9,7 +9,8 @@ export class LeftFooterComponent {
         onCopyPrompt,
         onRunPrompt,
         onQuickOpenRefs,
-        onModelChanged
+        onModelChanged,
+        onSetDefaultModel
     } = {}) {
         this.state = state;
         this.referencesTab = referencesTab;
@@ -18,12 +19,21 @@ export class LeftFooterComponent {
         this.onRunPrompt = onRunPrompt;
         this.onQuickOpenRefs = onQuickOpenRefs;
         this.onModelChanged = onModelChanged;
+        this.onSetDefaultModel = onSetDefaultModel;
         this.activeCapabilities = null;
+        this.currentTargetId = '';
     }
 
     init() {
         el('ai-chat-model-select')?.addEventListener('change', () => {
+            this.refreshDefaultModelStar();
             this.onModelChanged?.();
+        });
+        el('btn-ai-chat-set-default-model')?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            const modelId = this.getSelectedModelId();
+            if (!modelId) return;
+            this.onSetDefaultModel?.(modelId);
         });
         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenModelsConfig');
@@ -49,18 +59,62 @@ export class LeftFooterComponent {
         const targetCfg = targetId
             ? targets.find((t) => t.targetId === targetId)
             : targets[0];
+        this.currentTargetId = targetId || targetCfg?.targetId || '';
         const options = targetCfg?.options || [];
         if (options.length === 0) {
             selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
             selectEl.disabled = true;
+            this.refreshDefaultModelStar(this.currentTargetId);
             return;
         }
-        const currentVal = preferredOptionId || selectEl.value;
+        const defaultOptionId = targetCfg?.defaultOptionId || options[0]?.id || '';
+        const currentVal = preferredOptionId !== undefined ? preferredOptionId : selectEl.value;
         const selectedId = options.some((o) => o.id === currentVal)
             ? currentVal
-            : (targetCfg?.defaultOptionId || options[0]?.id || '');
-        populateSelect(selectEl, options, selectedId, 'label');
+            : defaultOptionId;
+        const decoratedOptions = options.map((o) => ({
+            ...o,
+            displayLabel: o.id === defaultOptionId ? `★ ${o.label}` : o.label
+        }));
+        populateSelect(selectEl, decoratedOptions, selectedId, 'displayLabel');
         selectEl.disabled = false;
+        this.refreshDefaultModelStar(this.currentTargetId);
+    }
+
+    selectDefaultModelForTarget(targetId) {
+        const effectiveTargetId = targetId || this.currentTargetId;
+        const targets = this.state.bundle?.modelsDoc?.targets || [];
+        const targetCfg = effectiveTargetId
+            ? targets.find((t) => t.targetId === effectiveTargetId)
+            : targets[0];
+        const defaultOptionId = targetCfg?.defaultOptionId || targetCfg?.options?.[0]?.id || '';
+        this.populateModelsForTarget(effectiveTargetId, defaultOptionId);
+    }
+
+    refreshDefaultModelStar(targetId = this.currentTargetId) {
+        const btn = el('btn-ai-chat-set-default-model');
+        const icon = el('ai-chat-set-default-model-icon');
+        if (!btn) return;
+        const targets = this.state.bundle?.modelsDoc?.targets || [];
+        const targetCfg = targetId
+            ? targets.find((t) => t.targetId === targetId)
+            : targets[0];
+        const hasOptions = (targetCfg?.options?.length || 0) > 0;
+        const selectedId = this.getSelectedModelId();
+        const defaultId = targetCfg?.defaultOptionId || '';
+        const isDefault = Boolean(hasOptions && selectedId && selectedId === defaultId);
+        btn.disabled = !hasOptions || !selectedId || this.state.isBusy;
+        btn.classList.toggle('is-default', isDefault);
+        btn.setAttribute('aria-pressed', isDefault ? 'true' : 'false');
+        if (icon) {
+            icon.className = isDefault ? 'codicon codicon-star-full' : 'codicon codicon-star-empty';
+        }
+        btn.setAttribute(
+            'data-tooltip',
+            isDefault
+                ? 'Default model for this LLM (selected automatically in new sessions)'
+                : 'Set selected model as default for this LLM in models.yaml'
+        );
     }
 
     getSelectedModelId() {
@@ -143,6 +197,7 @@ export class LeftFooterComponent {
         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
         const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
         if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
+        this.refreshDefaultModelStar();
     }
 
     renderActiveRefsBar() {

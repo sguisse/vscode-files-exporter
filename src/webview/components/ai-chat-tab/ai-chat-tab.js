@@ -31,7 +31,7 @@ export class AiChatTab {
 
         this.headerToolbar = new HeaderToolbarComponent(this.state, {
             onTargetChanged: (targetId) => {
-                this.leftFooter.populateModelsForTarget(targetId);
+                this.leftFooter.selectDefaultModelForTarget(targetId);
                 this.applyActiveTargetCapabilities();
                 this.referencesTab.renderNotebooks();
                 this.syncActiveRefsDisplay();
@@ -42,6 +42,9 @@ export class AiChatTab {
 
         this.sessionBar = new SessionBarComponent(this.state, {
             onNewSessionChanged: () => {
+                if (this.sessionBar.isNewSession()) {
+                    this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
+                }
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
                 this.syncActiveRefsDisplay();
@@ -120,7 +123,12 @@ export class AiChatTab {
                 this.leftTabsNav.switchTo('references');
                 el('ai-chat-ref-notebooks-search')?.focus();
             },
-            onModelChanged: () => this.referencesTab.renderContextBudgetBar()
+            onModelChanged: () => this.referencesTab.renderContextBudgetBar(),
+            onSetDefaultModel: (modelId) => {
+                const targetId = this.headerToolbar.getSelectedTargetId();
+                if (!targetId || !modelId) return;
+                bridge.postMessage('aiChatSetDefaultModel', { targetId, modelId });
+            }
         });
 
         this.llmResultPane = new LlmResultPane(this.state, {
@@ -215,6 +223,7 @@ export class AiChatTab {
     setBusy(busy, statusText) {
         this.state.isBusy = busy;
         this.leftFooter.setBusy(busy);
+        this.headerToolbar.refreshDefaultTargetStar();
         if (statusText) {
             this.sessionBar.setStatus(statusText);
         }
@@ -348,11 +357,12 @@ export class AiChatTab {
                 }
                 this.headerToolbar.populateTargets(
                     this.state.bundle?.targetsDoc?.targets || [],
-                    this.state.bundle?.targetsDoc?.defaultTargetId
+                    this.state.bundle?.targetsDoc?.defaultTargetId,
+                    !firstLoad
                 );
                 this.leftFooter.populateModelsForTarget(
                     this.headerToolbar.getSelectedTargetId(),
-                    this.leftFooter.getSelectedModelId()
+                    firstLoad ? '' : this.leftFooter.getSelectedModelId()
                 );
                 this.contextPromptTab.onConfigLoaded(firstLoad);
                 if (firstLoad) {

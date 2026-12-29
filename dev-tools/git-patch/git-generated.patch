@@ -1,162 +1,273 @@
-diff --git a/src/services/ai-chat-config.service.ts b/src/services/ai-chat-config.service.ts
+diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
 index 0000000..0000000
---- a/src/services/ai-chat-config.service.ts
-+++ b/src/services/ai-chat-config.service.ts
-@@ -247,5 +247,30 @@
-         const defaultTargetId = String(data.defaultTargetId || targets[0]?.id || 'google-gemini');
-         return { doc: { defaultTargetId, targets }, activePath };
+--- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
++++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+@@ -9,7 +9,8 @@ export class LeftFooterComponent {
+         onCopyPrompt,
+         onRunPrompt,
+         onQuickOpenRefs,
+-        onModelChanged
++        onModelChanged,
++        onSetDefaultModel
+     } = {}) {
+         this.state = state;
+         this.referencesTab = referencesTab;
+@@ -17,13 +18,22 @@ export class LeftFooterComponent {
+         this.onCopyPrompt = onCopyPrompt;
+         this.onRunPrompt = onRunPrompt;
+         this.onQuickOpenRefs = onQuickOpenRefs;
+         this.onModelChanged = onModelChanged;
++        this.onSetDefaultModel = onSetDefaultModel;
+         this.activeCapabilities = null;
++        this.currentTargetId = '';
      }
-+
-+    public async setDefaultTarget(targetId: string): Promise<{ activePath: string; defaultTargetId: string; targetName: string }> {
-+        const cleanId = String(targetId || '').trim();
-+        if (!cleanId) {
-+            throw new Error('Target ID cannot be empty.');
-+        }
-+        const { doc } = this.loadTargets();
-+        const target = doc.targets.find((t) => t.id === cleanId);
-+        if (!target) {
-+            throw new Error(`Target "${cleanId}" not found in targets.yaml.`);
-+        }
-+        const targetPath = await this.ensureWritableConfigFile('targets');
-+        const raw = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf8').replace(/\r\n/g, '\n') : '';
-+        const newLine = `defaultTargetId: ${JSON.stringify(cleanId)}`;
-+        let updated: string;
-+        if (/^defaultTargetId\s*:.*$/m.test(raw)) {
-+            updated = raw.replace(/^defaultTargetId\s*:.*$/m, newLine);
-+        } else if (raw.trim()) {
-+            updated = `${newLine}\n${raw}`;
-+        } else {
-+            updated = `${newLine}\ntargets: []\n`;
-+        }
-+        const finalContent = updated.endsWith('\n') ? updated : `${updated}\n`;
-+        await fs.promises.writeFile(targetPath, finalContent, 'utf8');
-+        return { activePath: targetPath, defaultTargetId: cleanId, targetName: target.name };
-+    }
 
-     public loadPresets(kind: 'contexts' | 'outputs'): { doc: AiChatPresetsDocument; activePath: string } {
-@@ -437,6 +462,36 @@
-         const reloaded = this.loadModels();
-         return { activePath: targetPath, doc: reloaded.doc };
-     }
+     init() {
+         el('ai-chat-model-select')?.addEventListener('change', () => {
++            this.refreshDefaultModelStar();
+             this.onModelChanged?.();
+         });
++        el('btn-ai-chat-set-default-model')?.addEventListener('click', () => {
++            if (this.state.isBusy) return;
++            const modelId = this.getSelectedModelId();
++            if (!modelId) return;
++            this.onSetDefaultModel?.(modelId);
++        });
+         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenModelsConfig');
+         });
+@@ -42,21 +52,61 @@ export class LeftFooterComponent {
+     populateModelsForTarget(targetId, preferredOptionId) {
+         const selectEl = el('ai-chat-model-select');
+         if (!selectEl) return;
+         const targets = this.state.bundle?.modelsDoc?.targets || [];
+         const targetCfg = targetId
+             ? targets.find((t) => t.targetId === targetId)
+             : targets[0];
++        this.currentTargetId = targetId || targetCfg?.targetId || '';
+         const options = targetCfg?.options || [];
+         if (options.length === 0) {
+             selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
+             selectEl.disabled = true;
++            this.refreshDefaultModelStar(this.currentTargetId);
+             return;
+         }
+-        const currentVal = preferredOptionId || selectEl.value;
++        const defaultOptionId = targetCfg?.defaultOptionId || options[0]?.id || '';
++        const currentVal = preferredOptionId !== undefined ? preferredOptionId : selectEl.value;
+         const selectedId = options.some((o) => o.id === currentVal)
+             ? currentVal
+-            : (targetCfg?.defaultOptionId || options[0]?.id || '');
+-        populateSelect(selectEl, options, selectedId, 'label');
++            : defaultOptionId;
++        const decoratedOptions = options.map((o) => ({
++            ...o,
++            displayLabel: o.id === defaultOptionId ? `★ ${o.label}` : o.label
++        }));
++        populateSelect(selectEl, decoratedOptions, selectedId, 'displayLabel');
+         selectEl.disabled = false;
++        this.refreshDefaultModelStar(this.currentTargetId);
++    }
 +
-+    public async setDefaultModel(
-+        targetId: string,
-+        modelId: string
-+    ): Promise<{ activePath: string; targetId: string; defaultOptionId: string; optionLabel: string }> {
-+        const cleanTargetId = String(targetId || '').trim();
-+        const cleanModelId = String(modelId || '').trim();
-+        if (!cleanTargetId || !cleanModelId) {
-+            throw new Error('Target ID and Model ID are required to set a default model.');
++    selectDefaultModelForTarget(targetId) {
++        const effectiveTargetId = targetId || this.currentTargetId;
++        const targets = this.state.bundle?.modelsDoc?.targets || [];
++        const targetCfg = effectiveTargetId
++            ? targets.find((t) => t.targetId === effectiveTargetId)
++            : targets[0];
++        const defaultOptionId = targetCfg?.defaultOptionId || targetCfg?.options?.[0]?.id || '';
++        this.populateModelsForTarget(effectiveTargetId, defaultOptionId);
++    }
++
++    refreshDefaultModelStar(targetId = this.currentTargetId) {
++        const btn = el('btn-ai-chat-set-default-model');
++        const icon = el('ai-chat-set-default-model-icon');
++        if (!btn) return;
++        const targets = this.state.bundle?.modelsDoc?.targets || [];
++        const targetCfg = targetId
++            ? targets.find((t) => t.targetId === targetId)
++            : targets[0];
++        const hasOptions = (targetCfg?.options?.length || 0) > 0;
++        const selectedId = this.getSelectedModelId();
++        const defaultId = targetCfg?.defaultOptionId || '';
++        const isDefault = Boolean(hasOptions && selectedId && selectedId === defaultId);
++        btn.disabled = !hasOptions || !selectedId || this.state.isBusy;
++        btn.classList.toggle('is-default', isDefault);
++        btn.setAttribute('aria-pressed', isDefault ? 'true' : 'false');
++        if (icon) {
++            icon.className = isDefault ? 'codicon codicon-star-full' : 'codicon codicon-star-empty';
 +        }
-+        const { doc } = this.loadModels();
-+        const targetIdx = doc.targets.findIndex((t) => t.targetId === cleanTargetId);
-+        if (targetIdx < 0) {
-+            throw new Error(`No models configuration found for target "${cleanTargetId}" in models.yaml.`);
-+        }
-+        const targetCfg = doc.targets[targetIdx];
-+        const matchedOption = targetCfg.options.find((o) => o.id === cleanModelId);
-+        if (!matchedOption) {
-+            throw new Error(`Model "${cleanModelId}" not found for target "${cleanTargetId}" in models.yaml.`);
-+        }
-+        const updatedTargets = doc.targets.map((t, idx) =>
-+            idx === targetIdx ? { ...t, defaultOptionId: matchedOption.id } : t
++        btn.setAttribute(
++            'data-tooltip',
++            isDefault
++                ? 'Default model for this LLM (selected automatically in new sessions)'
++                : 'Set selected model as default for this LLM in models.yaml'
 +        );
-+        const targetPath = await this.ensureWritableConfigFile('models');
-+        await fs.promises.writeFile(targetPath, stringifySimpleYaml({ targets: updatedTargets }), 'utf8');
-+        return {
-+            activePath: targetPath,
-+            targetId: cleanTargetId,
-+            defaultOptionId: matchedOption.id,
-+            optionLabel: matchedOption.label || matchedOption.id
-+        };
-+    }
+     }
 
-     public normalizeNotebookSortKey(title: string): string {
-diff --git a/src/handlers/ai-chat.handler.ts b/src/handlers/ai-chat.handler.ts
+     getSelectedModelId() {
+@@ -125,6 +175,7 @@ export class LeftFooterComponent {
+         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
+         const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
+         if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
++        this.refreshDefaultModelStar();
+     }
+
+     renderActiveRefsBar() {
+diff --git a/src/webview/components/ai-chat-tab/components/header-toolbar.component.js b/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
 index 0000000..0000000
---- a/src/handlers/ai-chat.handler.ts
-+++ b/src/handlers/ai-chat.handler.ts
-@@ -215,6 +215,12 @@
-             case 'aiChatProbeTarget':
-                 await this.handleProbeTarget(message);
-                 return true;
-             case 'aiChatManageProviderSecret':
-                 await this.handleManageProviderSecret(message);
-                 return true;
-+            case 'aiChatSetDefaultModel':
-+                await this.handleSetDefaultModel(message);
-+                return true;
-+            case 'aiChatSetDefaultTarget':
-+                await this.handleSetDefaultTarget(message);
-+                return true;
-             case 'aiChatStopRun':
-@@ -445,6 +451,40 @@
-             capabilities,
-             runtimeStatus
+--- a/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
++++ b/src/webview/components/ai-chat-tab/components/header-toolbar.component.js
+@@ -8,12 +8,21 @@ export class HeaderToolbarComponent {
+         this.onTargetChanged = onTargetChanged;
+         this.onToggleHistory = onToggleHistory;
+         this.targetCombobox = new TargetComboboxComponent({
+-            onTargetChanged: (targetId) => this.onTargetChanged?.(targetId)
++            onTargetChanged: (targetId) => {
++                this.refreshDefaultTargetStar();
++                this.onTargetChanged?.(targetId);
++            }
          });
      }
-+
-+    private async handleSetDefaultModel(message: any): Promise<void> {
-+        try {
-+            const targetId = String(message?.targetId || '').trim();
-+            const modelId = String(message?.modelId || '').trim();
-+            const saved = await this.aiConfigService.setDefaultModel(targetId, modelId);
-+            const target = this.aiConfigService.getTargetById(saved.targetId);
-+            const targetLabel = target?.name || saved.targetId;
-+            await this.handleLoadConfig(false);
-+            const text = `Set default model for ${targetLabel} to "${saved.optionLabel}".`;
-+            this.postStatus(text);
-+            this.postTerminal(`${text} (${saved.activePath})`, 'success');
-+            vscode.window.showInformationMessage(text);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to set default model: ${msg}`, 'error');
-+            vscode.window.showErrorMessage(`Failed to set default model: ${msg}`);
-+        }
-+    }
-+
-+    private async handleSetDefaultTarget(message: any): Promise<void> {
-+        try {
-+            const targetId = String(message?.targetId || '').trim();
-+            const saved = await this.aiConfigService.setDefaultTarget(targetId);
-+            await this.handleLoadConfig(false);
-+            const text = `Set default LLM target to "${saved.targetName}".`;
-+            this.postStatus(text);
-+            this.postTerminal(`${text} (${saved.activePath})`, 'success');
-+            vscode.window.showInformationMessage(text);
-+        } catch (err: unknown) {
-+            const msg = err instanceof Error ? err.message : String(err);
-+            this.postTerminal(`Failed to set default target: ${msg}`, 'error');
-+            vscode.window.showErrorMessage(`Failed to set default target: ${msg}`);
-+        }
-+    }
 
-     private async handleOpenConfigFile(message: any): Promise<void> {
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
+     init() {
+         this.targetCombobox.init();
++        el('btn-ai-chat-set-default-target')?.addEventListener('click', () => {
++            if (this.state.isBusy) return;
++            const targetId = this.getSelectedTargetId();
++            if (!targetId) return;
++            bridge.postMessage('aiChatSetDefaultTarget', { targetId });
++        });
+         el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
+         });
+@@ -39,10 +48,11 @@ export class HeaderToolbarComponent {
+         });
+     }
+
+-    populateTargets(targets, defaultTargetId) {
+-        const preferred = this.targetCombobox.getSelectedTargetId();
+-        const hasPreferred = (targets || []).some((t) => t.id === preferred);
+-        this.targetCombobox.populate(targets || [], hasPreferred ? preferred : defaultTargetId);
++    populateTargets(targets, defaultTargetId, preserveCurrent = true) {
++        const currentSelected = preserveCurrent ? this.targetCombobox.selectedId : '';
++        const hasCurrent = Boolean(currentSelected) && (targets || []).some((t) => t.id === currentSelected);
++        this.targetCombobox.populate(targets || [], hasCurrent ? currentSelected : defaultTargetId);
++        this.refreshDefaultTargetStar();
+     }
+
+     getSelectedTargetId() {
+@@ -51,6 +61,27 @@ export class HeaderToolbarComponent {
+
+     setSelectedTargetId(targetId) {
+         this.targetCombobox.setSelectedTargetId(targetId);
++        this.refreshDefaultTargetStar();
++    }
++
++    refreshDefaultTargetStar() {
++        const btn = el('btn-ai-chat-set-default-target');
++        const icon = el('ai-chat-set-default-target-icon');
++        if (!btn) return;
++        const selectedId = this.getSelectedTargetId();
++        const defaultTargetId = this.state.bundle?.targetsDoc?.defaultTargetId || '';
++        const isDefault = Boolean(selectedId && defaultTargetId && selectedId === defaultTargetId);
++        btn.disabled = !selectedId || this.state.isBusy;
++        btn.classList.toggle('is-default', isDefault);
++        btn.setAttribute('aria-pressed', isDefault ? 'true' : 'false');
++        if (icon) {
++            icon.className = isDefault ? 'codicon codicon-star-full' : 'codicon codicon-star-empty';
++        }
++        btn.setAttribute(
++            'data-tooltip',
++            isDefault
++                ? 'Default LLM target (selected automatically on startup)'
++                : 'Set selected LLM as default target in targets.yaml'
++        );
+     }
+
+     getSelectedTarget() {
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-tab.js b/src/webview/components/ai-chat-tab/ai-chat-tab.js
 index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-@@ -11,6 +11,9 @@
-         <div class="ai-chat-run-model-group">
-             <label class="ai-chat-inline-label" for="ai-chat-model-select">Model</label>
-             <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
-+            <vscode-button id="btn-ai-chat-set-default-model" appearance="icon" class="icon-btn ai-chat-default-star-btn" aria-label="Set selected model as default for this LLM" data-tooltip="Set selected model as default for this LLM in models.yaml">
-+                <span id="ai-chat-set-default-model-icon" class="codicon codicon-star-empty"></span>
-+            </vscode-button>
-             <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
-                 <span class="codicon codicon-cloud-download"></span>
-             </vscode-button>
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
+--- a/src/webview/components/ai-chat-tab/ai-chat-tab.js
++++ b/src/webview/components/ai-chat-tab/ai-chat-tab.js
+@@ -31,7 +31,7 @@ export class AiChatTab {
+
+         this.headerToolbar = new HeaderToolbarComponent(this.state, {
+             onTargetChanged: (targetId) => {
+-                this.leftFooter.populateModelsForTarget(targetId);
++                this.leftFooter.selectDefaultModelForTarget(targetId);
+                 this.applyActiveTargetCapabilities();
+                 this.referencesTab.renderNotebooks();
+                 this.syncActiveRefsDisplay();
+@@ -42,6 +42,9 @@ export class AiChatTab {
+
+         this.sessionBar = new SessionBarComponent(this.state, {
+             onNewSessionChanged: () => {
++                if (this.sessionBar.isNewSession()) {
++                    this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
++                }
+                 this.referencesTab.renderNotebooks();
+                 this.referencesTab.renderExternalFiles();
+                 this.syncActiveRefsDisplay();
+@@ -120,7 +123,12 @@ export class AiChatTab {
+                 this.leftTabsNav.switchTo('references');
+                 el('ai-chat-ref-notebooks-search')?.focus();
+             },
+-            onModelChanged: () => this.referencesTab.renderContextBudgetBar()
++            onModelChanged: () => this.referencesTab.renderContextBudgetBar(),
++            onSetDefaultModel: (modelId) => {
++                const targetId = this.headerToolbar.getSelectedTargetId();
++                if (!targetId || !modelId) return;
++                bridge.postMessage('aiChatSetDefaultModel', { targetId, modelId });
++            }
+         });
+
+         this.llmResultPane = new LlmResultPane(this.state, {
+@@ -215,6 +223,7 @@ export class AiChatTab {
+     setBusy(busy, statusText) {
+         this.state.isBusy = busy;
+         this.leftFooter.setBusy(busy);
++        this.headerToolbar.refreshDefaultTargetStar();
+         if (statusText) {
+             this.sessionBar.setStatus(statusText);
+         }
+@@ -343,12 +352,13 @@ export class AiChatTab {
+                 }
+                 this.headerToolbar.populateTargets(
+                     this.state.bundle?.targetsDoc?.targets || [],
+-                    this.state.bundle?.targetsDoc?.defaultTargetId
++                    this.state.bundle?.targetsDoc?.defaultTargetId,
++                    !firstLoad
+                 );
+                 this.leftFooter.populateModelsForTarget(
+                     this.headerToolbar.getSelectedTargetId(),
+-                    this.leftFooter.getSelectedModelId()
++                    firstLoad ? '' : this.leftFooter.getSelectedModelId()
+                 );
+                 this.contextPromptTab.onConfigLoaded(firstLoad);
+                 if (firstLoad) {
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-providers.css b/src/webview/components/ai-chat-tab/ai-chat-providers.css
 index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/header-shell.html
-@@ -15,6 +15,9 @@
-                 </button>
-                 <div id="ai-chat-target-menu" class="ai-chat-target-menu" role="listbox" aria-label="AI Chat Providers by Category" hidden></div>
-             </div>
-+            <vscode-button id="btn-ai-chat-set-default-target" appearance="icon" class="icon-btn ai-chat-default-star-btn" aria-label="Set selected LLM as default target" data-tooltip="Set selected LLM as default target in targets.yaml">
-+                <span id="ai-chat-set-default-target-icon" class="codicon codicon-star-empty"></span>
-+            </vscode-button>
-             <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
-                 <span class="codicon codicon-go-to-file"></span>
-             </vscode-button>
+--- a/src/webview/components/ai-chat-tab/ai-chat-providers.css
++++ b/src/webview/components/ai-chat-tab/ai-chat-providers.css
+@@ -286,6 +286,20 @@ html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
+     border-color: var(--vfe-accent-mint);
+ }
+
++.ai-chat-default-star-btn {
++    opacity: 0.72;
++    transition: opacity 0.12s ease, color 0.12s ease;
++}
++
++.ai-chat-default-star-btn:hover,
++.ai-chat-default-star-btn.is-default {
++    opacity: 1;
++}
++
++.ai-chat-default-star-btn.is-default .codicon-star-full {
++    color: var(--vscode-charts-yellow, #d97706);
++}
++
+ body.vscode-high-contrast .ai-chat-target-trigger,
+ body.vscode-high-contrast .ai-chat-target-menu,
+ body.vscode-high-contrast .ai-chat-target-option.is-selected {

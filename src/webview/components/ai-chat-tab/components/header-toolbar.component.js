@@ -8,12 +8,21 @@ export class HeaderToolbarComponent {
         this.onTargetChanged = onTargetChanged;
         this.onToggleHistory = onToggleHistory;
         this.targetCombobox = new TargetComboboxComponent({
-            onTargetChanged: (targetId) => this.onTargetChanged?.(targetId)
+            onTargetChanged: (targetId) => {
+                this.refreshDefaultTargetStar();
+                this.onTargetChanged?.(targetId);
+            }
         });
     }
 
     init() {
         this.targetCombobox.init();
+        el('btn-ai-chat-set-default-target')?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            const targetId = this.getSelectedTargetId();
+            if (!targetId) return;
+            bridge.postMessage('aiChatSetDefaultTarget', { targetId });
+        });
         el('btn-ai-chat-open-targets-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenConfigFile', { kind: 'targets' });
         });
@@ -39,10 +48,11 @@ export class HeaderToolbarComponent {
         });
     }
 
-    populateTargets(targets, defaultTargetId) {
-        const preferred = this.targetCombobox.getSelectedTargetId();
-        const hasPreferred = (targets || []).some((t) => t.id === preferred);
-        this.targetCombobox.populate(targets || [], hasPreferred ? preferred : defaultTargetId);
+    populateTargets(targets, defaultTargetId, preserveCurrent = true) {
+        const currentSelected = preserveCurrent ? this.targetCombobox.selectedId : '';
+        const hasCurrent = Boolean(currentSelected) && (targets || []).some((t) => t.id === currentSelected);
+        this.targetCombobox.populate(targets || [], hasCurrent ? currentSelected : defaultTargetId);
+        this.refreshDefaultTargetStar();
     }
 
     getSelectedTargetId() {
@@ -51,6 +61,28 @@ export class HeaderToolbarComponent {
 
     setSelectedTargetId(targetId) {
         this.targetCombobox.setSelectedTargetId(targetId);
+        this.refreshDefaultTargetStar();
+    }
+
+    refreshDefaultTargetStar() {
+        const btn = el('btn-ai-chat-set-default-target');
+        const icon = el('ai-chat-set-default-target-icon');
+        if (!btn) return;
+        const selectedId = this.getSelectedTargetId();
+        const defaultTargetId = this.state.bundle?.targetsDoc?.defaultTargetId || '';
+        const isDefault = Boolean(selectedId && defaultTargetId && selectedId === defaultTargetId);
+        btn.disabled = !selectedId || this.state.isBusy;
+        btn.classList.toggle('is-default', isDefault);
+        btn.setAttribute('aria-pressed', isDefault ? 'true' : 'false');
+        if (icon) {
+            icon.className = isDefault ? 'codicon codicon-star-full' : 'codicon codicon-star-empty';
+        }
+        btn.setAttribute(
+            'data-tooltip',
+            isDefault
+                ? 'Default LLM target (selected automatically on startup)'
+                : 'Set selected LLM as default target in targets.yaml'
+        );
     }
 
     getSelectedTarget() {

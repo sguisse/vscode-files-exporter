@@ -288,6 +288,20 @@ html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
     border-color: var(--vfe-accent-mint);
 }
 
+.ai-chat-default-star-btn {
+    opacity: 0.72;
+    transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.ai-chat-default-star-btn:hover,
+.ai-chat-default-star-btn.is-default {
+    opacity: 1;
+}
+
+.ai-chat-default-star-btn.is-default .codicon-star-full {
+    color: var(--vscode-charts-yellow, #d97706);
+}
+
 body.vscode-high-contrast .ai-chat-target-trigger,
 body.vscode-high-contrast .ai-chat-target-menu,
 body.vscode-high-contrast .ai-chat-target-option.is-selected {
