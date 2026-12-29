@@ -35,7 +35,7 @@ export function registerRuleTools(server: McpServer, pool: Pool): void {
 
 /** Re-reads the profile, so that disabling the setting applies at once. */
 async function sync(pool: Pool, profilePath: string): Promise<SyncSummary[]> {
-    const { socketDir, databaseName, sync: options } = readProfile(profilePath);
+    const { socketDir, databaseName, embedding, sync: options } = readProfile(profilePath);
     if (!options?.allowWriteTriggers) {
         throw new Error('Write triggers are disabled.');
     }
@@ -48,7 +48,7 @@ async function sync(pool: Pool, profilePath: string): Promise<SyncSummary[]> {
         }
     }
     return runSyncWorker(pathToFileURL(options.workerPath), {
-        socketDir, databaseName, assetsDir: options.assetsDir, sources
+        socketDir, databaseName, assetsDir: options.assetsDir, sources, embedding
     });
 }
 

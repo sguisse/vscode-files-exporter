@@ -5,8 +5,8 @@ import { checkFreshness, type SourceFreshness } from '../services/rag/freshness.
 import { blastRadius } from '../services/rag/impact/impact.service';
 import { clean, loadSources, search, symbolSnippet } from '../services/rag/query.repository';
 import {
-    addSource, connectionProfile, copyMcpConfig, createController, describeError, initialize, isNotIndexed,
-    lifecycle, notifyRagChanged, profilePath, removeIndexedSource, setting, sync, withReader
+    addSource, connectionProfile, copyMcpConfig, createController, describeError, embeddingEndpoint, initialize,
+    isNotIndexed, lifecycle, notifyRagChanged, profilePath, removeIndexedSource, setting, sync, withReader
 } from './rag.handler';
 
 type Message = Record<string, unknown>;
@@ -98,7 +98,9 @@ async function openSource(message: Message): Promise<void> {
 const QUERIES: Readonly<Record<string, (message: Message) => Promise<object>>> = {
     ragSearch: async (message) => {
         const started = Date.now();
-        const hits = await withReader((pool) => search(pool, { query: String(message.query ?? ''), limit: 20 }));
+        const query = String(message.query ?? '');
+        const hits = await withReader(
+            (pool) => search(pool, { query, limit: 20, embedding: embeddingEndpoint() }));
         return { command: 'ragSearchResults', hits, ms: Date.now() - started };
     },
     ragSnippet: async (message) => {

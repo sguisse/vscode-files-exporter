@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { FileSuggestion, SearchHit } from '../../interfaces/rag/rag.interface.ts';
+import type { EmbeddingEndpoint, FileSuggestion, SearchHit } from '../../interfaces/rag/rag.interface.ts';
 import { clean, loadSources, search, type SourceRow } from './query.repository.ts';
 
 interface NeighbourRow {
@@ -38,9 +38,11 @@ async function hitKeys(pool: Pool, sources: readonly SourceRow[], hits: readonly
     return { provided, consumed };
 }
 
-/** Lexical matches for a prompt, then their one-hop readers and providers. No LLM. */
-export async function suggestFiles(pool: Pool, prompt: string, limit: number = 12): Promise<FileSuggestion[]> {
-    const hits = await search(pool, { query: prompt, limit: 8 });
+const MAX_SUGGESTIONS = 12;
+
+/** Search matches for a prompt, then their one-hop readers and providers. No LLM. */
+export async function suggestFiles(pool: Pool, prompt: string, embedding?: EmbeddingEndpoint): Promise<FileSuggestion[]> {
+    const hits = await search(pool, { query: prompt, limit: 8, embedding });
     const found = new Map<string, FileSuggestion>();
     const add = (suggestion: FileSuggestion): void => {
         const id = `${suggestion.sourceId}\0${suggestion.relPath}`;
@@ -62,5 +64,5 @@ export async function suggestFiles(pool: Pool, prompt: string, limit: number = 1
             }
         }
     }
-    return [...found.values()].slice(0, limit);
+    return [...found.values()].slice(0, MAX_SUGGESTIONS);
 }

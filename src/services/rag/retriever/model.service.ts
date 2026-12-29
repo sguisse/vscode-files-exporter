@@ -75,14 +75,18 @@ function keepLoaded(loaded: LoadedModel | undefined): { keep_alive: string | num
     return { keep_alive: keepAlive, num_ctx: loaded.context_length ?? DEFAULT_CONTEXT, owned: false };
 }
 
-async function openOllama(endpoint: ModelEndpoint, signal: AbortSignal): Promise<ModelSession> {
-    const { baseUrl, model } = endpoint;
+/** Ollama forwards "cloud" models to a remote server, even from localhost: refuse before sending anything. */
+export async function assertLocalModel(baseUrl: string, model: string, signal: AbortSignal): Promise<void> {
     const show = await requestJson<{ remote_host?: string; remote_model?: string }>(
         loopbackUrl(baseUrl, '/api/show'), { model }, signal);
-    // Ollama forwards "cloud" models to a remote server, even from localhost
     if (show.remote_host || show.remote_model || /[:-]cloud$/i.test(model)) {
-        throw new Error(`"${model}" runs on a remote server. The retriever only uses local models.`);
+        throw new Error(`"${model}" runs on a remote server. Only local models are used.`);
     }
+}
+
+async function openOllama(endpoint: ModelEndpoint, signal: AbortSignal): Promise<ModelSession> {
+    const { baseUrl, model } = endpoint;
+    await assertLocalModel(baseUrl, model, signal);
     const running = await requestJson<{ models?: LoadedModel[] }>(loopbackUrl(baseUrl, '/api/ps'), null, signal);
     const wanted = model.includes(':') ? model : `${model}:latest`;
     const { keep_alive, num_ctx, owned } = keepLoaded(running.models?.find((item) => item.name === wanted));

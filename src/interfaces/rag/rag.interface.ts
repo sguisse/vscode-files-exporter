@@ -18,6 +18,8 @@ export interface ConnectionProfile {
 
 /** Written by the extension for the MCP server. */
 export interface McpProfile extends ConnectionProfile {
+    /** Set when the user chose an embedding model: `rag_search` then ranks by meaning too. */
+    readonly embedding?: EmbeddingEndpoint;
     readonly sync?: {
         /** Off by default: an agent may then not change the index. */
         readonly allowWriteTriggers: boolean;
@@ -28,17 +30,27 @@ export interface McpProfile extends ConnectionProfile {
     };
 }
 
+export interface EmbeddingEndpoint {
+    /** An Ollama server on this machine. */
+    readonly baseUrl: string;
+    readonly model: string;
+}
+
 export interface SyncSummary {
     readonly sourceId: string;
     readonly files: number;
     readonly parsed: number;
     readonly reused: number;
     readonly errors: number;
+    /** Set when the source was indexed but could not be embedded. */
+    readonly embeddingError?: string;
 }
 
 export interface SyncJob extends ConnectionProfile {
     readonly assetsDir: string;
     readonly sources: readonly SourceRequest[];
+    /** Unset: no embeddings, search stays lexical. */
+    readonly embedding?: EmbeddingEndpoint;
 }
 
 export interface ParsedLink {

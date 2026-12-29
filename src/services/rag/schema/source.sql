@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS symbol_chunks (
 );
 CREATE INDEX IF NOT EXISTS symbol_chunks_sha ON symbol_chunks (chunk_sha);
 
+-- One vector per chunk and embedding model; the HNSW index per model is created by the sync
+CREATE TABLE IF NOT EXISTS chunk_embeddings (
+    chunk_sha   TEXT NOT NULL REFERENCES chunks ON DELETE CASCADE,
+    model_id    TEXT NOT NULL,
+    dimensions  INT  NOT NULL CHECK (dimensions BETWEEN 1 AND 4000),
+    embedding   public.halfvec NOT NULL,
+    PRIMARY KEY (chunk_sha, model_id)
+);
+
 CREATE TABLE IF NOT EXISTS defs (
     symbol_id  TEXT NOT NULL REFERENCES symbols ON DELETE CASCADE,
     key        TEXT NOT NULL,

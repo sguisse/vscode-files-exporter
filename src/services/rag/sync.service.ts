@@ -5,6 +5,7 @@ import type { ConnectionProfile, RagSource, SyncJob, SyncSummary } from '../../i
 import { createAnalyzer, ANALYZER_VERSION, type Analyzer } from './analyzers/analyzer.service.ts';
 import { serviceName } from './analyzers/facts.util.ts';
 import type { ModuleContext } from './analyzers/module-key.util.ts';
+import { embedSource } from './embedding.service.ts';
 import { sha256 } from './identity.util.ts';
 import { git, listSourceFiles, readOptional, type InventoryFile } from './inventory.service.ts';
 import { detectModules, moduleOf, pythonLayout, type ModuleInfo, type PythonLayout } from './module.service.ts';
@@ -97,11 +98,25 @@ export async function runSync(job: SyncJob): Promise<SyncSummary[]> {
     try {
         const summaries: SyncSummary[] = [];
         for (const source of sources) {
-            summaries.push(await transaction(context.pool, (client) => syncSource(client, context, source)));
+            const summary = await transaction(context.pool, (client) => syncSource(client, context, source));
+            summaries.push({ ...summary, ...await embedAfterSync(context.pool, source, job) });
         }
         return summaries;
     } finally {
         await context.pool.end();
+    }
+}
+
+/** Outside the sync transaction: model calls are slow, and a missing model must not lose the index. */
+async function embedAfterSync(pool: Pool, source: RagSource, job: SyncJob): Promise<{ embeddingError?: string }> {
+    if (!job.embedding) {
+        return {};
+    }
+    try {
+        await embedSource(pool, source.schemaName, job.embedding);
+        return {};
+    } catch (error) {
+        return { embeddingError: redact(error instanceof Error ? error.message : String(error)) };
     }
 }
 

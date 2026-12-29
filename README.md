@@ -123,6 +123,8 @@ The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the i
    * **AI Chat → References → External Files → + RAG** (or the ✨ search icon on that card) attaches files matching the prompt, as redacted text.
    * Agents in VS Code get the `rag_*` MCP tools, including `rag_blast_radius`, `rag_trace_call_path` and `rag_affected_tests`. For other agents, run **RAG: Copy MCP Server Configuration**.
 
+Optionally, set `filesExporter.rag.embeddingModel` to a local Ollama embedding model (e.g. `nomic-embed-text`, after `ollama pull nomic-embed-text`) and run **RAG: Sync**. Search, **+ RAG** and `rag_search` then rank by meaning as well as words. The first embedding of a few hundred files takes about a minute; later syncs embed only changed code. Without a running model, search falls back to words.
+
 Optionally, set `filesExporter.rag.retrieverModel` to a local model (e.g. `qwen3:14b`) served by the AI Chat target in `filesExporter.rag.retrieverTarget` (default `ollama-local`). **+ RAG** then puts the model's picks, with a reason, ahead of the search results; it never removes a result. Only `http://localhost` is contacted, Ollama cloud models are refused, and a model loaded for this is unloaded afterwards.
 
 Secrets are redacted by known formats and secret-named assignments; other shapes are not detected. The instance keeps running until **RAG: Stop Instance**. To retire it, stop it and delete its data directory yourself.

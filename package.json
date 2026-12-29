@@ -207,6 +207,18 @@
                     "scope": "machine",
                     "markdownDescription": "Let MCP agents run `rag_trigger_sync` to re-index sources already in the index. Restart the MCP server after changing it."
                 },
+                "filesExporter.rag.embeddingModel": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "markdownDescription": "Local Ollama embedding model, e.g. `nomic-embed-text`. **RAG: Sync** then also embeds the code, and search ranks by meaning as well as words. Empty: word search only."
+                },
+                "filesExporter.rag.embeddingUrl": {
+                    "type": "string",
+                    "default": "http://localhost:11434",
+                    "scope": "machine",
+                    "description": "Ollama server for the embedding model. Must be http://localhost."
+                },
                 "filesExporter.rag.retrieverModel": {
                     "type": "string",
                     "default": "",

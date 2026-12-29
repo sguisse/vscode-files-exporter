@@ -1,0 +1,100 @@
+import type { Pool, PoolClient } from 'pg';
+import type { EmbeddingEndpoint } from '../../interfaces/rag/rag.interface.ts';
+import { sha256 } from './identity.util.ts';
+import { loopbackUrl, requestJson } from './retriever/loopback.util.ts';
+import { assertLocalModel } from './retriever/model.service.ts';
+
+const BATCH = 16;
+/** Candidates read from the HNSW index: its default `ef_search`. */
+const NEAREST = 40;
+
+/** Some models are trained with a task prefix. */
+function prefixed(model: string, task: 'search_query' | 'search_document', text: string): string {
+    return model.startsWith('nomic-embed') ? `${task}: ${text}` : text;
+}
+
+/** ponytail: a chunk longer than the model context is embedded by its beginning; split chunks if recall needs it. */
+async function embed(endpoint: EmbeddingEndpoint, input: readonly string[], signal: AbortSignal): Promise<number[][]> {
+    const response = await requestJson<{ embeddings?: number[][] }>(
+        loopbackUrl(endpoint.baseUrl, '/api/embed'), { model: endpoint.model, input, truncate: true }, signal);
+    const vectors = response.embeddings ?? [];
+    const size = vectors[0]?.length ?? 0;
+    if (vectors.length !== input.length || size < 1 || size > 4000 || vectors.some((item) => item.length !== size)) {
+        throw new Error(`"${endpoint.model}" did not return usable embeddings (at most 4000 dimensions).`);
+    }
+    return vectors;
+}
+
+/** One partial HNSW index per model and dimension count, as `halfvec` needs a fixed size to be indexed. */
+async function createIndex(client: PoolClient, schema: string, vector: QueryVector): Promise<void> {
+    const dimensions = vector.value.length;
+    await client.query(
+        `CREATE INDEX IF NOT EXISTS embeddings_${sha256(vector.model).slice(0, 8)}_${dimensions} ON ${schema}.chunk_embeddings
+         USING hnsw ((embedding::public.halfvec(${dimensions})) public.halfvec_cosine_ops)
+         WHERE model_id = ${client.escapeLiteral(vector.model)} AND dimensions = ${dimensions}`
+    );
+}
+
+/** Embeds the chunks of one source that this model has not seen. Stored chunk text is already redacted. */
+export async function embedSource(pool: Pool, schema: string, endpoint: EmbeddingEndpoint): Promise<number> {
+    await assertLocalModel(endpoint.baseUrl, endpoint.model, AbortSignal.timeout(10000));
+    const missing = await pool.query<{ chunk_sha: string; content: string }>(
+        `SELECT c.chunk_sha, c.content FROM ${schema}.chunks c WHERE c.content <> '' AND NOT EXISTS (
+             SELECT 1 FROM ${schema}.chunk_embeddings e WHERE e.chunk_sha = c.chunk_sha AND e.model_id = $1)`,
+        [endpoint.model]
+    );
+    const client = await pool.connect();
+    try {
+        for (let start = 0; start < missing.rows.length; start += BATCH) {
+            const batch = missing.rows.slice(start, start + BATCH);
+            const texts = batch.map((row) => prefixed(endpoint.model, 'search_document', row.content));
+            const vectors = await embed(endpoint, texts, AbortSignal.timeout(120000));
+            await client.query(
+                `INSERT INTO ${schema}.chunk_embeddings (chunk_sha, model_id, dimensions, embedding)
+                 SELECT sha, $3, $4, vector::public.halfvec FROM unnest($1::text[], $2::text[]) AS t(sha, vector)
+                 ON CONFLICT DO NOTHING`,
+                [batch.map((row) => row.chunk_sha), vectors.map((vector) => JSON.stringify(vector)),
+                    endpoint.model, vectors[0].length]
+            );
+            if (start === 0) {
+                await createIndex(client, schema, { model: endpoint.model, value: vectors[0] });
+            }
+        }
+    } finally {
+        client.release();
+    }
+    return missing.rows.length;
+}
+
+export interface QueryVector {
+    readonly model: string;
+    readonly value: readonly number[];
+}
+
+export async function embedQuery(endpoint: EmbeddingEndpoint, query: string): Promise<QueryVector> {
+    const signal = AbortSignal.timeout(10000);
+    await assertLocalModel(endpoint.baseUrl, endpoint.model, signal);
+    const [value] = await embed(endpoint, [prefixed(endpoint.model, 'search_query', query.slice(0, 8000))], signal);
+    return { model: endpoint.model, value };
+}
+
+/** SQL for the symbols whose chunks are closest to the query. Parameters: vector, model, module. */
+export function nearestSql(schema: string, query: QueryVector): string {
+    const dimensions = query.value.length;
+    const distance = `embedding::public.halfvec(${dimensions}) OPERATOR(public.<=>) $1::public.halfvec(${dimensions})`;
+    return `
+    WITH nearest AS MATERIALIZED (
+        SELECT chunk_sha, ${distance} AS distance FROM ${schema}.chunk_embeddings
+        WHERE model_id = $2 AND dimensions = ${dimensions}
+        ORDER BY ${distance} LIMIT ${NEAREST}
+    )
+    SELECT s.symbol_id, s.kind, s.name, s.qualified_name, s.signature, u.rel_path, s.start_line, s.end_line, u.content_sha,
+        min(n.distance)::float8 AS score
+    FROM nearest n
+    JOIN ${schema}.symbol_chunks sc ON sc.chunk_sha = n.chunk_sha
+    JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
+    JOIN ${schema}.units u ON u.unit_id = s.unit_id
+    WHERE $3::text IS NULL OR u.module = $3
+    GROUP BY s.symbol_id, u.unit_id
+    ORDER BY score, s.symbol_id`;
+}

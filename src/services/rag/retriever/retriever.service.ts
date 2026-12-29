@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { FileSuggestion } from '../../../interfaces/rag/rag.interface.ts';
+import type { EmbeddingEndpoint, FileSuggestion } from '../../../interfaces/rag/rag.interface.ts';
 import { suggestFiles } from '../suggest.service.ts';
 import { openModel, type Message, type ModelEndpoint, type ModelSession } from './model.service.ts';
 import { runTool, SeenIndex, TOOLS } from './retriever-tools.service.ts';
@@ -38,17 +38,24 @@ export interface Retrieval {
     readonly note?: string;
 }
 
+export interface RetrievalOptions {
+    /** Picks files with read-only tools, ahead of the search results. */
+    readonly model?: ModelEndpoint;
+    /** Ranks by meaning as well as words. */
+    readonly embedding?: EmbeddingEndpoint;
+}
+
 /**
  * The deterministic search, with the files a local model picks put first. The model only adds: a small
  * model that stops early must not drop a file the search would have found.
  */
-export async function findSuggestions(pool: Pool, prompt: string, endpoint?: ModelEndpoint): Promise<Retrieval> {
-    const found = await suggestFiles(pool, prompt);
-    if (!endpoint) {
+export async function findSuggestions(pool: Pool, prompt: string, options: RetrievalOptions = {}): Promise<Retrieval> {
+    const found = await suggestFiles(pool, prompt, options.embedding);
+    if (!options.model) {
         return { suggestions: found };
     }
     try {
-        const picked = await retrieveWithModel(pool, endpoint, prompt);
+        const picked = await retrieveWithModel(pool, options.model, prompt);
         const key = (file: FileSuggestion): string => `${file.sourceId}:${file.relPath}`;
         const chosen = new Set(picked.map(key));
         return { suggestions: [...picked, ...found.filter((file) => !chosen.has(key(file)))] };

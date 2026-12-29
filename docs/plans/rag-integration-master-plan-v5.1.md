@@ -4,7 +4,7 @@
 - **File Path:** `docs/plans/rag-integration-master-plan-v5.1.md`
 - **Date:** 2026-12-29
 - **Supersedes:** [v5](./rag-integration-master-plan-v5.md) (`BMAD-RAG-PG-007`). Earlier: [v4](./rag-integration-master-plan-v4.md), [v3](./rag-integration-master-plan-v3.md), [v2](./rag-integration-master-plan-v2.md), [v1](./rag-integration-master-plan.md), [audit](./rag-integration-master-plan-revised.md).
-- **Status:** Epics 0, 1, 3 and 4 implemented. Epic 2 partly (T2 deferred). Epic 5 implemented, not yet checked in a real VS Code window. Epics 6–8 not started. Details in [Implementation status](#-implementation-status-2026-12-29).
+- **Status:** Epics 0, 1, 3 and 4 implemented. Epic 2 partly (T2 deferred). Epic 5 implemented, not yet checked in a real VS Code window. Epic 6 hybrid search implemented, summaries not built. Epics 7–8 not started. Details in [Implementation status](#-implementation-status-2026-12-29).
 - **Scope:** Local developer workstation (macOS / Linux; no Windows in V1). Dedicated local PostgreSQL 19 + `pgvector` instance. No Neo4j, no Docker, no CI server, no shared database.
 
 **Evidence tags:** `[TESTED]` executed for this plan series · `[CODE]` read in this repository · `[DOC]` registry or official source · `[DESIGN]` not yet executed · `[VERIFY]` believed true, not checked.
@@ -703,7 +703,7 @@ Score is likelihood times impact: P0 16–25, P1 9–15, P2 4–8. Owners and du
 
 ### ✅ Implementation status (2026-12-29)
 
-`npm test` passes (302 Python tests, 45 PostgreSQL specs) and `npm run lint` reports no errors.
+`npm test` passes (302 Python tests, 49 PostgreSQL specs) and `npm run lint` reports no errors.
 
 | Epic | Status | Exit gate and open points |
 | :--- | :--- | :--- |
@@ -712,12 +712,20 @@ Score is likelihood times impact: P0 16–25, P1 9–15, P2 4–8. Owners and du
 | **2 Languages** | 🟡 Partial, committed (`a879ee6`) | Java, Python and monorepo modules done. **T2 SCIP deferred:** the staging-folder deletion exception (§9) is not approved. The precision/recall floors are not defined; the Golden Corpus is checked for exact matches instead. |
 | **3 Impact** | 🟡 Done except two items, committed (`9d75c8d`) | Front, back, shared-library and root-config scenarios pass. **Open:** Mermaid `.mmd` files are inventoried but not linked (no rule is defined); p95 latency is not measured by a test. |
 | **4 Hardening** | ✅ Done, committed (`b375348`) | Negative and fuzz tests pass. Rename detection matches exact content only. |
-| **5 Control Plane** | 🟡 Implemented, not committed | RAG tab, Status Bar and local retriever done. Checked against the built extension with a stubbed `vscode` API in a browser: Initialize, Start, Stop, Restart, Sources, Query Console, three themes. **Open:** check in a real Extension Development Host, including the Data-Dir folder picker. |
-| **6 Semantics** | ⬜ Not started | |
+| **5 Control Plane** | 🟡 Implemented, committed (`0a002f1`) | RAG tab, Status Bar and local retriever done. Checked against the built extension with a stubbed `vscode` API in a browser: Initialize, Start, Stop, Restart, Sources, Query Console, three themes. **Open:** check in a real Extension Development Host, including the Data-Dir folder picker. |
+| **6 Semantics** | 🟡 Hybrid search done, not committed | `halfvec` embeddings with a partial HNSW index per model, reciprocal rank fusion, evaluation harness. Off until `embeddingModel` is set. Gate met on ranking only (see below). **Not built:** Ollama summaries; nothing reads them yet, and they cost hours of model time per index. |
 | **7 Parked** | ⬜ Parked | |
 | **8 Graph Canvas** | ⬜ Not started | Waits for confirmed demand. |
 
-**Latency, one run on this repository (354 files), not a p95:** full sync 3 s in a worker thread; search 68 ms; depth-limited impact 6 ms; freshness check 129 ms with at most 3.5 ms event-loop delay, measured outside VS Code.
+**Retrieval evaluation (Epic 6 gate):** `dev-tools/rag/eval-retrieval.ts` indexes this repository at `0a002f1` and asks 167 commit subjects; the expected answer is the source files each commit changed. With `nomic-embed-text`:
+
+| Ranker | recall@5 | recall@10 | MRR |
+| :--- | ---: | ---: | ---: |
+| Lexical + graph (+ RAG before Epic 6) | 0.334 | 0.433 | 0.373 |
+| Hybrid search | 0.363 | 0.460 | 0.441 |
+| Hybrid + graph (+ RAG with a model) | 0.369 | 0.464 | 0.435 |
+
+The MRR gain (+0.057 to +0.070 over three runs) has a 95 % interval above zero: the right file ranks higher. **The recall gains are not significant.** Search p95 stayed under 250 ms. Embedding the 345 files took about 75 s on the first sync.
 
 **Deviations from this plan:**
 * §7 step 2: the local model calls the same read-only query functions in process, not through the MCP server. Its picks are put ahead of the step 1 results and never replace them, because a 14B model stopped at 2 files where the search found 9.

@@ -1,5 +1,6 @@
 import { Pool } from 'pg';
-import type { ConnectionProfile, SearchHit } from '../../interfaces/rag/rag.interface.ts';
+import type { ConnectionProfile, EmbeddingEndpoint, SearchHit } from '../../interfaces/rag/rag.interface.ts';
+import { embedQuery, nearestSql } from './embedding.service.ts';
 import { redact, stripInvisible } from './redaction.util.ts';
 
 const SCHEMA_PATTERN = /^src_[a-z0-9_]{1,59}$/;
@@ -31,6 +32,8 @@ export interface SearchRequest {
     /** Module directory, as listed by `rag_list_sources`. */
     readonly module?: string;
     readonly limit?: number;
+    /** Adds vector ranking. Without it, or when the model is unavailable, search is lexical. */
+    readonly embedding?: EmbeddingEndpoint;
 }
 
 /** Sessions are read-only: readers cannot change the index or the instance. */
@@ -112,21 +115,58 @@ function searchSql(schema: string): string {
     ORDER BY score DESC, s.symbol_id LIMIT $3`;
 }
 
-/** Lexical, trigram and centrality ranking across the selected sources. */
+/** Lexical, trigram and centrality ranking across the selected sources, fused with vector ranking if asked. */
 export async function search(pool: Pool, request: SearchRequest): Promise<SearchHit[]> {
     const terms = searchTerms(request.query);
     if (terms.length === 0) {
         return [];
     }
     const limit = Math.min(Math.max(request.limit ?? 10, 1), 50);
-    const hits: SearchHit[] = [];
-    for (const source of await loadSources(pool, request.sources)) {
+    const sources = await loadSources(pool, request.sources);
+    const module = request.module ?? null;
+    const lexical: SearchHit[] = [];
+    for (const source of sources) {
         const result = await pool.query<HitRow>(
-            searchSql(source.schema_name), [terms.join(' | '), terms, limit, request.module ?? null]
+            searchSql(source.schema_name), [terms.join(' | '), terms, 50, module]
         );
-        hits.push(...result.rows.map((row) => toHit(source, row)));
+        lexical.push(...result.rows.map((row) => toHit(source, row)));
     }
-    return hits.sort((a, b) => b.score - a.score || a.symbolId.localeCompare(b.symbolId)).slice(0, limit);
+    lexical.sort((a, b) => b.score - a.score || a.symbolId.localeCompare(b.symbolId));
+    const semantic = await semanticSearch(pool, sources, request);
+    return (semantic.length === 0 ? lexical : fuse([lexical, semantic])).slice(0, limit);
+}
+
+/** Nearest symbols by meaning, closest first. Empty when embeddings are off or unavailable. */
+async function semanticSearch(pool: Pool, sources: readonly SourceRow[], request: SearchRequest): Promise<SearchHit[]> {
+    if (!request.embedding) {
+        return [];
+    }
+    try {
+        const vector = await embedQuery(request.embedding, request.query);
+        const hits: SearchHit[] = [];
+        for (const source of sources) {
+            const result = await pool.query<HitRow>(
+                nearestSql(source.schema_name, vector), [JSON.stringify(vector.value), vector.model, request.module ?? null]
+            );
+            hits.push(...result.rows.map((row) => toHit(source, row)));
+        }
+        return hits.sort((a, b) => a.score - b.score || a.symbolId.localeCompare(b.symbolId));
+    } catch {
+        // The sync reports a broken embedding model; a search must still answer
+        return [];
+    }
+}
+
+/** Reciprocal rank fusion: only positions matter, so scores on different scales can be combined. */
+function fuse(rankings: ReadonlyArray<readonly SearchHit[]>): SearchHit[] {
+    const fused = new Map<string, SearchHit>();
+    for (const ranking of rankings) {
+        ranking.forEach((hit, position) => {
+            const score = (fused.get(hit.symbolId)?.score ?? 0) + 1 / (60 + position + 1);
+            fused.set(hit.symbolId, { ...hit, score });
+        });
+    }
+    return [...fused.values()].sort((a, b) => b.score - a.score || a.symbolId.localeCompare(b.symbolId));
 }
 
 function toHit(source: SourceRow, row: HitRow): SearchHit {

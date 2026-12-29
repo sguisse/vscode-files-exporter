@@ -119,14 +119,14 @@ void test('the model puts its picks first and never drops a search result', asyn
         }
     ];
     const plain = await findSuggestions(pool, prompt);
-    const merged = await findSuggestions(pool, prompt, endpoint());
+    const merged = await findSuggestions(pool, prompt, { model: endpoint() });
     assert.equal(merged.note, undefined);
     assert.equal(merged.suggestions[0].reason, 'the model');
     const paths = merged.suggestions.map((file) => file.relPath);
     assert.equal(new Set(paths).size, paths.length);
     assert.ok(plain.suggestions.every((file) => paths.includes(file.relPath)));
 
-    const fallback = await findSuggestions(pool, prompt, endpoint('gpt-oss:120b-cloud'));
+    const fallback = await findSuggestions(pool, prompt, { model: endpoint('gpt-oss:120b-cloud') });
     assert.match(fallback.note ?? '', /Local model not used/);
     assert.deepEqual(fallback.suggestions, plain.suggestions);
 });

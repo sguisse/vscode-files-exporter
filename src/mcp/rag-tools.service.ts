@@ -30,7 +30,7 @@ export function createRagMcpServer(pool: Pool, profilePath: string): McpServer {
         description: 'Report drift between the index and the files on disk.',
         inputSchema: z.object({ sources: sourcesInput })
     }, (args) => respond(async () => ({ sources: await checkFreshness(pool, args.sources) })));
-    registerSearchTools(server, pool);
+    registerSearchTools(server, pool, profilePath);
     registerImpactTools(server, pool);
     registerRuleTools(server, pool);
     if (readProfile(profilePath).sync?.allowWriteTriggers) {
@@ -39,14 +39,15 @@ export function createRagMcpServer(pool: Pool, profilePath: string): McpServer {
     return server;
 }
 
-function registerSearchTools(server: McpServer, pool: Pool): void {
+function registerSearchTools(server: McpServer, pool: Pool, profilePath: string): void {
     server.registerTool('rag_search', {
         description: 'Find symbols and files by name or content. `stale` marks a file changed since indexing.',
         inputSchema: z.object({
             query: z.string(), sources: sourcesInput, module: z.string().optional(), limit: z.number().int().optional()
         })
     }, (args) => respond(async () => {
-        const hits = await search(pool, args);
+        // The endpoint comes from the profile only: a tool argument can never set it
+        const hits = await search(pool, { ...args, embedding: readProfile(profilePath).embedding });
         return { hits: await cite(hits) };
     }));
     server.registerTool('rag_get_code_snippet', {

@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Pool } from 'pg';
-import type { ConnectionProfile, McpProfile, SourceRequest } from '../interfaces/rag/rag.interface';
+import type { ConnectionProfile, EmbeddingEndpoint, McpProfile, SourceRequest } from '../interfaces/rag/rag.interface';
 import { buildAttachedContext, type AttachedContext } from '../services/rag/context.service';
 import { scopedId } from '../services/rag/identity.util';
 import { git } from '../services/rag/inventory.service';
@@ -49,6 +49,12 @@ export function setting(name: string, fallback: string): string {
     return value.replace(/^~(?=$|\/)/, os.homedir());
 }
 
+/** Undefined when no embedding model is chosen: search then stays lexical. */
+export function embeddingEndpoint(): EmbeddingEndpoint | undefined {
+    const model = setting('embeddingModel', '');
+    return model ? { baseUrl: setting('embeddingUrl', 'http://localhost:11434'), model } : undefined;
+}
+
 export function createController(): PgCtlServerController {
     const dataDir = setting('dataDir', '~/.vfe-rag/pg19/data');
     return new PgCtlServerController({
@@ -91,7 +97,8 @@ export interface RagReferences {
  * is configured (step 2).
  */
 export async function findRagReferences(prompt: string, endpoint?: ModelEndpoint): Promise<RagReferences> {
-    const { suggestions, note } = await withReader((pool) => findSuggestions(pool, prompt, endpoint));
+    const { suggestions, note } = await withReader(
+        (pool) => findSuggestions(pool, prompt, { model: endpoint, embedding: embeddingEndpoint() }));
     const files = suggestions.map((item) => ({
         path: path.join(item.rootPath, item.relPath),
         label: `${item.sourceId.replace(/_[0-9a-f]{8}$/, '')}: ${item.reason}`
@@ -170,6 +177,7 @@ function syncSources(profile: ConnectionProfile): SourceRequest[] {
 function writeProfile(profile: ConnectionProfile): void {
     const content: McpProfile = {
         ...profile,
+        embedding: embeddingEndpoint(),
         sync: {
             allowWriteTriggers: vscode.workspace.getConfiguration('filesExporter.rag').get('allowWriteTriggers', false),
             workerPath: extensionFile('dist', 'rag-parser-worker.js'),
@@ -193,7 +201,9 @@ async function refreshProfile(): Promise<void> {
 export async function sync(): Promise<void> {
     const profile = await connectionProfile();
     await reviewProposals(profile);
-    const job = { ...profile, assetsDir: extensionFile('dist', 'rag'), sources: syncSources(profile) };
+    const job = {
+        ...profile, assetsDir: extensionFile('dist', 'rag'), sources: syncSources(profile), embedding: embeddingEndpoint()
+    };
     const summaries = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'RAG: indexing sources…' },
         () => runSyncWorker(extensionFile('dist', 'rag-parser-worker.js'), job)
@@ -203,6 +213,10 @@ export async function sync(): Promise<void> {
     vscode.window.showInformationMessage(
         `RAG: ${summaries.length} source(s), ${total('files')} files, ${total('parsed')} parsed, ${total('errors')} errors.`
     );
+    const failed = summaries.find((item) => item.embeddingError)?.embeddingError;
+    if (failed) {
+        vscode.window.showWarningMessage(`RAG: indexed without embeddings, search stays lexical. ${failed}`);
+    }
 }
 
 export async function addSource(): Promise<void> {
@@ -326,7 +340,8 @@ export function registerRag(context: vscode.ExtensionContext, openDashboard: () 
         context.subscriptions.push(provider);
     }
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
-        if (event.affectsConfiguration('filesExporter.rag.allowWriteTriggers')) {
+        const shared = ['allowWriteTriggers', 'embeddingModel', 'embeddingUrl'];
+        if (shared.some((name) => event.affectsConfiguration(`filesExporter.rag.${name}`))) {
             refreshProfile().catch((error: unknown) => {
                 vscode.window.showErrorMessage(`RAG: ${error instanceof Error ? error.message : String(error)}`);
             });
