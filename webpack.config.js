@@ -58,7 +58,10 @@ module.exports = (_env, argv) => {
           exclude: /node_modules/,
           use: [
             {
-              loader: 'ts-loader'
+              loader: 'ts-loader',
+              options: {
+                onlyCompileBundledFiles: true
+              }
             }
           ]
         }

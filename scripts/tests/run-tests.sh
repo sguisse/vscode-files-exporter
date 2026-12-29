@@ -195,6 +195,9 @@ run_suite "Suite 5 (Removal Guardrail - TypeScript & Static Audit)" "${TEST_FILE
 run_suite "Suite 6 (Importer Roundtrip & Compression)" "${TEST_FILE_6}"
 run_suite "Suite 7 (AI Chat References, Ledger & Helium Config)" "${TEST_FILE_7}"
 
+echo -e "Executing TypeScript specs:\n"
+node --experimental-strip-types --test "src/**/*.spec.ts"
+
 GRAND_KO=0
 for ko in "${STAT_KO[@]}"; do
     GRAND_KO=$((GRAND_KO + ko))
