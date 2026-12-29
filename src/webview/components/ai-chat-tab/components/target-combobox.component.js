@@ -135,6 +135,17 @@ export class TargetComboboxComponent {
                 trigger?.focus();
             }
         });
+
+        window.addEventListener('resize', () => {
+            if (this.isOpen) this.positionMenu();
+        });
+        window.addEventListener('scroll', (e) => {
+            if (!this.isOpen) return;
+            if (menu && e.target instanceof Node && menu.contains(e.target)) {
+                return;
+            }
+            this.positionMenu();
+        }, true);
     }
 
     setOpen(open) {
@@ -145,6 +156,39 @@ export class TargetComboboxComponent {
         if (menu) menu.hidden = !this.isOpen;
         if (root) root.classList.toggle('is-open', this.isOpen);
         if (trigger) trigger.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
+        if (this.isOpen) {
+            this.positionMenu();
+        }
+    }
+
+    positionMenu() {
+        const trigger = el('btn-ai-chat-target-trigger');
+        const menu = el('ai-chat-target-menu');
+        if (!trigger || !menu || menu.hidden) return;
+
+        const rect = trigger.getBoundingClientRect();
+        const margin = 8;
+        const viewportW = window.innerWidth || document.documentElement.clientWidth || 1000;
+        const viewportH = window.innerHeight || document.documentElement.clientHeight || 700;
+        const desiredWidth = Math.max(320, Math.min(420, Math.round(rect.width + 80)));
+        const finalWidth = Math.min(desiredWidth, Math.max(240, viewportW - margin * 2));
+        const left = Math.max(margin, Math.min(Math.round(rect.left), viewportW - finalWidth - margin));
+        const spaceBelow = viewportH - rect.bottom - margin - 4;
+        const spaceAbove = rect.top - margin - 4;
+        const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
+        const maxHeight = Math.max(160, Math.min(380, Math.floor(openUpward ? spaceAbove : spaceBelow)));
+
+        menu.style.position = 'fixed';
+        menu.style.width = `${finalWidth}px`;
+        menu.style.left = `${left}px`;
+        menu.style.maxHeight = `${maxHeight}px`;
+        if (openUpward) {
+            menu.style.top = 'auto';
+            menu.style.bottom = `${Math.max(margin, Math.round(viewportH - rect.top + 4))}px`;
+        } else {
+            menu.style.bottom = 'auto';
+            menu.style.top = `${Math.round(rect.bottom + 4)}px`;
+        }
     }
 
     focusActiveOrFirstOption() {

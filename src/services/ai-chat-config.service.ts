@@ -234,17 +234,20 @@ export class AiChatConfigService {
         const loc = this.resolveFileLocations('targetsConfigPath', 'targets.yaml');
         const { data, activePath, isOverridden } = this.readYamlWithFallback<Partial<AiChatTargetsDocument>>(loc.writablePath, loc.bundledPath);
         const rawTargets = Array.isArray(data.targets) ? data.targets : [];
-        const targets: AiChatTargetConfig[] = rawTargets.map((t: any) => this.parseTargetEntry(t));
+        const configuredIds = new Set(rawTargets.map((t: any) => String(t?.id || '').trim()).filter(Boolean));
+        const targets: AiChatTargetConfig[] = rawTargets
+            .filter((t: any) => t?.enabled !== false)
+            .map((t: any) => this.parseTargetEntry(t));
 
-        const isLegacyOverride = isOverridden
-            && rawTargets.length > 0
-            && rawTargets.every((t: any) => !t?.transport && !t?.category);
-        if (isLegacyOverride && fs.existsSync(loc.bundledPath)) {
+        const allowBundledMerge = (data as { disableBundledMerge?: boolean })?.disableBundledMerge !== true;
+        if (isOverridden && allowBundledMerge && fs.existsSync(loc.bundledPath)) {
             const bundledData = parseSimpleYaml<Partial<AiChatTargetsDocument>>(fs.readFileSync(loc.bundledPath, 'utf8'));
-            const bundledTargets = (Array.isArray(bundledData.targets) ? bundledData.targets : []).map((t: any) => this.parseTargetEntry(t));
-            const existingIds = new Set(targets.map((t) => t.id));
+            const bundledTargets = (Array.isArray(bundledData.targets) ? bundledData.targets : [])
+                .filter((t: any) => t?.enabled !== false)
+                .map((t: any) => this.parseTargetEntry(t));
             for (const bt of bundledTargets) {
-                if (!existingIds.has(bt.id)) {
+                if (!configuredIds.has(bt.id)) {
+                    configuredIds.add(bt.id);
                     targets.push(bt);
                 }
             }

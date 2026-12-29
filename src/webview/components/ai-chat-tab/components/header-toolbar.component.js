@@ -23,6 +23,9 @@ export class HeaderToolbarComponent {
         el('btn-ai-chat-close-browser')?.addEventListener('click', () => {
             bridge.postMessage('aiChatDisconnectRuntime', { targetId: this.getSelectedTargetId() });
         });
+        el('btn-ai-chat-manage-secret')?.addEventListener('click', () => {
+            bridge.postMessage('aiChatManageProviderSecret', { targetId: this.getSelectedTargetId() });
+        });
         el('btn-ai-chat-open-validators-yaml')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenConfigFile', { kind: 'validators' });
         });
@@ -62,6 +65,18 @@ export class HeaderToolbarComponent {
                 'data-tooltip',
                 capabilities.disconnectTooltip || 'Disconnect active AI Chat runtime'
             );
+        }
+        const secretBtn = el('btn-ai-chat-manage-secret');
+        if (secretBtn) {
+            const target = this.getSelectedTarget();
+            const secretRef = String(target?.secretRef || '').trim();
+            secretBtn.hidden = !secretRef;
+            if (secretRef) {
+                secretBtn.setAttribute(
+                    'data-tooltip',
+                    `Configure API key for ${target?.name || 'provider'} (SecretStorage alias: ${secretRef})`
+                );
+            }
         }
     }
 

@@ -1,4 +1,11 @@
 /* Categorized AI Chat Target Combobox (Web Chat · SDK · Local) */
+.ai-chat-header-shell,
+.ai-chat-toolbar {
+    overflow: visible !important;
+}
+#ai-chat-target-select[hidden] {
+    display: none !important;
+}
 .ai-chat-target-combobox {
     position: relative;
     display: inline-flex;
@@ -78,8 +85,8 @@
 }
 
 .ai-chat-target-menu {
-    position: absolute;
-    top: calc(100% + 4px);
+    position: fixed;
+    top: 40px;
     left: 0;
     min-width: 320px;
     max-width: 420px;
@@ -91,7 +98,7 @@
     background: var(--vscode-dropdown-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
     color: var(--vscode-foreground);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
-    z-index: 950;
+    z-index: 2000;
     display: flex;
     flex-direction: column;
     gap: 6px;
