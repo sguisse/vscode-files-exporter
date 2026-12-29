@@ -40,9 +40,11 @@ const CATEGORY_META = {
 };
 
 export class HistoryDrawerComponent {
-    constructor(state, { onRestoreEntry } = {}) {
+    constructor(state, { onRestoreEntry, onRateEntry, onForkEntry } = {}) {
         this.state = state;
         this.onRestoreEntry = onRestoreEntry;
+        this.onRateEntry = onRateEntry;
+        this.onForkEntry = onForkEntry;
         this.lastEntries = [];
         this.groupBySession = false;
         this.sortRules = DEFAULT_SORT_RULES.map((r) => ({ ...r }));
@@ -67,6 +69,14 @@ export class HistoryDrawerComponent {
         });
         el('ai-chat-history-status')?.addEventListener('change', () => {
             this.renderCurrent();
+        });
+        el('ai-chat-history-rating')?.addEventListener('change', () => {
+            this.renderCurrent();
+            triggerSearch();
+        });
+        el('ai-chat-history-forked-only')?.addEventListener('change', () => {
+            this.renderCurrent();
+            triggerSearch();
         });
         el('btn-ai-chat-history-group-session')?.addEventListener('click', () => {
             this.groupBySession = !this.groupBySession;
@@ -128,7 +138,7 @@ export class HistoryDrawerComponent {
             if (panel.contains(target)) return;
             const toggleBtn = el('btn-ai-chat-toggle-history');
             if (toggleBtn && toggleBtn.contains(target)) return;
-            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
+            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-hist-like, .ai-chat-hist-dislike, .ai-chat-hist-fork, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
             this.setOpen(false);
         });
         this.syncViewControls();
@@ -144,6 +154,8 @@ export class HistoryDrawerComponent {
             timeFrom: el('ai-chat-history-time-from')?.value || '',
             timeTo: el('ai-chat-history-time-to')?.value || '',
             repo: repoChoice === 'all' ? 'all' : this.state.currentRepo,
+            rating: el('ai-chat-history-rating')?.value || 'all',
+            forkedOnly: Boolean(el('ai-chat-history-forked-only')?.checked),
             limit: 150
         };
     }
@@ -425,10 +437,14 @@ export class HistoryDrawerComponent {
         const sessionKeys = new Set(entries.map((e) => this.getEntrySessionKey(e)));
         const committed = entries.filter((e) => e.status === 'committed' || e.status === 'validated').length;
         const errors = entries.filter((e) => e.status === 'error').length;
+        const liked = entries.filter((e) => e.rating === 'like').length;
+        const forked = entries.filter((e) => Boolean(e.isForked)).length;
         kpisEl.innerHTML = [
             `<span class="ai-chat-history-kpi"><span class="codicon codicon-list-flat" aria-hidden="true"></span>${total} run${total === 1 ? '' : 's'}</span>`,
             `<span class="ai-chat-history-kpi is-sessions"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span>${sessionKeys.size} session${sessionKeys.size === 1 ? '' : 's'}</span>`,
             committed > 0 ? `<span class="ai-chat-history-kpi is-committed"><span class="codicon codicon-git-commit" aria-hidden="true"></span>${committed} ok</span>` : '',
+            liked > 0 ? `<span class="ai-chat-history-kpi is-liked"><span class="codicon codicon-thumbsup" aria-hidden="true"></span>${liked} liked</span>` : '',
+            forked > 0 ? `<span class="ai-chat-history-kpi is-forked"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>${forked} forked</span>` : '',
             errors > 0 ? `<span class="ai-chat-history-kpi is-error"><span class="codicon codicon-error" aria-hidden="true"></span>${errors} err</span>` : ''
         ].filter(Boolean).join('');
     }
@@ -445,6 +461,9 @@ export class HistoryDrawerComponent {
             : (entry.commitMessage && entry.commitMessage.trim() !== preview ? entry.commitMessage : (entry.validationSummary || ''));
         const shaBadge = entry.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : '';
         const modelLabel = entry.modelLabel || entry.modelId || entry.executionMode || '';
+        const liked = entry.rating === 'like';
+        const disliked = entry.rating === 'dislike';
+        const forkBadge = entry.isForked ? '<span class="ai-chat-hist-fork-chip" title="Forked session turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : '';
 
         return `
             <div class="ai-chat-history-item is-status-${escapeAttr(status)}" data-history-id="${escapeAttr(entry.id)}">
@@ -460,6 +479,7 @@ export class HistoryDrawerComponent {
                     <span class="ai-chat-hist-session-text" title="${escapeAttr(entry.sessionName || entry.targetName || '')}">
                         <span class="codicon codicon-comment-discussion" aria-hidden="true"></span>
                         <span class="ai-chat-hist-truncate">${escapeHtml(entry.sessionName || entry.targetName || 'Session')}</span>
+                    ${forkBadge}
                     </span>
                 </div>
                 <div class="ai-chat-hist-cell ai-chat-hist-provider">
@@ -480,6 +500,9 @@ export class HistoryDrawerComponent {
                     ${shaBadge}
                 </div>
                 <div class="ai-chat-history-item-actions">
+                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-like${liked ? ' is-active' : ''}" data-id="${escapeAttr(entry.id)}" aria-pressed="${liked ? 'true' : 'false'}" aria-label="Like response" data-tooltip="Like response"><span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
+                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-dislike${disliked ? ' is-active' : ''}" data-id="${escapeAttr(entry.id)}" aria-pressed="${disliked ? 'true' : 'false'}" aria-label="Dislike response" data-tooltip="Dislike response (excluded from future exchange-context)"><span class="codicon codicon-thumbsdown" aria-hidden="true"></span></button>
+                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-fork" data-id="${escapeAttr(entry.id)}" aria-label="Fork session from this turn" data-tooltip="Fork session from this turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span></button>
                     <vscode-button appearance="icon" class="icon-btn ai-chat-hist-copy-prompt" data-id="${escapeAttr(entry.id)}" title="Copy assembled prompt"><span class="codicon codicon-copy"></span></vscode-button>
                     ${isExternalUrl ? `<vscode-button appearance="icon" class="icon-btn ai-chat-hist-open-url" data-url="${escapeAttr(entry.sessionUrl)}" title="Open web session URL"><span class="codicon codicon-link-external"></span></vscode-button>` : ''}
                     <vscode-button appearance="icon" class="icon-btn ai-chat-hist-delete" data-id="${escapeAttr(entry.id)}" title="Delete entry"><span class="codicon codicon-trash"></span></vscode-button>
@@ -493,15 +516,33 @@ export class HistoryDrawerComponent {
         this.renderCurrent();
     }
 
+    updateEntryRating(entryId, rating) {
+        if (!entryId) return;
+        const entry = this.lastEntries.find((item) => item && item.id === entryId);
+        if (entry) {
+            entry.rating = rating;
+        }
+        this.renderCurrent();
+    }
+
     renderCurrent() {
         const listEl = el('ai-chat-history-list');
         if (!listEl) return;
         this.syncViewControls();
 
         const statusFilter = String(el('ai-chat-history-status')?.value || 'all').toLowerCase();
-        const filtered = statusFilter === 'all'
-            ? this.lastEntries
-            : this.lastEntries.filter((e) => String(e?.status || '').toLowerCase() === statusFilter);
+        const ratingFilter = String(el('ai-chat-history-rating')?.value || 'all').toLowerCase();
+        const forkedOnly = Boolean(el('ai-chat-history-forked-only')?.checked);
+        const filtered = this.lastEntries.filter((e) => {
+            if (statusFilter !== 'all' && String(e?.status || '').toLowerCase() !== statusFilter) {
+                return false;
+            }
+            if (ratingFilter === 'like' && e?.rating !== 'like') return false;
+            if (ratingFilter === 'dislike' && e?.rating !== 'dislike') return false;
+            if (ratingFilter === 'unrated' && (e?.rating === 'like' || e?.rating === 'dislike')) return false;
+            if (forkedOnly && !e?.isForked) return false;
+            return true;
+        });
 
         this.renderKpis(filtered);
 
@@ -563,6 +604,7 @@ export class HistoryDrawerComponent {
                                 <span class="codicon ${catMeta.icon}" aria-hidden="true"></span>
                                 <span class="ai-chat-history-group-title" title="${escapeAttr(title)}">${escapeHtml(title)}</span>
                                 <span class="ai-chat-cat-pill ${catMeta.cls}">${escapeHtml(lead.targetName || catMeta.label)}</span>
+                            ${lead.isForked ? '<span class="ai-chat-hist-fork-chip" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
                                 <span class="ai-chat-history-kpi">${group.entries.length} turn${group.entries.length === 1 ? '' : 's'}</span>
                             </div>
                             <div class="ai-chat-history-group-right">
@@ -608,12 +650,42 @@ export class HistoryDrawerComponent {
                     e.target.closest('.ai-chat-hist-open-url')
                     || e.target.closest('.ai-chat-hist-delete')
                     || e.target.closest('.ai-chat-hist-copy-prompt')
+                    || e.target.closest('.ai-chat-hist-like')
+                    || e.target.closest('.ai-chat-hist-dislike')
+                    || e.target.closest('.ai-chat-hist-fork')
                 ) {
                     return;
                 }
                 const selected = entryMap.get(row.dataset.historyId);
                 if (selected) {
                     this.onRestoreEntry?.(selected);
+                }
+            });
+        });
+        listEl.querySelectorAll('.ai-chat-hist-like').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const selected = entryMap.get(btn.dataset.id);
+                if (!selected) return;
+                const nextRating = selected.rating === 'like' ? null : 'like';
+                this.onRateEntry?.(selected.id, nextRating);
+            });
+        });
+        listEl.querySelectorAll('.ai-chat-hist-dislike').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const selected = entryMap.get(btn.dataset.id);
+                if (!selected) return;
+                const nextRating = selected.rating === 'dislike' ? null : 'dislike';
+                this.onRateEntry?.(selected.id, nextRating);
+            });
+        });
+        listEl.querySelectorAll('.ai-chat-hist-fork').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const selected = entryMap.get(btn.dataset.id);
+                if (selected) {
+                    this.onForkEntry?.(selected);
                 }
             });
         });

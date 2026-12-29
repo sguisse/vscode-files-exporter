@@ -1,6 +1,6 @@
 import { bridge } from '../../../js/core/vscode.bridge.js';
 import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
-import { el, formatFileSize, formatFileSourceLabel, populateSelect } from '../ai-chat-state.js';
+import { el, estimateTokens, formatFileSize, formatFileSourceLabel, formatTokenCount, populateSelect } from '../ai-chat-state.js';
 
 const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
 
@@ -12,7 +12,9 @@ export class LeftFooterComponent {
         onRunPrompt,
         onQuickOpenRefs,
         onModelChanged,
-        onSetDefaultModel
+        onSetDefaultModel,
+        onToggleExchangeContext,
+        onExchangeContextModeChanged
     } = {}) {
         this.state = state;
         this.referencesTab = referencesTab;
@@ -22,6 +24,8 @@ export class LeftFooterComponent {
         this.onQuickOpenRefs = onQuickOpenRefs;
         this.onModelChanged = onModelChanged;
         this.onSetDefaultModel = onSetDefaultModel;
+        this.onToggleExchangeContext = onToggleExchangeContext;
+        this.onExchangeContextModeChanged = onExchangeContextModeChanged;
         this.activeCapabilities = null;
         this.currentTargetId = '';
         this.pinnedModelsByTarget = this.loadPinnedModels();
@@ -50,6 +54,13 @@ export class LeftFooterComponent {
         el('btn-ai-chat-fetch-models')?.addEventListener('click', () => {
             this.onFetchModels?.();
         });
+        el('btn-ai-chat-toggle-exchange-ctx')?.addEventListener('click', () => {
+            this.onToggleExchangeContext?.();
+        });
+        el('ai-chat-exchange-ctx-mode')?.addEventListener('change', (e) => {
+            const mode = e.target?.value === 'full' ? 'full' : 'compact';
+            this.onExchangeContextModeChanged?.(mode);
+        });
         el('btn-ai-chat-copy-prompt')?.addEventListener('click', () => {
             this.onCopyPrompt?.();
         });
@@ -59,6 +70,91 @@ export class LeftFooterComponent {
         el('btn-ai-chat-stop-run')?.addEventListener('click', () => {
             bridge.postMessage('aiChatStopRun');
         });
+        this.refreshExchangeContextControls();
+    }
+
+    getEligibleExchangeEntries() {
+        const entries = Array.isArray(this.state.sessionEntries) ? this.state.sessionEntries : [];
+        return entries.filter((entry) => {
+            if (!entry) return false;
+            const hasReply = Boolean(
+                (entry.rawResponse || '').trim()
+                || (entry.patchText || '').trim()
+                || (entry.errorMessage || '').trim()
+            );
+            const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
+            return hasReq && (hasReply || entry.rating === 'dislike');
+        });
+    }
+
+    estimateExchangeContextTokens(entries, mode) {
+        if (!Array.isArray(entries) || entries.length === 0) {
+            return { tokens: 0, excludedDisliked: 0 };
+        }
+        let chars = 60;
+        let excludedDisliked = 0;
+        entries.slice(-20).forEach((entry) => {
+            const reqText = String(entry.expectedText || '').trim()
+                || (mode === 'full' ? String(entry.assembledPrompt || '').trim() : '')
+                || String(entry.commitMessage || '').trim();
+            const clampedReq = mode === 'compact' ? Math.min(reqText.length, 1600) : reqText.length;
+            chars += clampedReq + 80;
+            if (entry.rating === 'dislike') {
+                excludedDisliked += 1;
+                chars += 48;
+                return;
+            }
+            if (mode === 'compact') {
+                const patch = String(entry.patchText || '').trim();
+                const respLen = patch
+                    ? Math.min(1200, (entry.commitMessage || '').length + 180)
+                    : Math.min(1200, String(entry.rawResponse || entry.errorMessage || '').length);
+                chars += respLen;
+            } else {
+                chars += String(entry.rawResponse || entry.patchText || entry.errorMessage || '').length;
+            }
+        });
+        return { tokens: estimateTokens('x'.repeat(chars)), excludedDisliked };
+    }
+
+    refreshExchangeContextControls() {
+        const group = el('ai-chat-exchange-ctx-group');
+        const toggleBtn = el('btn-ai-chat-toggle-exchange-ctx');
+        const labelEl = el('ai-chat-exchange-ctx-label');
+        const modeEl = el('ai-chat-exchange-ctx-mode');
+        const copyBtn = el('btn-ai-chat-copy-prompt');
+        const eligible = this.getEligibleExchangeEntries();
+        const enabled = Boolean(this.state.includeExchangeContext);
+        const mode = this.state.exchangeContextMode === 'full' ? 'full' : 'compact';
+        const { tokens, excludedDisliked } = this.estimateExchangeContextTokens(eligible, mode);
+
+        if (group) {
+            group.hidden = eligible.length === 0 && !enabled;
+        }
+        if (toggleBtn) {
+            toggleBtn.classList.toggle('is-active', enabled);
+            toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+            const tokStr = tokens > 0 ? formatTokenCount(tokens) : '0';
+            const excludedStr = excludedDisliked > 0 ? `, ${excludedDisliked} disliked excluded` : '';
+            const tip = enabled
+                ? `Will inject ${eligible.length} prior exchange(s) as <exchange-context mode="${mode}"> (~${tokStr} tok${excludedStr})`
+                : `Include ${eligible.length} prior exchange(s) as <exchange-context mode="${mode}"> (~${tokStr} tok${excludedStr}) in Copy Prompt / fork boot`;
+            toggleBtn.setAttribute('data-tooltip', tip);
+        }
+        if (labelEl) {
+            const tokStr = enabled && tokens > 0 ? ` · ~${formatTokenCount(tokens)}` : '';
+            labelEl.textContent = `+ History (${eligible.length}${tokStr})`;
+        }
+        if (modeEl) {
+            modeEl.value = mode;
+            modeEl.disabled = !enabled;
+        }
+        if (copyBtn) {
+            const tip = enabled && eligible.length > 0
+                ? `Assemble <exchange-context mode="${mode}"> (${eligible.length} turn(s)) + 3 prompt blocks and copy to OS clipboard`
+                : 'Assemble the 3 blocks and copy to OS clipboard';
+            copyBtn.setAttribute('data-tooltip', tip);
+        }
     }
 
     populateModelsForTarget(targetId, preferredOptionId) {

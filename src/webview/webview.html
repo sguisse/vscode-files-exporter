@@ -849,6 +849,16 @@
                                     <option value="sent">Sent</option>
                                     <option value="error">Error</option>
                                 </select>
+                                <select id="ai-chat-history-rating" class="ai-chat-select ai-chat-input-compact" aria-label="Filter by rating">
+                                    <option value="all">All Ratings</option>
+                                    <option value="like">Liked</option>
+                                    <option value="dislike">Disliked</option>
+                                    <option value="unrated">Unrated</option>
+                                </select>
+                                <label class="ai-chat-history-check-filter" data-tooltip="Show forked session turns only">
+                                    <input id="ai-chat-history-forked-only" type="checkbox" />
+                                    <span>Forked</span>
+                                </label>
                                 <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
                                 <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
                                 <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />
@@ -1226,6 +1236,16 @@
                                             </vscode-button>
                                         </div>
                                         <div class="ai-chat-run-send-group">
+                                            <div id="ai-chat-exchange-ctx-group" class="ai-chat-exchange-ctx-group" hidden>
+                                                <button id="btn-ai-chat-toggle-exchange-ctx" type="button" class="ai-chat-exchange-ctx-toggle" aria-pressed="false" data-tooltip="Include prior exchanges as &lt;exchange-context&gt; XML in Copy Prompt / fork boot">
+                                                    <span class="codicon codicon-history" aria-hidden="true"></span>
+                                                    <span id="ai-chat-exchange-ctx-label">+ History (0)</span>
+                                                </button>
+                                                <select id="ai-chat-exchange-ctx-mode" class="ai-chat-select ai-chat-exchange-ctx-mode" aria-label="Exchange context mode" data-tooltip="Compact summarizes diffs; Full embeds verbatim responses">
+                                                    <option value="compact">Compact</option>
+                                                    <option value="full">Full</option>
+                                                </select>
+                                            </div>
                                             <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
                                                 <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
                                             </vscode-button>

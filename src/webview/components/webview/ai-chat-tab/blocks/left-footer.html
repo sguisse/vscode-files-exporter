@@ -25,6 +25,16 @@
             </vscode-button>
         </div>
         <div class="ai-chat-run-send-group">
+            <div id="ai-chat-exchange-ctx-group" class="ai-chat-exchange-ctx-group" hidden>
+                <button id="btn-ai-chat-toggle-exchange-ctx" type="button" class="ai-chat-exchange-ctx-toggle" aria-pressed="false" data-tooltip="Include prior exchanges as &lt;exchange-context&gt; XML in Copy Prompt / fork boot">
+                    <span class="codicon codicon-history" aria-hidden="true"></span>
+                    <span id="ai-chat-exchange-ctx-label">+ History (0)</span>
+                </button>
+                <select id="ai-chat-exchange-ctx-mode" class="ai-chat-select ai-chat-exchange-ctx-mode" aria-label="Exchange context mode" data-tooltip="Compact summarizes diffs; Full embeds verbatim responses">
+                    <option value="compact">Compact</option>
+                    <option value="full">Full</option>
+                </select>
+            </div>
             <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
                 <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
             </vscode-button>

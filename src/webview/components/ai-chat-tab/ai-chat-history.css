@@ -310,7 +310,7 @@
 .ai-chat-history-col-header,
 .ai-chat-history-item {
     display: grid !important;
-    grid-template-columns: 96px minmax(200px, 2.2fr) minmax(110px, 1fr) minmax(130px, 1.1fr) minmax(100px, 0.9fr) 104px 82px;
+    grid-template-columns: 92px minmax(170px, 2fr) minmax(105px, 1fr) minmax(120px, 1.05fr) minmax(90px, 0.85fr) 98px 156px;
     align-items: center;
     gap: 8px;
 }
@@ -773,10 +773,144 @@ body.vscode-high-contrast .ai-chat-root .ai-chat-history-group {
     border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
 }
 
+.ai-chat-history-check-filter {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--ai-surface, var(--vscode-editor-background));
+    color: var(--vscode-foreground);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+}
+
+.ai-chat-history-check-filter input {
+    margin: 0;
+}
+
+.ai-chat-history-kpi.is-liked {
+    border-color: color-mix(in srgb, #10b981 26%, transparent);
+    background: color-mix(in srgb, #10b981 10%, var(--vscode-editor-background));
+    color: color-mix(in srgb, #047857 78%, var(--vscode-foreground));
+}
+
+.ai-chat-history-kpi.is-forked,
+.ai-chat-hist-fork-chip,
+.ai-chat-session-fork-tag,
+.ai-chat-pill-fork {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border: 1px solid color-mix(in srgb, #8b5cf6 30%, transparent);
+    background: color-mix(in srgb, #8b5cf6 10%, var(--vscode-editor-background));
+    color: color-mix(in srgb, #6d28d9 82%, var(--vscode-foreground));
+}
+
+.ai-chat-hist-fork-chip,
+.ai-chat-session-fork-tag {
+    padding: 1px 5px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+.ai-chat-hist-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.ai-chat-hist-action-btn:hover,
+.ai-chat-hist-action-btn:focus-visible {
+    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+    color: var(--vscode-foreground);
+    outline: none;
+}
+
+.ai-chat-hist-action-btn.is-like.is-active {
+    color: var(--vscode-testing-iconPassed, #059669);
+    background: color-mix(in srgb, #10b981 14%, transparent);
+    border-color: color-mix(in srgb, #10b981 36%, transparent);
+}
+
+.ai-chat-hist-action-btn.is-dislike.is-active {
+    color: var(--vscode-errorForeground, #dc2626);
+    background: color-mix(in srgb, #ef4444 14%, transparent);
+    border-color: color-mix(in srgb, #ef4444 36%, transparent);
+}
+
+.ai-chat-exchange-ctx-group {
+    display: inline-flex;
+    align-items: stretch;
+    border-radius: 4px;
+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    background: var(--ai-surface, var(--vscode-editor-background));
+    overflow: hidden;
+}
+
+.ai-chat-exchange-ctx-group[hidden] {
+    display: none !important;
+}
+
+.ai-chat-exchange-ctx-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border: none;
+    background: transparent;
+    color: var(--vscode-foreground);
+    font-family: var(--vscode-font-family);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ai-chat-exchange-ctx-toggle:hover {
+    background: var(--vscode-list-hoverBackground);
+}
+
+.ai-chat-exchange-ctx-toggle.is-active {
+    background: var(--ai-tint-sky-strong, color-mix(in srgb, #3b82f6 16%, transparent));
+    color: var(--vscode-textLink-foreground, #2563eb);
+}
+
+.ai-chat-exchange-ctx-mode {
+    height: 24px !important;
+    padding: 0 4px !important;
+    border: none !important;
+    border-left: 1px solid var(--ai-border-subtle, var(--vscode-panel-border)) !important;
+    border-radius: 0 !important;
+    font-size: 11px !important;
+}
+
+body.vscode-dark .ai-chat-history-kpi.is-liked { color: #6ee7b7; }
+body.vscode-dark .ai-chat-history-kpi.is-forked,
+body.vscode-dark .ai-chat-hist-fork-chip,
+body.vscode-dark .ai-chat-session-fork-tag,
+body.vscode-dark .ai-chat-pill-fork { color: #c4b5fd; }
+
 @media (max-width: 960px) {
     .ai-chat-history-col-header,
     .ai-chat-history-item {
-        grid-template-columns: 92px minmax(160px, 2fr) minmax(95px, 1fr) minmax(100px, 1fr) 98px 72px;
+        grid-template-columns: 88px minmax(130px, 2fr) minmax(90px, 1fr) minmax(95px, 1fr) 90px 140px;
     }
     .ai-chat-history-col-btn.is-col-repo,
     .ai-chat-hist-cell.is-col-repo {

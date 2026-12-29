@@ -40,6 +40,16 @@
             <option value="sent">Sent</option>
             <option value="error">Error</option>
         </select>
+        <select id="ai-chat-history-rating" class="ai-chat-select ai-chat-input-compact" aria-label="Filter by rating">
+            <option value="all">All Ratings</option>
+            <option value="like">Liked</option>
+            <option value="dislike">Disliked</option>
+            <option value="unrated">Unrated</option>
+        </select>
+        <label class="ai-chat-history-check-filter" data-tooltip="Show forked session turns only">
+            <input id="ai-chat-history-forked-only" type="checkbox" />
+            <span>Forked</span>
+        </label>
         <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
         <input id="ai-chat-history-time-from" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time from" />
         <input id="ai-chat-history-time-to" type="time" class="ai-chat-input ai-chat-input-compact" aria-label="Time to" />

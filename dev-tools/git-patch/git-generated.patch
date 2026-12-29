@@ -1,861 +1,449 @@
-diff --git a/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
-new file mode 100644
+diff --git a/src/webview/components/ai-chat-tab/components/history-drawer.component.js b/src/webview/components/ai-chat-tab/components/history-drawer.component.js
 index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/llm-result/components/conversation-thread.component.js
-@@ -0,0 +1,347 @@
-+import { bridge } from '../../../../js/core/vscode.bridge.js';
-+import { escapeHtml, escapeAttr } from '../../../../js/core/dom-safe.js';
-+import {
-+    BACKTICKS_3,
-+    el,
-+    estimateTokens,
-+    formatDurationMs,
-+    formatEntryDateTime,
-+    formatTokenCount,
-+    isDiffContent
-+} from '../../ai-chat-state.js';
-+
-+const STATUS_ICONS = {
-+    committed: 'codicon-git-commit',
-+    validated: 'codicon-pass',
-+    received: 'codicon-check',
-+    copied: 'codicon-copy',
-+    sent: 'codicon-loading codicon-modifier-spin',
-+    error: 'codicon-error'
-+};
-+
-+function extractAffectedFilesQuick(patchText) {
-+    const files = new Set();
-+    const lines = String(patchText || '').replace(/\r\n/g, '\n').split('\n');
-+    for (const line of lines) {
-+        const diffGit = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
-+        if (diffGit) {
-+            const target = diffGit[2] !== '/dev/null' ? diffGit[2] : diffGit[1];
-+            if (target && target !== '/dev/null') {
-+                files.add(target.replace(/^["']|["']$/g, ''));
-+            }
-+            continue;
-+        }
-+        const plusPath = line.match(/^\+\+\+ b\/(.+)$/);
-+        if (plusPath && plusPath[1] !== '/dev/null') {
-+            files.add(plusPath[1].replace(/^["']|["']$/g, ''));
-+        }
-+    }
-+    return Array.from(files);
-+}
-+
-+function countFallbackFiles(entry) {
-+    if (typeof entry?.attachedFileCount === 'number' && Number.isFinite(entry.attachedFileCount)) {
-+        return Math.max(0, Math.floor(entry.attachedFileCount));
-+    }
-+    const refs = entry?.references;
-+    if (!refs) return 0;
-+    const extCount = Array.isArray(refs.externalFiles) ? refs.externalFiles.length : 0;
-+    return extCount + (refs.includeLatestExport ? 1 : 0);
-+}
-+
-+function getUserFileTooltip(entry, fileCount) {
-+    const parts = [`${fileCount} file(s) attached`];
-+    if (typeof entry?.uploadedDeltaFileCount === 'number' && entry.uploadedDeltaFileCount !== fileCount) {
-+        parts.push(`${entry.uploadedDeltaFileCount} newly uploaded on this turn`);
-+    }
-+    const extFiles = entry?.references?.externalFiles;
-+    if (Array.isArray(extFiles) && extFiles.length > 0) {
-+        const names = extFiles.slice(0, 8).map((f) => f.label || f.path).filter(Boolean);
-+        if (names.length > 0) {
-+            parts.push(names.join(', '));
-+        }
-+    }
-+    if (entry?.references?.includeLatestExport) {
-+        parts.push('Includes Latest Export');
-+    }
-+    return parts.join(' • ');
-+}
-+
-+function getPromptTokensDisplay(entry) {
-+    const usage = entry?.usage;
-+    let value = 0;
-+    let estimated = false;
-+    if (typeof usage?.promptTokens === 'number' && usage.promptTokens > 0) {
-+        value = usage.promptTokens;
-+        estimated = false;
-+    } else if (typeof usage?.estimatedPromptTokens === 'number' && usage.estimatedPromptTokens > 0) {
-+        value = usage.estimatedPromptTokens;
-+        estimated = true;
-+    } else {
-+        const fallbackText = entry?.assembledPrompt
-+            || `${entry?.contextText || ''}\n${entry?.expectedText || ''}\n${entry?.outputText || ''}`;
-+        value = estimateTokens(fallbackText);
-+        estimated = true;
-+    }
-+    const formatted = formatTokenCount(value);
-+    const breakdown = [];
-+    if (usage?.estimatedBasePromptTokens) breakdown.push(`Prompt: ~${formatTokenCount(usage.estimatedBasePromptTokens)}`);
-+    if (usage?.estimatedSkillsTokens) breakdown.push(`Skills: ~${formatTokenCount(usage.estimatedSkillsTokens)}`);
-+    if (usage?.estimatedExchangeContextTokens) breakdown.push(`Exchange ctx: ~${formatTokenCount(usage.estimatedExchangeContextTokens)}`);
-+    if (usage?.estimatedFilesTokens) breakdown.push(`Files: ~${formatTokenCount(usage.estimatedFilesTokens)}`);
-+    const tip = `${estimated ? 'Estimated' : 'Exact provider'} transmitted tokens${breakdown.length > 0 ? ` (${breakdown.join(' • ')})` : ''}`;
-+    return {
-+        label: formatted ? `↑ ${estimated ? '~' : ''}${formatted} tok` : '',
-+        tooltip: tip
-+    };
-+}
-+
-+function getResponseTokensDisplay(entry, fallbackText = '') {
-+    const usage = entry?.usage;
-+    let value = 0;
-+    let estimated = false;
-+    if (typeof usage?.completionTokens === 'number' && usage.completionTokens > 0) {
-+        value = usage.completionTokens;
-+        estimated = false;
-+    } else if (typeof usage?.estimatedResponseTokens === 'number' && usage.estimatedResponseTokens > 0) {
-+        value = usage.estimatedResponseTokens;
-+        estimated = true;
-+    } else {
-+        value = estimateTokens(fallbackText || entry?.rawResponse || entry?.patchText || '');
-+        estimated = true;
-+    }
-+    const formatted = formatTokenCount(value);
-+    return {
-+        label: formatted ? `↓ ${estimated ? '~' : ''}${formatted} tok` : '',
-+        tooltip: estimated ? 'Estimated response tokens' : 'Exact provider completion tokens'
-+    };
-+}
-+
-+export class ConversationThreadComponent {
-+    constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock } = {}) {
-+        this.state = state;
-+        this.renderMarkdown = renderMarkdown || ((md) => `<pre>${escapeHtml(md)}</pre>`);
-+        this.onSelectEntry = onSelectEntry;
+--- a/src/webview/components/ai-chat-tab/components/history-drawer.component.js
++++ b/src/webview/components/ai-chat-tab/components/history-drawer.component.js
+@@ -42,5 +42,7 @@
+ export class HistoryDrawerComponent {
+-    constructor(state, { onRestoreEntry } = {}) {
++    constructor(state, { onRestoreEntry, onRateEntry, onForkEntry } = {}) {
+         this.state = state;
+         this.onRestoreEntry = onRestoreEntry;
 +        this.onRateEntry = onRateEntry;
 +        this.onForkEntry = onForkEntry;
-+        this.onOpenInDock = onOpenInDock;
-+        this.onOpenPasteDock = onOpenPasteDock;
-+        this.rawBubbleIds = new Set();
-+        this.collapseOlder = true;
-+        this.lastEntries = [];
-+        this.streamingEntryId = '';
-+        this.streamingRaf = null;
-+        this.pendingStreamPayload = null;
-+        this.copyResetTimers = new Map();
-+    }
-+
-+    init() {
-+        const listEl = el('ai-chat-thread-list');
-+        if (!listEl) return;
-+        listEl.addEventListener('click', (e) => {
-+            const actionBtn = e.target.closest?.('[data-thread-action]');
-+            if (actionBtn) {
-+                e.preventDefault();
-+                e.stopPropagation();
-+                const action = actionBtn.dataset.threadAction;
-+                const entryId = actionBtn.dataset.entryId || '';
-+                const entry = this.lastEntries.find((item) => item && item.id === entryId);
-+                if (action === 'paste-dock') {
-+                    this.onOpenPasteDock?.();
-+                    return;
-+                }
-+                if (!entry) return;
-+                if (action === 'like' || action === 'dislike') {
-+                    const nextRating = entry.rating === action ? null : action;
-+                    this.onRateEntry?.(entry.id, nextRating);
-+                } else if (action === 'fork') {
-+                    this.onForkEntry?.(entry.id);
-+                } else if (action === 'copy') {
-+                    const text = String(entry.rawResponse || entry.patchText || '').replace(/\r\n/g, '\n').trim();
-+                    bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
-+                    this.flashCopyButton(actionBtn, entry.id);
-+                } else if (action === 'toggle-raw') {
-+                    if (this.rawBubbleIds.has(entry.id)) {
-+                        this.rawBubbleIds.delete(entry.id);
-+                    } else {
-+                        this.rawBubbleIds.add(entry.id);
-+                    }
-+                    this.render(this.lastEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
-+                        streamingEntryId: this.streamingEntryId,
-+                        collapseOlder: this.collapseOlder
-+                    });
-+                } else if (action === 'open-dock') {
-+                    this.onOpenInDock?.(entry);
-+                }
-+                return;
-+            }
-+            if (e.target.closest?.('summary, details, a, pre, code')) {
-+                return;
-+            }
-+            const bubble = e.target.closest?.('.ai-chat-bubble-llm[data-entry-id]');
-+            if (bubble) {
-+                const entry = this.lastEntries.find((item) => item && item.id === bubble.dataset.entryId);
-+                if (entry) {
-+                    this.onSelectEntry?.(entry);
-+                }
-+            }
+         this.lastEntries = [];
+@@ -68,4 +70,12 @@
+         el('ai-chat-history-status')?.addEventListener('change', () => {
+             this.renderCurrent();
+         });
++        el('ai-chat-history-rating')?.addEventListener('change', () => {
++            this.renderCurrent();
++            triggerSearch();
 +        });
-+    }
-+
-+    flashCopyButton(btn, key) {
-+        const icon = btn.querySelector('.codicon');
-+        btn.classList.add('is-copied');
-+        if (icon) icon.className = 'codicon codicon-check';
-+        const prev = this.copyResetTimers.get(key);
-+        if (prev) clearTimeout(prev);
-+        const timer = setTimeout(() => {
-+            btn.classList.remove('is-copied');
-+            if (icon) icon.className = 'codicon codicon-copy';
-+            this.copyResetTimers.delete(key);
-+        }, 1500);
-+        this.copyResetTimers.set(key, timer);
-+    }
-+
-+    setCollapseOlder(collapsed) {
-+        this.collapseOlder = Boolean(collapsed);
-+    }
-+
-+    setSelectedId(selectedId) {
-+        const listEl = el('ai-chat-thread-list');
-+        if (!listEl) return;
-+        listEl.querySelectorAll('.ai-chat-bubble-llm[data-entry-id]').forEach((node) => {
-+            node.classList.toggle('is-selected', Boolean(selectedId && node.dataset.entryId === selectedId));
++        el('ai-chat-history-forked-only')?.addEventListener('change', () => {
++            this.renderCurrent();
++            triggerSearch();
 +        });
-+    }
-+
-+    renderUserPromptSections(entry) {
-+        const ctx = String(entry?.contextText || '').trim();
-+        const exp = String(entry?.expectedText || '').trim();
-+        const out = String(entry?.outputText || '').trim();
-+        if (!ctx && !exp && !out) {
-+            return '<div class="ai-chat-prompt-empty">(empty prompt)</div>';
-+        }
-+        const parts = [];
-+        if (ctx) {
-+            const preset = entry?.contextPresetId ? ` preset="${escapeHtml(entry.contextPresetId)}"` : '';
-+            const tok = formatTokenCount(estimateTokens(ctx));
-+            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;context${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${escapeHtml(ctx)}</pre></details>`);
-+        }
-+        if (exp) {
-+            parts.push(`<div class="ai-chat-prompt-expected"><div class="ai-chat-prompt-tag">&lt;expected&gt;</div><div class="ai-chat-prompt-expected-text">${escapeHtml(exp)}</div></div>`);
-+        }
-+        if (out) {
-+            const preset = entry?.outputPresetId ? ` preset="${escapeHtml(entry.outputPresetId)}"` : '';
-+            const tok = formatTokenCount(estimateTokens(out));
-+            parts.push(`<details class="ai-chat-prompt-section"><summary><span class="ai-chat-prompt-tag">&lt;output${preset}&gt;</span>${tok ? `<span class="ai-chat-prompt-tok">~${tok} tok</span>` : ''}</summary><pre class="ai-chat-prompt-body">${escapeHtml(out)}</pre></details>`);
-+        }
-+        return parts.join('');
-+    }
-+
-+    renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected }) {
-+        if (isStreaming) {
-+            const text = String(streamingText || '');
-+            const isDiff = isDiffContent(text) || text.includes(`${BACKTICKS_3}diff`) || text.includes(`${BACKTICKS_3}patch`);
-+            if (!text.trim()) {
-+                return '<div class="ai-chat-bubble-streaming-wait"><span class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true"></span><span>Waiting for response...</span></div>';
-+            }
-+            return isDiff
-+                ? `<pre class="ai-chat-bubble-diff is-streaming"><code>${escapeHtml(text)}</code></pre>`
-+                : `<div class="ai-chat-bubble-md is-streaming">${this.renderMarkdown(text)}</div>`;
-+        }
-+        const raw = String(entry?.rawResponse || '');
-+        const patch = String(entry?.patchText || '').trim();
-+        const hasReply = Boolean(raw.trim() || patch);
-+        if (entry?.status === 'error' && !hasReply) {
-+            return `<div class="ai-chat-bubble-error"><span class="codicon codicon-error" aria-hidden="true"></span><span>${escapeHtml(entry.errorMessage || 'Execution failed.')}</span></div>`;
-+        }
-+        if (!hasReply) {
-+            const hint = entry?.executionMode === 'clipboard'
-+                ? 'Prompt copied to clipboard. Paste the LLM reply to attach it to this turn.'
-+                : 'No response captured for this turn.';
-+            return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;
-+        }
-+        if (this.rawBubbleIds.has(entry.id)) {
-+            return `<pre class="ai-chat-bubble-raw"><code>${escapeHtml(raw || patch)}</code></pre>`;
-+        }
-+        const isPatch = Boolean(patch) || isDiffContent(raw);
-+        if (isPatch) {
-+            const diffText = patch || raw;
-+            const files = extractAffectedFilesQuick(diffText);
-+            const openAttr = (!this.collapseOlder || isLatestOrSelected) ? ' open' : '';
-+            const commitLine = entry?.commitMessage?.trim()
-+                ? `<div class="ai-chat-bubble-commit"><span class="codicon codicon-git-commit" aria-hidden="true"></span><span>${escapeHtml(entry.commitMessage.trim().split('\n')[0])}</span></div>`
-+                : '';
-+            const chips = files.length > 0
-+                ? `<div class="ai-chat-bubble-files">${files.slice(0, 12).map((f) => `<span class="ai-chat-file-chip">${escapeHtml(f)}</span>`).join('')}${files.length > 12 ? `<span class="ai-chat-file-chip">+${files.length - 12} more</span>` : ''}</div>`
-+                : '';
-+            const valNote = entry?.validationSummary
-+                ? `<div class="ai-chat-bubble-validation">${escapeHtml(entry.validationSummary)}</div>`
-+                : '';
-+            return `${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
-+        }
-+        return `<div class="ai-chat-bubble-md">${this.renderMarkdown(raw)}</div>`;
-+    }
-+
-+    renderExchangeHtml(entry, idx, total, selectedId, { streamingEntryId, streamingText }) {
-+        const turnNum = Number(entry?.turnNumber) > 0 ? Math.floor(Number(entry.turnNumber)) : (idx + 1);
-+        const isStreaming = Boolean(streamingEntryId && entry.id === streamingEntryId);
-+        const isSelected = Boolean(selectedId && entry.id === selectedId);
-+        const isLatestOrSelected = isStreaming || isSelected || idx === total - 1;
-+        const fileCount = countFallbackFiles(entry);
-+        const nbCount = Math.max(0, Number(entry?.attachedNotebookCount) || 0);
-+        const skillCount = Math.max(0, Number(entry?.attachedSkillCount) || 0);
-+        const exCtxCount = Math.max(0, Number(entry?.includedExchangeCount) || 0);
-+        const dateStr = formatEntryDateTime(entry);
-+        const modelLabel = [entry?.targetName || entry?.targetId || '', entry?.modelLabel || entry?.modelId || ''].filter(Boolean).join(' / ');
-+        const promptTok = getPromptTokensDisplay(entry);
-+        const status = String(entry?.status || 'sent').toLowerCase();
-+        const statusIcon = STATUS_ICONS[status] || 'codicon-circle-outline';
-+        const hasPatch = Boolean((entry?.patchText || '').trim()) || isDiffContent(entry?.rawResponse || '');
-+        const hasReply = Boolean((entry?.rawResponse || '').trim() || (entry?.patchText || '').trim());
-+        const kindLabel = isStreaming ? 'Streaming' : (hasPatch ? 'Patch' : (status === 'error' && !hasReply ? 'Error' : 'Text'));
-+        const elapsed = formatDurationMs(entry?.durationMs);
-+        const respTok = isStreaming ? { label: '', tooltip: '' } : getResponseTokensDisplay(entry);
-+        const isRaw = this.rawBubbleIds.has(entry.id);
-+        const liked = entry?.rating === 'like';
-+        const disliked = entry?.rating === 'dislike';
-+
-+        const userBadges = [
-+            `<span class="ai-chat-msg-badge" data-tooltip="${escapeAttr(getUserFileTooltip(entry, fileCount))}"><span class="codicon codicon-file" aria-hidden="true"></span>${fileCount}</span>`,
-+            nbCount > 0 ? `<span class="ai-chat-msg-badge" data-tooltip="${nbCount} notebook(s) attached"><span class="codicon codicon-book" aria-hidden="true"></span>${nbCount}</span>` : '',
-+            skillCount > 0 ? `<span class="ai-chat-msg-badge" data-tooltip="${skillCount} skill(s) injected"><span class="codicon codicon-sparkle" aria-hidden="true"></span>${skillCount}</span>` : '',
-+            exCtxCount > 0 ? `<span class="ai-chat-msg-badge is-ctx" data-tooltip="${exCtxCount} prior exchange(s) sent as exchange-context"><span class="codicon codicon-history" aria-hidden="true"></span>+${exCtxCount} ctx</span>` : '',
-+            entry?.isForked ? `<span class="ai-chat-msg-badge is-fork" data-tooltip="Forked session turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>` : ''
-+        ].filter(Boolean).join('');
-+
-+        const userFooterParts = [
-+            dateStr ? `<span>${escapeHtml(dateStr)}</span>` : '',
-+            modelLabel ? `<span>${escapeHtml(modelLabel)}</span>` : '',
-+            promptTok.label ? `<span data-tooltip="${escapeAttr(promptTok.tooltip)}">${escapeHtml(promptTok.label)}</span>` : ''
-+        ].filter(Boolean).join('<span class="ai-chat-meta-sep" aria-hidden="true">·</span>');
-+
-+        const llmMetaParts = [
-+            `<span>${escapeHtml(elapsed || '—')}</span>`,
-+            respTok.label ? `<span data-tooltip="${escapeAttr(respTok.tooltip)}">${escapeHtml(respTok.label)}</span>` : '',
-+            disliked ? '<span class="ai-chat-msg-excluded-note">Excluded from context</span>' : ''
-+        ].filter(Boolean).join('<span class="ai-chat-meta-sep" aria-hidden="true">·</span>');
-+
-+        const llmHeaderActions = hasReply && !isStreaming
-+            ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="toggle-raw" data-entry-id="${escapeAttr(entry.id)}" aria-label="${isRaw ? 'Show rendered view' : 'Show raw text'}" data-tooltip="${isRaw ? 'Show rendered view' : 'Show raw text'}"><span class="codicon ${isRaw ? 'codicon-preview' : 'codicon-code'}" aria-hidden="true"></span></button>${hasPatch ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="open-dock" data-entry-id="${escapeAttr(entry.id)}" aria-label="Edit patch in Raw dock" data-tooltip="Load patch into Raw / Paste editor"><span class="codicon codicon-edit" aria-hidden="true"></span></button>` : ''}`
-+            : '';
-+
-+        return `
-+            <article class="ai-chat-exchange" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
-+                <div class="ai-chat-msg-row is-user">
-+                    <div class="ai-chat-bubble ai-chat-bubble-user">
-+                        <div class="ai-chat-bubble-header">
-+                            <span class="ai-chat-bubble-role"><span class="codicon codicon-account" aria-hidden="true"></span><span>You</span></span>
-+                            <div class="ai-chat-bubble-badges">${userBadges}<span class="ai-chat-msg-exchange-idx">Exchange ${turnNum} / ${total}</span></div>
-+                        </div>
-+                        <div class="ai-chat-bubble-body">${this.renderUserPromptSections(entry)}</div>
-+                    </div>
-+                    <div class="ai-chat-msg-meta is-user">${userFooterParts}</div>
-+                </div>
-+                <div class="ai-chat-msg-row is-llm">
-+                    <div class="ai-chat-bubble ai-chat-bubble-llm${hasPatch ? ' is-patch' : ''}${isSelected ? ' is-selected' : ''}${isStreaming ? ' is-streaming' : ''}" data-entry-id="${escapeAttr(entry.id)}">
-+                        <div class="ai-chat-bubble-header">
-+                            <span class="ai-chat-bubble-role"><span class="codicon codicon-sparkle" aria-hidden="true"></span><span>${escapeHtml(modelLabel || entry?.targetName || 'LLM')}</span></span>
-+                            <div class="ai-chat-bubble-badges">
-+                                <span class="ai-chat-msg-badge">${escapeHtml(kindLabel)}</span>
-+                                <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
-+                                ${entry?.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : ''}
-+                                ${llmHeaderActions}
-+                            </div>
-+                        </div>
-+                        <div class="ai-chat-bubble-body" data-bubble-body-for="${escapeAttr(entry.id)}">${this.renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected })}</div>
-+                    </div>
-+                    <div class="ai-chat-msg-meta is-llm">
-+                        <div class="ai-chat-msg-meta-stats">${llmMetaParts}</div>
-+                        ${!isStreaming ? `<div class="ai-chat-msg-actions">
-+                            <button type="button" class="ai-chat-msg-action-btn is-like${liked ? ' is-active' : ''}" data-thread-action="like" data-entry-id="${escapeAttr(entry.id)}" aria-pressed="${liked ? 'true' : 'false'}" aria-label="Like response" data-tooltip="Like response"><span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
-+                            <button type="button" class="ai-chat-msg-action-btn is-dislike${disliked ? ' is-active' : ''}" data-thread-action="dislike" data-entry-id="${escapeAttr(entry.id)}" aria-pressed="${disliked ? 'true' : 'false'}" aria-label="Dislike response" data-tooltip="Dislike response (excluded from future exchange-context)"><span class="codicon codicon-thumbsdown" aria-hidden="true"></span></button>
-+                            <button type="button" class="ai-chat-msg-action-btn" data-thread-action="fork" data-entry-id="${escapeAttr(entry.id)}" aria-label="Fork session from turn ${turnNum}" data-tooltip="Fork session from turn ${turnNum}"><span class="codicon codicon-repo-forked" aria-hidden="true"></span></button>
-+                            ${hasReply ? `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="copy" data-entry-id="${escapeAttr(entry.id)}" aria-label="Copy response" data-tooltip="Copy response"><span class="codicon codicon-copy" aria-hidden="true"></span></button>` : ''}
-+                        </div>` : ''}
-+                    </div>
-+                </div>
-+            </article>
-+        `;
-+    }
-+
-+    render(entries, selectedId = '', options = {}) {
-+        const listEl = el('ai-chat-thread-list');
-+        if (!listEl) return;
-+        this.lastEntries = Array.isArray(entries) ? entries : [];
-+        this.streamingEntryId = options.streamingEntryId || '';
-+        if (typeof options.collapseOlder === 'boolean') {
-+            this.collapseOlder = options.collapseOlder;
-+        }
-+        const wasNearBottom = (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) < 80;
-+        if (this.lastEntries.length === 0) {
-+            listEl.innerHTML = '<div class="ai-chat-thread-empty"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span><div class="ai-chat-thread-empty-title">Conversation Thread</div><p>Send a prompt from <strong>&lt;context&gt;</strong> + <strong>&lt;expected&gt;</strong> + <strong>&lt;output&gt;</strong>, or switch to <strong>Raw / Paste</strong> to parse a manual reply.</p></div>';
-+            return;
-+        }
-+        const total = this.lastEntries.length;
-+        const activeId = selectedId || this.lastEntries[total - 1]?.id || '';
-+        listEl.innerHTML = this.lastEntries
-+            .map((entry, idx) => this.renderExchangeHtml(entry, idx, total, activeId, {
-+                streamingEntryId: this.streamingEntryId,
-+                streamingText: options.streamingText || ''
-+            }))
-+            .join('');
-+        if (wasNearBottom || this.streamingEntryId) {
-+            listEl.scrollTop = listEl.scrollHeight;
-+        }
-+    }
-+
-+    updateStreamingContent(rawText, isDiff = false) {
-+        if (!this.streamingEntryId) return;
-+        this.pendingStreamPayload = { rawText: String(rawText || ''), isDiff: Boolean(isDiff) };
-+        if (this.streamingRaf !== null) return;
-+        this.streamingRaf = window.setTimeout(() => {
-+            this.streamingRaf = null;
-+            const payload = this.pendingStreamPayload;
-+            this.pendingStreamPayload = null;
-+            if (!payload || !this.streamingEntryId) return;
-+            const listEl = el('ai-chat-thread-list');
-+            const bodyEl = listEl?.querySelector(`[data-bubble-body-for="${CSS.escape(this.streamingEntryId)}"]`);
-+            if (!bodyEl) return;
-+            const wasNearBottom = (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) < 80;
-+            bodyEl.innerHTML = payload.isDiff
-+                ? `<pre class="ai-chat-bubble-diff is-streaming"><code>${escapeHtml(payload.rawText)}</code></pre>`
-+                : `<div class="ai-chat-bubble-md is-streaming">${this.renderMarkdown(payload.rawText)}</div>`;
-+            if (wasNearBottom) {
-+                listEl.scrollTop = listEl.scrollHeight;
-+            }
-+        }, 90);
-+    }
-+
-+    stopStreamingIndicator() {
-+        if (this.streamingRaf !== null) {
-+            clearTimeout(this.streamingRaf);
-+            this.streamingRaf = null;
-+        }
-+        this.pendingStreamPayload = null;
-+        this.streamingEntryId = '';
-+        el('ai-chat-thread-list')?.querySelectorAll('.is-streaming').forEach((n) => n.classList.remove('is-streaming'));
-+    }
-+
+         el('btn-ai-chat-history-group-session')?.addEventListener('click', () => {
+@@ -130,3 +140,3 @@
+             if (toggleBtn && toggleBtn.contains(target)) return;
+-            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
++            if (target.closest?.('.ai-chat-hist-delete, .ai-chat-hist-open-url, .ai-chat-hist-copy-prompt, .ai-chat-hist-like, .ai-chat-hist-dislike, .ai-chat-hist-fork, .ai-chat-sort-chip-toggle, .ai-chat-sort-chip-remove')) return;
+             this.setOpen(false);
+@@ -144,4 +154,6 @@
+             timeTo: el('ai-chat-history-time-to')?.value || '',
+             repo: repoChoice === 'all' ? 'all' : this.state.currentRepo,
++            rating: el('ai-chat-history-rating')?.value || 'all',
++            forkedOnly: Boolean(el('ai-chat-history-forked-only')?.checked),
+             limit: 150
+         };
+@@ -426,8 +438,12 @@
+         const committed = entries.filter((e) => e.status === 'committed' || e.status === 'validated').length;
+         const errors = entries.filter((e) => e.status === 'error').length;
++        const liked = entries.filter((e) => e.rating === 'like').length;
++        const forked = entries.filter((e) => Boolean(e.isForked)).length;
+         kpisEl.innerHTML = [
+             `<span class="ai-chat-history-kpi"><span class="codicon codicon-list-flat" aria-hidden="true"></span>${total} run${total === 1 ? '' : 's'}</span>`,
+             `<span class="ai-chat-history-kpi is-sessions"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span>${sessionKeys.size} session${sessionKeys.size === 1 ? '' : 's'}</span>`,
+             committed > 0 ? `<span class="ai-chat-history-kpi is-committed"><span class="codicon codicon-git-commit" aria-hidden="true"></span>${committed} ok</span>` : '',
++            liked > 0 ? `<span class="ai-chat-history-kpi is-liked"><span class="codicon codicon-thumbsup" aria-hidden="true"></span>${liked} liked</span>` : '',
++            forked > 0 ? `<span class="ai-chat-history-kpi is-forked"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>${forked} forked</span>` : '',
+             errors > 0 ? `<span class="ai-chat-history-kpi is-error"><span class="codicon codicon-error" aria-hidden="true"></span>${errors} err</span>` : ''
+         ].filter(Boolean).join('');
+@@ -446,3 +462,6 @@
+         const shaBadge = entry.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : '';
+         const modelLabel = entry.modelLabel || entry.modelId || entry.executionMode || '';
++        const liked = entry.rating === 'like';
++        const disliked = entry.rating === 'dislike';
++        const forkBadge = entry.isForked ? '<span class="ai-chat-hist-fork-chip" title="Forked session turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : '';
+
+@@ -462,3 +481,4 @@
+                     <span class="ai-chat-hist-truncate">${escapeHtml(entry.sessionName || entry.targetName || 'Session')}</span>
++                    ${forkBadge}
+                 </span>
+@@ -484,3 +504,6 @@
+             <div class="ai-chat-history-item-actions">
++                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-like${liked ? ' is-active' : ''}" data-id="${escapeAttr(entry.id)}" aria-pressed="${liked ? 'true' : 'false'}" aria-label="Like response" data-tooltip="Like response"><span class="codicon codicon-thumbsup" aria-hidden="true"></span></button>
++                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-dislike${disliked ? ' is-active' : ''}" data-id="${escapeAttr(entry.id)}" aria-pressed="${disliked ? 'true' : 'false'}" aria-label="Dislike response" data-tooltip="Dislike response (excluded from future exchange-context)"><span class="codicon codicon-thumbsdown" aria-hidden="true"></span></button>
++                <button type="button" class="ai-chat-hist-action-btn ai-chat-hist-fork" data-id="${escapeAttr(entry.id)}" aria-label="Fork session from this turn" data-tooltip="Fork session from this turn"><span class="codicon codicon-repo-forked" aria-hidden="true"></span></button>
+                 <vscode-button appearance="icon" class="icon-btn ai-chat-hist-copy-prompt" data-id="${escapeAttr(entry.id)}" title="Copy assembled prompt"><span class="codicon codicon-copy"></span></vscode-button>
+@@ -495,12 +518,32 @@
+     renderList(entries) {
+         this.lastEntries = Array.isArray(entries) ? entries : [];
+         this.renderCurrent();
+     }
+
 +    updateEntryRating(entryId, rating) {
 +        if (!entryId) return;
 +        const entry = this.lastEntries.find((item) => item && item.id === entryId);
 +        if (entry) {
 +            entry.rating = rating;
 +        }
-+        this.render(this.lastEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId, {
-+            streamingEntryId: this.streamingEntryId,
-+            collapseOlder: this.collapseOlder
++        this.renderCurrent();
++    }
++
+     renderCurrent() {
+         const listEl = el('ai-chat-history-list');
+         if (!listEl) return;
+         this.syncViewControls();
+
+         const statusFilter = String(el('ai-chat-history-status')?.value || 'all').toLowerCase();
+-        const filtered = statusFilter === 'all'
+-            ? this.lastEntries
+-            : this.lastEntries.filter((e) => String(e?.status || '').toLowerCase() === statusFilter);
++        const ratingFilter = String(el('ai-chat-history-rating')?.value || 'all').toLowerCase();
++        const forkedOnly = Boolean(el('ai-chat-history-forked-only')?.checked);
++        const filtered = this.lastEntries.filter((e) => {
++            if (statusFilter !== 'all' && String(e?.status || '').toLowerCase() !== statusFilter) {
++                return false;
++            }
++            if (ratingFilter === 'like' && e?.rating !== 'like') return false;
++            if (ratingFilter === 'dislike' && e?.rating !== 'dislike') return false;
++            if (ratingFilter === 'unrated' && (e?.rating === 'like' || e?.rating === 'dislike')) return false;
++            if (forkedOnly && !e?.isForked) return false;
++            return true;
++        });
+
+@@ -554,3 +597,4 @@
+                             <span class="ai-chat-cat-pill ${catMeta.cls}">${escapeHtml(lead.targetName || catMeta.label)}</span>
++                            ${lead.isForked ? '<span class="ai-chat-hist-fork-chip" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
+                             <span class="ai-chat-history-kpi">${group.entries.length} turn${group.entries.length === 1 ? '' : 's'}</span>
+@@ -596,4 +640,7 @@
+                 if (
+                     e.target.closest('.ai-chat-hist-open-url')
+                     || e.target.closest('.ai-chat-hist-delete')
+                     || e.target.closest('.ai-chat-hist-copy-prompt')
++                    || e.target.closest('.ai-chat-hist-like')
++                    || e.target.closest('.ai-chat-hist-dislike')
++                    || e.target.closest('.ai-chat-hist-fork')
+                 ) {
+@@ -606,3 +653,27 @@
+         });
++        listEl.querySelectorAll('.ai-chat-hist-like').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.stopPropagation();
++                const selected = entryMap.get(btn.dataset.id);
++                if (!selected) return;
++                const nextRating = selected.rating === 'like' ? null : 'like';
++                this.onRateEntry?.(selected.id, nextRating);
++            });
++        });
++        listEl.querySelectorAll('.ai-chat-hist-dislike').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.stopPropagation();
++                const selected = entryMap.get(btn.dataset.id);
++                if (!selected) return;
++                const nextRating = selected.rating === 'dislike' ? null : 'dislike';
++                this.onRateEntry?.(selected.id, nextRating);
++            });
++        });
++        listEl.querySelectorAll('.ai-chat-hist-fork').forEach((btn) => {
++            btn.addEventListener('click', (e) => {
++                e.stopPropagation();
++                const selected = entryMap.get(btn.dataset.id);
++                if (selected) {
++                    this.onForkEntry?.(selected);
++                }
++            });
++        });
+         listEl.querySelectorAll('.ai-chat-hist-copy-prompt').forEach((btn) => {
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
+index 0000000..0000000
+--- a/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
++++ b/src/webview/components/webview/ai-chat-tab/blocks/history-drawer.html
+@@ -40,4 +40,14 @@
+             <option value="sent">Sent</option>
+             <option value="error">Error</option>
+         </select>
++        <select id="ai-chat-history-rating" class="ai-chat-select ai-chat-input-compact" aria-label="Filter by rating">
++            <option value="all">All Ratings</option>
++            <option value="like">Liked</option>
++            <option value="dislike">Disliked</option>
++            <option value="unrated">Unrated</option>
++        </select>
++        <label class="ai-chat-history-check-filter" data-tooltip="Show forked session turns only">
++            <input id="ai-chat-history-forked-only" type="checkbox" />
++            <span>Forked</span>
++        </label>
+         <input id="ai-chat-history-date" type="date" class="ai-chat-input ai-chat-input-compact" aria-label="Filter by day" />
+diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
++++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
+@@ -2,4 +2,4 @@
+ import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
+-import { el, formatFileSize, formatFileSourceLabel, populateSelect } from '../ai-chat-state.js';
++import { el, estimateTokens, formatFileSize, formatFileSourceLabel, formatTokenCount, populateSelect } from '../ai-chat-state.js';
+
+ const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
+@@ -13,12 +13,16 @@
+         onModelChanged,
+-        onSetDefaultModel
++        onSetDefaultModel,
++        onToggleExchangeContext,
++        onExchangeContextModeChanged
+     } = {}) {
+         this.state = state;
+         this.referencesTab = referencesTab;
+         this.onFetchModels = onFetchModels;
+         this.onCopyPrompt = onCopyPrompt;
+         this.onRunPrompt = onRunPrompt;
+         this.onQuickOpenRefs = onQuickOpenRefs;
+         this.onModelChanged = onModelChanged;
+         this.onSetDefaultModel = onSetDefaultModel;
++        this.onToggleExchangeContext = onToggleExchangeContext;
++        this.onExchangeContextModeChanged = onExchangeContextModeChanged;
+         this.activeCapabilities = null;
+@@ -52,9 +56,95 @@
+         });
++        el('btn-ai-chat-toggle-exchange-ctx')?.addEventListener('click', () => {
++            this.onToggleExchangeContext?.();
++        });
++        el('ai-chat-exchange-ctx-mode')?.addEventListener('change', (e) => {
++            const mode = e.target?.value === 'full' ? 'full' : 'compact';
++            this.onExchangeContextModeChanged?.(mode);
++        });
+         el('btn-ai-chat-copy-prompt')?.addEventListener('click', () => {
+             this.onCopyPrompt?.();
+         });
+         el('btn-ai-chat-run-playwright')?.addEventListener('click', () => {
+             this.onRunPrompt?.();
+         });
+         el('btn-ai-chat-stop-run')?.addEventListener('click', () => {
+             bridge.postMessage('aiChatStopRun');
+         });
++        this.refreshExchangeContextControls();
++    }
++
++    getEligibleExchangeEntries() {
++        const entries = Array.isArray(this.state.sessionEntries) ? this.state.sessionEntries : [];
++        return entries.filter((entry) => {
++            if (!entry) return false;
++            const hasReply = Boolean(
++                (entry.rawResponse || '').trim()
++                || (entry.patchText || '').trim()
++                || (entry.errorMessage || '').trim()
++            );
++            const hasReq = Boolean((entry.expectedText || '').trim() || (entry.assembledPrompt || '').trim());
++            return hasReq && (hasReply || entry.rating === 'dislike');
 +        });
 +    }
-+}
-diff --git a/src/webview/components/ai-chat-tab/ai-chat-thread.css b/src/webview/components/ai-chat-tab/ai-chat-thread.css
-new file mode 100644
++
++    estimateExchangeContextTokens(entries, mode) {
++        if (!Array.isArray(entries) || entries.length === 0) {
++            return { tokens: 0, excludedDisliked: 0 };
++        }
++        let chars = 60;
++        let excludedDisliked = 0;
++        entries.slice(-20).forEach((entry) => {
++            const reqText = String(entry.expectedText || '').trim()
++                || (mode === 'full' ? String(entry.assembledPrompt || '').trim() : '')
++                || String(entry.commitMessage || '').trim();
++            const clampedReq = mode === 'compact' ? Math.min(reqText.length, 1600) : reqText.length;
++            chars += clampedReq + 80;
++            if (entry.rating === 'dislike') {
++                excludedDisliked += 1;
++                chars += 48;
++                return;
++            }
++            if (mode === 'compact') {
++                const patch = String(entry.patchText || '').trim();
++                const respLen = patch
++                    ? Math.min(1200, (entry.commitMessage || '').length + 180)
++                    : Math.min(1200, String(entry.rawResponse || entry.errorMessage || '').length);
++                chars += respLen;
++            } else {
++                chars += String(entry.rawResponse || entry.patchText || entry.errorMessage || '').length;
++            }
++        });
++        return { tokens: estimateTokens('x'.repeat(chars)), excludedDisliked };
++    }
++
++    refreshExchangeContextControls() {
++        const group = el('ai-chat-exchange-ctx-group');
++        const toggleBtn = el('btn-ai-chat-toggle-exchange-ctx');
++        const labelEl = el('ai-chat-exchange-ctx-label');
++        const modeEl = el('ai-chat-exchange-ctx-mode');
++        const copyBtn = el('btn-ai-chat-copy-prompt');
++        const eligible = this.getEligibleExchangeEntries();
++        const enabled = Boolean(this.state.includeExchangeContext);
++        const mode = this.state.exchangeContextMode === 'full' ? 'full' : 'compact';
++        const { tokens, excludedDisliked } = this.estimateExchangeContextTokens(eligible, mode);
++
++        if (group) {
++            group.hidden = eligible.length === 0 && !enabled;
++        }
++        if (toggleBtn) {
++            toggleBtn.classList.toggle('is-active', enabled);
++            toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
++            const tokStr = tokens > 0 ? formatTokenCount(tokens) : '0';
++            const excludedStr = excludedDisliked > 0 ? `, ${excludedDisliked} disliked excluded` : '';
++            const tip = enabled
++                ? `Will inject ${eligible.length} prior exchange(s) as <exchange-context mode="${mode}"> (~${tokStr} tok${excludedStr})`
++                : `Include ${eligible.length} prior exchange(s) as <exchange-context mode="${mode}"> (~${tokStr} tok${excludedStr}) in Copy Prompt / fork boot`;
++            toggleBtn.setAttribute('data-tooltip', tip);
++        }
++        if (labelEl) {
++            const tokStr = enabled && tokens > 0 ? ` · ~${formatTokenCount(tokens)}` : '';
++            labelEl.textContent = `+ History (${eligible.length}${tokStr})`;
++        }
++        if (modeEl) {
++            modeEl.value = mode;
++            modeEl.disabled = !enabled;
++        }
++        if (copyBtn) {
++            const tip = enabled && eligible.length > 0
++                ? `Assemble <exchange-context mode="${mode}"> (${eligible.length} turn(s)) + 3 prompt blocks and copy to OS clipboard`
++                : 'Assemble the 3 blocks and copy to OS clipboard';
++            copyBtn.setAttribute('data-tooltip', tip);
++        }
+     }
+
+     populateModelsForTarget(targetId, preferredOptionId) {
+diff --git a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
 index 0000000..0000000
---- /dev/null
-+++ b/src/webview/components/ai-chat-tab/ai-chat-thread.css
-@@ -0,0 +1,383 @@
-+/* Conversational Chat Thread Restitution — User (Left) & LLM (Right) Speech-Tail Bubbles */
-+.ai-chat-root {
-+    --ai-msg-user-justify: flex-start;
-+    --ai-msg-llm-justify: flex-end;
-+    --ai-bubble-user-bg: var(--ai-tint-sky-strong, color-mix(in srgb, #3b82f6 12%, var(--vscode-editor-background)));
-+    --ai-bubble-user-border: var(--ai-border-sky, color-mix(in srgb, #3b82f6 34%, transparent));
-+    --ai-bubble-user-fg: var(--vscode-foreground);
-+    --ai-bubble-llm-bg: var(--ai-tint-stone-soft, color-mix(in srgb, #64748b 6%, var(--vscode-editor-background)));
-+    --ai-bubble-llm-border: var(--ai-border-subtle, color-mix(in srgb, var(--vscode-foreground) 16%, transparent));
-+    --ai-bubble-llm-fg: var(--vscode-foreground);
-+}
+--- a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
++++ b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
+@@ -27,5 +27,16 @@
+         <div class="ai-chat-run-send-group">
++            <div id="ai-chat-exchange-ctx-group" class="ai-chat-exchange-ctx-group" hidden>
++                <button id="btn-ai-chat-toggle-exchange-ctx" type="button" class="ai-chat-exchange-ctx-toggle" aria-pressed="false" data-tooltip="Include prior exchanges as &lt;exchange-context&gt; XML in Copy Prompt / fork boot">
++                    <span class="codicon codicon-history" aria-hidden="true"></span>
++                    <span id="ai-chat-exchange-ctx-label">+ History (0)</span>
++                </button>
++                <select id="ai-chat-exchange-ctx-mode" class="ai-chat-select ai-chat-exchange-ctx-mode" aria-label="Exchange context mode" data-tooltip="Compact summarizes diffs; Full embeds verbatim responses">
++                    <option value="compact">Compact</option>
++                    <option value="full">Full</option>
++                </select>
++            </div>
+             <vscode-button id="btn-ai-chat-copy-prompt" appearance="secondary" data-tooltip="Assemble the 3 blocks and copy to OS clipboard">
+                 <span class="codicon codicon-copy" style="margin-right: 4px;"></span>Copy Prompt
+             </vscode-button>
+             <label class="ai-chat-timeout-wrap" for="ai-chat-timeout-seconds" data-tooltip="LLM response timeout in seconds">
+diff --git a/src/webview/components/ai-chat-tab/components/session-bar.component.js b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/components/session-bar.component.js
++++ b/src/webview/components/ai-chat-tab/components/session-bar.component.js
+@@ -194,4 +194,35 @@
+                 turnBadge.hidden = true;
+             }
+         }
++        this.updateForkBadge(turnBadge, session);
+         this.syncComboboxState();
+     }
 +
-+.ai-chat-view-switch {
-+    display: inline-flex;
-+    align-items: center;
-+    padding: 2px;
-+    border-radius: 6px;
-+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
-+    background: var(--ai-tint-stone, var(--vscode-sideBar-background));
-+    gap: 2px;
-+}
++    ensureForkBadge(turnBadge) {
++        let badge = el('ai-chat-fork-badge');
++        if (!badge && turnBadge && turnBadge.parentElement) {
++            badge = document.createElement('span');
++            badge.id = 'ai-chat-fork-badge';
++            badge.className = 'ai-chat-pill ai-chat-pill-fork';
++            badge.hidden = true;
++            turnBadge.insertAdjacentElement('afterend', badge);
++        }
++        return badge;
++    }
 +
-+.ai-chat-view-switch-btn {
++    updateForkBadge(turnBadge, session) {
++        const badge = this.ensureForkBadge(turnBadge);
++        if (!badge) return;
++        if (!session?.isForked) {
++            badge.hidden = true;
++            badge.textContent = '';
++            return;
++        }
++        const parentMatch = session.parentSessionKey
++            ? this.sessions.find((s) => s.sessionKey === session.parentSessionKey)
++            : null;
++        const fallbackBase = String(session.sessionName || '').replace(/\s*\(fork T\d+(?:-\d+)?\)$/i, '').trim() || 'parent';
++        const parentLabel = parentMatch?.sessionName || fallbackBase;
++        const turnSuffix = typeof session.forkPointTurn === 'number' && session.forkPointTurn > 0
++            ? ` @ T${session.forkPointTurn}`
++            : '';
++        badge.hidden = false;
++        badge.innerHTML = `<span class="codicon codicon-repo-forked" aria-hidden="true"></span><span>Forked from ${escapeHtml(parentLabel)}${escapeHtml(turnSuffix)}</span>`;
++        badge.setAttribute('data-tooltip', `Branched from "${parentLabel}"${turnSuffix}`);
++    }
+
+     isNewSession() {
+@@ -403,3 +434,4 @@
+                         <span class="ai-chat-session-option-top">
+                             <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
++                            ${s.isForked ? '<span class="ai-chat-session-fork-tag" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
+                             <span class="ai-chat-cat-pill ${catMeta.badgeClass}">${escapeHtml(targetLabel)}</span>
+diff --git a/src/webview/components/ai-chat-tab/ai-chat-history.css b/src/webview/components/ai-chat-tab/ai-chat-history.css
+index 0000000..0000000
+--- a/src/webview/components/ai-chat-tab/ai-chat-history.css
++++ b/src/webview/components/ai-chat-tab/ai-chat-history.css
+@@ -261,7 +261,7 @@
+ .ai-chat-history-col-header,
+ .ai-chat-history-item {
+     display: grid !important;
+-    grid-template-columns: 96px minmax(200px, 2.2fr) minmax(110px, 1fr) minmax(130px, 1.1fr) minmax(100px, 0.9fr) 104px 82px;
++    grid-template-columns: 92px minmax(170px, 2fr) minmax(105px, 1fr) minmax(120px, 1.05fr) minmax(90px, 0.85fr) 98px 156px;
+     align-items: center;
+     gap: 8px;
+ }
+@@ -630,10 +630,141 @@
+ body.vscode-high-contrast .ai-chat-root .ai-chat-history-panel,
+ body.vscode-high-contrast .ai-chat-root .ai-chat-history-group {
+     border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+ }
+
++.ai-chat-history-check-filter {
 +    display: inline-flex;
 +    align-items: center;
 +    gap: 4px;
-+    height: 22px;
++    height: 24px;
 +    padding: 0 8px;
-+    border: 1px solid transparent;
 +    border-radius: 4px;
-+    background: transparent;
-+    color: var(--vscode-descriptionForeground);
-+    font-family: var(--vscode-font-family);
++    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
++    background: var(--ai-surface, var(--vscode-editor-background));
++    color: var(--vscode-foreground);
 +    font-size: 11px;
 +    font-weight: 600;
-+    cursor: pointer;
-+}
-+
-+.ai-chat-view-switch-btn:hover {
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-view-switch-btn.is-active {
-+    background: var(--ai-surface, var(--vscode-editor-background));
-+    border-color: var(--ai-border-hairline, var(--vscode-panel-border));
-+    color: var(--vscode-foreground);
-+    box-shadow: var(--ai-shadow-xs, none);
-+}
-+
-+.ai-chat-thread-wrap {
-+    flex: 1 1 0;
-+    min-height: 0;
-+    display: flex;
-+    flex-direction: column;
-+    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-+    border-radius: var(--ai-radius-md, 8px);
-+    background: var(--ai-surface, var(--vscode-editor-background));
-+    overflow: hidden;
-+}
-+
-+.ai-chat-thread-wrap[hidden],
-+.ai-chat-patch-wrapper[hidden] {
-+    display: none !important;
-+}
-+
-+.ai-chat-thread-list {
-+    flex: 1 1 0;
-+    min-height: 0;
-+    overflow-y: auto;
-+    overflow-x: hidden;
-+    padding: 14px 16px 18px;
-+    display: flex;
-+    flex-direction: column;
-+    gap: 16px;
-+    scroll-behavior: smooth;
-+}
-+
-+.ai-chat-thread-empty {
-+    margin: auto;
-+    max-width: 340px;
-+    text-align: center;
-+    padding: 24px 18px;
-+    border: 1px dashed var(--ai-border-subtle, var(--vscode-panel-border));
-+    border-radius: 12px;
-+    background: var(--ai-tint-stone-soft, transparent);
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-thread-empty > .codicon {
-+    font-size: 26px;
-+    opacity: 0.7;
-+    margin-bottom: 6px;
-+}
-+
-+.ai-chat-thread-empty-title {
-+    font-size: 13px;
-+    font-weight: 700;
-+    color: var(--vscode-foreground);
-+    margin-bottom: 6px;
-+}
-+
-+.ai-chat-thread-empty p {
-+    margin: 0;
-+    font-size: 11.5px;
-+    line-height: 1.5;
-+}
-+
-+.ai-chat-exchange {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 12px;
-+}
-+
-+.ai-chat-msg-row {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 4px;
-+    min-width: 0;
-+}
-+
-+.ai-chat-msg-row.is-user {
-+    align-items: var(--ai-msg-user-justify, flex-start);
-+}
-+
-+.ai-chat-msg-row.is-llm {
-+    align-items: var(--ai-msg-llm-justify, flex-end);
-+}
-+
-+.ai-chat-bubble {
-+    position: relative;
-+    max-width: 82%;
-+    min-width: 200px;
-+    padding: 8px 12px;
-+    box-shadow: var(--ai-shadow-xs, none);
-+    word-wrap: break-word;
-+    overflow: visible;
-+}
-+
-+.ai-chat-bubble-user {
-+    margin-left: 8px;
-+    border-radius: 14px 14px 14px 3px;
-+    border: 1px solid var(--ai-bubble-user-border);
-+    background: var(--ai-bubble-user-bg);
-+    color: var(--ai-bubble-user-fg);
-+}
-+
-+.ai-chat-bubble-user::before {
-+    content: '';
-+    position: absolute;
-+    bottom: -1px;
-+    left: -8px;
-+    border-style: solid;
-+    border-width: 0 0 10px 8px;
-+    border-color: transparent transparent var(--ai-bubble-user-border) transparent;
-+}
-+
-+.ai-chat-bubble-user::after {
-+    content: '';
-+    position: absolute;
-+    bottom: 0;
-+    left: -6px;
-+    border-style: solid;
-+    border-width: 0 0 8px 7px;
-+    border-color: transparent transparent var(--ai-bubble-user-bg) transparent;
-+}
-+
-+.ai-chat-bubble-llm {
-+    margin-right: 8px;
-+    border-radius: 14px 14px 3px 14px;
-+    border: 1px solid var(--ai-bubble-llm-border);
-+    background: var(--ai-bubble-llm-bg);
-+    color: var(--ai-bubble-llm-fg);
-+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
-+}
-+
-+.ai-chat-bubble-llm.is-patch {
-+    max-width: 96%;
-+    width: min(96%, 920px);
-+}
-+
-+.ai-chat-bubble-llm.is-selected {
-+    border-color: var(--vscode-focusBorder);
-+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--vscode-focusBorder) 40%, transparent);
-+}
-+
-+.ai-chat-bubble-llm::before {
-+    content: '';
-+    position: absolute;
-+    bottom: -1px;
-+    right: -8px;
-+    border-style: solid;
-+    border-width: 10px 0 0 8px;
-+    border-color: transparent transparent transparent var(--ai-bubble-llm-border);
-+}
-+
-+.ai-chat-bubble-llm::after {
-+    content: '';
-+    position: absolute;
-+    bottom: 0;
-+    right: -6px;
-+    border-style: solid;
-+    border-width: 8px 0 0 7px;
-+    border-color: transparent transparent transparent var(--ai-bubble-llm-bg);
-+}
-+
-+.ai-chat-bubble-header {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    flex-wrap: wrap;
-+    gap: 6px;
-+    padding-bottom: 5px;
-+    margin-bottom: 6px;
-+    border-bottom: 1px solid var(--ai-border-hairline, color-mix(in srgb, var(--vscode-foreground) 12%, transparent));
-+    font-size: 11px;
-+}
-+
-+.ai-chat-bubble-role {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 5px;
-+    font-weight: 700;
-+}
-+
-+.ai-chat-bubble-badges {
-+    display: inline-flex;
-+    align-items: center;
-+    flex-wrap: wrap;
-+    gap: 4px;
-+}
-+
-+.ai-chat-msg-badge {
-+    display: inline-flex;
-+    align-items: center;
-+    gap: 3px;
-+    padding: 1px 6px;
-+    border-radius: 999px;
-+    font-size: 10px;
-+    font-weight: 600;
-+    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-+    background: var(--ai-surface, var(--vscode-editor-background));
-+    color: var(--vscode-foreground);
-+}
-+
-+.ai-chat-msg-badge.is-ctx {
-+    border-color: color-mix(in srgb, #6366f1 30%, transparent);
-+    color: color-mix(in srgb, #4338ca 80%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-msg-badge.is-fork {
-+    border-color: color-mix(in srgb, #8b5cf6 35%, transparent);
-+    color: color-mix(in srgb, #6d28d9 82%, var(--vscode-foreground));
-+}
-+
-+.ai-chat-msg-exchange-idx {
-+    font-size: 10px;
-+    font-weight: 600;
-+    color: var(--vscode-descriptionForeground);
-+    margin-left: 2px;
-+}
-+
-+.ai-chat-bubble-hdr-btn {
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    width: 20px;
-+    height: 20px;
-+    padding: 0;
-+    border: 1px solid transparent;
-+    border-radius: 4px;
-+    background: transparent;
-+    color: var(--vscode-descriptionForeground);
-+    cursor: pointer;
-+}
-+
-+.ai-chat-bubble-hdr-btn:hover,
-+.ai-chat-bubble-hdr-btn:focus-visible {
-+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
-+    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
-+    color: var(--vscode-foreground);
-+    outline: none;
-+}
-+
-+.ai-chat-bubble-body {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 6px;
-+    font-size: 12px;
-+    line-height: 1.48;
-+    min-width: 0;
-+}
-+
-+.ai-chat-prompt-section {
-+    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-+    border-radius: 6px;
-+    background: color-mix(in srgb, var(--vscode-editor-background) 55%, transparent);
-+    overflow: hidden;
-+}
-+
-+.ai-chat-prompt-section > summary {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 8px;
-+    padding: 3px 8px;
-+    font-size: 10.5px;
 +    cursor: pointer;
 +    user-select: none;
 +}
 +
-+.ai-chat-prompt-tag {
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 10.5px;
-+    font-weight: 700;
-+    color: var(--vscode-textLink-foreground, #2563eb);
-+}
-+
-+.ai-chat-prompt-tok {
-+    font-size: 10px;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-prompt-body {
++.ai-chat-history-check-filter input {
 +    margin: 0;
-+    padding: 6px 8px;
-+    border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 11px;
-+    white-space: pre-wrap;
-+    word-break: break-word;
-+    max-height: 180px;
-+    overflow-y: auto;
 +}
 +
-+.ai-chat-prompt-expected {
-+    display: flex;
-+    flex-direction: column;
-+    gap: 2px;
++.ai-chat-history-kpi.is-liked {
++    border-color: color-mix(in srgb, #10b981 26%, transparent);
++    background: color-mix(in srgb, #10b981 10%, var(--vscode-editor-background));
++    color: color-mix(in srgb, #047857 78%, var(--vscode-foreground));
 +}
 +
-+.ai-chat-prompt-expected-text {
-+    white-space: pre-wrap;
-+    word-break: break-word;
-+}
-+
-+.ai-chat-prompt-empty {
-+    font-style: italic;
-+    color: var(--vscode-descriptionForeground);
-+}
-+
-+.ai-chat-bubble-md > *:first-child { margin-top: 0; }
-+.ai-chat-bubble-md > *:last-child { margin-bottom: 0; }
-+.ai-chat-bubble-md pre,
-+.ai-chat-bubble-raw,
-+.ai-chat-bubble-diff {
-+    margin: 0;
-+    padding: 8px 10px;
-+    border-radius: 6px;
-+    border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
-+    background: var(--vscode-editor-background);
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-size: 11px;
-+    overflow-x: auto;
-+    max-height: 360px;
-+    overflow-y: auto;
-+}
-+
-+.ai-chat-bubble-commit { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 11.5px; }
-+.ai-chat-bubble-files { display: flex; flex-wrap: wrap; gap: 4px; }
-+.ai-chat-diff-details { border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 6px; background: var(--vscode-editor-background); overflow: hidden; }
-+.ai-chat-diff-details > summary { display: flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; }
-+.ai-chat-diff-details > .ai-chat-bubble-diff { border: none; border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 0; }
-+.ai-chat-bubble-validation { font-size: 10.5px; color: var(--vscode-descriptionForeground); }
-+.ai-chat-bubble-error { display: flex; align-items: flex-start; gap: 6px; color: var(--vscode-errorForeground, #ef4444); font-size: 11.5px; }
-+.ai-chat-bubble-placeholder { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--vscode-descriptionForeground); font-style: italic; }
-+.ai-chat-bubble-streaming-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); font-size: 11.5px; }
-+.ai-chat-bubble-inline-btn { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border)); background: var(--ai-surface, var(--vscode-editor-background)); color: var(--vscode-foreground); font-size: 11px; cursor: pointer; font-style: normal; }
-+.ai-chat-bubble-inline-btn:hover { border-color: var(--vscode-focusBorder); }
-+
-+/* External Meta Lines & Response Footer Actions */
-+.ai-chat-msg-meta {
-+    display: flex;
++.ai-chat-history-kpi.is-forked,
++.ai-chat-hist-fork-chip,
++.ai-chat-session-fork-tag,
++.ai-chat-pill-fork {
++    display: inline-flex;
 +    align-items: center;
-+    flex-wrap: wrap;
-+    gap: 6px;
-+    font-size: 10.5px;
-+    color: var(--vscode-descriptionForeground);
-+    padding: 0 10px;
++    gap: 3px;
++    border: 1px solid color-mix(in srgb, #8b5cf6 30%, transparent);
++    background: color-mix(in srgb, #8b5cf6 10%, var(--vscode-editor-background));
++    color: color-mix(in srgb, #6d28d9 82%, var(--vscode-foreground));
 +}
 +
-+.ai-chat-msg-meta.is-user { justify-content: flex-start; }
-+.ai-chat-msg-meta.is-llm { justify-content: flex-end; gap: 10px; }
-+.ai-chat-msg-meta-stats { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; }
-+.ai-chat-meta-sep { opacity: 0.55; }
-+.ai-chat-msg-excluded-note { color: var(--vscode-errorForeground, #ef4444); font-weight: 600; }
-+.ai-chat-msg-actions { display: inline-flex; align-items: center; gap: 3px; }
++.ai-chat-hist-fork-chip,
++.ai-chat-session-fork-tag {
++    padding: 1px 5px;
++    border-radius: 999px;
++    font-size: 9.5px;
++    font-weight: 700;
++    flex-shrink: 0;
++}
 +
-+.ai-chat-msg-action-btn {
++.ai-chat-hist-action-btn {
 +    display: inline-flex;
 +    align-items: center;
 +    justify-content: center;
 +    width: 22px;
 +    height: 22px;
 +    padding: 0;
-+    border-radius: 5px;
++    border-radius: 4px;
 +    border: 1px solid transparent;
 +    background: transparent;
 +    color: var(--vscode-descriptionForeground);
@@ -863,352 +451,83 @@ index 0000000..0000000
 +    transition: all 0.12s ease;
 +}
 +
-+.ai-chat-msg-action-btn:hover,
-+.ai-chat-msg-action-btn:focus-visible {
++.ai-chat-hist-action-btn:hover,
++.ai-chat-hist-action-btn:focus-visible {
 +    border-color: var(--ai-border-subtle, var(--vscode-panel-border));
 +    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
 +    color: var(--vscode-foreground);
 +    outline: none;
 +}
 +
-+.ai-chat-msg-action-btn.is-like.is-active {
++.ai-chat-hist-action-btn.is-like.is-active {
 +    color: var(--vscode-testing-iconPassed, #059669);
 +    background: color-mix(in srgb, #10b981 14%, transparent);
 +    border-color: color-mix(in srgb, #10b981 36%, transparent);
 +}
 +
-+.ai-chat-msg-action-btn.is-dislike.is-active {
++.ai-chat-hist-action-btn.is-dislike.is-active {
 +    color: var(--vscode-errorForeground, #dc2626);
 +    background: color-mix(in srgb, #ef4444 14%, transparent);
 +    border-color: color-mix(in srgb, #ef4444 36%, transparent);
 +}
 +
-+.ai-chat-msg-action-btn.is-copied {
-+    color: var(--vscode-testing-iconPassed, #10b981);
++.ai-chat-exchange-ctx-group {
++    display: inline-flex;
++    align-items: stretch;
++    border-radius: 4px;
++    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
++    background: var(--ai-surface, var(--vscode-editor-background));
++    overflow: hidden;
 +}
 +
-+/* Theme Parity: Calm, Pastel, Classic, Dark & High Contrast */
-+html[data-ui-theme="calm"] .ai-chat-root {
-+    --ai-bubble-user-bg: var(--ai-tint-brand-soft);
-+    --ai-bubble-user-border: var(--ai-border-brand);
-+    --ai-bubble-llm-bg: var(--ai-tint-recessed);
-+    --ai-bubble-llm-border: var(--ai-border-subtle);
++.ai-chat-exchange-ctx-group[hidden] {
++    display: none !important;
 +}
 +
-+html[data-ui-theme="classic"] .ai-chat-root {
-+    --ai-bubble-user-bg: var(--vscode-inputOption-activeBackground, rgba(33, 150, 243, 0.16));
-+    --ai-bubble-user-border: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
-+    --ai-bubble-llm-bg: var(--vscode-sideBar-background);
-+    --ai-bubble-llm-border: var(--vscode-panel-border);
++.ai-chat-exchange-ctx-toggle {
++    display: inline-flex;
++    align-items: center;
++    gap: 4px;
++    height: 24px;
++    padding: 0 8px;
++    border: none;
++    background: transparent;
++    color: var(--vscode-foreground);
++    font-family: var(--vscode-font-family);
++    font-size: 11px;
++    font-weight: 600;
++    cursor: pointer;
 +}
 +
-+body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-ctx { color: #a5b4fc; }
-+body.vscode-dark .ai-chat-root .ai-chat-msg-badge.is-fork { color: #c4b5fd; }
-+body.vscode-high-contrast .ai-chat-root .ai-chat-bubble { border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder)); }
-diff --git a/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js b/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js
-+++ b/src/webview/components/ai-chat-tab/llm-result/llm-result-pane.js
-@@ -4,14 +4,29 @@
- import { ContextualBannersComponent } from './components/contextual-banners.component.js';
- import { MetaStripComponent } from './components/meta-strip.component.js';
- import { ResponseViewerComponent } from './components/response-viewer.component.js';
-+import { ConversationThreadComponent } from './components/conversation-thread.component.js';
- import { CommitFooterComponent } from './components/commit-footer.component.js';
-
- export class LlmResultPane {
--    constructor(state, { onCollectPromptRequest, onApplyPatch, onSendErrorBackToChat } = {}) {
-+    constructor(state, {
-+        onCollectPromptRequest,
-+        onApplyPatch,
-+        onSendErrorBackToChat,
-+        onRateEntry,
-+        onForkEntry,
-+        onSelectEntry
-+    } = {}) {
-         this.state = state;
-         this.onCollectPromptRequest = onCollectPromptRequest;
-         this.onApplyPatch = onApplyPatch;
-         this.onSendErrorBackToChat = onSendErrorBackToChat;
-+        this.onRateEntry = onRateEntry;
-+        this.onForkEntry = onForkEntry;
-+        this.onSelectEntry = onSelectEntry;
-+        this.streamingEntryId = '';
-+        this.collapseOlderTurns = true;
-
-         this.header = new ResultHeaderComponent({
-+            onSwitchViewMode: (mode) => this.setViewMode(mode),
-+            onToggleCollapseOlder: () => {
-+                this.collapseOlderTurns = !this.collapseOlderTurns;
-+                this.thread.setCollapseOlder(this.collapseOlderTurns);
-+                this.renderThread(this.state.sessionEntries, this.getSelectedEntryId());
-+            },
-             onToggleRaw: () => {
-                 if (this.state.resultMode !== 'text') return;
-@@ -63,6 +78,17 @@
-             onPasteParse: () => this.parseCurrentResponse(true),
-             onClearRequested: () => this.clearOutput(false)
-         });
-+        this.thread = new ConversationThreadComponent(state, {
-+            renderMarkdown: (md) => this.viewer.renderMarkdownToSafeHtml(md),
-+            onSelectEntry: (entry) => this.selectThreadEntry(entry),
-+            onRateEntry: (entryId, rating) => this.onRateEntry?.(entryId, rating),
-+            onForkEntry: (entryId) => this.onForkEntry?.(entryId),
-+            onOpenInDock: (entry) => {
-+                this.selectThreadEntry(entry);
-+                this.setViewMode('raw');
-+                this.viewer.focusRaw();
-+            },
-+            onOpenPasteDock: () => {
-+                this.setViewMode('raw');
-+                this.viewer.focusRaw();
-+            }
-+        });
-         this.commitFooter = new CommitFooterComponent({
-@@ -75,6 +101,8 @@
-         this.header.init();
-         this.banners.init();
-         this.viewer.init();
-+        this.thread.init();
-         this.commitFooter.init();
-+        this.setViewMode(this.state.resultViewMode || 'thread');
-     }
-
-@@ -89,6 +117,52 @@
-     }
-
-+    getSelectedEntryId() {
-+        return this.state.activeSelectedHistoryId || this.state.activeHistoryId || '';
-+    }
++.ai-chat-exchange-ctx-toggle:hover {
++    background: var(--vscode-list-hoverBackground);
++}
 +
-+    setViewMode(mode) {
-+        const viewMode = mode === 'raw' ? 'raw' : 'thread';
-+        this.state.resultViewMode = viewMode;
-+        const threadWrap = el('ai-chat-thread-wrap');
-+        const patchWrap = el('ai-chat-patch-wrapper');
-+        const rightPane = el('ai-chat-split-right');
-+        if (threadWrap) {
-+            threadWrap.hidden = viewMode !== 'thread';
-+        }
-+        if (patchWrap) {
-+            patchWrap.hidden = viewMode === 'thread';
-+        }
-+        if (rightPane) {
-+            rightPane.classList.toggle('is-thread-view', viewMode === 'thread');
-+            rightPane.classList.toggle('is-raw-dock', viewMode === 'raw');
-+        }
-+        const hasMultipleTurns = Array.isArray(this.state.sessionEntries) && this.state.sessionEntries.length > 1;
-+        this.header.updateViewMode(viewMode, { collapseOlder: this.collapseOlderTurns, hasMultipleTurns });
-+        this.header.updateMode({
-+            isStdResponse: this.state.resultMode === 'text',
-+            showRaw: this.state.resultMode === 'text' && this.state.rawViewOverride,
-+            inThreadView: viewMode === 'thread'
-+        });
-+    }
++.ai-chat-exchange-ctx-toggle.is-active {
++    background: var(--ai-tint-sky-strong, color-mix(in srgb, #3b82f6 16%, transparent));
++    color: var(--vscode-textLink-foreground, #2563eb);
++}
 +
-+    selectThreadEntry(entry) {
-+        if (!entry || !entry.id) return;
-+        this.state.activeSelectedHistoryId = entry.id;
-+        this.state.activeHistoryId = entry.id;
-+        this.onSelectEntry?.(entry.id);
-+        this.restoreFromHistory(entry);
-+        this.thread.setSelectedId(entry.id);
-+        this.refreshActionButtons();
-+    }
++.ai-chat-exchange-ctx-mode {
++    height: 24px !important;
++    padding: 0 4px !important;
++    border: none !important;
++    border-left: 1px solid var(--ai-border-subtle, var(--vscode-panel-border)) !important;
++    border-radius: 0 !important;
++    font-size: 11px !important;
++}
 +
-+    renderThread(entries, selectedId) {
-+        const list = Array.isArray(entries) ? entries : [];
-+        this.thread.render(list, selectedId ?? this.getSelectedEntryId(), {
-+            streamingEntryId: this.streamingEntryId,
-+            streamingText: this.streamingEntryId ? this.viewer.getValue() : '',
-+            collapseOlder: this.collapseOlderTurns
-+        });
-+        this.header.updateViewMode(this.state.resultViewMode || 'thread', {
-+            collapseOlder: this.collapseOlderTurns,
-+            hasMultipleTurns: list.length > 1
-+        });
-+    }
++body.vscode-dark .ai-chat-history-kpi.is-liked { color: #6ee7b7; }
++body.vscode-dark .ai-chat-history-kpi.is-forked,
++body.vscode-dark .ai-chat-hist-fork-chip,
++body.vscode-dark .ai-chat-session-fork-tag,
++body.vscode-dark .ai-chat-pill-fork { color: #c4b5fd; }
 +
-+    setStreamingEntry(entry) {
-+        if (!entry || !entry.id) return;
-+        this.streamingEntryId = entry.id;
-+        this.state.activeSelectedHistoryId = entry.id;
-+        this.state.isStreamingResponse = true;
-+        this.setViewMode('thread');
-+        this.renderThread(this.state.sessionEntries, entry.id);
-+    }
-+
-+    updateEntryRating(entryId, rating) {
-+        this.thread.updateEntryRating(entryId, rating);
-+    }
-+
-     setResultMode(mode) {
-@@ -106,7 +180,8 @@
-         }
-
--        this.header.updateMode({ isStdResponse, showRaw });
-+        const inThreadView = (this.state.resultViewMode || 'thread') === 'thread';
-+        this.header.updateMode({ isStdResponse, showRaw, inThreadView });
-         this.viewer.updateMode({ isStdResponse, showHtml });
-         this.commitFooter.updateMode({ isStdResponse });
-@@ -149,6 +224,7 @@
-         this.metaStrip.clear();
-         this.setResultMode('patch');
-+        this.renderThread(this.state.sessionEntries, this.getSelectedEntryId());
-         this.refreshActionButtons();
+ @media (max-width: 960px) {
+     .ai-chat-history-col-header,
+     .ai-chat-history-item {
+-        grid-template-columns: 92px minmax(160px, 2fr) minmax(95px, 1fr) minmax(100px, 1fr) 98px 72px;
++        grid-template-columns: 88px minmax(130px, 2fr) minmax(90px, 1fr) minmax(95px, 1fr) 90px 140px;
      }
-
-@@ -156,6 +232,7 @@
-         this.clearOutput(true);
-         this.state.isStreamingResponse = true;
-         this.viewer.renderHtml('', true);
-         this.setResultMode('text');
-+        this.setViewMode('thread');
-     }
-
-     handleStreamChunk(rawText) {
-@@ -169,17 +246,22 @@
-         if (!looksLikeDiff && !this.state.rawViewOverride) {
-             this.viewer.renderHtml(text, true);
-         }
-+        if (this.streamingEntryId) {
-+            this.thread.updateStreamingContent(text, looksLikeDiff);
-+        }
-         this.refreshActionButtons();
-     }
-
-     stopStreaming() {
-         this.state.isStreamingResponse = false;
-+        this.streamingEntryId = '';
-         this.viewer.stopStreamingIndicator();
-+        this.thread.stopStreamingIndicator();
-     }
-
--    renderParsedOutput(parsed) {
-+    renderParsedOutput(parsed, historyEntry) {
-         if (!parsed) return;
-         this.state.lastParsed = parsed;
-         this.state.isStreamingResponse = false;
-+        this.streamingEntryId = '';
-+        this.thread.stopStreamingIndicator();
-
-         const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
-         this.viewer.setValue(isPatch ? parsed.patchText : (parsed.rawResponse || ''));
-@@ -191,6 +273,9 @@
-         this.banners.renderMissingFiles(parsed.missingFiles);
-         this.banners.renderPhaseMarker(isPatch, parsed.phaseMarker);
-         this.metaStrip.renderAffectedFiles(isPatch ? (parsed.affectedFiles || []) : []);
-+        if (Array.isArray(this.state.sessionEntries) && this.state.sessionEntries.length > 0) {
-+            this.renderThread(this.state.sessionEntries, historyEntry?.id || this.getSelectedEntryId());
-+        }
-         this.refreshActionButtons();
-     }
-diff --git a/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js b/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js
-+++ b/src/webview/components/ai-chat-tab/llm-result/components/result-header.component.js
-@@ -2,21 +2,47 @@
-
- export class ResultHeaderComponent {
--    constructor({ onToggleRaw, onParse, onPreviewDiff, onRevert, onFixError } = {}) {
-+    constructor({ onSwitchViewMode, onToggleCollapseOlder, onToggleRaw, onParse, onPreviewDiff, onRevert, onFixError } = {}) {
-+        this.onSwitchViewMode = onSwitchViewMode;
-+        this.onToggleCollapseOlder = onToggleCollapseOlder;
-         this.onToggleRaw = onToggleRaw;
-         this.onParse = onParse;
-         this.onPreviewDiff = onPreviewDiff;
-         this.onRevert = onRevert;
-         this.onFixError = onFixError;
-     }
-
-     init() {
-+        el('btn-ai-chat-view-thread')?.addEventListener('click', () => this.onSwitchViewMode?.('thread'));
-+        el('btn-ai-chat-view-raw')?.addEventListener('click', () => this.onSwitchViewMode?.('raw'));
-+        el('btn-ai-chat-collapse-older')?.addEventListener('click', () => this.onToggleCollapseOlder?.());
-         el('btn-ai-chat-toggle-raw')?.addEventListener('click', () => this.onToggleRaw?.());
-         el('btn-ai-chat-parse-result')?.addEventListener('click', () => this.onParse?.());
-         el('btn-ai-chat-preview-diff')?.addEventListener('click', () => this.onPreviewDiff?.());
-         el('btn-ai-chat-revert-patch')?.addEventListener('click', () => this.onRevert?.());
-         el('btn-ai-chat-fix-error')?.addEventListener('click', () => this.onFixError?.());
-     }
-
--    updateMode({ isStdResponse, showRaw }) {
-+    updateViewMode(viewMode, { collapseOlder = true, hasMultipleTurns = false } = {}) {
-+        const isThread = viewMode !== 'raw';
-+        const threadBtn = el('btn-ai-chat-view-thread');
-+        const rawBtn = el('btn-ai-chat-view-raw');
-+        const collapseBtn = el('btn-ai-chat-collapse-older');
-+        if (threadBtn) {
-+            threadBtn.classList.toggle('is-active', isThread);
-+            threadBtn.setAttribute('aria-pressed', isThread ? 'true' : 'false');
-+        }
-+        if (rawBtn) {
-+            rawBtn.classList.toggle('is-active', !isThread);
-+            rawBtn.setAttribute('aria-pressed', !isThread ? 'true' : 'false');
-+        }
-+        if (collapseBtn) {
-+            collapseBtn.hidden = !isThread || !hasMultipleTurns;
-+            const icon = collapseBtn.querySelector('.codicon');
-+            if (icon) {
-+                icon.className = collapseOlder ? 'codicon codicon-expand-all' : 'codicon codicon-collapse-all';
-+            }
-+            collapseBtn.setAttribute(
-+                'data-tooltip',
-+                collapseOlder ? 'Expand diffs in older turns' : 'Collapse diffs in older turns'
-+            );
-+        }
-+    }
-+
-+    updateMode({ isStdResponse, showRaw, inThreadView = false }) {
-         const titleText = el('ai-chat-result-title-text');
-         const titleIcon = el('ai-chat-result-title-icon');
-         const toggleRawBtn = el('btn-ai-chat-toggle-raw');
-@@ -26,5 +52,5 @@
-         if (toggleRawBtn) {
--            toggleRawBtn.hidden = !isStdResponse;
-+            toggleRawBtn.hidden = inThreadView || !isStdResponse;
-         }
-         if (toggleRawLabel) {
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html b/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html
-index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/llm-result-pane.html
-@@ -3,6 +3,17 @@
-     <div class="ai-chat-block-header ai-chat-result-header">
-         <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
-         <div class="ai-chat-block-controls">
-+            <div class="ai-chat-view-switch" role="group" aria-label="Response view mode">
-+                <button id="btn-ai-chat-view-thread" type="button" class="ai-chat-view-switch-btn is-active" aria-pressed="true" data-tooltip="Conversational chat thread view">
-+                    <span class="codicon codicon-comment-discussion" aria-hidden="true"></span><span>Thread</span>
-+                </button>
-+                <button id="btn-ai-chat-view-raw" type="button" class="ai-chat-view-switch-btn" aria-pressed="false" data-tooltip="Raw editor and manual paste dock">
-+                    <span class="codicon codicon-edit" aria-hidden="true"></span><span>Raw / Paste</span>
-+                </button>
-+            </div>
-+            <vscode-button id="btn-ai-chat-collapse-older" appearance="icon" class="icon-btn" hidden aria-label="Toggle older diffs" data-tooltip="Expand diffs in older turns">
-+                <span class="codicon codicon-expand-all"></span>
-+            </vscode-button>
-             <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
-                 <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
-@@ -44,4 +55,9 @@
-+    <!-- Conversational Thread View (Default) -->
-+    <div id="ai-chat-thread-wrap" class="ai-chat-thread-wrap">
-+        <div id="ai-chat-thread-list" class="ai-chat-thread-list" role="log" aria-live="polite" aria-relevant="additions" aria-label="AI Chat conversation history"></div>
-+    </div>
-+
-     <!-- Main Result Block: Git Patch -->
--    <div class="ai-chat-patch-wrapper">
-+    <div id="ai-chat-patch-wrapper" class="ai-chat-patch-wrapper" hidden>
-         <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
-         <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
-diff --git a/src/webview/webview.template.html b/src/webview/webview.template.html
-index 0000000..0000000
---- a/src/webview/webview.template.html
-+++ b/src/webview/webview.template.html
-@@ -10,5 +10,6 @@
-     <link href="webview.css" rel="stylesheet">
-     <link href="components/ai-chat-tab/ai-chat-providers.css" rel="stylesheet">
-     <link href="components/ai-chat-tab/ai-chat-history.css" rel="stylesheet">
-+    <link href="components/ai-chat-tab/ai-chat-thread.css" rel="stylesheet">
-     <script nonce="{{nonce}}" type="module" src="vendor/toolkit/toolkit.min.js"></script>
-     <script nonce="{{nonce}}" src="vendor/chartjs/chart.umd.min.js"></script>
+     .ai-chat-history-col-btn.is-col-repo,
+     .ai-chat-hist-cell.is-col-repo {

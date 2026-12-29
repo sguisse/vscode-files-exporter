@@ -200,7 +200,41 @@ export class SessionBarComponent {
                 turnBadge.hidden = true;
             }
         }
+        this.updateForkBadge(turnBadge, session);
         this.syncComboboxState();
+    }
+
+    ensureForkBadge(turnBadge) {
+        let badge = el('ai-chat-fork-badge');
+        if (!badge && turnBadge && turnBadge.parentElement) {
+            badge = document.createElement('span');
+            badge.id = 'ai-chat-fork-badge';
+            badge.className = 'ai-chat-pill ai-chat-pill-fork';
+            badge.hidden = true;
+            turnBadge.insertAdjacentElement('afterend', badge);
+        }
+        return badge;
+    }
+
+    updateForkBadge(turnBadge, session) {
+        const badge = this.ensureForkBadge(turnBadge);
+        if (!badge) return;
+        if (!session?.isForked) {
+            badge.hidden = true;
+            badge.textContent = '';
+            return;
+        }
+        const parentMatch = session.parentSessionKey
+            ? this.sessions.find((s) => s.sessionKey === session.parentSessionKey)
+            : null;
+        const fallbackBase = String(session.sessionName || '').replace(/\s*\(fork T\d+(?:-\d+)?\)$/i, '').trim() || 'parent';
+        const parentLabel = parentMatch?.sessionName || fallbackBase;
+        const turnSuffix = typeof session.forkPointTurn === 'number' && session.forkPointTurn > 0
+            ? ` @ T${session.forkPointTurn}`
+            : '';
+        badge.hidden = false;
+        badge.innerHTML = `<span class="codicon codicon-repo-forked" aria-hidden="true"></span><span>Forked from ${escapeHtml(parentLabel)}${escapeHtml(turnSuffix)}</span>`;
+        badge.setAttribute('data-tooltip', `Branched from "${parentLabel}"${turnSuffix}`);
     }
 
     isNewSession() {
@@ -434,6 +468,7 @@ export class SessionBarComponent {
                 <button type="button" class="ai-chat-session-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-session-key="${escapeAttr(s.sessionKey)}" tabindex="-1">
                     <span class="ai-chat-session-option-top">
                         <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
+                            ${s.isForked ? '<span class="ai-chat-session-fork-tag" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
                         <span class="ai-chat-cat-pill ${catMeta.badgeClass}">${escapeHtml(targetLabel)}</span>
                     </span>
                     <span class="ai-chat-session-option-meta">${escapeHtml(metaParts.join(' • '))}</span>
