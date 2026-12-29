@@ -10,6 +10,7 @@
       "strict": true, /* enable all strict type-checking options */
       "skipLibCheck": true,
       "allowJs": true,
+      "rewriteRelativeImportExtensions": true, /* *.spec.ts run under Node type stripping, which needs .ts imports */
       /* Additional Checks */
       "types": [
          "node",

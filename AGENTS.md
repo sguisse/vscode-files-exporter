@@ -18,6 +18,7 @@ This file provides guidance to LLM when working with code in this repository.
   - Full Python & TypeScript guardrail suite: `npm test` (`bash scripts/tests/run-tests.sh` — writes ephemeral workspaces to `${TMPDIR:-/tmp}/vfe-tests-workspace`, never inside the repo tree)
   - Production bundle build: `npm run package` (uses `nosources-source-map` in production)
   - Round-trip & deduplication tests: `python3 scripts/tests/files_importer_roundtrip_test.py`
+  - `npm test` also runs `src/**/*.spec.ts`, which needs local PostgreSQL 19 + pgvector (temporary Unix-socket cluster; `PG19_BIN_DIR` overrides detection); RAG lint: `npm run lint`
 <!-- /bmad:context -->
 
 ## Project Overview

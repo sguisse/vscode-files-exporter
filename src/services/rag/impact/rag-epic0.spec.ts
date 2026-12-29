@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { after, before, test } from 'node:test';
+import { Pool } from 'pg';
 import { buildImpactStepSql, computeImpact } from './impact.ts';
-import type { ImpactStepRow, QueryFn } from './impact';
+import type { ImpactTransactionRunner, QueryFn } from './impact';
+import { createImpactTransactionRunner } from './impact.repository.ts';
 import { PgCtlServerController } from '../server/pg-ctl-server.controller.ts';
 
 const execFileAsync = promisify(execFile);
@@ -18,6 +20,7 @@ let socketDir = '';
 let pgBinDir = '';
 let controller: PgCtlServerController;
 let serverStarted = false;
+let pool: Pool;
 
 async function psql(sql: string, database = databaseName): Promise<string> {
     const result = await execFileAsync(join(pgBinDir, 'psql'), [
@@ -67,59 +70,20 @@ async function addSymbol(schema: string, symbolId: string, snapshotId: string): 
     `);
 }
 
-function literal(value: string): string {
-    return `'${value.replaceAll("'", "''")}'`;
-}
-
-function renderParam(value: unknown): string {
-    if (Array.isArray(value)) {
-        return `ARRAY[${value.map((item) => literal(String(item))).join(',')}]::text[]`;
-    }
-    if (typeof value === 'string') {
-        return literal(value);
-    }
-    if (typeof value === 'boolean' || typeof value === 'number') {
-        return String(value);
-    }
-    throw new Error(`Unsupported test query parameter: ${String(value)}`);
-}
-
-function createImpactRunner(): {
-    readonly withRepeatableReadTransaction: <Result>(
-        timeoutMs: number,
-        work: (query: QueryFn) => Promise<Result>
-    ) => Promise<Result>;
-} {
+/** Real runner that runs `beforeSecondStep` between impact steps 1 and 2, inside the same transaction. */
+function interceptSecondStep(beforeSecondStep: (query: QueryFn) => Promise<unknown>): ImpactTransactionRunner {
+    const runner = createImpactTransactionRunner(pool);
     return {
-        withRepeatableReadTransaction: async <Result>(
-            timeoutMs: number,
-            work: (query: QueryFn) => Promise<Result>
-        ): Promise<Result> => {
-            assert.ok(timeoutMs > 0);
-            const query: QueryFn = async (sql, params) => {
-                const statement = sql.replace(/\$(\d+)/g, (_match, index: string) => {
-                    const value = params[Number(index) - 1];
-                    if (value === undefined) {
-                        throw new Error(`Missing query parameter $${index}`);
-                    }
-                    return renderParam(value);
-                });
-                const output = await psql(statement);
-                const rows: ImpactStepRow[] = output.length === 0 ? [] : output.split('\n').map((line) => {
-                    const [symbolId, schemaName, viaSymbolId, viaKey, kind, confidence] = line.split('\t');
-                    return {
-                        symbol_id: symbolId,
-                        schema_name: schemaName,
-                        via_symbol_id: viaSymbolId === '__NULL__' ? null : viaSymbolId,
-                        via_key: viaKey,
-                        kind,
-                        confidence: Number(confidence)
-                    };
-                });
-                return { rows };
-            };
-            return work(query);
-        }
+        withRepeatableReadTransaction: (timeoutMs, work) => runner.withRepeatableReadTransaction(timeoutMs, (query) => {
+            let steps = 0;
+            return work(async (sql, params) => {
+                steps += 1;
+                if (steps === 2) {
+                    await beforeSecondStep(query);
+                }
+                return query(sql, params);
+            });
+        })
     };
 }
 
@@ -203,14 +167,18 @@ before(async () => {
     controller = new PgCtlServerController({
         dataDir: join(temporaryRoot, 'd'),
         socketDir,
-        logFile: join(temporaryRoot, 'pg.log')
+        logFile: join(temporaryRoot, 'pg.log'),
+        pgBinDir: process.env.PG19_BIN_DIR
     });
     await controller.initialize();
     await controller.start();
     serverStarted = true;
+    // Connects lazily: the database is created by a later test
+    pool = new Pool({ host: socketDir, database: databaseName });
 });
 
 after(async () => {
+    await pool?.end();
     if (serverStarted) {
         await controller.stop();
         serverStarted = false;
@@ -274,7 +242,7 @@ void test('Epic 0 impact resolves cross-source, HTTP, root-config, and only live
     await seedImpactGraph();
     assert.equal(await psql("SELECT count(*) FROM rag_catalog.modules WHERE source_id IN ('front', 'back')"), '2');
     const sql = buildImpactStepSql(sourceSchemas);
-    const runner = createImpactRunner();
+    const runner = createImpactTransactionRunner(pool);
     const shared = await computeImpact(runner, sql, {
         snapshotIds,
         seedSymbolIds: ['shared-change'],
@@ -324,9 +292,9 @@ void test('Epic 0 impact resolves cross-source, HTTP, root-config, and only live
     assert.ok(!frontendConfig.hits.some((hit) => hit.symbolId === 'back-import'));
 });
 
-void test('Epic 0 impact truncates confidence-first and returns partial results after timeout', async () => {
+void test('Epic 0 impact truncates confidence-first under the node budget', async () => {
     const sql = buildImpactStepSql(sourceSchemas);
-    const limited = await computeImpact(createImpactRunner(), sql, {
+    const limited = await computeImpact(createImpactTransactionRunner(pool), sql, {
         snapshotIds,
         seedSymbolIds: ['shared-change'],
         seedKeys: [],
@@ -337,66 +305,76 @@ void test('Epic 0 impact truncates confidence-first and returns partial results 
     assert.equal(limited.truncatedBy, 'nodes');
     assert.equal(limited.hits.length, 1);
     assert.equal(limited.hits[0].symbolId, 'back-t2-live');
+});
 
-    let queries = 0;
-    const canceled = Object.assign(new Error('statement timeout'), { code: '57014' });
-    const runner = {
-        withRepeatableReadTransaction: <Result>(
-            _timeoutMs: number,
-            work: (query: QueryFn) => Promise<Result>
-        ): Promise<Result> => work(() => {
-            queries += 1;
-            if (queries === 1) {
-                return Promise.resolve({
-                    rows: [{
-                        symbol_id: 'partial-hit',
-                        schema_name: sourceSchemas[0],
-                        via_symbol_id: 'seed',
-                        via_key: 'partial',
-                        kind: 'CALLS',
-                        confidence: 3
-                    }]
-                });
-            }
-            return Promise.reject(canceled);
-        })
-    };
-    const partial = await computeImpact(runner, sql, {
+void test('Epic 0 impact returns partial hits when PostgreSQL cancels a step', async () => {
+    const runner = interceptSecondStep((query) => query('SELECT pg_sleep(5)', []));
+    const partial = await computeImpact(runner, buildImpactStepSql(sourceSchemas), {
         snapshotIds,
-        seedSymbolIds: ['seed'],
+        seedSymbolIds: ['shared-change'],
         seedKeys: [],
         maxDepth: 3,
         maxNodes: 10,
-        timeBudgetMs: 5000
+        timeBudgetMs: 1000
     });
     assert.equal(partial.truncatedBy, 'time');
-    assert.equal(partial.hits[0].symbolId, 'partial-hit');
+    assert.deepEqual(
+        partial.hits.map((hit) => hit.symbolId).sort(),
+        ['back-import', 'back-t2-live', 'front-import']
+    );
 });
 
-void test('Epic 0 verifies repeatable reads, advisory locks, chunking, anchors, GC, and schema removal', async () => {
-    const beforeValue = 'rr-before';
-    await psql(`UPDATE rag_catalog.metadata SET value = '${beforeValue}' WHERE key = 'redaction_ruleset_sha'`);
-    const repeatableRead = execFileAsync(join(pgBinDir, 'psql'), [
-        '-h', socketDir, '-d', databaseName, '-X', '-v', 'ON_ERROR_STOP=1', '-At', '-c',
-        `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-         SELECT value FROM rag_catalog.metadata WHERE key = 'redaction_ruleset_sha';
-         SELECT pg_sleep(0.5);
-         SELECT value FROM rag_catalog.metadata WHERE key = 'redaction_ruleset_sha';
-         COMMIT`
-    ], { encoding: 'utf8' });
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 100));
-    await psql("UPDATE rag_catalog.metadata SET value = 'rr-after' WHERE key = 'redaction_ruleset_sha'");
-    const transactionOutput = (await repeatableRead).stdout;
-    assert.equal(transactionOutput.split('\n').filter((line) => line === beforeValue).length, 2);
+void test('Epic 0 impact reads one snapshot across steps, in a read-only transaction', async () => {
+    const [front] = sourceSchemas;
+    const sql = buildImpactStepSql(sourceSchemas);
+    const request = {
+        snapshotIds,
+        seedSymbolIds: ['shared-change'],
+        seedKeys: [],
+        maxDepth: 3,
+        maxNodes: 20,
+        timeBudgetMs: 5000
+    };
+    // Another connection commits a depth-2 caller while the traversal is running
+    const during = await computeImpact(interceptSecondStep(() => psql(`
+        INSERT INTO ${front}.defs(symbol_id, key) VALUES ('front-import', 'ts:front#late');
+        INSERT INTO ${front}.links(symbol_id, key, kind, confidence)
+        VALUES ('front-http-client', 'ts:front#late', 'CALLS', 3)
+    `)), sql, request);
+    const afterCommit = await computeImpact(createImpactTransactionRunner(pool), sql, request);
+    assert.ok(!during.hits.some((hit) => hit.symbolId === 'front-http-client'));
+    assert.ok(afterCommit.hits.some((hit) => hit.symbolId === 'front-http-client' && hit.depth === 2));
 
-    const advisoryLock = await psql(`
-        BEGIN;
-        SELECT pg_advisory_xact_lock(hashtext('${sourceSchemas[0]}'));
-        SELECT 'locked';
-        COMMIT
-    `);
-    assert.ok(advisoryLock.includes('locked'));
+    await assert.rejects(
+        createImpactTransactionRunner(pool).withRepeatableReadTransaction(
+            1000,
+            (query) => query(`DELETE FROM ${front}.links`, [])
+        ),
+        { code: '25006' }
+    );
+});
 
+void test('Epic 0 advisory lock blocks a second writer on the same source', async () => {
+    const lock = 'SELECT pg_advisory_xact_lock(hashtext($1))';
+    const writer = await pool.connect();
+    const contender = await pool.connect();
+    try {
+        await writer.query('BEGIN');
+        await writer.query(lock, [sourceSchemas[0]]);
+        await contender.query("BEGIN; SET LOCAL lock_timeout = '200ms'");
+        await assert.rejects(contender.query(lock, [sourceSchemas[0]]), { code: '55P03' });
+        await contender.query('ROLLBACK; BEGIN');
+        const waiting = contender.query(lock, [sourceSchemas[0]]);
+        await writer.query('COMMIT');
+        await waiting;
+    } finally {
+        // Destroying the connections rolls back whatever is still open
+        writer.release(true);
+        contender.release(true);
+    }
+});
+
+void test('Epic 0 verifies chunking, anchors, GC, and schema removal', async () => {
     const [front] = sourceSchemas;
     await addSymbol(front, 'chunked-symbol', snapshotIds[0]);
     await psql(`
