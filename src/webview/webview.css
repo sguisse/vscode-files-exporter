@@ -174,6 +174,33 @@ vscode-panel-tab[aria-selected="true"] {
     letter-spacing: 0.1px;
 }
 .main-tab-icon { font-size: 14px; line-height: 1; flex-shrink: 0; }
+.main-tabs-wrapper:has(#tab-main-import[aria-selected="true"]),
+.main-tabs-wrapper:has(#tab-main-help[aria-selected="true"]) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.main-tabs-wrapper:has(#tab-main-import[aria-selected="true"]) #main-mode-panels,
+.main-tabs-wrapper:has(#tab-main-help[aria-selected="true"]) #main-mode-panels {
+    flex: 1 1 0;
+    min-height: 0;
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+}
+.main-tabs-wrapper:has(#tab-main-import[aria-selected="true"]) #main-mode-panels::part(tabpanel),
+.main-tabs-wrapper:has(#tab-main-help[aria-selected="true"]) #main-mode-panels::part(tabpanel) {
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+}
+#view-main-import,
+#view-main-help {
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+}
 #view-main-export { overflow: visible; }
 #view-main-export .export-tab-layout { width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px; }
 #view-main-export #block-history {
@@ -189,7 +216,7 @@ vscode-panel-tab[aria-selected="true"] {
 #view-main-export #block-history > .collapsible-block-content { margin-bottom: 4px; }
 .import-home-dir { --input-background: var(--vscode-inputValidation-infoBackground) !important; --background-color: var(--vscode-inputValidation-infoBackground) !important; outline: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder)) !important; border-radius: 2px; }
 .import-home-dir::part(control), .import-home-dir::part(root) { background-color: var(--vscode-inputValidation-infoBackground) !important; }
-.import-root { width: 100%; max-width: 100%; min-width: 0; height: calc(100vh - 64px); min-height: 560px; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.import-root { width: 100%; max-width: 100%; min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; overflow: hidden; }
 .import-top-bar { display: flex; gap: 6px; align-items: center; width: 100%; flex-shrink: 0; }
 .import-top-bar-label { margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .import-layout { display: flex; flex: 1; min-height: 0; width: 100%; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow: hidden; background: var(--vscode-editor-background); }
@@ -2577,8 +2604,9 @@ html[data-ui-theme="pastel"] #view-main-config .options-group-card:nth-child(eve
     width: 100%;
     max-width: 100%;
     min-width: 0;
-    height: calc(100vh - 64px);
-    min-height: 560px;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 8px;

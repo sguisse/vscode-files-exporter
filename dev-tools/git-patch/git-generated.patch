@@ -1,268 +1,59 @@
-diff --git a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-index 0000000..0000000
---- a/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-+++ b/src/webview/components/webview/ai-chat-tab/blocks/left-footer.html
-@@ -14,6 +14,9 @@
-             <vscode-button id="btn-ai-chat-set-default-model" appearance="icon" class="icon-btn ai-chat-default-star-btn" aria-label="Set selected model as default for this LLM" data-tooltip="Set selected model as default for this LLM in models.yaml">
-                 <span id="ai-chat-set-default-model-icon" class="codicon codicon-star-empty"></span>
-             </vscode-button>
-+            <vscode-button id="btn-ai-chat-pin-model" appearance="icon" class="icon-btn ai-chat-pin-model-btn" aria-label="Pin selected model to top" data-tooltip="Pin this model to the top of the Models list (multiple pins supported)">
-+                <span id="ai-chat-pin-model-icon" class="codicon codicon-pin"></span>
-+            </vscode-button>
-             <vscode-button id="btn-ai-chat-fetch-models" appearance="icon" class="icon-btn" data-tooltip="Fetch available models from web chat and preview models.yaml diff">
-                 <span class="codicon codicon-cloud-download"></span>
-             </vscode-button>
-diff --git a/src/webview/components/ai-chat-tab/components/left-footer.component.js b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-index 0000000..0000000
---- a/src/webview/components/ai-chat-tab/components/left-footer.component.js
-+++ b/src/webview/components/ai-chat-tab/components/left-footer.component.js
-@@ -2,4 +2,6 @@
- import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
- import { el, formatFileSize, formatFileSourceLabel, populateSelect } from '../ai-chat-state.js';
-
-+const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
-+
- export class LeftFooterComponent {
-@@ -22,19 +24,26 @@
-         this.onSetDefaultModel = onSetDefaultModel;
-         this.activeCapabilities = null;
-         this.currentTargetId = '';
-+        this.pinnedModelsByTarget = this.loadPinnedModels();
-+        this.measureCanvas = null;
-     }
-
-     init() {
-         el('ai-chat-model-select')?.addEventListener('change', () => {
-             this.refreshDefaultModelStar();
-+            this.refreshPinModelButton();
-             this.onModelChanged?.();
-         });
-         el('btn-ai-chat-set-default-model')?.addEventListener('click', () => {
-             if (this.state.isBusy) return;
-             const modelId = this.getSelectedModelId();
-             if (!modelId) return;
-             this.onSetDefaultModel?.(modelId);
-         });
-+        el('btn-ai-chat-pin-model')?.addEventListener('click', () => {
-+            if (this.state.isBusy) return;
-+            this.togglePinSelectedModel();
-+        });
-         el('btn-ai-chat-open-models-yaml')?.addEventListener('click', () => {
-             bridge.postMessage('aiChatOpenModelsConfig');
-         });
-@@ -62,23 +71,42 @@
-         this.currentTargetId = targetId || targetCfg?.targetId || '';
-         const options = targetCfg?.options || [];
-         if (options.length === 0) {
-             selectEl.innerHTML = '<option value="">Default (Fetch models to discover)</option>';
-             selectEl.disabled = true;
-             this.refreshDefaultModelStar(this.currentTargetId);
-+            this.refreshPinModelButton(this.currentTargetId);
-+            this.adjustModelSelectWidth(selectEl);
-             return;
-         }
-         const defaultOptionId = targetCfg?.defaultOptionId || options[0]?.id || '';
-         const currentVal = preferredOptionId !== undefined ? preferredOptionId : selectEl.value;
-         const selectedId = options.some((o) => o.id === currentVal)
-             ? currentVal
-             : defaultOptionId;
--        const decoratedOptions = options.map((o) => ({
--            ...o,
--            displayLabel: o.id === defaultOptionId ? `★ ${o.label}` : o.label
--        }));
--        populateSelect(selectEl, decoratedOptions, selectedId, 'displayLabel');
-+        const optionById = new Map(options.map((o) => [o.id, o]));
-+        const pinnedIds = this.getPinnedModelIds(this.currentTargetId).filter((id) => optionById.has(id));
-+        const pinnedSet = new Set(pinnedIds);
-+        const pinnedOptions = pinnedIds.map((id) => optionById.get(id)).filter(Boolean);
-+        const regularOptions = options.filter((o) => !pinnedSet.has(o.id));
-+        const renderOption = (o, isPinned) => {
-+            const label = this.formatModelOptionLabel(o, defaultOptionId, isPinned);
-+            const selectedAttr = o.id === selectedId ? ' selected' : '';
-+            return `<option value="${escapeAttr(o.id)}"${selectedAttr}>${escapeHtml(label)}</option>`;
-+        };
-+        if (pinnedOptions.length > 0) {
-+            const pinnedHtml = `<optgroup label="Pinned">${pinnedOptions.map((o) => renderOption(o, true)).join('')}</optgroup>`;
-+            const regularHtml = regularOptions.length > 0
-+                ? `<optgroup label="All Models">${regularOptions.map((o) => renderOption(o, false)).join('')}</optgroup>`
-+                : '';
-+            selectEl.innerHTML = `${pinnedHtml}${regularHtml}`;
-+        } else {
-+            selectEl.innerHTML = options.map((o) => renderOption(o, false)).join('');
-+        }
-+        selectEl.value = selectedId;
-         selectEl.disabled = false;
-+        this.adjustModelSelectWidth(selectEl);
-         this.refreshDefaultModelStar(this.currentTargetId);
-+        this.refreshPinModelButton(this.currentTargetId);
-     }
-
-     selectDefaultModelForTarget(targetId) {
-@@ -112,11 +140,140 @@
-         btn.setAttribute(
-             'data-tooltip',
-             isDefault
-                 ? 'Default model for this LLM (selected automatically in new sessions)'
-                 : 'Set selected model as default for this LLM in models.yaml'
-         );
-     }
-
-+    loadPinnedModels() {
-+        try {
-+            const raw = window.localStorage?.getItem(PINNED_MODELS_STORAGE_KEY);
-+            if (!raw) return {};
-+            const parsed = JSON.parse(raw);
-+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-+                return {};
-+            }
-+            const cleaned = {};
-+            Object.entries(parsed).forEach(([targetId, list]) => {
-+                if (Array.isArray(list)) {
-+                    cleaned[targetId] = [...new Set(list.map((id) => String(id || '').trim()).filter(Boolean))];
-+                }
-+            });
-+            return cleaned;
-+        } catch {
-+            return {};
-+        }
-+    }
-+
-+    savePinnedModels() {
-+        try {
-+            window.localStorage?.setItem(PINNED_MODELS_STORAGE_KEY, JSON.stringify(this.pinnedModelsByTarget));
-+        } catch {
-+            // ignore storage errors
-+        }
-+    }
-+
-+    getPinnedModelIds(targetId = this.currentTargetId) {
-+        const key = String(targetId || '').trim();
-+        if (!key) return [];
-+        const list = this.pinnedModelsByTarget[key];
-+        return Array.isArray(list) ? list : [];
-+    }
-+
-+    isModelPinned(targetId, modelId) {
-+        const id = String(modelId || '').trim();
-+        if (!id) return false;
-+        return this.getPinnedModelIds(targetId).includes(id);
-+    }
-+
-+    togglePinSelectedModel() {
-+        const targetId = String(this.currentTargetId || '').trim();
-+        const modelId = this.getSelectedModelId();
-+        if (!targetId || !modelId) return;
-+        const current = this.getPinnedModelIds(targetId);
-+        if (current.includes(modelId)) {
-+            const next = current.filter((id) => id !== modelId);
-+            if (next.length > 0) {
-+                this.pinnedModelsByTarget[targetId] = next;
-+            } else {
-+                delete this.pinnedModelsByTarget[targetId];
-+            }
-+        } else {
-+            this.pinnedModelsByTarget[targetId] = [...current, modelId];
-+        }
-+        this.savePinnedModels();
-+        this.populateModelsForTarget(targetId, modelId);
-+    }
-+
-+    refreshPinModelButton(targetId = this.currentTargetId) {
-+        const btn = el('btn-ai-chat-pin-model');
-+        const icon = el('ai-chat-pin-model-icon');
-+        if (!btn) return;
-+        const targets = this.state.bundle?.modelsDoc?.targets || [];
-+        const targetCfg = targetId
-+            ? targets.find((t) => t.targetId === targetId)
-+            : targets[0];
-+        const hasOptions = (targetCfg?.options?.length || 0) > 0;
-+        const selectedId = this.getSelectedModelId();
-+        const isPinned = Boolean(hasOptions && selectedId && this.isModelPinned(targetId || targetCfg?.targetId || '', selectedId));
-+        btn.disabled = !hasOptions || !selectedId || this.state.isBusy;
-+        btn.classList.toggle('is-pinned', isPinned);
-+        btn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
-+        btn.setAttribute('aria-label', isPinned ? 'Unpin selected model from top' : 'Pin selected model to top');
-+        if (icon) {
-+            icon.className = isPinned ? 'codicon codicon-pinned' : 'codicon codicon-pin';
-+        }
-+        btn.setAttribute(
-+            'data-tooltip',
-+            isPinned
-+                ? 'Unpin this model from the top of the Models list'
-+                : 'Pin this model to the top of the Models list (multiple pins supported)'
-+        );
-+    }
-+
-+    formatModelOptionLabel(option, defaultOptionId, isPinned) {
-+        const prefixes = [];
-+        if (isPinned) prefixes.push('📌');
-+        if (option.id === defaultOptionId) prefixes.push('★');
-+        return prefixes.length > 0 ? `${prefixes.join(' ')} ${option.label}` : String(option.label || option.id || '');
-+    }
-+
-+    adjustModelSelectWidth(selectEl) {
-+        if (!selectEl) return;
-+        const options = Array.from(selectEl.options || []);
-+        if (options.length === 0) {
-+            selectEl.style.width = '';
-+            return;
-+        }
-+        let maxTextWidth = 0;
-+        const computed = window.getComputedStyle(selectEl);
-+        const font = computed.font
-+            || `${computed.fontWeight || '400'} ${computed.fontSize || '12px'} ${computed.fontFamily || 'sans-serif'}`;
-+        if (!this.measureCanvas) {
-+            this.measureCanvas = document.createElement('canvas');
-+        }
-+        const ctx = this.measureCanvas.getContext('2d');
-+        if (ctx) {
-+            ctx.font = font;
-+            options.forEach((opt) => {
-+                const text = opt.textContent || '';
-+                const w = ctx.measureText(text).width;
-+                if (w > maxTextWidth) maxTextWidth = w;
-+            });
-+        } else {
-+            const maxChars = options.reduce((max, opt) => Math.max(max, (opt.textContent || '').length), 0);
-+            maxTextWidth = maxChars * 7.2;
-+        }
-+        const padLeft = parseFloat(computed.paddingLeft) || 8;
-+        const padRight = parseFloat(computed.paddingRight) || 8;
-+        const borderLeft = parseFloat(computed.borderLeftWidth) || 1;
-+        const borderRight = parseFloat(computed.borderRightWidth) || 1;
-+        const chevronExtra = 30;
-+        const desiredWidth = Math.ceil(maxTextWidth + padLeft + padRight + borderLeft + borderRight + chevronExtra);
-+        const clampedWidth = Math.max(140, Math.min(680, desiredWidth));
-+        selectEl.style.width = `${clampedWidth}px`;
-+    }
-+
-     getSelectedModelId() {
-         return el('ai-chat-model-select')?.value || '';
-     }
-@@ -197,7 +354,8 @@
-         if (fetchModelsBtn) fetchModelsBtn.disabled = busy;
-         const notebooksUnsupported = this.activeCapabilities?.supportsNotebooks === false;
-         if (fetchNotebooksBtn) fetchNotebooksBtn.disabled = busy || notebooksUnsupported;
-         this.refreshDefaultModelStar();
-+        this.refreshPinModelButton();
-     }
-
-     renderActiveRefsBar() {
 diff --git a/src/webview/webview.css b/src/webview/webview.css
 index 0000000..0000000
 --- a/src/webview/webview.css
 +++ b/src/webview/webview.css
-@@ -439,5 +439,12 @@
- .ai-chat-output-skill-edit-btn:hover, .ai-chat-output-skill-edit-btn:focus-visible { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); color: var(--vscode-textLink-foreground, #3794ff); outline: none; }
- .ai-chat-run-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
--.ai-chat-run-model-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; }
-+.ai-chat-run-model-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; max-width: 100%; }
-+.ai-chat-run-model-group > .ai-chat-inline-label,
-+.ai-chat-run-model-group > vscode-button { flex-shrink: 0; }
-+.ai-chat-run-model-group > .ai-chat-model-select { width: auto; min-width: 140px; max-width: 100%; flex: 0 1 auto; }
-+.ai-chat-pin-model-btn { opacity: 0.72; transition: opacity 0.12s ease, color 0.12s ease; }
-+.ai-chat-pin-model-btn:hover,
-+.ai-chat-pin-model-btn.is-pinned { opacity: 1; }
-+.ai-chat-pin-model-btn.is-pinned .codicon-pinned { color: var(--vscode-textLink-foreground, #2563eb); }
- .ai-chat-run-send-group { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-left: auto; }
- .ai-chat-send-btn, .ai-chat-stop-btn, .ai-chat-commit-btn { padding: 7px 14px; font-size: 12px; text-transform: none; }
+@@ -152,8 +152,35 @@
+ #main-mode-panels > vscode-panel-tab {
+     padding: 8px 14px;
+     font-size: 12.5px;
+     letter-spacing: 0.1px;
+ }
+ .main-tab-icon { font-size: 14px; line-height: 1; flex-shrink: 0; }
++.main-tabs-wrapper:has(#tab-main-import[aria-selected="true"]),
++.main-tabs-wrapper:has(#tab-main-help[aria-selected="true"]) {
++    display: flex;
++    flex-direction: column;
++    overflow: hidden;
++}
++.main-tabs-wrapper:has(#tab-main-import[aria-selected="true"]) #main-mode-panels,
++.main-tabs-wrapper:has(#tab-main-help[aria-selected="true"]) #main-mode-panels {
++    flex: 1 1 0;
++    min-height: 0;
++    height: 100%;
++    grid-template-rows: auto minmax(0, 1fr);
++    overflow: hidden;
++}
++.main-tabs-wrapper:has(#tab-main-import[aria-selected="true"]) #main-mode-panels::part(tabpanel),
++.main-tabs-wrapper:has(#tab-main-help[aria-selected="true"]) #main-mode-panels::part(tabpanel) {
++    min-height: 0;
++    height: 100%;
++    overflow: hidden;
++}
++#view-main-import,
++#view-main-help {
++    height: 100%;
++    min-height: 0;
++    padding: 0;
++    overflow: hidden;
++}
+ #view-main-export { overflow: visible; }
+ #view-main-export .export-tab-layout { width: 100%; max-width: 100%; min-width: 0; display: flex; flex-direction: column; gap: 0px; }
+@@ -174,5 +201,5 @@
+ .import-home-dir { --input-background: var(--vscode-inputValidation-infoBackground) !important; --background-color: var(--vscode-inputValidation-infoBackground) !important; outline: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder)) !important; border-radius: 2px; }
+ .import-home-dir::part(control), .import-home-dir::part(root) { background-color: var(--vscode-inputValidation-infoBackground) !important; }
+-.import-root { width: 100%; max-width: 100%; min-width: 0; height: calc(100vh - 64px); min-height: 560px; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
++.import-root { width: 100%; max-width: 100%; min-width: 0; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; overflow: hidden; }
+ .import-top-bar { display: flex; gap: 6px; align-items: center; width: 100%; flex-shrink: 0; }
+ .import-top-bar-label { margin-bottom: 0; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+@@ -980,8 +1007,9 @@
+     width: 100%;
+     max-width: 100%;
+     min-width: 0;
+-    height: calc(100vh - 64px);
+-    min-height: 560px;
++    height: 100%;
++    min-height: 0;
++    overflow: hidden;
+     display: flex;
+     flex-direction: column;
+     gap: 8px;
