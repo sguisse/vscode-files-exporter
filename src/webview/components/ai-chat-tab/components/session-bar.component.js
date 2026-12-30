@@ -20,7 +20,8 @@ export function buildClientSessionKey(targetId, sessionUrl, sessionName) {
 }
 
 export class SessionBarComponent {
-    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onRemoveSession } = {}) {
+    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onDuplicateSession, onRemoveSession } = {}) {
+        this.onDuplicateSession = onDuplicateSession;
         this.state = state;
         this.onNewSessionChanged = onNewSessionChanged;
         this.onLoadSession = onLoadSession;
@@ -111,6 +112,11 @@ export class SessionBarComponent {
             const preserveName = typed && this.isTypedNameNotFound(typed) ? typed : '';
             this.setOpen(false);
             this.onAddSession?.(preserveName);
+        });
+        el('btn-ai-chat-duplicate-session')?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            this.setOpen(false);
+            this.onDuplicateSession?.(this.getDuplicateName());
         });
         removeBtn?.addEventListener('click', () => {
             if (this.state.isBusy) return;
@@ -264,6 +270,8 @@ export class SessionBarComponent {
         const addBtn = el('btn-ai-chat-add-session');
         const removeBtn = el('btn-ai-chat-remove-session');
         if (addBtn) addBtn.disabled = isBusy;
+        const duplicateBtn = el('btn-ai-chat-duplicate-session');
+        if (duplicateBtn) duplicateBtn.disabled = isBusy;
         if (removeBtn) removeBtn.disabled = isBusy || !this.resolveActiveSessionForDelete().sessionKey;
     }
 
@@ -299,6 +307,16 @@ export class SessionBarComponent {
             return false;
         }
         return this.getMatchingSessions(clean).length === 0;
+    }
+
+    getDuplicateName() {
+        const base = this.getSessionName().trim().replace(/ \(copy(?: \d+)?\)$/, '') || 'Session';
+        const taken = new Set(this.sessions.map((s) => String(s.sessionName || '').trim().toLowerCase()));
+        let name = `${base} (copy)`;
+        for (let i = 2; taken.has(name.toLowerCase()); i++) {
+            name = `${base} (copy ${i})`;
+        }
+        return name;
     }
 
     findSessionForEntry(entry) {

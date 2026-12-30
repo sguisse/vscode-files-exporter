@@ -65,6 +65,11 @@ export class AiChatTab {
                         : 'New session ready (fields reset).'
                 );
             },
+            onDuplicateSession: (name) => {
+                if (this.state.isBusy) return;
+                this.duplicateSessionConfig(name);
+                this.sessionBar.setStatus(`Session duplicated as "${name}" (configuration only).`);
+            },
             onRemoveSession: ({ sessionKey, sessionName }) => {
                 if (this.state.isBusy || !sessionKey) return;
                 bridge.postMessage('aiChatDeleteSession', { sessionKey, sessionName });
@@ -655,6 +660,29 @@ export class AiChatTab {
         this.referencesTab.renderExternalFiles();
         this.syncActiveRefsDisplay();
             this.leftFooter.refreshExchangeContextControls?.();
+        this.llmResultPane.refreshActionButtons();
+    }
+
+    // Like resetAllFieldsToDefaults, but keeps prompt fields, references and model.
+    duplicateSessionConfig(name) {
+        const modelId = this.leftFooter.getSelectedModelId();
+        this.state.activeHistoryId = '';
+        this.state.activeSelectedHistoryId = '';
+        this.state.pendingContinueAfterApply = false;
+        this.state.activeSession = null;
+        this.state.sessionEntries = [];
+        this.state.includeExchangeContext = false;
+        this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
+        bridge.postMessage('aiChatResetActiveSession');
+        this.llmResultPane.clearOutput(true);
+        this.sessionBar.setNewSession(true);
+        this.leftFooter.populateModelsForTarget(this.headerToolbar.getSelectedTargetId(), modelId);
+        this.sessionBar.updateActiveSession(null);
+        this.sessionBar.setSessionName(name, { allowNewName: true });
+        this.referencesTab.renderNotebooks();
+        this.referencesTab.renderExternalFiles();
+        this.syncActiveRefsDisplay();
+        this.leftFooter.refreshExchangeContextControls?.();
         this.llmResultPane.refreshActionButtons();
     }
 
