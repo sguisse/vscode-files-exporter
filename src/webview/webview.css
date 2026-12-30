@@ -521,7 +521,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .nb-sync-stop:hover:not(:disabled) { background: linear-gradient(135deg, #e53935 0%, #b71c1c 100%); border-color: #ef5350; box-shadow: 0 3px 8px rgba(211, 47, 47, 0.45); }
 .nb-sync-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* AI Chat Tab */
-#view-main-ai-chat { padding: 4px 0 0 0; }
+#view-main-ai-chat { top: 0px; padding: 4px 0 0 0; }
 .ai-chat-root { display: flex; flex-direction: column; gap: 8px; width: 100%; height: calc(100vh - 56px); min-height: 380px; }
 .ai-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
 .ai-chat-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
