@@ -1380,12 +1380,15 @@ export class AiChatPlaywrightService {
                 ? options.responseTimeoutMs
                 : target.timing.responseTimeoutMs;
             const deadline = pollStartedAt + effectiveResponseTimeoutMs;
+            // High-reasoning models can think past the user timeout; the cap guards against a stuck stop button.
+            const generatingDeadline = pollStartedAt + Math.max(effectiveResponseTimeoutMs, target.timing.responseTimeoutMs);
+            let isGenerating = false;
             const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 4000);
             let latestText = '';
             let lastChangeAt = pollStartedAt;
             let sawNewContent = false;
 
-            while (Date.now() < deadline) {
+            while (Date.now() < (isGenerating ? generatingDeadline : deadline)) {
                 this.throwIfAborted(combinedSignal);
                 const currentCount = await this.countResponses(page, target.selectors.responseContainer);
                 const currentText = await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer);
@@ -1408,7 +1411,7 @@ export class AiChatPlaywrightService {
                 }
 
                 const stopMatch = await this.findVisibleNow(page, target.selectors.stopButton);
-                const isGenerating = Boolean(stopMatch);
+                isGenerating = Boolean(stopMatch);
                 const now = Date.now();
                 const stableForMs = now - lastChangeAt;
 
