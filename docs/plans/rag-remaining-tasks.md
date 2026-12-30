@@ -70,7 +70,7 @@ A1: approved by sguisse on 2026-12-30. The plugin may delete a staging folder th
 
 A3: the dialog was run with a stubbed `vscode` API; see it in VS Code with V1.
 
-A4: partial. `scip-typescript` (Apache-2.0) and `scip-python` (MIT) install from npm and ran. Remaining: the Tech Radar check (not done: the owner asked for no Decathlon skills), and `scip-java`, which is not installed here.
+A4: partial. `scip-typescript` (Apache-2.0) and `scip-python` (MIT) install from npm and ran. Remaining: the Tech Radar check (not done: the owner asked for no skills), and `scip-java`, which is not installed here.
 
 A5: partial. TypeScript, TSX, JavaScript and Python verified on the test project (62 compiler links). Remaining: run `scip-java` once it is installed. Failures and missing tools record a coverage gap.
 
