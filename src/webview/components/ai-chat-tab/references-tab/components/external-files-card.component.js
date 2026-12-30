@@ -1,5 +1,6 @@
 import { bridge } from '../../../../js/core/vscode.bridge.js';
 import { escapeHtml, escapeAttr } from '../../../../js/core/dom-safe.js';
+import { imageReferenceIcon, initImagePreviews } from '../../components/image-preview.component.js';
 import {
     el,
     formatFileSize,
@@ -17,6 +18,7 @@ export class ExternalFilesCardComponent {
     }
 
     init() {
+        initImagePreviews(el('ai-chat-ref-files-list'));
         el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
             this.setCollapsed(!this.state.externalFilesCardCollapsed);
         });
@@ -328,7 +330,7 @@ export class ExternalFilesCardComponent {
             }
             htmlParts.push(`
                 <div class="ai-chat-ref-row${isMissing ? ' is-error' : ''}" data-file-path="${escapeAttr(f.path)}">
-                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}" style="margin-top: 2px; flex-shrink: 0;"></span>
+                    ${imageReferenceIcon(f, isMissing)}
                     <div class="ai-chat-ref-row-main">
                         <div class="ai-chat-ref-row-top">
                             <span class="ai-chat-ref-row-title" title="${escapeAttr(f.path)}">${escapeHtml(f.label)}</span>

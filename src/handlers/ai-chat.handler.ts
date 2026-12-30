@@ -52,6 +52,7 @@ import {
 import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
 import { postTerminalLog } from '../services/output-log.service';
+import { readClipboardImage, saveClipboardImage } from '../services/ai-chat/clipboard-image.service';
 
 interface ActiveSessionInfo {
     targetId: string;
@@ -207,6 +208,12 @@ export class AiChatHandler {
                 return true;
             case 'aiChatPickExternalFiles':
                 await this.handlePickExternalFiles();
+                return true;
+            case 'aiChatSaveClipboardImage':
+                await this.handleSaveClipboardImage(message);
+                return true;
+            case 'aiChatReadClipboardImage':
+                await this.handleReadClipboardImage(message);
                 return true;
             case 'aiChatReplaceExternalFile':
                 await this.handleReplaceExternalFile(message);
@@ -2488,7 +2495,8 @@ export class AiChatHandler {
             'open-tabs',
             'git-diff',
             'missing-files',
-            'rag-mcp'
+            'rag-mcp',
+            'clipboard'
         ];
         return allowed.includes(raw as AiChatExternalFileRef['source'])
             ? (raw as AiChatExternalFileRef['source'])
@@ -2723,6 +2731,29 @@ export class AiChatHandler {
             this.postTerminal(`Refresh Latest Export failed: ${msg}`, 'error');
             this.panel.webview.postMessage({ command: 'aiChatLatestExportRefreshError', error: msg });
             vscode.window.showErrorMessage(`Refresh Latest Export failed: ${msg}`);
+        }
+    }
+
+    private async handleSaveClipboardImage(message: any): Promise<void> {
+        try {
+            const filePath = await saveClipboardImage(this.context.globalStorageUri.fsPath, message?.dataUrl);
+            const file = this.inspectExternalFile(filePath, 'clipboard');
+            await this.panel.webview.postMessage({ command: 'aiChatClipboardImageSaved', file, repoKey: message?.repoKey });
+        } catch (error: unknown) {
+            const detail = error instanceof Error ? error.message : String(error);
+            await this.panel.webview.postMessage({ command: 'aiChatClipboardImageSaved', error: detail, repoKey: message?.repoKey });
+            void vscode.window.showErrorMessage(`Failed to save pasted image: ${detail}`);
+        }
+    }
+
+    private async handleReadClipboardImage(message: any): Promise<void> {
+        const filePath = typeof message?.path === 'string' ? message.path : '';
+        try {
+            const dataUrl = await readClipboardImage(this.context.globalStorageUri.fsPath, filePath);
+            await this.panel.webview.postMessage({ command: 'aiChatClipboardImagePreview', path: filePath, dataUrl });
+        } catch (error: unknown) {
+            const detail = error instanceof Error ? error.message : String(error);
+            await this.panel.webview.postMessage({ command: 'aiChatClipboardImagePreview', path: filePath, error: detail });
         }
     }
 
@@ -2984,8 +3015,12 @@ export class AiChatHandler {
             return;
         }
         try {
-            const doc = await vscode.workspace.openTextDocument(filePath);
-            await vscode.window.showTextDocument(doc, { preview: false });
+            if (path.extname(filePath).toLowerCase() === '.png') {
+                await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(filePath), { preview: false });
+            } else {
+                const doc = await vscode.workspace.openTextDocument(filePath);
+                await vscode.window.showTextDocument(doc, { preview: false });
+            }
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             vscode.window.showErrorMessage(`Failed to open file: ${msg}`);

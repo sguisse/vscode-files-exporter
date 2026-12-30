@@ -36,6 +36,7 @@ export function createAiChatState() {
         includeLatestExport: false,
         latestExportInfo: null,
         externalFiles: [],
+        pendingClipboardImages: 0,
         externalFilesCardCollapsed: true,
         isRefreshingExport: false,
         selectedExtraSkillIds: [],
@@ -195,6 +196,7 @@ export function formatFileSourceLabel(source) {
         case 'git-diff': return 'Git Diff';
         case 'missing-files': return 'Missing Files';
         case 'rag-mcp': return 'RAG (redacted)';
+        case 'clipboard': return 'Clipboard image';
         default: return 'Disk';
     }
 }

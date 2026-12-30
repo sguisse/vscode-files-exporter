@@ -87,6 +87,10 @@ Open your editor settings (`settings.json`) and search for `filesExporter`:
 * `filesExporter.maxFileSizeKb`: Skip individual files larger than this limit in KB (Default: `50`).
 * `filesExporter.tooltipDelay`: Delay in milliseconds before tooltips appear on hover.
 
+## AI Chat image references
+
+Paste an image into any prompt block to save it as a randomly named `img_*.png` in the extension's storage and attach it to References. Hover over the reference or focus its image icon to preview it. Removing the reference does not delete the saved file. Inline-only targets cannot receive these images.
+
 ## 🧠 Local RAG Index (macOS / Linux)
 Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance. The extension uses a private Unix socket; database tools can also log in on `127.0.0.1` with a password. TypeScript, TSX, JavaScript, Java and Python get symbols and links; other files are inventoried. Monorepo modules are detected from `pom.xml`, Gradle build files, `package.json` (so every npm and pnpm workspace package) and `pyproject.toml`, and from the root `settings.gradle` includes and `tsconfig.json` references. Minified `*.min.js` files are skipped.
 

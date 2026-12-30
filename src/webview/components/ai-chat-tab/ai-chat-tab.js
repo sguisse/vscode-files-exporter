@@ -16,6 +16,7 @@ import { ModelsSyncBarComponent } from './components/models-sync-bar.component.j
 import { HistoryDrawerComponent } from './components/history-drawer.component.js';
 import { LeftTabsNavComponent } from './components/left-tabs-nav.component.js';
 import { LeftFooterComponent } from './components/left-footer.component.js';
+import { handleClipboardImagePreview } from './components/image-preview.component.js';
 import { PresetModalComponent } from './components/preset-modal.component.js';
 import { SkillModalComponent } from './components/skill-modal.component.js';
 import { ContextPromptTab } from './context-prompt-tab/context-prompt-tab.js';
@@ -252,6 +253,14 @@ export class AiChatTab {
                 if (!textarea || textarea.dataset.smartPasteBound === '1') return;
                 textarea.dataset.smartPasteBound = '1';
                 textarea.addEventListener('paste', (e) => {
+                    const images = Array.from(e.clipboardData?.items || [])
+                        .filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
+                    if (images.length) {
+                        e.preventDefault();
+                        const repoKey = getRefsStorageKey(this.state);
+                        images.forEach((item) => this.savePastedImage(item.getAsFile(), repoKey));
+                        return;
+                    }
                     const pasted = e.clipboardData?.getData('text/plain') || '';
                     if (!pasted) return;
                     const extracted = extractPromptBlockFromText(pasted, block);
@@ -283,6 +292,42 @@ export class AiChatTab {
                     });
                 });
             });
+        }
+
+        async savePastedImage(file, repoKey) {
+            this.state.pendingClipboardImages++;
+            try {
+                if (!file || file.size > 20 * 1024 * 1024) throw new Error('Image is missing or exceeds 20 MB.');
+                const bitmap = await createImageBitmap(file);
+                let blob;
+                try {
+                    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 40000000) {
+                        throw new Error('Image dimensions exceed the 40 megapixel limit.');
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = bitmap.width;
+                    canvas.height = bitmap.height;
+                    const context = canvas.getContext('2d');
+                    if (!context) throw new Error('Image conversion is unavailable.');
+                    context.drawImage(bitmap, 0, 0);
+                    blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+                } finally {
+                    bitmap.close();
+                }
+                if (!blob || blob.size > 20 * 1024 * 1024) throw new Error('Converted PNG exceeds 20 MB or could not be created.');
+                const dataUrl = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => reject(new Error('Could not read the converted PNG.'));
+                    reader.onabort = () => reject(new Error('Image conversion was cancelled.'));
+                    reader.readAsDataURL(blob);
+                });
+                bridge.postMessage('aiChatSaveClipboardImage', { dataUrl, repoKey });
+                this.sessionBar.setStatus('Saving pasted image...');
+            } catch (error) {
+                this.state.pendingClipboardImages--;
+                bridge.postMessage('showNotification', { type: 'error', text: `Failed to paste image: ${error.message || String(error)}` });
+            }
         }
 
         applyMultiBlockPaste(message) {
@@ -428,7 +473,16 @@ export class AiChatTab {
 
     runPrompt(overrideExpected) {
         if (this.state.isBusy) return;
+        if (this.state.pendingClipboardImages > 0) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'Wait for pasted images to finish saving before sending.' });
+            return;
+        }
         const request = this.collectPromptRequest(overrideExpected);
+        if (this.getActiveCapabilities().referenceInjection === 'inline-envelope'
+            && request.references.externalFiles.some((file) => file.source === 'clipboard')) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'This target cannot receive pasted images. Choose a target that supports image attachments or remove the image references.' });
+            return;
+        }
         if (!request.contextText.trim() && !request.expectedText.trim() && !request.outputText.trim()) {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Fill at least one prompt block before sending.' });
             return;
@@ -1060,6 +1114,25 @@ export class AiChatTab {
                 this.sessionBar.setStatus(`Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
                 break;
             }
+            case 'aiChatClipboardImageSaved':
+                this.state.pendingClipboardImages = Math.max(0, this.state.pendingClipboardImages - 1);
+                if (message.error) {
+                    this.sessionBar.setStatus(`Pasted image could not be saved: ${message.error}`);
+                } else if (message.file && message.repoKey === getRefsStorageKey(this.state)) {
+                    this.referencesTab.mergeExternalFiles([message.file]);
+                    this.sessionBar.setStatus(`Attached pasted image ${message.file.label}.`);
+                } else if (message.file) {
+                    bridge.postMessage('showNotification', {
+                        type: 'warn',
+                        text: `Pasted image was saved to ${message.file.path}, but not attached because the repository changed.`
+                    });
+                } else {
+                    bridge.postMessage('showNotification', { type: 'error', text: 'The pasted image was not returned by the extension.' });
+                }
+                break;
+            case 'aiChatClipboardImagePreview':
+                handleClipboardImagePreview(message);
+                break;
             case 'aiChatExternalFileReplaced':
                 if (message.oldPath && message.file) {
                     this.state.externalFiles = this.state.externalFiles.filter((f) => f.path !== message.oldPath);

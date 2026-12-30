@@ -1,6 +1,7 @@
 import { bridge } from '../../../js/core/vscode.bridge.js';
 import { escapeHtml, escapeAttr } from '../../../js/core/dom-safe.js';
 import { el, estimateTokens, formatFileSize, formatFileSourceLabel, formatTokenCount, populateSelect } from '../ai-chat-state.js';
+import { imageReferenceIcon, initImagePreviews } from './image-preview.component.js';
 
 const PINNED_MODELS_STORAGE_KEY = 'vfe.aiChat.pinnedModels.v1';
 
@@ -33,6 +34,7 @@ export class LeftFooterComponent {
     }
 
     init() {
+        initImagePreviews(el('ai-chat-active-refs-chips'));
         el('ai-chat-model-select')?.addEventListener('change', () => {
             this.refreshDefaultModelStar();
             this.refreshPinModelButton();
@@ -514,8 +516,8 @@ export class LeftFooterComponent {
             const fileSt = (!isMissing && !f.pendingInspection) ? this.referencesTab.getFileAttachStatus(f) : null;
             const tip = `${f.displayPath || f.path} • ${formatFileSourceLabel(f.source)}${fileSt ? ` • ${fileSt.label}` : ''}${isMissing ? ' • MISSING' : (!f.pendingInspection ? ` • ${formatFileSize(f.sizeBytes)}` : '')}`;
             chips.push(`
-                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" data-tooltip="${escapeAttr(tip)}">
-                    <span class="codicon ${isMissing ? 'codicon-warning' : 'codicon-file'}"></span>
+                <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" ${f.source === 'clipboard' && !isMissing ? '' : `data-tooltip="${escapeAttr(tip)}"`}>
+                    ${imageReferenceIcon(f, isMissing)}
                     ${fileSt ? `<span class="ai-chat-ref-chip-dot is-${fileSt.shortDot}"></span>` : ''}
                     <span class="ai-chat-ref-chip-text">${escapeHtml(f.label)}</span>
                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-file-path="${escapeAttr(f.path)}" aria-label="Remove ${escapeAttr(f.label)}">
