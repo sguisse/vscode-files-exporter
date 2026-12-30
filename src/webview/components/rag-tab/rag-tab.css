@@ -1,9 +1,28 @@
 /* RAG tab. Only theme tokens, so that Calm, Pastel, Classic and high contrast follow the editor. */
-.rag-root { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; padding-top: 8px; }
+.rag-root { --rag-border: color-mix(in srgb, var(--vscode-foreground) 18%, transparent); display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; height: 100%; padding: 5px; overflow-y: auto; }
+body.vscode-high-contrast .rag-root, body.vscode-high-contrast-light .rag-root { --rag-border: var(--vscode-foreground); }
+.rag-root > * { flex-shrink: 0; }
+.rag-root > .options-groups-grid { align-items: stretch; margin: 0; }
+.rag-root > .options-groups-grid > .rag-block:has(> .rag-block-body[hidden]) { align-self: start; }
 .rag-root .codicon { vertical-align: middle; }
 .rag-muted { color: var(--vscode-descriptionForeground); font-size: 12px; }
-.rag-card-title { display: flex; justify-content: space-between; align-items: center; }
+.rag-block { display: flex; flex-direction: column; min-width: 0; border-color: var(--rag-border); }
+.rag-block > .collapsible-block-header { flex-shrink: 0; }
+.rag-block:has(> .rag-block-body[hidden]) > .collapsible-block-header { border-bottom-color: transparent; background: var(--vscode-editor-background); }
+.rag-card-title { position: relative; }
+.rag-card-title .rag-block-toggle { padding-right: 32px; }
+.rag-card-title #btn-rag-refresh { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
 .rag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.rag-block-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; text-align: left; cursor: pointer; user-select: none; font: inherit; color: inherit; background: transparent; border: 0; }
+.rag-block-toggle:focus-visible, .rag-table button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.rag-block-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.rag-block-body[hidden] { display: none; }
+.rag-console { flex: 1 0 280px; min-height: 0; }
+.rag-console:has(> .rag-block-body[hidden]) { flex: none; }
+.rag-console > .rag-block-body { flex: 1 1 auto; min-height: 0; }
+html:is([data-ui-theme="calm"], [data-ui-theme="pastel"]) .rag-root { background: var(--vfe-canvas-bg); border-radius: var(--vfe-radius-lg); }
+html[data-ui-theme="calm"] .rag-table thead { background: var(--vfe-surface-soft); color: var(--vfe-text-info); }
+html[data-ui-theme="pastel"] .rag-table thead { background: var(--vfe-tint-sky); color: var(--vfe-text-info); }
 
 /* Red like the other Stop buttons of the extension */
 .rag-stop-btn { background: linear-gradient(135deg, #c62828 0%, #8e0000 100%); border-color: #d32f2f; color: #ffffff; }
@@ -15,43 +34,53 @@ html[data-ui-theme="calm"] .rag-stop-btn:hover { background: #991b1b; border-col
 .rag-notice { padding: 6px 10px; border-radius: 4px; font-size: 12px; border: 1px solid var(--vscode-inputValidation-infoBorder); background: var(--vscode-inputValidation-infoBackground); overflow-wrap: anywhere; }
 .rag-notice.is-error { border-color: var(--vscode-inputValidation-errorBorder); background: var(--vscode-inputValidation-errorBackground); }
 
-.rag-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; }
+.rag-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; max-height: 180px; overflow: auto; }
 .rag-facts dt { color: var(--vscode-descriptionForeground); }
 .rag-facts dd { margin: 0; overflow-wrap: anywhere; }
 
 .rag-tower { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
-.rag-floor { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; font-size: 12px; }
+.rag-floor { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--rag-border); border-radius: 4px; font-size: 12px; }
 .rag-floor > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rag-floor.is-done > .codicon { color: var(--vscode-testing-iconPassed, #28a745); }
 .rag-floor.is-todo > .codicon { color: var(--vscode-editorWarning-foreground, #cca700); }
 
-.rag-sources { overflow-x: auto; }
-.rag-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.rag-table th, .rag-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border); vertical-align: top; }
-.rag-table th { color: var(--vscode-descriptionForeground); font-weight: 600; }
+.rag-sources { max-height: 180px; overflow: auto; }
+.rag-table { width: 100%; min-width: 1000px; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px; }
+.rag-table th, .rag-table td { text-align: left; padding: 6px; border: 1px solid var(--rag-border); vertical-align: middle; }
+.rag-table .rag-number { text-align: right; }
+.rag-table .rag-centered { text-align: center; }
+.rag-table thead { background: var(--vscode-sideBar-background); color: var(--vscode-textLink-foreground); }
+.rag-table th { font-weight: 600; }
+.rag-table th button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rag-table th.rag-number button { justify-content: flex-end; text-align: right; }
+.rag-table th.rag-centered button { justify-content: center; text-align: center; }
 .rag-table td:first-child { overflow-wrap: anywhere; }
 
 .rag-search { display: flex; align-items: center; gap: 8px; margin: 0; }
 .rag-search vscode-text-field { flex: 1; min-width: 0; }
 
-.rag-split { display: flex; height: 420px; min-width: 0; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-editor-background); }
+.rag-split { display: flex; flex: 1 1 auto; min-height: 220px; min-width: 0; border: 1px solid var(--rag-border); border-radius: 4px; background: var(--vscode-editor-background); }
 .rag-split-pane { overflow: auto; min-width: 0; }
 #rag-split-left { flex: 0 0 38%; }
-#rag-split-right { flex: 1; }
+#rag-split-right { display: flex; flex: 1; flex-direction: column; }
+#rag-split-resizer { background: var(--rag-border); }
+#rag-split-resizer:hover { background: var(--vscode-focusBorder); }
 
 .rag-list { list-style: none; margin: 0; padding: 0; }
-.rag-result { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--vscode-panel-border); background: transparent; color: var(--vscode-foreground); font: inherit; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.rag-result { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--rag-border); background: transparent; color: var(--vscode-foreground); font: inherit; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
 .rag-result:hover { background: var(--vscode-list-hoverBackground); }
 .rag-result[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .rag-result:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .rag-result small { display: block; opacity: 0.75; }
 
-.rag-detail { padding: 8px 10px; font-size: 12px; display: flex; flex-direction: column; gap: 8px; }
+.rag-detail { display: flex; flex: 1 0 auto; flex-direction: column; gap: 8px; min-height: 100%; padding: 8px 10px; font-size: 12px; }
 .rag-detail p { margin: 0; }
 .rag-detail code { overflow-wrap: anywhere; }
-.rag-code { margin: 0; padding: 8px; overflow: auto; max-height: 240px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-textCodeBlock-background, var(--vscode-input-background)); font-family: var(--vscode-editor-font-family); font-size: 12px; white-space: pre; }
+.rag-code { flex: 1 1 0; min-height: 120px; margin: 0; padding: 8px; overflow: auto; border: 1px solid var(--rag-border); border-radius: 4px; background: var(--vscode-textCodeBlock-background, var(--vscode-input-background)); font-family: var(--vscode-editor-font-family); font-size: 12px; white-space: pre; }
+#rag-impact:empty { display: none; }
 
 @media (max-width: 700px) {
+    .rag-root > .options-groups-grid { grid-template-columns: minmax(0, 1fr); }
     .rag-split { flex-direction: column; height: auto; }
     #rag-split-left { flex: none; max-height: 220px; }
     #rag-split-resizer { display: none; }

@@ -130,7 +130,9 @@ rules:
 
 Agents cannot change the index unless you enable `filesExporter.rag.allowWriteTriggers`, which adds `rag_trigger_sync`.
 
-The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents. Each source row has **Rebuild** (drops its index and reads it again, keeping its approval) and **Remove**.
+The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents. Collapse sections using their headings. Sort sources by clicking a column heading; Shift-click adds another sort column. Each source row has **Rebuild** (drops its index and reads it again, keeping its approval) and **Remove**.
+
+The analyzed commit and branch are those checked out at the last sync; the snapshot can also contain uncommitted changes. Unanalyzed commits are commits reachable from the current HEAD but not the indexed commit; `—` means Git information is unavailable. Files to analyze counts changed, added and renamed indexable files, excluding deletions; a redaction rules change counts all current indexable files. Other analyzer or configuration changes can require additional files to be reprocessed.
 
 1. In the RAG tab, **Initialize** then **Sync** (run it again after changes). The same actions are in the Command Palette: **RAG: Initialize Instance**, **RAG: Sync**.
 2. Optional: **Add external source…**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.

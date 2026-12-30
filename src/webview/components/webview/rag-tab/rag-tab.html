@@ -3,13 +3,14 @@
         <div id="rag-notice" class="rag-notice" role="status" aria-live="polite" hidden></div>
 
         <div class="options-groups-grid">
-            <section class="options-group-card" aria-labelledby="rag-instance-title">
-                <div class="options-group-title rag-card-title">
-                    <span id="rag-instance-title"><span class="codicon codicon-database" aria-hidden="true"></span> Instance</span>
+            <section class="help-card rag-block is-amber" data-rag-block="instance" aria-labelledby="rag-instance-title">
+                <div class="collapsible-block-header rag-card-title">
+                    <button type="button" class="rag-block-toggle" id="rag-instance-title" data-rag-toggle aria-expanded="true"><span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-database help-card-icon" aria-hidden="true"></span> Instance</button>
                     <vscode-button id="btn-rag-refresh" appearance="icon" class="icon-btn" aria-label="Refresh the dashboard" data-tooltip="Refresh the dashboard">
                         <span class="codicon codicon-refresh"></span>
                     </vscode-button>
                 </div>
+                <div class="rag-block-body help-card-body">
                 <dl id="rag-instance-facts" class="rag-facts"></dl>
                 <div class="rag-actions">
                     <vscode-button data-rag-action="start">Start</vscode-button>
@@ -19,20 +20,28 @@
                     <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
                     <vscode-button appearance="secondary" data-rag-action="dropDatabase">Drop database…</vscode-button>
                 </div>
+                </div>
             </section>
 
-            <section class="options-group-card" aria-labelledby="rag-tower-title">
-                <div class="options-group-title" id="rag-tower-title">
-                    <span class="codicon codicon-layers" aria-hidden="true"></span> Installation tower
+            <section class="help-card rag-block is-sky" data-rag-block="tower" aria-labelledby="rag-tower-title">
+                <div class="collapsible-block-header">
+                    <button type="button" class="rag-block-toggle" id="rag-tower-title" data-rag-toggle aria-expanded="true">
+                        <span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-layers help-card-icon" aria-hidden="true"></span> Installation tower
+                    </button>
                 </div>
-                <ol id="rag-tower" class="rag-tower"></ol>
+                <div class="rag-block-body help-card-body">
+                    <ol id="rag-tower" class="rag-tower"></ol>
+                </div>
             </section>
         </div>
 
-        <section class="options-group-card" aria-labelledby="rag-sources-title">
-            <div class="options-group-title" id="rag-sources-title">
-                <span class="codicon codicon-repo" aria-hidden="true"></span> Sources
+        <section class="help-card rag-block is-mint" data-rag-block="sources" aria-labelledby="rag-sources-title">
+            <div class="collapsible-block-header">
+                <button type="button" class="rag-block-toggle" id="rag-sources-title" data-rag-toggle aria-expanded="true">
+                    <span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-repo help-card-icon" aria-hidden="true"></span> Sources
+                </button>
             </div>
+            <div class="rag-block-body help-card-body">
             <div id="rag-sources" class="rag-sources"></div>
             <div class="rag-actions">
                 <vscode-button data-rag-action="sync">Sync</vscode-button>
@@ -42,12 +51,16 @@
                 <vscode-button appearance="secondary" data-rag-action="addSource">Add external source…</vscode-button>
                 <vscode-button appearance="secondary" data-rag-action="copyMcpConfig">Copy MCP configuration</vscode-button>
             </div>
+            </div>
         </section>
 
-        <section class="options-group-card" aria-labelledby="rag-console-title">
-            <div class="options-group-title" id="rag-console-title">
-                <span class="codicon codicon-search" aria-hidden="true"></span> Query console
+        <section class="help-card rag-block rag-console is-lavender" data-rag-block="console" aria-labelledby="rag-console-title">
+            <div class="collapsible-block-header">
+                <button type="button" class="rag-block-toggle" id="rag-console-title" data-rag-toggle aria-expanded="true">
+                    <span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-search help-card-icon" aria-hidden="true"></span> Query console
+                </button>
             </div>
+            <div class="rag-block-body help-card-body">
             <form id="rag-search-form" class="rag-search">
                 <vscode-text-field id="rag-query" placeholder="Symbol, file or words from the code" aria-label="Search the index"></vscode-text-field>
                 <vscode-button id="btn-rag-search">Search</vscode-button>
@@ -63,6 +76,7 @@
                         <p class="rag-muted">Select a result to read its redacted source.</p>
                     </div>
                 </div>
+            </div>
             </div>
         </section>
     </div>

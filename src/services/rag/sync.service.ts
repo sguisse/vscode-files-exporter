@@ -213,7 +213,7 @@ async function syncSource(client: PoolClient, context: SyncContext, source: RagS
 
 async function publishSnapshot(client: PoolClient, source: RagSource, rows: readonly UnitRow[]): Promise<void> {
     const snapshotId = sha256(source.rootPath, 'working');
-    const branch = (await git(source.rootPath, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? '';
+    const branch = redact((await git(source.rootPath, ['rev-parse', '--abbrev-ref', 'HEAD']))?.trim() ?? '');
     const commit = (await git(source.rootPath, ['rev-parse', 'HEAD']))?.trim() ?? '';
     const manifest = sha256(rows.map((row) => [row.file.relPath, row.unitId]));
     await client.query(

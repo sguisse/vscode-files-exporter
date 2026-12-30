@@ -4,7 +4,7 @@ import type { Pool } from 'pg';
 import { sha256 } from './identity.util.ts';
 import { git, listSourceFiles } from './inventory.service.ts';
 import { loadSources, type SourceRow } from './query.repository.ts';
-import { REDACTION_RULESET_SHA } from './redaction.util.ts';
+import { redact, REDACTION_RULESET_SHA } from './redaction.util.ts';
 import { rulesetKey } from './sync.service.ts';
 import { INDEXERS } from './t2/indexers.service.ts';
 
@@ -14,7 +14,10 @@ export interface SourceFreshness {
     readonly kind: string;
     readonly syncedAt: string | null;
     readonly indexedCommit: string;
+    readonly indexedBranch: string;
     readonly headCommit: string;
+    readonly pendingCommits: number | null;
+    readonly filesToAnalyze: number;
     readonly changedFiles: number;
     readonly addedFiles: number;
     readonly removedFiles: number;
@@ -45,6 +48,7 @@ interface IndexedRow {
 }
 
 interface DiskChanges {
+    readonly indexableFiles: number;
     readonly changedFiles: number;
     readonly addedFiles: number;
     readonly removedFiles: number;
@@ -55,7 +59,8 @@ async function compareDisk(source: SourceRow, indexed: readonly IndexedRow[]): P
     const missing = new Map(indexed.map((row) => [row.rel_path, row]));
     const added: string[] = [];
     let changedFiles = 0;
-    for (const file of await listSourceFiles(source.root_path)) {
+    const files = await listSourceFiles(source.root_path);
+    for (const file of files) {
         const row = missing.get(file.relPath);
         if (!row) {
             added.push(file.relPath);
@@ -69,6 +74,7 @@ async function compareDisk(source: SourceRow, indexed: readonly IndexedRow[]): P
     }
     const renamedFiles = await findRenames(source.root_path, added, [...missing.values()]);
     return {
+        indexableFiles: files.length,
         changedFiles,
         addedFiles: added.length - renamedFiles.length,
         removedFiles: missing.size - renamedFiles.length,
@@ -111,9 +117,9 @@ async function unmatchedKeys(pool: Pool, schema: string, all: readonly SourceRow
 export async function syncState(
     pool: Pool,
     source: SourceRow
-): Promise<Pick<SourceFreshness, 'syncedAt' | 'indexedCommit' | 'redactionDrift'>> {
-    const snapshot = await pool.query<{ created_at: Date; commit_sha: string }>(
-        `SELECT created_at, commit_sha FROM ${source.schema_name}.snapshots WHERE kind = 'working' LIMIT 1`
+): Promise<Pick<SourceFreshness, 'syncedAt' | 'indexedCommit' | 'indexedBranch' | 'redactionDrift'>> {
+    const snapshot = await pool.query<{ created_at: Date; commit_sha: string; branch_name: string }>(
+        `SELECT created_at, commit_sha, branch_name FROM ${source.schema_name}.snapshots WHERE kind = 'working' LIMIT 1`
     );
     const ruleset = await pool.query<{ value: string }>(
         'SELECT value FROM rag_catalog.metadata WHERE key = $1', [rulesetKey(source.source_id)]
@@ -121,8 +127,20 @@ export async function syncState(
     return {
         syncedAt: snapshot.rows[0]?.created_at.toISOString() ?? null,
         indexedCommit: snapshot.rows[0]?.commit_sha ?? '',
+        indexedBranch: redact(snapshot.rows[0]?.branch_name ?? ''),
         redactionDrift: ruleset.rows[0]?.value !== REDACTION_RULESET_SHA
     };
+}
+
+async function pendingCommits(root: string, indexed: string, head: string): Promise<number | null> {
+    if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(indexed) || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) {
+        return null;
+    }
+    const count = (await git(root, ['rev-list', '--count', `${indexed}..${head}`, '--']))?.trim();
+    if (!count || !/^\d+$/.test(count) || !Number.isSafeInteger(Number(count))) {
+        return null;
+    }
+    return Number(count);
 }
 
 /** When each source was last synced and whether its redaction rules are outdated, sent with every answer. */
@@ -163,13 +181,19 @@ async function describe(pool: Pool, source: SourceRow, all: readonly SourceRow[]
         `SELECT count(*) AS count FROM ${schema}.analysis_runs
          WHERE run_id NOT IN (SELECT run_id FROM ${schema}.live_runs)`
     );
+    const snapshot = await syncState(pool, source);
+    const headCommit = (await git(source.root_path, ['rev-parse', 'HEAD']))?.trim() ?? '';
+    const { indexableFiles, ...changes } = await compareDisk(source, indexed.rows);
     return {
         sourceId: source.source_id,
         rootPath: source.root_path,
         kind: source.kind,
-        ...await syncState(pool, source),
-        headCommit: (await git(source.root_path, ['rev-parse', 'HEAD']))?.trim() ?? '',
-        ...await compareDisk(source, indexed.rows),
+        ...snapshot,
+        headCommit,
+        pendingCommits: await pendingCommits(source.root_path, snapshot.indexedCommit, headCommit),
+        filesToAnalyze: snapshot.redactionDrift
+            ? indexableFiles : changes.changedFiles + changes.addedFiles + changes.renamedFiles.length,
+        ...changes,
         staleT2Runs: Number(stale.rows[0].count),
         ...await analyses(pool, source, languages.rows.map((row) => row.language)),
         unmatchedKeys: await unmatchedKeys(pool, schema, all),

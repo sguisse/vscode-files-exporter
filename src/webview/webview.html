@@ -57,14 +57,14 @@
             <vscode-panel-tab id="tab-main-export">
                 <span class="codicon codicon-cloud-upload main-tab-icon" aria-hidden="true"></span><span>Export</span>
             </vscode-panel-tab>
+            <vscode-panel-tab id="tab-main-rag">
+                <span class="codicon codicon-database main-tab-icon" aria-hidden="true"></span><span>RAG</span>
+            </vscode-panel-tab>
             <vscode-panel-tab id="tab-main-ai-chat">
                 <span class="codicon codicon-comment-discussion main-tab-icon" aria-hidden="true"></span><span>AI Chat</span>
             </vscode-panel-tab>
             <vscode-panel-tab id="tab-main-import">
                 <span class="codicon codicon-cloud-download main-tab-icon" aria-hidden="true"></span><span>Import</span>
-            </vscode-panel-tab>
-            <vscode-panel-tab id="tab-main-rag">
-                <span class="codicon codicon-database main-tab-icon" aria-hidden="true"></span><span>RAG</span>
             </vscode-panel-tab>
             <vscode-panel-tab id="tab-main-config">
                 <span class="codicon codicon-settings-gear main-tab-icon" aria-hidden="true"></span><span>Config</span>
@@ -105,6 +105,7 @@
                     </div>
                     <!-- END: components/webview/export-tab/blocks/history.html -->
 
+                    <div class="export-scroll-region">
                     <!-- BEGIN: components/webview/export-tab/blocks/source-paths.html -->
                     <div class="collapsible-block" id="block-sourcepaths">
                         <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute directory or single files locations targeted for aggregation and token estimation context.">
@@ -323,9 +324,6 @@
                                             <div class="options-format-chk">
                                                 <vscode-checkbox id="splitChunkByFileExtension" data-tooltip="Force the export runner to partition output chunks whenever a change of file extension occurs.">Split&nbsp;by&nbsp;extension</vscode-checkbox>
                                             </div>
-                                            <div class="options-format-chk">
-                                                <vscode-checkbox id="generateTreeView" data-tooltip="Instruct the backend engine to build an isolated hierarchical JSON manifest describing all processed source components." checked>Tree&nbsp;View</vscode-checkbox>
-                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -341,8 +339,10 @@
                                     <div class="collapsible-block-content options-group-content" id="content-block-options-content" style="display: none;">
                                         <div class="options-row">
                                             <vscode-checkbox id="minify" data-tooltip="Strip blank lines and trailing whitespace from exported file contents to reduce token usage.">Minify&nbsp;Content</vscode-checkbox>
-                                            <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
                                             <vscode-checkbox id="compressContent" data-tooltip="Compress each final content part (after minify, line numbers, anonymization and splitting) with DEFLATE (ZIP algorithm) encoded as base64, only when it reduces size. Flagged per entry and restored automatically by files-importer.py (--compress).">Compress&nbsp;Content</vscode-checkbox>
+                                        </div>
+                                        <div class="options-row">
+                                            <vscode-checkbox id="lineNumbers" data-tooltip="Prefix each exported source line with its line number for precise AI referencing.">Line&nbsp;Numbers</vscode-checkbox>
                                         </div>
                                     </div>
                                 </div>
@@ -358,6 +358,9 @@
                                     <div class="collapsible-block-content options-group-content" id="content-block-options-logging" style="display: none;">
                                         <div class="options-row">
                                             <vscode-checkbox id="copyGeneratedFilesToClipboard" data-tooltip="Automatically copy generated export files to the OS clipboard after each successful run.">Copy&nbsp;to&nbsp;clip</vscode-checkbox>
+                                            <vscode-checkbox id="generateTreeView" data-tooltip="Instruct the backend engine to build an isolated hierarchical JSON manifest describing all processed source components." checked>Tree&nbsp;View</vscode-checkbox>
+                                        </div>
+                                        <div class="options-row">
                                             <vscode-checkbox id="generateLogConsole" data-tooltip="Enable standard output logging directly streaming into this extension terminal window view.">Log&nbsp;Console</vscode-checkbox>
                                             <vscode-checkbox id="generateLogFile" data-tooltip="Instruct the exporter engine to save a physical log tracing history report in the destination directory.">Log&nbsp;File</vscode-checkbox>
                                             <vscode-checkbox id="stdoutMode" data-tooltip="Pipe exported content directly to stdout without writing output files to disk (--stdout).">Stdout&nbsp;Mode</vscode-checkbox>
@@ -423,12 +426,12 @@
                                             </div>
                                             <div>
                                                 <span class="field-label" data-tooltip="Custom context header text exported to the dedicated AI context manifest (--header-text).">Header Text</span>
-                                                <vscode-text-field id="headerText" class="full-width" placeholder="e.g. Backend API - Order Service"></vscode-text-field>
+                                                <vscode-text-area id="headerText" class="full-width" rows="2" resize="vertical" placeholder="e.g. Backend API - Order Service"></vscode-text-area>
                                                 <div class="field-hint">Short summary of the exported project/module written into the AI context manifest.</div>
                                             </div>
                                             <div>
                                                 <span class="field-label" data-tooltip="Path to a custom instructions file exported to the dedicated AI context manifest (--instruction-file).">Instruction File</span>
-                                                <vscode-text-field id="instructionFile" class="full-width" placeholder="e.g. AGENTS.md or /path/to/rules.md"></vscode-text-field>
+                                                <vscode-text-area id="instructionFile" class="full-width" rows="2" resize="vertical" placeholder="e.g. AGENTS.md or /path/to/rules.md"></vscode-text-area>
                                                 <div class="field-hint">Path to a local file whose prompt/rules content is embedded in the AI context manifest.</div>
                                             </div>
                                         </div>
@@ -671,9 +674,96 @@
                         </vscode-panel-view>
                     </vscode-panels>
                     <!-- END: components/webview/export-tab/blocks/results-tabs.html -->
+                    </div>
                 </div>
             </vscode-panel-view>
             <!-- END: components/webview/export-tab/export-tab.html -->
+
+            <!-- BEGIN: components/webview/rag-tab/rag-tab.html -->
+            <vscode-panel-view id="view-main-rag">
+                <div class="rag-root">
+                    <div id="rag-notice" class="rag-notice" role="status" aria-live="polite" hidden></div>
+
+                    <div class="options-groups-grid">
+                        <section class="help-card rag-block is-amber" data-rag-block="instance" aria-labelledby="rag-instance-title">
+                            <div class="collapsible-block-header rag-card-title">
+                                <button type="button" class="rag-block-toggle" id="rag-instance-title" data-rag-toggle aria-expanded="true"><span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-database help-card-icon" aria-hidden="true"></span> Instance</button>
+                                <vscode-button id="btn-rag-refresh" appearance="icon" class="icon-btn" aria-label="Refresh the dashboard" data-tooltip="Refresh the dashboard">
+                                    <span class="codicon codicon-refresh"></span>
+                                </vscode-button>
+                            </div>
+                            <div class="rag-block-body help-card-body">
+                            <dl id="rag-instance-facts" class="rag-facts"></dl>
+                            <div class="rag-actions">
+                                <vscode-button data-rag-action="start">Start</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="dropDatabase">Drop database…</vscode-button>
+                            </div>
+                            </div>
+                        </section>
+
+                        <section class="help-card rag-block is-sky" data-rag-block="tower" aria-labelledby="rag-tower-title">
+                            <div class="collapsible-block-header">
+                                <button type="button" class="rag-block-toggle" id="rag-tower-title" data-rag-toggle aria-expanded="true">
+                                    <span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-layers help-card-icon" aria-hidden="true"></span> Installation tower
+                                </button>
+                            </div>
+                            <div class="rag-block-body help-card-body">
+                                <ol id="rag-tower" class="rag-tower"></ol>
+                            </div>
+                        </section>
+                    </div>
+
+                    <section class="help-card rag-block is-mint" data-rag-block="sources" aria-labelledby="rag-sources-title">
+                        <div class="collapsible-block-header">
+                            <button type="button" class="rag-block-toggle" id="rag-sources-title" data-rag-toggle aria-expanded="true">
+                                <span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-repo help-card-icon" aria-hidden="true"></span> Sources
+                            </button>
+                        </div>
+                        <div class="rag-block-body help-card-body">
+                        <div id="rag-sources" class="rag-sources"></div>
+                        <div class="rag-actions">
+                            <vscode-button data-rag-action="sync">Sync</vscode-button>
+                            <vscode-button id="btn-rag-stop-sync" class="rag-stop-btn" data-rag-action="stopSync" hidden><span class="codicon codicon-debug-stop" aria-hidden="true"></span> Stop</vscode-button>
+                            <vscode-checkbox id="rag-summaries" data-tooltip="Describe each piece of code with a local model before indexing it">Summaries (much slower)</vscode-checkbox>
+                            <vscode-button appearance="secondary" data-rag-action="analyze" data-tooltip="Sync, then resolve calls and types with the compiler indexers">Compiler analysis…</vscode-button>
+                            <vscode-button appearance="secondary" data-rag-action="addSource">Add external source…</vscode-button>
+                            <vscode-button appearance="secondary" data-rag-action="copyMcpConfig">Copy MCP configuration</vscode-button>
+                        </div>
+                        </div>
+                    </section>
+
+                    <section class="help-card rag-block rag-console is-lavender" data-rag-block="console" aria-labelledby="rag-console-title">
+                        <div class="collapsible-block-header">
+                            <button type="button" class="rag-block-toggle" id="rag-console-title" data-rag-toggle aria-expanded="true">
+                                <span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-search help-card-icon" aria-hidden="true"></span> Query console
+                            </button>
+                        </div>
+                        <div class="rag-block-body help-card-body">
+                        <form id="rag-search-form" class="rag-search">
+                            <vscode-text-field id="rag-query" placeholder="Symbol, file or words from the code" aria-label="Search the index"></vscode-text-field>
+                            <vscode-button id="btn-rag-search">Search</vscode-button>
+                            <span id="rag-search-meta" class="rag-muted" aria-live="polite"></span>
+                        </form>
+                        <div class="rag-split">
+                            <div id="rag-split-left" class="rag-split-pane">
+                                <ul id="rag-results" class="rag-list" aria-label="Search results"></ul>
+                            </div>
+                            <div id="rag-split-resizer" class="import-split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+                            <div id="rag-split-right" class="rag-split-pane">
+                                <div id="rag-detail" class="rag-detail">
+                                    <p class="rag-muted">Select a result to read its redacted source.</p>
+                                </div>
+                            </div>
+                        </div>
+                        </div>
+                    </section>
+                </div>
+            </vscode-panel-view>
+            <!-- END: components/webview/rag-tab/rag-tab.html -->
 
             <!-- BEGIN: components/webview/ai-chat-tab/ai-chat-tab.html -->
             <vscode-panel-view id="view-main-ai-chat" style="flex-direction: column; width: 100%; padding-top: 8px;">
@@ -1516,78 +1606,6 @@
                 </div>
             </vscode-panel-view>
             <!-- END: components/webview/import-tab/import-tab.html -->
-
-            <!-- BEGIN: components/webview/rag-tab/rag-tab.html -->
-            <vscode-panel-view id="view-main-rag">
-                <div class="rag-root">
-                    <div id="rag-notice" class="rag-notice" role="status" aria-live="polite" hidden></div>
-
-                    <div class="options-groups-grid">
-                        <section class="options-group-card" aria-labelledby="rag-instance-title">
-                            <div class="options-group-title rag-card-title">
-                                <span id="rag-instance-title"><span class="codicon codicon-database" aria-hidden="true"></span> Instance</span>
-                                <vscode-button id="btn-rag-refresh" appearance="icon" class="icon-btn" aria-label="Refresh the dashboard" data-tooltip="Refresh the dashboard">
-                                    <span class="codicon codicon-refresh"></span>
-                                </vscode-button>
-                            </div>
-                            <dl id="rag-instance-facts" class="rag-facts"></dl>
-                            <div class="rag-actions">
-                                <vscode-button data-rag-action="start">Start</vscode-button>
-                                <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
-                                <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
-                                <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
-                                <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
-                                <vscode-button appearance="secondary" data-rag-action="dropDatabase">Drop database…</vscode-button>
-                            </div>
-                        </section>
-
-                        <section class="options-group-card" aria-labelledby="rag-tower-title">
-                            <div class="options-group-title" id="rag-tower-title">
-                                <span class="codicon codicon-layers" aria-hidden="true"></span> Installation tower
-                            </div>
-                            <ol id="rag-tower" class="rag-tower"></ol>
-                        </section>
-                    </div>
-
-                    <section class="options-group-card" aria-labelledby="rag-sources-title">
-                        <div class="options-group-title" id="rag-sources-title">
-                            <span class="codicon codicon-repo" aria-hidden="true"></span> Sources
-                        </div>
-                        <div id="rag-sources" class="rag-sources"></div>
-                        <div class="rag-actions">
-                            <vscode-button data-rag-action="sync">Sync</vscode-button>
-                            <vscode-button id="btn-rag-stop-sync" class="rag-stop-btn" data-rag-action="stopSync" hidden><span class="codicon codicon-debug-stop" aria-hidden="true"></span> Stop</vscode-button>
-                            <vscode-checkbox id="rag-summaries" data-tooltip="Describe each piece of code with a local model before indexing it">Summaries (much slower)</vscode-checkbox>
-                            <vscode-button appearance="secondary" data-rag-action="analyze" data-tooltip="Sync, then resolve calls and types with the compiler indexers">Compiler analysis…</vscode-button>
-                            <vscode-button appearance="secondary" data-rag-action="addSource">Add external source…</vscode-button>
-                            <vscode-button appearance="secondary" data-rag-action="copyMcpConfig">Copy MCP configuration</vscode-button>
-                        </div>
-                    </section>
-
-                    <section class="options-group-card" aria-labelledby="rag-console-title">
-                        <div class="options-group-title" id="rag-console-title">
-                            <span class="codicon codicon-search" aria-hidden="true"></span> Query console
-                        </div>
-                        <form id="rag-search-form" class="rag-search">
-                            <vscode-text-field id="rag-query" placeholder="Symbol, file or words from the code" aria-label="Search the index"></vscode-text-field>
-                            <vscode-button id="btn-rag-search">Search</vscode-button>
-                            <span id="rag-search-meta" class="rag-muted" aria-live="polite"></span>
-                        </form>
-                        <div class="rag-split">
-                            <div id="rag-split-left" class="rag-split-pane">
-                                <ul id="rag-results" class="rag-list" aria-label="Search results"></ul>
-                            </div>
-                            <div id="rag-split-resizer" class="import-split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
-                            <div id="rag-split-right" class="rag-split-pane">
-                                <div id="rag-detail" class="rag-detail">
-                                    <p class="rag-muted">Select a result to read its redacted source.</p>
-                                </div>
-                            </div>
-                        </div>
-                    </section>
-                </div>
-            </vscode-panel-view>
-            <!-- END: components/webview/rag-tab/rag-tab.html -->
 
             <!-- BEGIN: components/webview/config-tab/config-tab.html -->
             <vscode-panel-view id="view-main-config">

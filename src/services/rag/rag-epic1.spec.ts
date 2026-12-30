@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { appendFile, cp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -231,4 +231,52 @@ void test('Epic 1 refuses unsafe source roots and removes a source cleanly', asy
     assert.equal(missing.removedFiles, 3);
     await removeSource(pool, `src_${shared}`);
     assert.ok(!(await loadSources(pool)).some((source) => source.source_id === shared));
+});
+
+void test('freshness reports indexed Git state and pending indexable files', async () => {
+    const root = join(cluster.root, 'freshness-repo');
+    await mkdir(root);
+    const git = async (...args: string[]): Promise<string> =>
+        (await execFileAsync('git', ['-C', root, ...args])).stdout.trim();
+    await git('-c', 'init.defaultBranch=indexed', 'init', '-q');
+    await writeFile(join(root, 'changed.ts'), 'export const changed = 1;\n');
+    await writeFile(join(root, 'deleted.ts'), 'export const deleted = 1;\n');
+    await writeFile(join(root, 'old.ts'), 'export const renamed = 1;\n');
+    await writeFile(join(root, 'unchanged.ts'), 'export const unchanged = 1;\n');
+    await git('add', '--all');
+    await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial');
+    const indexedCommit = await git('rev-parse', 'HEAD');
+    await syncInWorker({ ...job, sources: [{ rootPath: root, kind: 'workspace' }] });
+    const resolvedRoot = await realpath(root);
+    const source = (await loadSources(pool)).find((item) => item.root_path === resolvedRoot);
+    assert.ok(source);
+    const initial = (await checkFreshness(pool, [source.source_id]))[0];
+    assert.deepEqual([initial.indexedCommit, initial.indexedBranch, initial.pendingCommits, initial.filesToAnalyze],
+        [indexedCommit, 'indexed', 0, 0]);
+
+    await git('switch', '-qc', 'current');
+    await appendFile(join(root, 'changed.ts'), 'export const more = 2;\n');
+    await rm(join(root, 'deleted.ts'));
+    await rename(join(root, 'old.ts'), join(root, 'renamed.ts'));
+    await writeFile(join(root, 'new.ts'), 'export const added = 1;\n');
+    await git('add', '--all');
+    await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'changes');
+    await git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'empty');
+    await writeFile(join(root, 'untracked.ts'), 'export const untracked = 1;\n');
+    const current = (await checkFreshness(pool, [source.source_id]))[0];
+    assert.deepEqual([current.indexedCommit, current.indexedBranch, current.pendingCommits, current.filesToAnalyze],
+        [indexedCommit, 'indexed', 2, 4]);
+    assert.deepEqual([current.changedFiles, current.addedFiles, current.removedFiles, current.renamedFiles.length], [1, 2, 1, 1]);
+
+    await pool.query('UPDATE rag_catalog.metadata SET value = $1 WHERE key = $2', ['old', `redaction_ruleset_sha:${source.source_id}`]);
+    assert.equal((await checkFreshness(pool, [source.source_id]))[0].filesToAnalyze, 5);
+    await pool.query('UPDATE rag_catalog.metadata SET value = $1 WHERE key = $2', [REDACTION_RULESET_SHA, `redaction_ruleset_sha:${source.source_id}`]);
+    const secret = 'ghp_' + 'a1B2c3D4'.repeat(5);
+    await pool.query(`UPDATE ${source.schema_name}.snapshots SET commit_sha = $1, branch_name = $2 WHERE kind = 'working'`,
+        ['f'.repeat(40), secret]);
+    const missing = (await checkFreshness(pool, [source.source_id]))[0];
+    assert.equal(missing.pendingCommits, null);
+    assert.ok(!missing.indexedBranch.includes(secret));
+    const nonGit = (await checkFreshness(pool, [await sourceId('backend')]))[0];
+    assert.equal(nonGit.pendingCommits, null);
 });

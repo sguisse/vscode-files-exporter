@@ -5,6 +5,7 @@ const byId = (id) => document.getElementById(id);
 /** Actions that would start a second sync, or change sources under a running one. */
 const BLOCKED_BY_SYNC = ['sync', 'analyze', 'addSource', 'rebuildSource', 'removeSource'];
 const SYNC_POLL_MS = 2000;
+const COLLAPSED_BLOCKS_KEY = 'files-exporter.rag.collapsedBlocks';
 
 function megabytes(bytes) {
     return `${Math.round((Number(bytes) || 0) / 1024 / 1024)} MB`;
@@ -45,6 +46,7 @@ export class RagTab {
         this.selected = null;
         this.loaded = false;
         this.syncPid = null;
+        this.sourceSort = [];
     }
 
     init() {
@@ -53,6 +55,7 @@ export class RagTab {
             return;
         }
         root.addEventListener('click', (event) => this.onClick(event));
+        this.restoreBlocks();
         byId('rag-search-form')?.addEventListener('submit', (event) => {
             event.preventDefault();
             this.search();
@@ -92,6 +95,16 @@ export class RagTab {
     }
 
     onClick(event) {
+        const toggle = event.target.closest('[data-rag-toggle]');
+        if (toggle) {
+            this.toggleBlock(toggle.closest('[data-rag-block]'));
+            return;
+        }
+        const sort = event.target.closest('[data-rag-sort]');
+        if (sort) {
+            this.sortSources(sort.dataset.ragSort, event.shiftKey);
+            return;
+        }
         const target = event.target.closest('[data-rag-action], [data-rag-hit], [data-rag-open], [data-rag-impact], #btn-rag-search, #btn-rag-refresh, #btn-rag-copy-password');
         if (!target) {
             return;
@@ -110,6 +123,35 @@ export class RagTab {
             this.open(target.dataset);
         } else if (this.selected) {
             bridge.postMessage('ragImpact', { symbolId: this.selected.symbolId });
+        }
+    }
+
+    restoreBlocks() {
+        const saved = this.savedBlocks();
+        document.querySelectorAll('#view-main-rag [data-rag-block]').forEach((section) => {
+            this.setBlockCollapsed(section, Boolean(saved[section.dataset.ragBlock]));
+        });
+    }
+
+    toggleBlock(section) {
+        const collapsed = !section.querySelector(':scope > .rag-block-body').hidden;
+        this.setBlockCollapsed(section, collapsed);
+        const saved = this.savedBlocks();
+        saved[section.dataset.ragBlock] = collapsed;
+        window.localStorage.setItem(COLLAPSED_BLOCKS_KEY, JSON.stringify(saved));
+    }
+
+    setBlockCollapsed(section, collapsed) {
+        section.querySelector(':scope > .rag-block-body').hidden = collapsed;
+        section.querySelector('.rag-chevron').className = `codicon ${collapsed ? 'codicon-chevron-right' : 'codicon-chevron-down'} rag-chevron`;
+        section.querySelector('[data-rag-toggle]').setAttribute('aria-expanded', String(!collapsed));
+    }
+
+    savedBlocks() {
+        try {
+            return JSON.parse(window.localStorage.getItem(COLLAPSED_BLOCKS_KEY)) || {};
+        } catch {
+            return {};
         }
     }
 
@@ -209,6 +251,7 @@ export class RagTab {
 
     renderState({ instance, index, syncPid, summaries }) {
         this.loaded = true;
+        this.instance = instance;
         if (['Reading the instance state…'].includes(byId('rag-notice')?.textContent)) {
             this.notice('', true);
         }
@@ -266,24 +309,86 @@ export class RagTab {
     }
 
     renderSources(index) {
+        this.sourceIndex = index;
         const sources = index.sources || [];
         if (sources.length === 0) {
             byId('rag-sources').innerHTML = '<p class="rag-muted">No source indexed. Start the instance, then Sync.</p>';
             return;
         }
-        const rows = sources.map((source) => {
+        const value = (source, column) => ({
+            source: source.rootPath,
+            category: source.kind,
+            files: sourceTotals(source).files,
+            commit: source.indexedCommit || null,
+            commits: source.pendingCommits ?? null,
+            branch: source.indexedBranch || null,
+            pendingFiles: source.filesToAnalyze ?? null,
+            synced: source.syncedAt ? Date.parse(source.syncedAt) || 0 : 0,
+            changes: drift(source)
+        })[column];
+        const sorted = [...sources].sort((a, b) => {
+            for (const { column, direction } of this.sourceSort) {
+                const left = value(a, column);
+                const right = value(b, column);
+                if (left == null || right == null) {
+                    if (left == null && right == null) continue;
+                    return left == null ? 1 : -1;
+                }
+                const comparison = typeof left === 'number' ? left - right : left.localeCompare(right);
+                if (comparison) return direction === 'asc' ? comparison : -comparison;
+            }
+            return 0;
+        });
+        const rows = sorted.map((source) => {
             const totals = sourceTotals(source);
+            const details = compiled(source);
             return `<tr>
-                <td>${escapeHtml(source.rootPath)}<br><span class="rag-muted">${escapeHtml([source.kind, compiled(source)].filter(Boolean).join(' · '))}</span></td>
-                <td>${totals.files}${totals.errors ? ` (${totals.errors} errors)` : ''}</td>
-                <td>${escapeHtml(when(source.syncedAt))}</td>
+                <td>${escapeHtml(source.rootPath)}${details ? `<br><span class="rag-muted">${escapeHtml(details)}</span>` : ''}</td>
+                <td>${escapeHtml(source.kind)}</td>
+                <td class="rag-number">${totals.files}${totals.errors ? ` (${totals.errors} errors)` : ''}</td>
+                <td class="rag-centered">${escapeHtml(when(source.syncedAt))}</td>
+                <td class="rag-centered" title="${escapeAttr(source.indexedCommit || '')}">${source.indexedCommit ? escapeHtml(source.indexedCommit.slice(0, 12)) : '—'}</td>
+                <td class="rag-number">${escapeHtml(source.pendingCommits ?? '—')}</td>
+                <td>${escapeHtml(source.indexedBranch === 'HEAD' ? 'HEAD (detached)' : source.indexedBranch || '—')}</td>
+                <td class="rag-number">${escapeHtml(source.filesToAnalyze ?? '—')}</td>
                 <td>${escapeHtml(drift(source))}</td>
-                <td><vscode-button appearance="icon" class="icon-btn" data-rag-action="rebuildSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Rebuild the index of ${escapeAttr(source.rootPath)}" title="Drop this source's index and read it again"><span class="codicon codicon-refresh"></span></vscode-button> <vscode-button appearance="icon" class="icon-btn" data-rag-action="removeSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Remove the index of ${escapeAttr(source.rootPath)}" title="Remove this source's index"><span class="codicon codicon-trash"></span></vscode-button></td>
+                <td class="rag-centered"><vscode-button appearance="icon" class="icon-btn" data-rag-action="rebuildSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Rebuild the index of ${escapeAttr(source.rootPath)}" title="Drop this source's index and read it again"><span class="codicon codicon-refresh"></span></vscode-button> <vscode-button appearance="icon" class="icon-btn" data-rag-action="removeSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Remove the index of ${escapeAttr(source.rootPath)}" title="Remove this source's index"><span class="codicon codicon-trash"></span></vscode-button></td>
             </tr>`;
         }).join('');
+        const headers = [
+            ['source', 'Source'], ['category', 'Category'], ['files', 'Files', 'rag-number'],
+            ['synced', 'Last sync', 'rag-centered'],
+            ['commit', 'Analyzed commit', 'rag-centered', 'Commit checked out at the last sync; the snapshot may include uncommitted changes.'],
+            ['commits', 'Unanalyzed commits', 'rag-number', 'Commits reachable from the current HEAD but not the indexed commit; — means unavailable.'],
+            ['branch', 'Analyzed branch'],
+            ['pendingFiles', 'Files to analyze', 'rag-number', 'Changed, added and renamed indexable files; deletions are shown separately. A redaction change requires all indexable files.'],
+            ['changes', 'Changes since']
+        ];
+        const headings = headers.map(([column, label, alignment = '', description = '']) => {
+            const position = this.sourceSort.findIndex((sort) => sort.column === column);
+            const direction = this.sourceSort[position]?.direction;
+            const indicator = direction ? `${direction === 'asc' ? '▲' : '▼'}${this.sourceSort.length > 1 ? position + 1 : ''}` : '↕';
+            const ariaSort = position === 0 ? ` aria-sort="${direction === 'asc' ? 'ascending' : 'descending'}"` : '';
+            return `<th scope="col" class="${alignment}"${ariaSort}><button type="button" data-rag-sort="${column}" title="${escapeAttr(`${description} Click to sort; Shift-click to sort by multiple columns`.trim())}"><span>${label}</span><span aria-hidden="true">${indicator}</span></button></th>`;
+        }).join('');
         byId('rag-sources').innerHTML = `<table class="rag-table">
-            <thead><tr><th>Source</th><th>Files</th><th>Last sync</th><th>Changes since</th><th>Actions</th></tr></thead>
+            <thead><tr>${headings}<th scope="col" class="rag-centered">Actions</th></tr></thead>
             <tbody>${rows}</tbody></table>`;
+    }
+
+    sortSources(column, shift) {
+        const previous = this.sourceSort.find((sort) => sort.column === column);
+        const direction = previous?.direction === 'desc' ? 'asc' : 'desc';
+        if (shift && previous) {
+            previous.direction = direction;
+        } else if (shift) {
+            this.sourceSort.push({ column, direction });
+        } else {
+            this.sourceSort = [{ column, direction }];
+        }
+        this.renderSources(this.sourceIndex);
+        if (this.instance) this.renderAvailability(this.instance);
+        byId('rag-sources').querySelector(`[data-rag-sort="${column}"]`)?.focus();
     }
 
     renderAvailability(instance) {
