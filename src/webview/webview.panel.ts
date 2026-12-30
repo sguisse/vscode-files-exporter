@@ -14,6 +14,7 @@ import { postTerminalLog } from '../services/output-log.service';
 import { BrowserDaemonService } from '../services/browser-daemon.service';
 import { AiChatHandler } from '../handlers/ai-chat.handler';
 import { RagPanelHandler } from '../handlers/rag-panel.handler';
+import { GitService } from '../services/git.service';
 
 const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
 
@@ -324,6 +325,29 @@ export class ExporterWebviewPanel {
                 if (this._ragTabRequested) {
                     this._ragTabRequested = false;
                     this._panel?.webview.postMessage({ command: 'ragShowTab' });
+                }
+            } else if (msg.command === 'getWorkspaceGitIdentity') {
+                const root = this.configService.getActiveWorkspaceRootPath();
+                const version = String(this.context.extension.packageJSON.version || '');
+                try {
+                    const identity = root ? await new GitService().getIdentity(root) : undefined;
+                    void panel.webview.postMessage({
+                        command: 'workspaceGitIdentity',
+                        requestId: msg.requestId,
+                        version,
+                        name: identity?.name || '',
+                        email: identity?.email || '',
+                        error: root ? '' : 'No workspace folder open.'
+                    });
+                } catch (error: unknown) {
+                    const detail = error instanceof Error ? error.message : String(error);
+                    console.error(`[Git identity] ${detail}`);
+                    void panel.webview.postMessage({
+                        command: 'workspaceGitIdentity',
+                        requestId: msg.requestId,
+                        version,
+                        error: `Unable to read Git identity: ${detail}`
+                    });
                 }
             } else if (typeof msg.command === 'string' && msg.command.startsWith('rag')) {
                 await ragPanel.handleMessage(msg);

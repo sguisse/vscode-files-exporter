@@ -81,6 +81,7 @@ const renderOverviewPanel = () => `
                         <li><strong>Workspace Kit Toggles:</strong> Mount or unmount <em>Toggable config</em> bundles directly into the active workspace, plus <span class="codicon codicon-refresh"></span> to rescan search paths.</li>
                         <li><strong>Collapse / Expand All:</strong> <span class="codicon codicon-collapse-all"></span> and <span class="codicon codicon-expand-all"></span> toggle all collapsible sections in the active tab.</li>
                         <li><strong>Theme Combobox:</strong> <span class="codicon codicon-symbol-color"></span> switches all tabs between <strong>Calm Workbench</strong>, <strong>Pastel (UX-1/2/3)</strong>, and <strong>Classic VS Code</strong> (persisted locally).</li>
+                        <li><strong>Git Identity:</strong> Hover or focus <span class="codicon codicon-account"></span> to see and copy the active workspace's Git name, email, and extension version.</li>
                     </ul>
                 </div>
             </div>

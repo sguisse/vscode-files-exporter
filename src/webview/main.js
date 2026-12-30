@@ -10,6 +10,9 @@ import { AiChatTab } from './components/ai-chat-tab.js';
 import { RagTab } from './components/rag-tab.js';
 import { SplitPane } from './js/components/split-pane.js';
 import { EmojiPicker } from './js/components/emoji-picker.js';
+import { bridge } from './js/core/vscode.bridge.js';
+
+let gitIdentityRequestId = 0;
 
 const tabs = {
     reportTab: new ReportTab(),
@@ -24,6 +27,22 @@ const tabs = {
 };
 
 window.addEventListener('message', (event) => {
+    if (event.data?.command === 'workspaceGitIdentity') {
+        if (event.data.requestId !== gitIdentityRequestId) return;
+        const name = document.getElementById('toolbar-git-name');
+        const email = document.getElementById('toolbar-git-email');
+        const version = document.getElementById('toolbar-extension-version');
+        const error = document.getElementById('toolbar-git-error');
+        if (name) name.textContent = event.data.error ? '—' : (event.data.name || 'Not configured');
+        if (email) email.textContent = event.data.error ? '—' : (event.data.email || 'Not configured');
+        if (version) version.textContent = event.data.version || 'Unavailable';
+        if (error) error.textContent = event.data.error || '';
+        for (const key of ['name', 'email', 'version']) {
+            const button = document.querySelector(`[data-copy-identity="${key}"]`);
+            if (button) button.disabled = !event.data[key] || (key !== 'version' && Boolean(event.data.error));
+        }
+        return;
+    }
     if (String(event.data?.command || '').startsWith('rag')) {
         tabs.ragTab.handle(event.data);
         return;
@@ -70,6 +89,31 @@ const initUiThemeSelector = () => {
 
 const initApp = () => {
     initUiThemeSelector();
+    const userProfile = document.getElementById('toolbar-user-profile');
+    const loadGitIdentity = () => {
+        document.getElementById('toolbar-git-name').textContent = 'Loading...';
+        document.getElementById('toolbar-git-email').textContent = 'Loading...';
+        document.getElementById('toolbar-git-error').textContent = '';
+        document.getElementById('toolbar-copy-status').textContent = '';
+        document.querySelectorAll('.toolbar-user-copy').forEach((button) => { button.disabled = true; });
+        bridge.postMessage('getWorkspaceGitIdentity', { requestId: ++gitIdentityRequestId });
+    };
+    userProfile?.addEventListener('mouseenter', loadGitIdentity);
+    userProfile?.addEventListener('focus', loadGitIdentity);
+    const identityFields = { name: 'toolbar-git-name', email: 'toolbar-git-email', version: 'toolbar-extension-version' };
+    document.querySelectorAll('.toolbar-user-copy').forEach((button) => {
+        button.addEventListener('click', async () => {
+            const value = document.getElementById(identityFields[button.dataset.copyIdentity]).textContent;
+            const status = document.getElementById('toolbar-copy-status');
+            try {
+                await navigator.clipboard.writeText(value);
+                status.textContent = 'Copied.';
+            } catch (error) {
+                console.error('Failed to copy identity value:', error);
+                status.textContent = 'Copy failed.';
+            }
+        });
+    });
     EmojiPicker.init();
     tabs.ragTab.init();
     InitializationManager.init(tabs);

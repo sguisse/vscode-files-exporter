@@ -3383,3 +3383,121 @@ body.vscode-high-contrast select.field-invalid {
 .nb-sync-placeholder { padding: 18px 12px; text-align: center; font-size: 12px; line-height: 1.6; opacity: 0.8; }
 .nb-sync-footer-info { font-size: 11px; opacity: 0.75; word-break: break-all; }
 .nb-sync-actions { display: flex; gap: 10px; justify-content: flex-end; border-top: 1px solid var(--vscode-panel-border); padding-top: 10px; margin-top: auto; }
+/* Toolbar User Identity Icon & Hover Popover */
+.toolbar-user-profile {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.toolbar-user-trigger {
+    width: 28px;
+    height: 26px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    padding: 0;
+    color: var(--vscode-foreground);
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.toolbar-user-trigger:hover,
+.toolbar-user-trigger:focus-visible {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+    border-color: var(--vfe-border-subtle, var(--vscode-panel-border));
+}
+.toolbar-user-trigger:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 1px;
+}
+.toolbar-user-icon {
+    font-size: 15px;
+    line-height: 1;
+}
+.toolbar-user-popover {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: min(420px, calc(100vw - 24px));
+    padding: 0 0 8px;
+    border-radius: 10px;
+    border: 1px solid var(--vfe-border-subtle, var(--vscode-panel-border));
+    background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
+    color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.12);
+    z-index: 99999;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+.toolbar-user-profile:hover .toolbar-user-popover,
+.toolbar-user-profile:focus-within .toolbar-user-popover {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+    pointer-events: auto;
+}
+.toolbar-user-popover-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    margin-bottom: 7px;
+    border-bottom: 1px solid var(--vfe-border-hairline, var(--vscode-panel-border));
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, #a9d2fa 30%, var(--vscode-editorHoverWidget-background, var(--vscode-editor-background, #fff)));
+    border-radius: 9px 9px 0 0;
+}
+.toolbar-user-popover-row {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) 26px;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 10px 2px 12px;
+    font-size: 12px;
+}
+.toolbar-user-popover-label {
+    color: var(--vscode-descriptionForeground);
+}
+.toolbar-user-popover-value {
+    min-width: 0;
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-weight: 600;
+    color: var(--vscode-foreground);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+.toolbar-user-popover-value.is-muted {
+    display: block;
+    padding: 0 12px;
+    font-family: var(--vscode-font-family);
+    font-weight: 500;
+    color: var(--vscode-descriptionForeground);
+}
+.toolbar-user-copy {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--vscode-foreground);
+    cursor: pointer;
+}
+.toolbar-user-copy:hover:not(:disabled) {
+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+.toolbar-user-copy:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+}
+.toolbar-user-copy:disabled {
+    opacity: 0.4;
+    cursor: default;
+}

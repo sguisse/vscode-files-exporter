@@ -9,6 +9,21 @@ export interface GitDiffResult {
 }
 
 export class GitService {
+    public getIdentity(wsPath: string): Promise<{ name: string; email: string }> {
+        const getValue = (key: string): Promise<string> => new Promise((resolve, reject) => {
+            execFile('git', ['config', '--get', key], { cwd: wsPath, timeout: 5000 }, (err, stdout) => {
+                if (err) {
+                    if (err.code === 1) resolve('');
+                    else reject(err);
+                    return;
+                }
+                resolve(stdout.trim());
+            });
+        });
+        return Promise.all([getValue('user.name'), getValue('user.email')])
+            .then(([name, email]) => ({ name, email }));
+    }
+
     /**
      * Parses NUL-delimited `git status --porcelain -z` output, accurately handling
      * spaces in filenames and rename/copy entries (XY new\0old\0).
