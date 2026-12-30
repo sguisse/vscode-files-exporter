@@ -1,5 +1,6 @@
 import { UIController } from '../core/ui.controller.js';
 import { escapeHtml } from '../core/dom-safe.js';
+import { nextSort } from '../core/table-sort.js';
 
 const STANDARD_SECRET_GUARDRAILS = [
     {
@@ -42,12 +43,26 @@ const STANDARD_SECRET_GUARDRAILS = [
 export const AnonymizationManager = {
     rules: [],
     editingIndex: -1,
+    sortConfig: [],
 
     init() {
         const saveBtn = document.getElementById('btn-anon-save');
         const cancelBtn = document.getElementById('btn-anon-cancel');
         saveBtn?.addEventListener('click', () => this.saveRuleFromInputs());
         cancelBtn?.addEventListener('click', () => this.resetInputs());
+        document.querySelectorAll('[data-anon-sort]').forEach((button) => {
+            button.addEventListener('click', (event) => {
+                this.sortConfig = nextSort(this.sortConfig, button.dataset.anonSort, event.shiftKey);
+                this.renderTable();
+            });
+        });
+        const tableContainer = document.getElementById('anon-table-container');
+        tableContainer?.addEventListener('keydown', (event) => {
+            if (event.target !== tableContainer || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            event.preventDefault();
+            const change = event.key === 'ArrowDown' ? 20 : -20;
+            tableContainer.style.height = `${Math.max(120, tableContainer.getBoundingClientRect().height + change)}px`;
+        });
 
         // Inject 1-click Standard Secret Guardrails preset button next to Add/Cancel
         if (saveBtn && saveBtn.parentElement && !document.getElementById('btn-anon-load-presets')) {
@@ -194,19 +209,39 @@ export const AnonymizationManager = {
         const tbody = document.getElementById('anonRulesTableBody');
         if (!tbody) return;
 
+        document.querySelectorAll('[data-anon-sort]').forEach((button) => {
+            const index = this.sortConfig.findIndex((item) => item.column === button.dataset.anonSort);
+            const direction = this.sortConfig[index]?.direction;
+            button.lastElementChild.textContent = direction
+                ? `${direction === 'asc' ? '▲' : '▼'}${this.sortConfig.length > 1 ? index + 1 : ''}` : '↕';
+            const header = button.closest('th');
+            if (index === 0) header.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : 'descending');
+            else header.removeAttribute('aria-sort');
+        });
+
         if (this.rules.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="4" style="padding: 6px; font-style: italic; font-weight: normal; font-family: inherit; font-size: inherit; color: var(--vscode-descriptionForeground); text-align: center;">No anonymization rules configured</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="4" class="anon-empty">No anonymization rules configured</td></tr>';
             return;
         }
 
-        tbody.innerHTML = this.rules.map((rule, idx) => `
+        const rows = this.rules.map((rule, idx) => ({ rule, idx }));
+        rows.sort((a, b) => {
+            for (const { column, direction } of this.sortConfig) {
+                const left = column === 'extensions' ? a.rule.extensions || 'All' : a.rule[column];
+                const right = column === 'extensions' ? b.rule.extensions || 'All' : b.rule[column];
+                const comparison = left.localeCompare(right);
+                if (comparison) return direction === 'asc' ? comparison : -comparison;
+            }
+            return a.idx - b.idx;
+        });
+        tbody.innerHTML = rows.map(({ rule, idx }) => `
             <tr>
-                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; word-break: break-all;">${escapeHtml(rule.pattern)}</td>
-                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(rule.replacement)}</td>
-                <td style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal;">${escapeHtml(rule.extensions || 'All')}</td>
-                <td style="padding: 3px 4px; border: 1px solid var(--vscode-panel-border); font-family: inherit; font-size: inherit; font-weight: normal; white-space: nowrap; text-align: center;">
-                    <vscode-button appearance="icon" class="btn-anon-edit" data-idx="${idx}" style="height: 20px; width: 20px;" title="Edit rule"><span class="codicon codicon-edit"></span></vscode-button>
-                    <vscode-button appearance="icon" class="btn-anon-delete" data-idx="${idx}" style="height: 20px; width: 20px;" title="Remove rule"><span class="codicon codicon-trash"></span></vscode-button>
+                <td class="anon-pattern">${escapeHtml(rule.pattern)}</td>
+                <td>${escapeHtml(rule.replacement)}</td>
+                <td>${escapeHtml(rule.extensions || 'All')}</td>
+                <td class="anon-actions">
+                    <vscode-button appearance="icon" class="btn-anon-edit" data-idx="${idx}" aria-label="Edit rule" title="Edit rule"><span class="codicon codicon-edit"></span></vscode-button>
+                    <vscode-button appearance="icon" class="btn-anon-delete" data-idx="${idx}" aria-label="Remove rule" title="Remove rule"><span class="codicon codicon-trash"></span></vscode-button>
                 </td>
             </tr>
         `).join('');

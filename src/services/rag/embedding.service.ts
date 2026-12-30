@@ -155,8 +155,16 @@ export function nearestSql(schema: string, query: QueryVector): string {
     const distance = `embedding::public.halfvec(${dimensions}) OPERATOR(public.<=>) $1::public.halfvec(${dimensions})`;
     return `
     WITH nearest AS MATERIALIZED (
-        SELECT chunk_sha, ${distance} AS distance FROM ${schema}.chunk_embeddings
+        SELECT e.chunk_sha, ${distance} AS distance FROM ${schema}.chunk_embeddings e
         WHERE model_id = $2 AND dimensions = ${dimensions}
+          AND (($4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
+              SELECT 1 FROM ${schema}.symbol_chunks sc
+              JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
+              JOIN ${schema}.units u ON u.unit_id = s.unit_id
+              WHERE sc.chunk_sha = e.chunk_sha
+                AND ($4::text[] IS NULL OR u.language = ANY($4::text[]))
+                AND ($5::text[] IS NULL OR s.kind = ANY($5::text[]))
+          ))
         ORDER BY ${distance} LIMIT ${NEAREST}
     )
     SELECT s.symbol_id, s.kind, s.name, s.qualified_name, s.signature, u.rel_path, s.start_line, s.end_line, u.content_sha,
@@ -165,7 +173,9 @@ export function nearestSql(schema: string, query: QueryVector): string {
     JOIN ${schema}.symbol_chunks sc ON sc.chunk_sha = n.chunk_sha
     JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
     JOIN ${schema}.units u ON u.unit_id = s.unit_id
-    WHERE $3::text IS NULL OR u.module = $3
+    WHERE ($3::text IS NULL OR u.module = $3)
+      AND ($4::text[] IS NULL OR u.language = ANY($4::text[]))
+      AND ($5::text[] IS NULL OR s.kind = ANY($5::text[]))
     GROUP BY s.symbol_id, u.unit_id
     ORDER BY score, s.symbol_id`;
 }

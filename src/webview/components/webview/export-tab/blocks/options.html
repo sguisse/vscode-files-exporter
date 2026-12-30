@@ -107,14 +107,14 @@
                         <vscode-button id="btn-anon-save" appearance="primary" style="font-size: 11px;">Add</vscode-button>
                         <vscode-button id="btn-anon-cancel" appearance="secondary" style="display: none; font-size: 11px;">Cancel</vscode-button>
                     </div>
-                    <div style="max-height: 120px; overflow-y: auto;">
-                        <table style="width: 100%; border-collapse: collapse; font-size: 11px; font-family: var(--vscode-font-family);">
+                    <div id="anon-table-container" role="region" tabindex="0" aria-label="Anonymization rules table. Use Alt and the up or down arrow to resize." title="Drag the bottom-right corner or use Alt+Up/Down to resize">
+                        <table id="anon-rules-table" aria-label="Anonymization rules">
                             <thead>
-                                <tr style="background: var(--vscode-editor-background); text-align: left;">
-                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Regex</th>
-                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Token</th>
-                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border);">Exts</th>
-                                    <th style="padding: 4px 6px; border: 1px solid var(--vscode-panel-border); width: 52px;">Actions</th>
+                                <tr>
+                                    <th scope="col"><button type="button" data-anon-sort="pattern" title="Sort; Shift-click to sort by multiple columns"><span>Regex</span><span aria-hidden="true">↕</span></button></th>
+                                    <th scope="col"><button type="button" data-anon-sort="replacement" title="Sort; Shift-click to sort by multiple columns"><span>Token</span><span aria-hidden="true">↕</span></button></th>
+                                    <th scope="col"><button type="button" data-anon-sort="extensions" title="Sort; Shift-click to sort by multiple columns"><span>Exts</span><span aria-hidden="true">↕</span></button></th>
+                                    <th scope="col" class="anon-actions">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="anonRulesTableBody"></tbody>

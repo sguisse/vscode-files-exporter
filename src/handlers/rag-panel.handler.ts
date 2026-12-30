@@ -12,6 +12,31 @@ import {
 
 type Message = Record<string, unknown>;
 
+const FILE_TYPES: Readonly<Record<string, readonly string[]>> = {
+    java: ['java'],
+    typescript: ['typescript', 'tsx'],
+    javascript: ['javascript', 'jsx'],
+    python: ['python'],
+    document: ['docs', 'config', 'sql', 'iac']
+};
+const REFERENCE_TYPES: Readonly<Record<string, readonly string[]>> = {
+    file: ['file'],
+    class: ['class'],
+    callable: ['method', 'function', 'constructor'],
+    variable: ['variable'],
+    interface: ['interface'],
+    type: ['type', 'enum', 'record', 'annotation'],
+    other: ['config', 'endpoint', 'topic', 'table', 'env', 'route']
+};
+
+function filterValues(value: unknown, choices: Readonly<Record<string, readonly string[]>>): readonly string[] | undefined {
+    if (value === undefined || value === 'all') return undefined;
+    if (typeof value !== 'string' || !Object.hasOwn(choices, value)) {
+        throw new Error('Invalid search filter.');
+    }
+    return choices[value];
+}
+
 const ACTIONS: Readonly<Record<string, () => Promise<unknown>>> = {
     initialize,
     start: () => lifecycle('start'),
@@ -126,19 +151,26 @@ const QUERIES: Readonly<Record<string, (message: Message) => Promise<object>>> =
     ragSearch: async (message) => {
         const started = Date.now();
         const query = String(message.query ?? '');
+        const languages = filterValues(message.fileType, FILE_TYPES);
+        const kinds = filterValues(message.referenceType, REFERENCE_TYPES);
         const hits = await withReader(
-            (pool) => search(pool, { query, limit: 20, embedding: embeddingEndpoint() }));
-        return { command: 'ragSearchResults', hits, ms: Date.now() - started };
+            (pool) => search(pool, { query, languages, kinds, limit: 20, embedding: embeddingEndpoint() }));
+        return { command: 'ragSearchResults', hits, ms: Date.now() - started, requestId: message.requestId };
     },
     ragSnippet: async (message) => {
         const snippet = await withReader(
             (pool) => symbolSnippet(pool, String(message.sourceId), String(message.symbolId)));
-        return { command: 'ragSnippetResult', symbolId: message.symbolId, snippet };
+        return { command: 'ragSnippetResult', symbolId: message.symbolId, requestId: message.requestId, snippet };
     },
     ragImpact: async (message) => {
         const radius = await withReader((pool) => blastRadius(pool, { symbolId: String(message.symbolId) }));
+        if (message.purpose === 'sort') {
+            return { command: 'ragImpactResult', symbolId: message.symbolId, requestId: message.requestId,
+                purpose: message.purpose, count: radius.hits.length, truncatedBy: radius.truncatedBy };
+        }
         const hits = radius.hits.map((hit) => ({ ...hit, viaKey: clean(hit.viaKey) }));
-        return { command: 'ragImpactResult', symbolId: message.symbolId, hits, truncatedBy: radius.truncatedBy };
+        return { command: 'ragImpactResult', symbolId: message.symbolId, requestId: message.requestId,
+            purpose: message.purpose, hits, truncatedBy: radius.truncatedBy };
     }
 };
 
@@ -159,7 +191,8 @@ export class RagPanelHandler {
                 this.post(await QUERIES[command](message));
             }
         } catch (error) {
-            this.post({ command: 'ragNotice', ok: false, message: describeError(error) });
+            this.post({ command: 'ragNotice', ok: false, message: describeError(error),
+                operation: command, requestId: message.requestId, symbolId: message.symbolId, purpose: message.purpose });
         }
     }
 

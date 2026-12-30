@@ -56,8 +56,9 @@ html[data-ui-theme="calm"] .rag-stop-btn:hover { background: #991b1b; border-col
 .rag-table th.rag-centered button { justify-content: center; text-align: center; }
 .rag-table td:first-child { overflow-wrap: anywhere; }
 
-.rag-search { display: flex; align-items: center; gap: 8px; margin: 0; }
-.rag-search vscode-text-field { flex: 1; min-width: 0; }
+.rag-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.rag-search vscode-text-field { flex: 1 1 220px; min-width: 0; }
+.rag-search vscode-dropdown { width: 150px; }
 
 .rag-split { display: flex; flex: 1 1 auto; min-height: 220px; min-width: 0; border: 1px solid var(--rag-border); border-radius: 4px; background: var(--vscode-editor-background); }
 .rag-split-pane { overflow: auto; min-width: 0; }
@@ -66,18 +67,31 @@ html[data-ui-theme="calm"] .rag-stop-btn:hover { background: #991b1b; border-col
 #rag-split-resizer { background: var(--rag-border); }
 #rag-split-resizer:hover { background: var(--vscode-focusBorder); }
 
+.rag-result-toolbar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 5px 8px; border-bottom: 1px solid var(--rag-border); background: var(--vscode-editor-background); font-size: 11px; }
+.rag-result-toolbar button { padding: 3px 6px; border: 1px solid transparent; border-radius: 3px; background: transparent; color: var(--vscode-foreground); font: inherit; cursor: pointer; }
+.rag-result-toolbar button:hover { background: var(--vscode-list-hoverBackground); }
+.rag-result-toolbar button[aria-pressed="true"] { border-color: var(--rag-border); background: var(--vscode-list-hoverBackground); font-weight: 600; }
+.rag-result-toolbar button:focus-visible, .rag-detail-tab:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .rag-list { list-style: none; margin: 0; padding: 0; }
 .rag-result { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--rag-border); background: transparent; color: var(--vscode-foreground); font: inherit; font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
 .rag-result:hover { background: var(--vscode-list-hoverBackground); }
 .rag-result[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
+html[data-ui-theme="calm"] .rag-result[aria-pressed="true"] { background: var(--vfe-tint-brand-soft); color: var(--vscode-foreground); }
+html[data-ui-theme="pastel"] .rag-result[aria-pressed="true"] { background: var(--vfe-tint-amber); color: var(--vscode-foreground); }
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .rag-result[aria-pressed="true"] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder)); outline-offset: -1px; }
+.rag-result[aria-pressed="true"] .rag-muted { color: inherit; }
 .rag-result:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .rag-result small { display: block; opacity: 0.75; }
 
 .rag-detail { display: flex; flex: 1 0 auto; flex-direction: column; gap: 8px; min-height: 100%; padding: 8px 10px; font-size: 12px; }
 .rag-detail p { margin: 0; }
 .rag-detail code { overflow-wrap: anywhere; }
+.rag-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rag-detail-heading code { min-width: 0; }
+.rag-detail-tabs { padding: 0; }
+.rag-detail-panel { display: flex; flex: 1 0 auto; flex-direction: column; min-height: 120px; }
+.rag-detail-panel[hidden] { display: none; }
 .rag-code { flex: 1 1 0; min-height: 120px; margin: 0; padding: 8px; overflow: auto; border: 1px solid var(--rag-border); border-radius: 4px; background: var(--vscode-textCodeBlock-background, var(--vscode-input-background)); font-family: var(--vscode-editor-font-family); font-size: 12px; white-space: pre; }
-#rag-impact:empty { display: none; }
 
 @media (max-width: 700px) {
     .rag-root > .options-groups-grid { grid-template-columns: minmax(0, 1fr); }

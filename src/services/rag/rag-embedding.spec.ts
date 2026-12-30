@@ -150,6 +150,15 @@ void test('search finds by meaning, and stays lexical without a usable model', a
     assert.deepEqual(await names({ baseUrl: 'http://127.0.0.1:1', model: 'nomic-embed-text' }), []);
 });
 
+void test('semantic search applies language and symbol filters before choosing candidates', async () => {
+    const request = { query: 'monetary', embedding: job.embedding };
+    const matches = await search(pool, { ...request, languages: ['typescript'], kinds: ['function'] });
+    assert.ok(matches.some((hit) => hit.qualifiedName === 'formatPrice'));
+    assert.ok(matches.every((hit) => hit.kind === 'function' && hit.relPath.endsWith('.ts')));
+    assert.deepEqual(await search(pool, { ...request, languages: ['java'] }), []);
+    assert.deepEqual(await search(pool, { ...request, languages: ['typescript'], kinds: ['class'] }), []);
+});
+
 void test('agents search by meaning when the profile names a model', async () => {
     const profile = join(cluster.root, 'profile.json');
     await writeFile(profile, JSON.stringify({
@@ -231,5 +240,18 @@ void test('a failed summary skips that chunk, keeps the embeddings and is retrie
     const without = [...(await syncInWorker({ ...job, embedding: absent })).values()][0];
     assert.match(without.summaryError ?? '', /404/);
     assert.equal(without.embeddingError, undefined);
+});
+
+void test('semantic filtering finds a matching file beyond the unfiltered nearest candidates', async () => {
+    const root = join(job.sources[0].rootPath, 'src');
+    await Promise.all(Array.from({ length: 45 }, (_, i) =>
+        writeFile(join(root, `decoy${i}.js`), `export function formatPriceDecoy${i}() { return ${i}; }\n`)));
+    await writeFile(join(root, 'target.py'), 'def unique_target(value):\n    return value\n');
+    await syncInWorker(job);
+    const request = { query: 'monetary', embedding: job.embedding, limit: 50 };
+    const unfiltered = await search(pool, request);
+    assert.ok(!unfiltered.some((hit) => hit.name === 'unique_target'));
+    const filtered = await search(pool, { ...request, languages: ['python'], kinds: ['function'] });
+    assert.ok(filtered.some((hit) => hit.name === 'unique_target'));
 });
 

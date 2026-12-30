@@ -65,8 +65,12 @@ export function setBlockCollapsed(block, collapsed, persist = true) {
   }
 }
 
-export function setActiveTabBlocksCollapsed(collapsed) {
+export function setActiveTabBlocksCollapsed(collapsed, ragTab) {
   const view = document.querySelector('#main-mode-panels > vscode-panel-view:not([hidden])');
+  if (view?.id === 'view-main-rag') {
+    ragTab.setAllBlocksCollapsed(collapsed);
+    return;
+  }
   view?.querySelectorAll('.collapsible-block').forEach(block => setBlockCollapsed(block, collapsed, false));
   if (collapsed && view?.id === 'view-main-export') {
     setBlockCollapsed(document.getElementById('block-history'), false, false);

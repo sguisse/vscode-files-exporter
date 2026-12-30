@@ -1,6 +1,7 @@
 import { bridge } from '../../js/core/vscode.bridge.js';
 import { escapeHtml } from '../../js/core/dom-safe.js';
 import { PopupExtensionConflict } from '../../js/components/popup-extension-conflict.js';
+import { nextSort } from '../../js/core/table-sort.js';
 
 export class ReportTableView {
     constructor() {
@@ -14,22 +15,7 @@ export class ReportTableView {
     }
 
     sort(event, column) {
-        const isShift = event.shiftKey;
-        const existingIndex = this.sortConfig.findIndex(s => s.column === column);
-
-        if (!isShift) {
-            if (existingIndex !== -1 && this.sortConfig[existingIndex].direction === 'desc') {
-                this.sortConfig = [{ column: column, direction: 'asc' }];
-            } else {
-                this.sortConfig = [{ column: column, direction: 'desc' }];
-            }
-        } else {
-            if (existingIndex !== -1) {
-                this.sortConfig[existingIndex].direction = this.sortConfig[existingIndex].direction === 'asc' ? 'desc' : 'asc';
-            } else {
-                this.sortConfig.push({ column: column, direction: 'desc' });
-            }
-        }
+        this.sortConfig = nextSort(this.sortConfig, column, event.shiftKey);
         this.render(this.currentData);
     }
 

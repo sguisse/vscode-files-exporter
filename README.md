@@ -45,6 +45,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 
 ### 🔒 Reversible Regex Anonymization
 * Configure regex replacement rules in the **Anonymization** table (Add / Edit / Remove) with a target token prefix and optional comma-separated file extensions (or all extensions if left blank).
+* Click table headings to sort; Shift-click adds sort columns without changing rule execution order. Resize the table by dragging its bottom-right corner or focusing it and pressing Alt+Up/Down.
 * Marks each exported file with an `anonymized` flag (`true`/`false`) to optimize reverse processing and saves the reversible token mapping in a dedicated `*-anonymization-map.json` file.
 
 ### 📦 Smart Chunking & Transparent Large File Splitting
@@ -130,7 +131,9 @@ rules:
 
 Agents cannot change the index unless you enable `filesExporter.rag.allowWriteTriggers`, which adds `rag_trigger_sync`.
 
-The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents. Collapse sections using their headings. Sort sources by clicking a column heading; Shift-click adds another sort column. Each source row has **Rebuild** (drops its index and reads it again, keeping its approval) and **Remove**.
+The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents. Collapse sections using their headings; the toolbar's collapse-all button keeps the query console open. Sort sources by clicking a column heading; Shift-click adds another sort column. Each source row has **Rebuild** (drops its index and reads it again, keeping its approval) and **Remove**.
+
+Filter query results by file type and reference type before searching; Reset clears the query, filters and results. Sort the displayed results by relevance, dependent count, file type or reference category. Dependent counts are calculated on demand; `+` marks a partial count. A selected result opens on **Dependencies**, showing symbols that depend on it; **Content** shows its redacted source, and the file icon opens it in the editor.
 
 The analyzed commit and branch are those checked out at the last sync; the snapshot can also contain uncommitted changes. Unanalyzed commits are commits reachable from the current HEAD but not the indexed commit; `—` means Git information is unavailable. Files to analyze counts changed, added and renamed indexable files, excluding deletions; a redaction rules change counts all current indexable files. Other analyzer or configuration changes can require additional files to be reprocessed.
 

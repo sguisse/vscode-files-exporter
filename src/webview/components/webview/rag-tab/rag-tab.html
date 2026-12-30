@@ -63,17 +63,44 @@
             <div class="rag-block-body help-card-body">
             <form id="rag-search-form" class="rag-search">
                 <vscode-text-field id="rag-query" placeholder="Symbol, file or words from the code" aria-label="Search the index"></vscode-text-field>
-                <vscode-button id="btn-rag-search">Search</vscode-button>
+                <vscode-dropdown id="rag-file-type" aria-label="File type">
+                    <vscode-option value="all">All file types</vscode-option>
+                    <vscode-option value="java">Java</vscode-option>
+                    <vscode-option value="typescript">TypeScript</vscode-option>
+                    <vscode-option value="javascript">JavaScript</vscode-option>
+                    <vscode-option value="python">Python</vscode-option>
+                    <vscode-option value="document">Document / config</vscode-option>
+                </vscode-dropdown>
+                <vscode-dropdown id="rag-reference-type" aria-label="Reference type">
+                    <vscode-option value="all">All references</vscode-option>
+                    <vscode-option value="file">File</vscode-option>
+                    <vscode-option value="class">Class</vscode-option>
+                    <vscode-option value="callable">Method / function</vscode-option>
+                    <vscode-option value="variable">Variable</vscode-option>
+                    <vscode-option value="interface">Interface</vscode-option>
+                    <vscode-option value="type">Other types</vscode-option>
+                    <vscode-option value="other">Routes / data</vscode-option>
+                </vscode-dropdown>
+                <vscode-button id="btn-rag-search" type="button">Search</vscode-button>
+                <vscode-button id="btn-rag-reset" type="button" appearance="secondary" aria-label="Reset search">Reset</vscode-button>
                 <span id="rag-search-meta" class="rag-muted" aria-live="polite"></span>
             </form>
             <div class="rag-split">
                 <div id="rag-split-left" class="rag-split-pane">
+                    <div class="rag-result-toolbar" role="group" aria-label="Sort search results">
+                        <span>Sort:</span>
+                        <button type="button" data-rag-result-sort="relevance" aria-pressed="true">Relevance</button>
+                        <button type="button" data-rag-result-sort="dependents" aria-pressed="false">Dependents</button>
+                        <button type="button" data-rag-result-sort="file" aria-pressed="false">File type</button>
+                        <button type="button" data-rag-result-sort="category" aria-pressed="false">Category</button>
+                        <span id="rag-sort-status" class="rag-muted" aria-live="polite"></span>
+                    </div>
                     <ul id="rag-results" class="rag-list" aria-label="Search results"></ul>
                 </div>
                 <div id="rag-split-resizer" class="import-split-resizer" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
                 <div id="rag-split-right" class="rag-split-pane">
                     <div id="rag-detail" class="rag-detail">
-                        <p class="rag-muted">Select a result to read its redacted source.</p>
+                        <p class="rag-muted">Select a result to see its dependents and redacted source.</p>
                     </div>
                 </div>
             </div>

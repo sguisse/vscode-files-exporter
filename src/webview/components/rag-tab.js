@@ -47,6 +47,11 @@ export class RagTab {
         this.loaded = false;
         this.syncPid = null;
         this.sourceSort = [];
+        this.resultSort = { column: 'relevance', direction: 'desc' };
+        this.dependentCounts = new Map();
+        this.pendingCount = null;
+        this.searchRequestId = 0;
+        this.selectionRequestId = 0;
     }
 
     init() {
@@ -55,6 +60,14 @@ export class RagTab {
             return;
         }
         root.addEventListener('click', (event) => this.onClick(event));
+        root.addEventListener('keydown', (event) => {
+            const tab = event.target.closest('[data-rag-tab]');
+            if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const name = event.key === 'Home' ? 'dependencies' : event.key === 'End' ? 'content'
+                : tab.dataset.ragTab === 'dependencies' ? 'content' : 'dependencies';
+            this.switchDetailTab(name, true);
+        });
         this.restoreBlocks();
         byId('rag-search-form')?.addEventListener('submit', (event) => {
             event.preventDefault();
@@ -105,12 +118,19 @@ export class RagTab {
             this.sortSources(sort.dataset.ragSort, event.shiftKey);
             return;
         }
-        const target = event.target.closest('[data-rag-action], [data-rag-hit], [data-rag-open], [data-rag-impact], #btn-rag-search, #btn-rag-refresh, #btn-rag-copy-password');
+        const resultSort = event.target.closest('[data-rag-result-sort]');
+        if (resultSort) {
+            this.sortResults(resultSort.dataset.ragResultSort);
+            return;
+        }
+        const target = event.target.closest('[data-rag-action], [data-rag-hit], [data-rag-open], [data-rag-tab], #btn-rag-search, #btn-rag-reset, #btn-rag-refresh, #btn-rag-copy-password');
         if (!target) {
             return;
         }
         if (target.id === 'btn-rag-search') {
             this.search();
+        } else if (target.id === 'btn-rag-reset') {
+            this.resetSearch();
         } else if (target.id === 'btn-rag-copy-password') {
             bridge.postMessage('ragCopyPassword');
         } else if (target.id === 'btn-rag-refresh') {
@@ -121,8 +141,8 @@ export class RagTab {
             this.select(Number(target.dataset.ragHit));
         } else if (target.dataset.ragOpen !== undefined) {
             this.open(target.dataset);
-        } else if (this.selected) {
-            bridge.postMessage('ragImpact', { symbolId: this.selected.symbolId });
+        } else if (target.dataset.ragTab) {
+            this.switchDetailTab(target.dataset.ragTab);
         }
     }
 
@@ -138,6 +158,16 @@ export class RagTab {
         this.setBlockCollapsed(section, collapsed);
         const saved = this.savedBlocks();
         saved[section.dataset.ragBlock] = collapsed;
+        window.localStorage.setItem(COLLAPSED_BLOCKS_KEY, JSON.stringify(saved));
+    }
+
+    setAllBlocksCollapsed(collapsed) {
+        const saved = this.savedBlocks();
+        document.querySelectorAll('#view-main-rag [data-rag-block]').forEach((section) => {
+            const shouldCollapse = collapsed && section.dataset.ragBlock !== 'console';
+            this.setBlockCollapsed(section, shouldCollapse);
+            saved[section.dataset.ragBlock] = shouldCollapse;
+        });
         window.localStorage.setItem(COLLAPSED_BLOCKS_KEY, JSON.stringify(saved));
     }
 
@@ -207,9 +237,39 @@ export class RagTab {
     search() {
         const query = byId('rag-query')?.value?.trim();
         if (query) {
+            this.selectionRequestId += 1;
+            this.selected = null;
+            this.hits = [];
+            this.dependentCounts.clear();
+            this.pendingCount = null;
+            byId('rag-sort-status').textContent = '';
+            byId('rag-results').innerHTML = '';
+            byId('rag-detail').innerHTML = '<p class="rag-muted">Select a result to see its dependents and redacted source.</p>';
             byId('rag-search-meta').textContent = 'Searching…';
-            bridge.postMessage('ragSearch', { query });
+            bridge.postMessage('ragSearch', {
+                query, fileType: byId('rag-file-type').value, referenceType: byId('rag-reference-type').value,
+                requestId: ++this.searchRequestId
+            });
         }
+    }
+
+    resetSearch() {
+        this.searchRequestId += 1;
+        this.selectionRequestId += 1;
+        this.hits = [];
+        this.dependentCounts.clear();
+        this.pendingCount = null;
+        this.resultSort = { column: 'relevance', direction: 'desc' };
+        this.updateResultSortControls();
+        byId('rag-sort-status').textContent = '';
+        this.selected = null;
+        byId('rag-query').value = '';
+        byId('rag-file-type').value = 'all';
+        byId('rag-reference-type').value = 'all';
+        byId('rag-search-meta').textContent = '';
+        byId('rag-results').innerHTML = '';
+        byId('rag-detail').innerHTML = '<p class="rag-muted">Select a result to see its dependents and redacted source.</p>';
+        byId('rag-query').focus();
     }
 
     open(data) {
@@ -217,9 +277,6 @@ export class RagTab {
     }
 
     notice(message, ok) {
-        if (!ok && byId('rag-search-meta')?.textContent === 'Searching…') {
-            byId('rag-search-meta').textContent = 'Search failed';
-        }
         const element = byId('rag-notice');
         if (element) {
             element.textContent = message;
@@ -231,7 +288,7 @@ export class RagTab {
     handle(message) {
         const handlers = {
             ragState: () => this.renderState(message),
-            ragNotice: () => this.notice(message.message, message.ok),
+            ragNotice: () => this.handleNotice(message),
             ragActionDone: () => this.finishAction(),
             ragSyncStatus: () => this.onSyncStatus(message.pid),
             ragSearchResults: () => this.renderResults(message),
@@ -240,6 +297,31 @@ export class RagTab {
             ragShowTab: () => this.show()
         };
         handlers[message.command]?.();
+    }
+
+    handleNotice(message) {
+        if (message.operation === 'ragSearch') {
+            if (message.requestId !== this.searchRequestId) return;
+            byId('rag-search-meta').textContent = 'Search failed';
+        }
+        if (message.operation === 'ragImpact' && message.purpose === 'sort') {
+            if (message.requestId !== this.searchRequestId || message.symbolId !== this.pendingCount) return;
+            this.dependentCounts.set(message.symbolId, null);
+            this.pendingCount = null;
+            this.notice(message.message, false);
+            this.renderResultList();
+            this.requestDependentCount();
+            return;
+        }
+        if (['ragSnippet', 'ragImpact'].includes(message.operation)) {
+            if (message.requestId !== this.selectionRequestId || message.symbolId !== this.selected?.symbolId) return;
+            const panel = byId(message.operation === 'ragImpact' ? 'rag-dependencies' : 'rag-content');
+            if (panel) panel.textContent = message.message;
+            if (message.operation === 'ragImpact' && byId('rag-dependencies-count')) {
+                byId('rag-dependencies-count').textContent = '?';
+            }
+        }
+        this.notice(message.message, message.ok);
     }
 
     finishAction() {
@@ -410,16 +492,91 @@ export class RagTab {
         this.setBusy(this.busy);
     }
 
-    renderResults({ hits, ms }) {
+    renderResults({ hits, ms, requestId }) {
+        if (requestId !== undefined && requestId !== this.searchRequestId) return;
         this.hits = hits;
         this.selected = null;
+        this.selectionRequestId += 1;
         byId('rag-search-meta').textContent = `${hits.length} result(s) in ${ms} ms`;
-        byId('rag-detail').innerHTML = '<p class="rag-muted">Select a result to read its redacted source.</p>';
-        byId('rag-results').innerHTML = hits.map((hit, position) => `
-            <li><button type="button" class="rag-result" data-rag-hit="${position}" aria-pressed="false">
+        byId('rag-detail').innerHTML = '<p class="rag-muted">Select a result to see its dependents and redacted source.</p>';
+        this.dependentCounts.clear();
+        this.pendingCount = null;
+        this.renderResultList();
+        this.requestDependentCount();
+    }
+
+    updateResultSortControls() {
+        document.querySelectorAll('[data-rag-result-sort]').forEach((button) => {
+            const active = button.dataset.ragResultSort === this.resultSort.column;
+            button.setAttribute('aria-pressed', String(active));
+            const label = { relevance: 'Relevance', dependents: 'Dependents', file: 'File type', category: 'Category' }[button.dataset.ragResultSort];
+            button.textContent = `${label}${active && this.resultSort.column !== 'relevance' ? (this.resultSort.direction === 'asc' ? ' ▲' : ' ▼') : ''}`;
+        });
+    }
+
+    sortResults(column) {
+        const same = this.resultSort.column === column;
+        this.resultSort = { column, direction: same && this.resultSort.direction === 'asc' ? 'desc'
+            : same ? 'asc' : column === 'dependents' || column === 'relevance' ? 'desc' : 'asc' };
+        this.updateResultSortControls();
+        this.renderResultList();
+        this.requestDependentCount();
+    }
+
+    renderResultList() {
+        const { column, direction } = this.resultSort;
+        const focused = document.activeElement?.closest('#rag-results [data-rag-hit]')?.dataset.ragHit;
+        const fileType = (hit) => {
+            const name = hit.relPath.split('/').pop();
+            const dot = name.lastIndexOf('.');
+            return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+        };
+        const order = this.hits.map((hit, position) => ({ hit, position }));
+        if (column !== 'relevance') {
+            order.sort((a, b) => {
+                if (column === 'dependents') {
+                    const left = this.dependentCounts.get(a.hit.symbolId);
+                    const right = this.dependentCounts.get(b.hit.symbolId);
+                    if (!left || !right) return left ? -1 : right ? 1 : a.position - b.position;
+                    return (direction === 'asc' ? 1 : -1) * (left.count - right.count) || a.position - b.position;
+                }
+                const left = column === 'file' ? fileType(a.hit) : a.hit.kind;
+                const right = column === 'file' ? fileType(b.hit) : b.hit.kind;
+                return (direction === 'asc' ? 1 : -1) * left.localeCompare(right) || a.position - b.position;
+            });
+        } else if (direction === 'asc') {
+            order.reverse();
+        }
+        byId('rag-results').innerHTML = order.map(({ hit, position }) => {
+            const count = this.dependentCounts.get(hit.symbolId);
+            const countLabel = count ? ` · ${count.count}${count.partial ? '+' : ''} dependent(s)` : '';
+            return `<li><button type="button" class="rag-result" data-rag-hit="${position}" aria-pressed="${hit === this.selected}">
                 <strong>${escapeHtml(hit.qualifiedName)}</strong> <span>${escapeHtml(hit.kind)}</span>
+                <span class="rag-muted">${countLabel}</span>
                 <small>${escapeHtml(hit.sourceId.replace(/_[0-9a-f]{8}$/, ''))}: ${escapeHtml(hit.relPath)}:${hit.startLine}</small>
-            </button></li>`).join('');
+            </button></li>`;
+        }).join('');
+        if (focused !== undefined) {
+            byId('rag-results').querySelector(`[data-rag-hit="${focused}"]`)?.focus({ preventScroll: true });
+        }
+    }
+
+    requestDependentCount() {
+        if (this.resultSort.column !== 'dependents') {
+            byId('rag-sort-status').textContent = '';
+            return;
+        }
+        const completed = this.hits.filter((hit) => this.dependentCounts.has(hit.symbolId)).length;
+        byId('rag-sort-status').textContent = completed < this.hits.length
+            ? `Counting dependents ${completed}/${this.hits.length}…`
+            : [...this.dependentCounts.values()].some((count) => count === null || count.partial)
+                ? 'Some counts are unavailable or partial (+).' : '';
+        if (this.pendingCount) return;
+        const next = this.hits.find((hit) => !this.dependentCounts.has(hit.symbolId));
+        if (next) {
+            this.pendingCount = next.symbolId;
+            bridge.postMessage('ragImpact', { symbolId: next.symbolId, requestId: this.searchRequestId, purpose: 'sort' });
+        }
     }
 
     select(position) {
@@ -428,33 +585,65 @@ export class RagTab {
             button.setAttribute('aria-pressed', String(Number(button.dataset.ragHit) === position));
         });
         if (this.selected) {
-            bridge.postMessage('ragSnippet', { sourceId: this.selected.sourceId, symbolId: this.selected.symbolId });
+            const hit = this.selected;
+            const requestId = ++this.selectionRequestId;
+            byId('rag-detail').innerHTML = `
+                <div class="rag-detail-heading">
+                    <code id="rag-detail-path">${escapeHtml(hit.relPath)}:${escapeHtml(hit.startLine)}</code>
+                    <vscode-button appearance="icon" class="icon-btn" data-rag-open="${escapeAttr(hit.relPath)}" data-source-id="${escapeAttr(hit.sourceId)}" data-line="${escapeAttr(hit.startLine)}" aria-label="Open file" data-tooltip="Open file"><span class="codicon codicon-go-to-file" aria-hidden="true"></span></vscode-button>
+                </div>
+                <div class="rag-detail-tabs" role="tablist" aria-label="Result details">
+                    <button id="rag-tab-dependencies" type="button" class="rag-detail-tab" role="tab" data-rag-tab="dependencies" aria-selected="true" aria-controls="rag-dependencies" title="Symbols that depend on this result"><span>Dependencies (<span id="rag-dependencies-count">…</span>)</span></button>
+                    <button id="rag-tab-content" type="button" class="rag-detail-tab" role="tab" data-rag-tab="content" aria-selected="false" aria-controls="rag-content" tabindex="-1">Content</button>
+                </div>
+                <div id="rag-dependencies" class="rag-detail-panel" role="tabpanel" aria-labelledby="rag-tab-dependencies" aria-live="polite"><p class="rag-muted">Loading dependents…</p></div>
+                <div id="rag-content" class="rag-detail-panel" role="tabpanel" aria-labelledby="rag-tab-content" hidden><p class="rag-muted">Loading source…</p></div>`;
+            bridge.postMessage('ragSnippet', { sourceId: hit.sourceId, symbolId: hit.symbolId, requestId });
+            bridge.postMessage('ragImpact', { symbolId: hit.symbolId, requestId });
         }
     }
 
-    renderSnippet({ symbolId, snippet }) {
-        if (!this.selected || this.selected.symbolId !== symbolId) {
+    switchDetailTab(name, focus = false) {
+        if (!['dependencies', 'content'].includes(name)) return;
+        document.querySelectorAll('#rag-detail [data-rag-tab]').forEach((tab) => {
+            const selected = tab.dataset.ragTab === name;
+            tab.setAttribute('aria-selected', String(selected));
+            tab.tabIndex = selected ? 0 : -1;
+            byId(tab.getAttribute('aria-controls')).hidden = !selected;
+            if (selected && focus) tab.focus();
+        });
+    }
+
+    renderSnippet({ symbolId, snippet, requestId }) {
+        if (!this.selected || this.selected.symbolId !== symbolId
+            || (requestId !== undefined && requestId !== this.selectionRequestId)) {
             return;
         }
+        const content = byId('rag-content');
+        if (!content) return;
         if (!snippet) {
-            byId('rag-detail').innerHTML = '<p class="rag-muted">This symbol is no longer indexed. Search again.</p>';
+            content.innerHTML = '<p class="rag-muted">This symbol is no longer indexed. Search again.</p>';
             return;
         }
-        byId('rag-detail').innerHTML = `
-            <p><code>${escapeHtml(snippet.relPath)}:${snippet.startLine}-${snippet.endLine}</code></p>
-            <div class="rag-actions">
-                <vscode-button appearance="secondary" data-rag-open="${escapeAttr(snippet.relPath)}" data-source-id="${escapeAttr(snippet.sourceId)}" data-line="${snippet.startLine}">Open file</vscode-button>
-                <vscode-button appearance="secondary" data-rag-impact>What depends on it</vscode-button>
-            </div>
-            <pre class="rag-code" tabindex="0" aria-label="Redacted source">${escapeHtml(snippet.content)}</pre>
-            <div id="rag-impact" aria-live="polite"></div>`;
+        byId('rag-detail-path').textContent = `${snippet.relPath}:${snippet.startLine}-${snippet.endLine}`;
+        content.innerHTML = `<pre class="rag-code" tabindex="0" aria-label="Redacted source">${escapeHtml(snippet.content)}</pre>`;
     }
 
-    renderImpact({ symbolId, hits, truncatedBy }) {
-        const element = byId('rag-impact');
-        if (!element || this.selected?.symbolId !== symbolId) {
+    renderImpact({ symbolId, hits, count, truncatedBy, requestId, purpose }) {
+        if (purpose === 'sort') {
+            if (requestId !== this.searchRequestId || symbolId !== this.pendingCount) return;
+            this.dependentCounts.set(symbolId, { count, partial: Boolean(truncatedBy) });
+            this.pendingCount = null;
+            this.renderResultList();
+            this.requestDependentCount();
             return;
         }
+        const element = byId('rag-dependencies');
+        if (!element || this.selected?.symbolId !== symbolId
+            || (requestId !== undefined && requestId !== this.selectionRequestId)) {
+            return;
+        }
+        byId('rag-dependencies-count').textContent = `${hits.length}${truncatedBy ? '+' : ''}`;
         const partial = truncatedBy ? `<p class="rag-muted">Partial: stopped at the ${escapeHtml(truncatedBy)} limit.</p>` : '';
         const items = hits.map((hit) => `
             <li><button type="button" class="rag-result" data-rag-open="${escapeAttr(hit.relPath)}" data-source-id="${escapeAttr(hit.sourceId)}" data-line="${hit.startLine}">
@@ -462,7 +651,7 @@ export class RagTab {
                 <small>${escapeHtml(hit.sourceId.replace(/_[0-9a-f]{8}$/, ''))}: ${escapeHtml(hit.relPath)}:${hit.startLine}</small>
             </button></li>`).join('');
         element.innerHTML = hits.length === 0
-            ? '<p class="rag-muted">Nothing in the index depends on it.</p>'
+            ? `${partial}<p class="rag-muted">${truncatedBy ? 'No dependents found before the limit.' : 'Nothing in the index depends on it.'}</p>`
             : `<p><strong>${hits.length} dependent(s)</strong></p>${partial}<ul class="rag-list">${items}</ul>`;
     }
 }

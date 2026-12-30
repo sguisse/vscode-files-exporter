@@ -93,6 +93,19 @@ void test('Epic 1 sync indexes two external sources and a Git monorepo', async (
     }
 });
 
+void test('search filters languages and reference types before limiting results', async () => {
+    const query = 'formatPrice';
+    const all = await search(pool, { query, limit: 50 });
+    const functions = await search(pool, { query, languages: ['typescript', 'tsx'], kinds: ['function'], limit: 50 });
+    assert.ok(functions.some((hit) => hit.qualifiedName === 'formatPrice'));
+    assert.ok(functions.every((hit) => hit.kind === 'function' && /\.tsx?$/.test(hit.relPath)), JSON.stringify(functions));
+    assert.ok(all.length > 1);
+    assert.deepEqual(await search(pool, { query, languages: ['java'], kinds: ['function'] }), []);
+    assert.deepEqual(await search(pool, { query, languages: ['typescript'], kinds: ['class'] }), []);
+    const filteredFirst = await search(pool, { query, languages: ['typescript'], kinds: ['function'], limit: 1 });
+    assert.equal(filteredFirst[0].symbolId, functions[0].symbolId);
+});
+
 void test('Golden Corpus v0 impacts match exactly', async () => {
     await assertGoldenImpacts(pool, 'scripts/tests/fixtures/rag-corpus/expected.json');
 });
@@ -279,4 +292,22 @@ void test('freshness reports indexed Git state and pending indexable files', asy
     assert.ok(!missing.indexedBranch.includes(secret));
     const nonGit = (await checkFreshness(pool, [await sourceId('backend')]))[0];
     assert.equal(nonGit.pendingCommits, null);
+});
+
+void test('lexical filtering includes matches beyond the unfiltered candidate limit', async () => {
+    const root = join(cluster.root, 'filter-repo');
+    await mkdir(root);
+    await Promise.all(Array.from({ length: 60 }, (_, i) =>
+        writeFile(join(root, `zzzzlexical${i}.js`), `export function zzzzlexicalDecoy${i}() { return ${i}; }\n`)));
+    await writeFile(join(root, 'target.ts'), "export function target() { return 'zzzzlexical'; }\n");
+    await syncInWorker({ ...job, sources: [{ rootPath: root, kind: 'workspace' }] });
+    const resolvedRoot = await realpath(root);
+    const source = (await loadSources(pool)).find((item) => item.root_path === resolvedRoot);
+    assert.ok(source);
+    const request = { query: 'zzzzlexical', sources: [source.source_id], limit: 50 };
+    const unfiltered = await search(pool, request);
+    assert.equal(unfiltered.length, 50);
+    assert.ok(!unfiltered.some((hit) => hit.name === 'target'));
+    const filtered = await search(pool, { ...request, languages: ['typescript'], kinds: ['function'] });
+    assert.ok(filtered.some((hit) => hit.name === 'target'));
 });

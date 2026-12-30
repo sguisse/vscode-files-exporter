@@ -29,8 +29,8 @@ export function bindWorkspaceHeaderEvents(tabs) {
     bridge.postMessage('listWorkspaceToggles');
   });
 
-  document.getElementById('btn-collapse-tab-blocks')?.addEventListener('click', () => setActiveTabBlocksCollapsed(true));
-  document.getElementById('btn-expand-tab-blocks')?.addEventListener('click', () => setActiveTabBlocksCollapsed(false));
+  document.getElementById('btn-collapse-tab-blocks')?.addEventListener('click', () => setActiveTabBlocksCollapsed(true, tabs.ragTab));
+  document.getElementById('btn-expand-tab-blocks')?.addEventListener('click', () => setActiveTabBlocksCollapsed(false, tabs.ragTab));
 
   document.getElementById('tab-main-import')?.addEventListener('click', () => {
     tabs.importTab?.onTabActivated();

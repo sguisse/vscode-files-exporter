@@ -31,6 +31,8 @@ export interface SearchRequest {
     readonly sources?: readonly string[];
     /** Module directory, as listed by `rag_list_sources`. */
     readonly module?: string;
+    readonly languages?: readonly string[];
+    readonly kinds?: readonly string[];
     readonly limit?: number;
     /** Adds vector ranking. Without it, or when the model is unavailable, search is lexical. */
     readonly embedding?: EmbeddingEndpoint;
@@ -112,7 +114,9 @@ function searchSql(schema: string): string {
     FROM candidates
     JOIN ${schema}.symbols s ON s.symbol_id = candidates.symbol_id
     JOIN ${schema}.units u ON u.unit_id = s.unit_id, q
-    WHERE $4::text IS NULL OR u.module = $4
+    WHERE ($4::text IS NULL OR u.module = $4)
+      AND ($5::text[] IS NULL OR u.language = ANY($5::text[]))
+      AND ($6::text[] IS NULL OR s.kind = ANY($6::text[]))
     ORDER BY score DESC, s.symbol_id LIMIT $3`;
 }
 
@@ -128,7 +132,7 @@ export async function search(pool: Pool, request: SearchRequest): Promise<Search
     const lexical: SearchHit[] = [];
     for (const source of sources) {
         const result = await pool.query<HitRow>(
-            searchSql(source.schema_name), [terms.join(' | '), terms, 50, module]
+            searchSql(source.schema_name), [terms.join(' | '), terms, 50, module, request.languages ?? null, request.kinds ?? null]
         );
         lexical.push(...result.rows.map((row) => toHit(source, row)));
     }
@@ -148,7 +152,8 @@ async function semanticSearch(pool: Pool, sources: readonly SourceRow[], request
         for (const source of sources) {
             const result = await pool.query<HitRow>(
                 nearestSql(source.schema_name, vector),
-                [JSON.stringify(vector.value), await searchKey(pool, source.source_id, vector.model), request.module ?? null]
+                [JSON.stringify(vector.value), await searchKey(pool, source.source_id, vector.model),
+                    request.module ?? null, request.languages ?? null, request.kinds ?? null]
             );
             hits.push(...result.rows.map((row) => toHit(source, row)));
         }

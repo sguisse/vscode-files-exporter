@@ -137,8 +137,9 @@ vscode-panels {
     --panel-tab-active-foreground: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
 }
 vscode-panels::part(activeIndicator) { display: none; }
-vscode-panels::part(tablist) { display: flex; align-items: flex-end; justify-content: flex-start; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); }
-vscode-panel-tab {
+vscode-panels::part(tablist), .rag-detail-tabs { display: flex; align-items: flex-end; justify-content: flex-start; gap: 4px; border-bottom: 1px solid var(--vscode-panel-border); }
+.rag-detail-tab { border: 0; background: transparent; font: inherit; font-size: var(--vscode-font-size, 13px); cursor: pointer; }
+vscode-panel-tab, .rag-detail-tab {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -153,11 +154,11 @@ vscode-panel-tab {
     white-space: nowrap;
     transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
-vscode-panel-tab:hover {
+vscode-panel-tab:hover, .rag-detail-tab:hover {
     color: var(--vscode-foreground);
     background: var(--vscode-list-hoverBackground);
 }
-vscode-panel-tab[aria-selected="true"] {
+vscode-panel-tab[aria-selected="true"], .rag-detail-tab[aria-selected="true"] {
     color: var(--vscode-panelTitle-activeForeground, var(--vscode-foreground));
     font-weight: 600;
     border-bottom: 2px solid var(--vscode-panelTitle-activeBorder, var(--vscode-focusBorder, #007acc)) !important;
@@ -307,6 +308,19 @@ vscode-panel-tab[aria-selected="true"] {
 .options-ai-context-row > div { min-width: 0; }
 .options-ai-context-chk { white-space: nowrap; }
 .options-groups-grid-export > .options-group-card:not(:has(> .collapsible-block-content[style*="display: none"])) { align-self: stretch; }
+#content-block-options-anonymization { flex: 1; min-height: 0; }
+#anon-table-container { flex: 1 0 auto; height: 120px; min-height: 120px; overflow: auto; resize: vertical; }
+#anon-table-container:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#anon-rules-table { width: 100%; border-collapse: collapse; font-family: var(--vscode-font-family); font-size: 11px; }
+#anon-rules-table thead tr { background: var(--vscode-sideBar-background); color: #00bcd4; text-align: left; }
+#anon-rules-table th { position: sticky; top: 0; z-index: 1; padding: 6px; border-bottom: 1px solid var(--vscode-panel-border); background: inherit; }
+#anon-rules-table th button { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#anon-rules-table th button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#anon-rules-table td { padding: 3px 6px; border: 1px solid var(--vscode-panel-border); vertical-align: middle; font-weight: normal; }
+#anon-rules-table .anon-pattern { overflow-wrap: anywhere; }
+#anon-rules-table .anon-actions { width: 52px; text-align: center; white-space: nowrap; }
+#anon-rules-table .anon-actions vscode-button { height: 20px; width: 20px; }
+#anon-rules-table .anon-empty { padding: 6px; color: var(--vscode-descriptionForeground); font-style: italic; text-align: center; }
 
 .tree-folder > .tree-children { display: none; padding-left: 14px; border-left: 1px solid var(--vscode-panel-border); margin-left: 5px; margin-top: 2px; }
 .tree-folder.expanded > .tree-children { display: block; }
@@ -1947,22 +1961,29 @@ html[data-ui-theme="pastel"] #main-mode-panels::part(end) {
     background: var(--vfe-surface-soft);
 }
 html[data-ui-theme="calm"] vscode-panels::part(tablist),
-html[data-ui-theme="pastel"] vscode-panels::part(tablist) {
+html[data-ui-theme="pastel"] vscode-panels::part(tablist),
+html[data-ui-theme="calm"] .rag-detail-tabs,
+html[data-ui-theme="pastel"] .rag-detail-tabs {
     border-bottom-color: var(--vfe-border-hairline);
 }
 html[data-ui-theme="calm"] vscode-panel-tab,
-html[data-ui-theme="pastel"] vscode-panel-tab {
+html[data-ui-theme="pastel"] vscode-panel-tab,
+html[data-ui-theme="calm"] .rag-detail-tab,
+html[data-ui-theme="pastel"] .rag-detail-tab {
     border-radius: var(--vfe-radius-sm) var(--vfe-radius-sm) 0 0;
 }
 html[data-ui-theme="calm"] vscode-panel-tab:hover,
-html[data-ui-theme="pastel"] vscode-panel-tab:hover {
+html[data-ui-theme="pastel"] vscode-panel-tab:hover,
+html[data-ui-theme="calm"] .rag-detail-tab:hover,
+html[data-ui-theme="pastel"] .rag-detail-tab:hover {
     background: var(--vfe-surface-soft);
 }
 html[data-ui-theme="calm"] vscode-panels {
     --panel-tab-active-foreground: var(--vscode-foreground);
     --panel-tab-active-border: var(--vfe-brand);
 }
-html[data-ui-theme="calm"] vscode-panel-tab[aria-selected="true"] {
+html[data-ui-theme="calm"] vscode-panel-tab[aria-selected="true"],
+html[data-ui-theme="calm"] .rag-detail-tab[aria-selected="true"] {
     color: var(--vscode-foreground);
     background: var(--vfe-tint-brand-soft);
     border-bottom: 2px solid var(--vfe-brand) !important;
@@ -1974,7 +1995,8 @@ html[data-ui-theme="pastel"] vscode-panels {
     --panel-tab-active-foreground: var(--vscode-foreground);
     --panel-tab-active-border: var(--vfe-accent-sky);
 }
-html[data-ui-theme="pastel"] vscode-panel-tab[aria-selected="true"] {
+html[data-ui-theme="pastel"] vscode-panel-tab[aria-selected="true"],
+html[data-ui-theme="pastel"] .rag-detail-tab[aria-selected="true"] {
     color: var(--vscode-foreground);
     background: var(--vfe-tint-sky);
     border-bottom: 2px solid var(--vfe-accent-sky) !important;
@@ -2028,6 +2050,7 @@ html[data-ui-theme="pastel"] #tab-main-help[aria-selected="true"] .main-tab-icon
     color: var(--vfe-text-info);
 }
 body.vscode-high-contrast vscode-panel-tab[aria-selected="true"],
+body.vscode-high-contrast .rag-detail-tab[aria-selected="true"],
 body.vscode-high-contrast .ai-chat-left-tab.active {
     border-bottom-color: var(--vscode-focusBorder, var(--vscode-contrastActiveBorder, currentColor)) !important;
 }
@@ -2271,17 +2294,21 @@ html[data-ui-theme="calm"] #reportTable th,
 html[data-ui-theme="pastel"] #reportTable th,
 html[data-ui-theme="calm"] #reportTable td,
 html[data-ui-theme="pastel"] #reportTable td,
-html[data-ui-theme="calm"] #block-options-anonymization th,
-html[data-ui-theme="pastel"] #block-options-anonymization th {
+html[data-ui-theme="calm"] #anon-rules-table th,
+html[data-ui-theme="pastel"] #anon-rules-table th,
+html[data-ui-theme="calm"] #anon-rules-table td,
+html[data-ui-theme="pastel"] #anon-rules-table td {
     border-color: var(--vfe-border-hairline) !important;
 }
 html[data-ui-theme="calm"] #pricingTable thead tr,
-html[data-ui-theme="calm"] #reportTable thead tr {
+html[data-ui-theme="calm"] #reportTable thead tr,
+html[data-ui-theme="calm"] #anon-rules-table thead tr {
     background: var(--vfe-surface-soft) !important;
     color: var(--vfe-text-info) !important;
 }
 html[data-ui-theme="pastel"] #pricingTable thead tr,
-html[data-ui-theme="pastel"] #reportTable thead tr {
+html[data-ui-theme="pastel"] #reportTable thead tr,
+html[data-ui-theme="pastel"] #anon-rules-table thead tr {
     background: var(--vfe-tint-sky) !important;
     color: var(--vfe-text-info) !important;
 }
