@@ -5,8 +5,9 @@ import { checkFreshness, type SourceFreshness } from '../services/rag/freshness.
 import { blastRadius } from '../services/rag/impact/impact.service';
 import { clean, loadSources, search, symbolSnippet } from '../services/rag/query.repository';
 import {
-    addSource, connectionProfile, copyMcpConfig, createController, describeError, embeddingEndpoint, initialize,
-    isNotIndexed, lifecycle, notifyRagChanged, profilePath, removeIndexedSource, setting, sync, withReader
+    addSource, connectionProfile, copyMcpConfig, createController, currentSyncPid, describeError, dropDatabase,
+    embeddingEndpoint, initialize, isNotIndexed, lifecycle, notifyRagChanged, profilePath, rebuildIndexedSource,
+    removeIndexedSource, setting, stopSync, sync, withReader
 } from './rag.handler';
 
 type Message = Record<string, unknown>;
@@ -17,10 +18,17 @@ const ACTIONS: Readonly<Record<string, () => Promise<unknown>>> = {
     stop: () => lifecycle('stop'),
     restart: () => lifecycle('restart'),
     sync,
+    stopSync,
     addSource,
     copyMcpConfig,
+    dropDatabase,
     browseDataDir,
     testConnection
+};
+
+const SOURCE_ACTIONS: Readonly<Record<string, typeof removeIndexedSource>> = {
+    removeSource: removeIndexedSource,
+    rebuildSource: rebuildIndexedSource
 };
 
 async function browseDataDir(): Promise<string | undefined> {
@@ -54,7 +62,11 @@ async function instanceState(): Promise<object> {
     const dataDir = setting('dataDir', '~/.vfe-rag/pg19/data');
     const initialized = fs.existsSync(path.join(dataDir, '.vfe-rag-dedicated.json'));
     try {
-        return { ...await createController().status(), dataDir, initialized };
+        const controller = createController();
+        const login = await controller.tcpLogin();
+        // The password itself never reaches the webview
+        const jdbc = login && { port: login.port, user: login.user, passwordLength: login.password.length };
+        return { ...await controller.status(), jdbc, dataDir, initialized };
     } catch (error) {
         return { error: describeError(error), dataDir, initialized, running: false, ready: false };
     }
@@ -80,7 +92,7 @@ async function indexState(): Promise<{ database?: string; sources?: SourceFreshn
 async function dashboardState(): Promise<object> {
     const instance = await instanceState() as { ready?: boolean };
     const index = instance.ready ? await indexState() : { mcpReady: false };
-    return { command: 'ragState', instance, index };
+    return { command: 'ragState', instance, index, syncPid: await currentSyncPid() };
 }
 
 async function openSource(message: Message): Promise<void> {
@@ -96,6 +108,15 @@ async function openSource(message: Message): Promise<void> {
 }
 
 const QUERIES: Readonly<Record<string, (message: Message) => Promise<object>>> = {
+    ragSyncStatus: async () => ({ command: 'ragSyncStatus', pid: await currentSyncPid() }),
+    ragCopyPassword: async () => {
+        const login = await createController().tcpLogin();
+        if (!login) {
+            throw new Error('There is no database password yet. Restart the instance.');
+        }
+        await vscode.env.clipboard.writeText(login.password);
+        return { command: 'ragNotice', ok: true, message: 'Database password copied to the clipboard.' };
+    },
     ragSearch: async (message) => {
         const started = Date.now();
         const query = String(message.query ?? '');
@@ -139,10 +160,10 @@ export class RagPanelHandler {
     private async runAction(message: Message): Promise<void> {
         const action = String(message.action);
         try {
-            if (action === 'removeSource') {
+            if (Object.hasOwn(SOURCE_ACTIONS, action)) {
                 const sources = await withReader((pool) => loadSources(pool, [String(message.sourceId)]));
                 if (sources[0]) {
-                    await removeIndexedSource(sources[0]);
+                    await SOURCE_ACTIONS[action](sources[0]);
                 }
             } else if (Object.hasOwn(ACTIONS, action)) {
                 const result = await ACTIONS[action]();

@@ -102,11 +102,33 @@ async function unmatchedKeys(pool: Pool, schema: string, all: readonly SourceRow
     return Number(result.rows[0].count);
 }
 
+/** When the working snapshot was written, the commit it indexed, and whether its redaction rules have changed since. */
+export async function syncState(
+    pool: Pool,
+    source: SourceRow
+): Promise<Pick<SourceFreshness, 'syncedAt' | 'indexedCommit' | 'redactionDrift'>> {
+    const snapshot = await pool.query<{ created_at: Date; commit_sha: string }>(
+        `SELECT created_at, commit_sha FROM ${source.schema_name}.snapshots WHERE kind = 'working' LIMIT 1`
+    );
+    const ruleset = await pool.query<{ value: string }>(
+        'SELECT value FROM rag_catalog.metadata WHERE key = $1', [rulesetKey(source.source_id)]
+    );
+    return {
+        syncedAt: snapshot.rows[0]?.created_at.toISOString() ?? null,
+        indexedCommit: snapshot.rows[0]?.commit_sha ?? '',
+        redactionDrift: ruleset.rows[0]?.value !== REDACTION_RULESET_SHA
+    };
+}
+
+/** When each source was last synced and whether its redaction rules are outdated, sent with every answer. */
+export async function indexState(pool: Pool): Promise<object[]> {
+    const sources = await loadSources(pool);
+    return Promise.all(sources.map(
+        async (source) => ({ sourceId: source.source_id, ...await syncState(pool, source) })));
+}
+
 async function describe(pool: Pool, source: SourceRow, all: readonly SourceRow[]): Promise<SourceFreshness> {
     const schema = source.schema_name;
-    const snapshot = await pool.query<{ created_at: Date; commit_sha: string }>(
-        `SELECT created_at, commit_sha FROM ${schema}.snapshots WHERE kind = 'working' LIMIT 1`
-    );
     const indexed = await pool.query<IndexedRow>(
         `SELECT su.rel_path, u.content_sha, su.mtime_ms, su.size_bytes, u.fingerprint
          FROM ${schema}.snapshot_units su JOIN ${schema}.units u ON u.unit_id = su.unit_id`
@@ -118,18 +140,13 @@ async function describe(pool: Pool, source: SourceRow, all: readonly SourceRow[]
         `SELECT count(*) AS count FROM ${schema}.analysis_runs
          WHERE run_id NOT IN (SELECT run_id FROM ${schema}.live_runs)`
     );
-    const ruleset = await pool.query<{ value: string }>(
-        'SELECT value FROM rag_catalog.metadata WHERE key = $1', [rulesetKey(source.source_id)]
-    );
     return {
         sourceId: source.source_id,
         rootPath: source.root_path,
         kind: source.kind,
-        syncedAt: snapshot.rows[0]?.created_at.toISOString() ?? null,
-        indexedCommit: snapshot.rows[0]?.commit_sha ?? '',
+        ...await syncState(pool, source),
         headCommit: (await git(source.root_path, ['rev-parse', 'HEAD']))?.trim() ?? '',
         ...await compareDisk(source, indexed.rows),
-        redactionDrift: ruleset.rows[0]?.value !== REDACTION_RULESET_SHA,
         staleT2Runs: Number(stale.rows[0].count),
         unmatchedKeys: await unmatchedKeys(pool, schema, all),
         files: languages.rows.map((row) => ({ language: row.language, status: row.status, count: Number(row.count) }))

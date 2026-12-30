@@ -1537,6 +1537,7 @@
                                 <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
                                 <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
                                 <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
+                                <vscode-button appearance="secondary" data-rag-action="dropDatabase">Drop database…</vscode-button>
                             </div>
                         </section>
 
@@ -1555,6 +1556,7 @@
                         <div id="rag-sources" class="rag-sources"></div>
                         <div class="rag-actions">
                             <vscode-button data-rag-action="sync">Sync</vscode-button>
+                            <vscode-button id="btn-rag-stop-sync" class="rag-stop-btn" data-rag-action="stopSync" hidden><span class="codicon codicon-debug-stop" aria-hidden="true"></span> Stop</vscode-button>
                             <vscode-button appearance="secondary" data-rag-action="addSource">Add external source…</vscode-button>
                             <vscode-button appearance="secondary" data-rag-action="copyMcpConfig">Copy MCP configuration</vscode-button>
                         </div>

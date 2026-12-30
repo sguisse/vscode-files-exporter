@@ -4,7 +4,7 @@
 - **Date:** 2026-12-30
 - **Basis:** the plan's sections compared with the code at commit `1562824`, plus the uncommitted summary experiment in the working tree.
 
-**Status:** 🟡 in progress · ⬜ not started · ⛔ waiting on the owner · 💤 parked
+**Status:** 🟡 in progress · ⬜ not started · ✅ done · ⛔ waiting on the owner · 💤 parked
 
 **Priority:** **P1** closes an exit gate or protects the work · **P2** a plan item a user would notice · **P3** minor gap or plan alignment · **P4** parked
 
@@ -19,8 +19,8 @@ The summary code is written but not proven, so do not commit it before S2.
 | S1 | Rerun the summary evaluation (about 50 min) with the **lid open and power connected**. The first run is void: the Mac slept and requests were aborted. Commands are below this table. | ⛔ | P1 | You + Agent | Both runs finish with no `embeddingError` |
 | S2 | Keep or drop summaries. Keep only if hybrid search gains MRR or recall@10 with a 95 % interval above zero, and no metric gets significantly worse. | ⬜ | P1 | Agent | Result recorded in the plan |
 | S3 | **If kept:** add the `summaryModel` setting; let one failed summary skip that chunk instead of the whole source's embeddings; add a spec; update README and threat model. | ⬜ | P2 | Agent | `npm test` and lint pass |
-| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ⬜ | P2 | Agent | No summary code left |
-| S5 | Unload the embedding (and summary) model after a sync if the sync loaded it (plan §7). Today Ollama expires it after 5 minutes. | ⬜ | P3 | Agent | Spec shows unload only for owned models |
+| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ⛔ | P2 | Agent | No summary code left |
+| S5 | Unload the embedding (and summary) model after a sync if the sync loaded it (plan §7). Today Ollama expires it after 5 minutes. | ✅ | P3 | Agent | Spec shows unload only for owned models |
 
 ```bash
 EVAL_SAVE=/tmp/plain.json node --experimental-strip-types dev-tools/rag/eval-retrieval.ts 0a002f1 nomic-embed-text
@@ -35,7 +35,7 @@ So far the UI was only tested in a browser with a stand-in for the VS Code API.
 
 | ID | Task | Status | Priority | Owner | Done when |
 | :-- | :--- | :---: | :---: | :---: | :--- |
-| V1 | RAG tab: Initialize, Start, Stop, Restart, Test connection, Sync, add and remove a source, search, Open file, dependents. | ⛔ | P1 | You | Every action works with no error |
+| V1 | RAG tab: Initialize, Start, Stop, Restart, Test connection, Sync, Stop sync (also after reopening VS Code), add, rebuild and remove a source, search, Open file, dependents, Drop database, DBeaver login. | ⛔ | P1 | You | Every action works with no error |
 | V2 | **Data folder…** picker: choose a folder; check it is refused while the instance runs. Never exercised. | ⛔ | P1 | You | Both behaviours seen |
 | V3 | External source approval dialog: accept and cancel. Never exercised. | ⛔ | P1 | You | Cancel indexes nothing |
 | V4 | Agent mode lists the `rag_*` MCP tools and they answer (`registerMcpServerDefinitionProvider` is still unverified). | ⛔ | P1 | You | `rag_search` answers in chat |
@@ -61,37 +61,43 @@ So far the UI was only tested in a browser with a stand-in for the VS Code API.
 | E1 | Define how Mermaid `.mmd` and Markdown link to code. The plan names them but gives no rule. | ⛔ | P2 | You | Rule written in the plan |
 | E2 | Link `.mmd` and Markdown (`DOCUMENTS` links) by the E1 rule. Today they are only inventoried. | ⬜ | P2 | Agent | Impact reaches the diagram in a spec |
 | E3 | Define precision and recall floors for the five languages (Epic 2 gate). Today the Golden Corpus demands exact matches. | ⬜ | P2 | You + Agent | Floors asserted in a spec |
-| E4 | AsyncAPI contract extractor (plan §4). | ⬜ | P3 | Agent | Producer and consumer linked in a spec |
-| E5 | Protobuf contract extractor (plan §4). | ⬜ | P3 | Agent | Client and server linked in a spec |
-| E6 | Terraform root configuration keys (plan §3.1). | ⬜ | P3 | Agent | Change reaches module readers |
-| E7 | Detect modules from `settings.gradle`, `pnpm-workspace.yaml`, npm workspaces and `tsconfig` references. Today only per-folder build files count. | ⬜ | P3 | Agent | Monorepo spec for each |
+| E4 | AsyncAPI contract extractor (plan §4). | ✅ | P3 | Agent | Producer and consumer linked in a spec |
+| E5 | Protobuf contract extractor (plan §4). | ⛔ | P3 | You + Agent | Client and server linked in a spec |
+| E6 | Terraform root configuration keys (plan §3.1). | ⛔ | P3 | You + Agent | Change reaches module readers |
+| E7 | Detect modules from `settings.gradle`, `pnpm-workspace.yaml`, npm workspaces and `tsconfig` references. Today only per-folder build files count. | ✅ | P3 | Agent | Monorepo spec for each |
 | E8 | `commit` snapshots: schema and cleanup exist, but nothing creates them. Build them or remove them from the plan. | ⬜ | P3 | You + Agent | Plan and code agree |
+
+E5: waiting (owner, 2026-12-30). The plan gives no key format for an RPC and names no gRPC library.
+
+E6: waiting (owner, 2026-12-30). The plan does not say which Terraform constructs are keys that code reads.
+
+E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.yaml` and npm `workspaces` are not read. Only the root `settings.gradle` and `tsconfig.json` add modules.
 
 ## 5. Instance and database lifecycle (plan §2.2)
 
-| ID | Task | Status | Priority | Owner | Done when |
-| :-- | :--- | :---: | :---: | :---: | :--- |
-| D1 | **Drop RAG database**: `^rag_` name check, `rag_catalog` check, typed confirmation, negative tests (threat T7). Or remove it from the plan. | ⬜ | P2 | Agent | Wrong database can never be dropped |
-| D2 | Restart and Stop wait for a running sync worker instead of cutting it off. | ⬜ | P2 | Agent | Spec restarts during a sync |
-| D3 | **Rebuild source** with confirmation. Today it takes Remove, then Sync. | ⬜ | P3 | Agent | One action rebuilds one source |
+| ID | Task | Status | Priority | Owner | Done when | Comment |
+| :-- | :--- | :---: | :---: | :---: | :--- | :--- |
+| D1 | **Drop RAG database**: `^rag_` name check, `rag_catalog` check, typed confirmation, negative tests (threat T7). Or remove it from the plan. | ✅ | P2 | Agent | Wrong database can never be dropped | Command and RAG tab button. Not yet clicked in VS Code (V1). |
+| D2 | Restart and Stop wait for a running sync worker instead of cutting it off. | ✅ | P2 | Agent | Spec restarts during a sync | Covers any sync of the instance: this window, another one, an agent, or one that outlived VS Code. |
+| D3 | **Rebuild source** with confirmation. Today it takes Remove, then Sync. | 🟡 | P3 | Agent | One action rebuilds one source | Partial. Run with a stubbed `vscode` API. Remaining: run it in VS Code, with a build newer than the installed 3.2.0, which does not contain it. |
 
 ## 6. MCP and agents (plan §6)
 
-| ID | Task | Status | Priority | Owner | Done when |
-| :-- | :--- | :---: | :---: | :---: | :--- |
-| M1 | Test MCP protocol `2026-07-28`; only `2025-11-25` is tested. | ⬜ | P2 | Agent | Specs pass on both |
-| M2 | Freshness in every answer: add redaction-rule drift and last sync time (for example to `rag_list_sources`). | ⬜ | P3 | Agent | Agent can see an outdated index |
-| M3 | Preview a diff before writing `.mcp.json` for external agents. Today the configuration is copied to the clipboard. | ⬜ | P3 | Agent | Diff shown, then file written |
+| ID | Task | Status | Priority | Owner | Done when | Comment |
+| :-- | :--- | :---: | :---: | :---: | :--- | :--- |
+| M1 | Test MCP protocol `2026-07-28`; only `2025-11-25` is tested. | ✅ | P2 | Agent | Specs pass on both | The stdio server already served both; only the spec was missing. |
+| M2 | Freshness in every answer: add redaction-rule drift and last sync time (for example to `rag_list_sources`). | ✅ | P3 | Agent | Agent can see an outdated index | Every MCP answer carries `indexState`. |
+| M3 | Preview a diff before writing `.mcp.json` for external agents. Today the configuration is copied to the clipboard. | 🟡 | P3 | Agent | Diff shown, then file written | Partial. Run with a stubbed `vscode` API. Remaining: see the diff in VS Code. Uses the built-in diff, not `AiChatYamlDiffService` as plan §6 says. |
 
 ## 7. Quality and release
 
 | ID | Task | Status | Priority | Owner | Done when |
 | :-- | :--- | :---: | :---: | :---: | :--- |
 | R1 | Add the threat model to Git, which ignores `_specs`: `git add -f _specs/rag-threat-model.md`. | ⬜ | P1 | You | File is in a commit |
-| R2 | Write the CHANGELOG entry. It still says only "Initial release". | ⬜ | P2 | Agent | RAG features listed |
-| R3 | Raise the version from `3.1.0`, which several different builds have used; package and install. | ⬜ | P2 | Agent | New version installed |
-| R4 | Clear the lint size warnings (`sync.service.ts`, `rag-epic0.spec.ts`). | ⬜ | P3 | Agent | `npm run lint` shows 0 warnings |
-| R5 | Freeze the plan: retitle it (it still says "Epic 0 Baseline") and record the final status and deviations. | ⬜ | P3 | Agent | Plan matches the code |
+| R2 | Write the CHANGELOG entry. It still says only "Initial release". | ✅ | P2 | Agent | RAG features listed |
+| R3 | Raise the version from `3.1.0`, which several different builds have used; package and install. | ✅ | P2 | Agent | New version installed |
+| R4 | Clear the lint size warnings (`sync.service.ts`, `rag-epic0.spec.ts`). | ✅ | P3 | Agent | `npm run lint` shows 0 warnings |
+| R5 | Freeze the plan: retitle it (it still says "Epic 0 Baseline") and record the final status and deviations. | ✅ | P3 | Agent | Plan matches the code |
 
 ## 8. Parked (not needed to finish the plan)
 
@@ -100,9 +106,17 @@ So far the UI was only tested in a browser with a stand-in for the VS Code API.
 | K1 | Epic 7: shared team PostgreSQL with row-level security and CI baselines. | 💤 | P4 | You | Formal enterprise request |
 | K2 | Epic 8: Cytoscape.js graph canvas. | 💤 | P4 | You | Confirmed user demand |
 
+## 9. Dashboard requests (owner, 2026-12-30)
+
+| ID | Task | Status | Priority | Owner | Done when | Comment |
+| :-- | :--- | :---: | :---: | :---: | :--- | :--- |
+| U1 | Instance card: JDBC URL, user and masked password after **Database**, usable from DBeaver. | ✅ | P1 | Agent | A password login over TCP works | Owner decision: TCP on `127.0.0.1` with a generated password; replaces the plan's "no TCP port, no password" rule. Login checked with `psql`, not DBeaver. Restart an already running instance to enable it. |
+| U2 | Red **Stop** button that stops a running sync at any time. | ✅ | P1 | Agent | A stopped sync leaves the index consistent | The source being written is rolled back; finished sources stay. |
+| U3 | A sync keeps running when VS Code closes. On reopening, **Sync** is disabled and **Stop** shows the sync's PID in its tooltip. | ✅ | P1 | Agent | Spec finds and stops a sync whose starter exited | Checked by killing a stand-in extension host, not by closing VS Code. |
+
 ## Suggested order
 
 1. **You:** R1, then V1–V5 in VS Code.
 2. **With the lid open:** S1, then S2 and S3 or S4.
-3. **Agent, no decision needed:** D1, D2, M1, R2, R3.
-4. **After your decisions:** A1 unlocks section 3; E1 unlocks E2.
+3. **Agent:** nothing is left that needs no decision or check from you.
+4. **After your decisions:** A1 unlocks section 3; E1 unlocks E2; E3, E5, E6 and E8 each need an answer.

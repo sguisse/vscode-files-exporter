@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { after, before, test } from 'node:test';
 import { Pool } from 'pg';
-import { buildImpactStepSql, computeImpact } from './impact.ts';
+import { buildImpactStepSql, computeImpact, type ImpactResult } from './impact.ts';
 import type { ImpactTransactionRunner, QueryFn } from './impact';
 import { createImpactTransactionRunner } from './impact.repository.ts';
 import { PgCtlServerController } from '../server/pg-ctl-server.controller.ts';
+import { findPgBinDir } from '../test-cluster.util.ts';
+import { addSymbol, seedImpactGraph, snapshotIds, sourceSchemas } from './impact-seed.util.ts';
 
 const execFileAsync = promisify(execFile);
 const databaseName = `rag_epic0_${Math.random().toString(16).slice(2, 10).padEnd(8, '0')}`;
-const sourceSchemas = ['src_front_12345678', 'src_back_12345678', 'src_shared_12345678'] as const;
-const snapshotIds = ['snap_front', 'snap_back', 'snap_shared'] as const;
 let temporaryRoot = '';
 let socketDir = '';
 let pgBinDir = '';
@@ -28,46 +28,6 @@ async function psql(sql: string, database = databaseName): Promise<string> {
         '-At', '-F', '\t', '-P', 'null=__NULL__', '-c', sql
     ], { encoding: 'utf8' });
     return result.stdout.trim();
-}
-
-async function findPgBinDir(): Promise<string> {
-    const known = [
-        '/opt/homebrew/opt/postgresql@19/bin',
-        '/usr/local/opt/postgresql@19/bin',
-        '/Library/PostgreSQL/19/bin',
-        '/usr/lib/postgresql/19/bin',
-        '/usr/pgsql-19/bin',
-        '/usr/local/pgsql/bin'
-    ];
-    const pathEntries = (process.env.PATH ?? '').split(delimiter)
-        .filter(Boolean).map((directory) => resolve(directory));
-    for (const candidate of [...(process.env.PG19_BIN_DIR ? [process.env.PG19_BIN_DIR] : []), ...known, ...pathEntries]) {
-        try {
-            await access(join(candidate, 'initdb'));
-            const { stdout } = await execFileAsync(join(candidate, 'pg_config'), ['--version'], { encoding: 'utf8' });
-            if (/^PostgreSQL 19(?:\.|\s|$)/.test(stdout.trim())) {
-                return candidate;
-            }
-        } catch {
-            continue;
-        }
-    }
-    throw new Error('Tests require PostgreSQL 19 with initdb; set PG19_BIN_DIR to its bin directory.');
-}
-
-async function addSymbol(schema: string, symbolId: string, snapshotId: string): Promise<void> {
-    await psql(`
-        INSERT INTO ${schema}.units(unit_id, rel_path, content_sha, fingerprint, language)
-        VALUES ('${symbolId}_unit', '${symbolId}.ts', 'sha', 'fp', 'typescript');
-        INSERT INTO ${schema}.symbols(
-            symbol_id, unit_id, kind, name, qualified_name, name_line, name_col, start_line, end_line
-        ) VALUES (
-            '${symbolId}', '${symbolId}_unit', 'method', '${symbolId}', '${symbolId}',
-            1, 1, 1, 1
-        );
-        INSERT INTO ${schema}.snapshot_units(snapshot_id, rel_path, unit_id, mtime_ms, size_bytes)
-        VALUES ('${snapshotId}', '${symbolId}.ts', '${symbolId}_unit', 1, 1)
-    `);
 }
 
 /** Real runner that runs `beforeSecondStep` between impact steps 1 and 2, inside the same transaction. */
@@ -85,79 +45,6 @@ function interceptSecondStep(beforeSecondStep: (query: QueryFn) => Promise<unkno
             });
         })
     };
-}
-
-async function seedImpactGraph(): Promise<void> {
-    const [front, back, shared] = sourceSchemas;
-    const [frontSnapshot, backSnapshot, sharedSnapshot] = snapshotIds;
-    await psql(`
-        INSERT INTO rag_catalog.sources(source_id, schema_name, root_path, kind) VALUES
-            ('front', '${front}', '/tmp/front', 'workspace'),
-            ('back', '${back}', '/tmp/back', 'external'),
-            ('shared', '${shared}', '/tmp/shared', 'external');
-        INSERT INTO rag_catalog.modules(source_id, module, rel_path, build_tool) VALUES
-            ('front', 'frontend', 'apps/front', 'npm'),
-            ('back', 'backend', 'apps/back', 'maven');
-    `);
-    for (const [schema, snapshot, manifest] of [
-        [front, frontSnapshot, 'front-manifest'],
-        [back, backSnapshot, 'back-manifest'],
-        [shared, sharedSnapshot, 'shared-manifest']
-    ]) {
-        await psql(`
-            INSERT INTO ${schema}.snapshots(snapshot_id, worktree_id, kind, manifest_sha)
-            VALUES ('${snapshot}', '${schema}', 'working', '${manifest}')
-        `);
-    }
-    const symbolSets = [
-        [front, frontSnapshot, [
-            'front-import', 'front-http-client', 'front-http-handler', 'front-module-config'
-        ]],
-        [back, backSnapshot, [
-            'back-import', 'backend-http-handler', 'back-t2-live', 'back-t2-stale',
-            'back-t2-unbound', 'back-t2-superseded', 'back-module-config'
-        ]],
-        [shared, sharedSnapshot, ['shared-change', 'root-config']]
-    ] as const;
-    for (const [schema, snapshot, symbols] of symbolSets) {
-        for (const symbol of symbols) {
-            await addSymbol(schema, symbol, snapshot);
-        }
-    }
-    await psql(`
-        INSERT INTO ${shared}.defs(symbol_id, key) VALUES
-            ('shared-change', 'ts:@acme/shared#formatPrice'),
-            ('root-config', 'config:workspace/:server.port');
-        INSERT INTO ${front}.defs(symbol_id, key) VALUES
-            ('front-module-config', 'config:workspace/frontend:server.port');
-        INSERT INTO ${back}.defs(symbol_id, key) VALUES
-            ('back-module-config', 'config:workspace/backend:server.port');
-        INSERT INTO ${front}.links(symbol_id, key, kind, confidence) VALUES
-            ('front-import', 'ts:@acme/shared#formatPrice', 'IMPORTS', 4),
-            ('front-import', 'config:workspace/:server.port', 'READS_CONFIG', 1),
-            ('front-import', 'config:workspace/frontend:server.port', 'READS_CONFIG', 1),
-            ('front-http-client', 'http:*:GET /orders', 'CALLS_REMOTE', 1),
-            ('front-http-handler', 'http:*:GET /orders', 'EXPOSES', 5);
-        INSERT INTO ${back}.links(symbol_id, key, kind, confidence) VALUES
-            ('back-import', 'ts:@acme/shared#formatPrice', 'IMPORTS', 3),
-            ('back-import', 'config:workspace/:server.port', 'READS_CONFIG', 1),
-            ('back-import', 'config:workspace/backend:server.port', 'READS_CONFIG', 1),
-            ('backend-http-handler', 'http:backend:GET /orders', 'EXPOSES', 5),
-            ('backend-http-handler', 'http:*:GET /orders', 'EXPOSES', 5);
-        INSERT INTO ${back}.analysis_runs(run_id, analyzer, version, manifest_sha) VALUES
-            ('run_live', 'scip-java', '1', 'back-manifest'),
-            ('run_stale', 'scip-stale', '1', 'old-manifest'),
-            ('run_unbound', 'scip-unbound', '1', 'back-manifest'),
-            ('run_superseded', 'scip-old', '1', 'back-manifest');
-        INSERT INTO ${back}.snapshot_active_runs(snapshot_id, analyzer, run_id) VALUES
-            ('${backSnapshot}', 'scip-java', 'run_live'),
-            ('${backSnapshot}', 'scip-stale', 'run_stale');
-        INSERT INTO ${back}.links(symbol_id, key, kind, confidence, run_id) VALUES
-            ('back-t2-live', 'ts:@acme/shared#formatPrice', 'IMPORTS', 5, 'run_live'),
-            ('back-t2-stale', 'ts:@acme/shared#formatPrice', 'IMPORTS', 5, 'run_stale'),
-            ('back-t2-unbound', 'ts:@acme/shared#formatPrice', 'IMPORTS', 5, 'run_unbound'),
-            ('back-t2-superseded', 'ts:@acme/shared#formatPrice', 'IMPORTS', 5, 'run_superseded');
-    `);
 }
 
 before(async () => {
@@ -242,18 +129,14 @@ void test('Epic 0 provisions validated database and source schemas and loads the
 });
 
 void test('Epic 0 impact resolves cross-source, HTTP, root-config, and only live T2 links', async () => {
-    await seedImpactGraph();
+    await seedImpactGraph(psql);
     assert.equal(await psql("SELECT count(*) FROM rag_catalog.modules WHERE source_id IN ('front', 'back')"), '2');
     const sql = buildImpactStepSql(sourceSchemas);
     const runner = createImpactTransactionRunner(pool);
-    const shared = await computeImpact(runner, sql, {
-        snapshotIds,
-        seedSymbolIds: ['shared-change'],
-        seedKeys: [],
-        maxDepth: 3,
-        maxNodes: 20,
-        timeBudgetMs: 5000
+    const impactOf = (seedSymbolIds: string[]): Promise<ImpactResult> => computeImpact(runner, sql, {
+        snapshotIds, seedSymbolIds, seedKeys: [], maxDepth: 3, maxNodes: 20, timeBudgetMs: 5000
     });
+    const shared = await impactOf(['shared-change']);
     const sharedSymbols = shared.hits.map((hit) => hit.symbolId);
     assert.ok(sharedSymbols.includes('front-import'));
     assert.ok(sharedSymbols.includes('back-import'));
@@ -261,36 +144,15 @@ void test('Epic 0 impact resolves cross-source, HTTP, root-config, and only live
     assert.ok(!sharedSymbols.includes('back-t2-stale'));
     assert.ok(!sharedSymbols.includes('back-t2-unbound'));
 
-    const http = await computeImpact(runner, sql, {
-        snapshotIds,
-        seedSymbolIds: ['backend-http-handler'],
-        seedKeys: [],
-        maxDepth: 3,
-        maxNodes: 20,
-        timeBudgetMs: 5000
-    });
+    const http = await impactOf(['backend-http-handler']);
     assert.ok(http.hits.some((hit) => hit.symbolId === 'front-http-client'));
     assert.ok(!http.hits.some((hit) => hit.symbolId === 'front-http-handler'));
 
-    const rootConfig = await computeImpact(runner, sql, {
-        snapshotIds,
-        seedSymbolIds: ['root-config'],
-        seedKeys: [],
-        maxDepth: 3,
-        maxNodes: 20,
-        timeBudgetMs: 5000
-    });
+    const rootConfig = await impactOf(['root-config']);
     assert.ok(rootConfig.hits.some((hit) => hit.symbolId === 'front-import'));
     assert.ok(rootConfig.hits.some((hit) => hit.symbolId === 'back-import'));
 
-    const frontendConfig = await computeImpact(runner, sql, {
-        snapshotIds,
-        seedSymbolIds: ['front-module-config'],
-        seedKeys: [],
-        maxDepth: 3,
-        maxNodes: 20,
-        timeBudgetMs: 5000
-    });
+    const frontendConfig = await impactOf(['front-module-config']);
     assert.ok(frontendConfig.hits.some((hit) => hit.symbolId === 'front-import'));
     assert.ok(!frontendConfig.hits.some((hit) => hit.symbolId === 'back-import'));
 });
@@ -379,7 +241,7 @@ void test('Epic 0 advisory lock blocks a second writer on the same source', asyn
 
 void test('Epic 0 verifies chunking, anchors, GC, and schema removal', async () => {
     const [front] = sourceSchemas;
-    await addSymbol(front, 'chunked-symbol', snapshotIds[0]);
+    await addSymbol(psql, { schema: front, symbolId: 'chunked-symbol', snapshotId: snapshotIds[0] });
     await psql(`
         INSERT INTO ${front}.chunks(chunk_sha, content) VALUES
             ('chunk_a', repeat('a', 20000)),

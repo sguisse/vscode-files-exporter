@@ -4,16 +4,25 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { Worker } from 'node:worker_threads';
 import type { Pool } from 'pg';
 import type { SyncJob, SyncSummary } from '../../interfaces/rag/rag.interface.ts';
 import { createImpactTransactionRunner } from './impact/impact.repository.ts';
 import { buildImpactStepSql, computeImpact } from './impact/impact.ts';
 import { loadSources } from './query.repository.ts';
+import { runSyncWorker } from './worker.util.ts';
 
 const execFileAsync = promisify(execFile);
 
+/** Sent with every request of a 2026-07-28 client, which has no `initialize` handshake. */
+const MODERN_META = {
+    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+    'io.modelcontextprotocol/clientInfo': { name: 'spec', version: '1' },
+    'io.modelcontextprotocol/clientCapabilities': {}
+};
+
 export interface McpSession {
+    /** The answer to the opening request: `initialize`, or `server/discover` for a modern client. */
+    readonly opened: unknown;
     readonly request: (method: string, params: object) => Promise<unknown>;
     /** Calls a tool and returns its text; fails the test on a tool error. */
     readonly call: (name: string, args: object) => Promise<string>;
@@ -21,7 +30,8 @@ export interface McpSession {
 }
 
 /** Starts the real stdio server and speaks newline-delimited JSON-RPC to it. */
-export async function startMcp(profile: string): Promise<McpSession> {
+export async function startMcp(profile: string, era: 'legacy' | 'modern' = 'legacy'): Promise<McpSession> {
+    const envelope = era === 'modern' ? { _meta: MODERN_META } : {};
     const server = spawn(process.execPath,
         ['--experimental-strip-types', '--no-warnings', 'src/mcp/rag-mcp-stdio.ts', profile],
         { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -39,12 +49,13 @@ export async function startMcp(profile: string): Promise<McpSession> {
     const request = (method: string, params: object): Promise<unknown> => new Promise((resolve) => {
         nextId += 1;
         pending.set(nextId, resolve);
-        server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: nextId, method, params })}\n`);
+        server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: nextId, method, params: { ...params, ...envelope } })}\n`);
     });
-    await request('initialize', {
+    const opened = era === 'modern' ? await request('server/discover', {}) : await request('initialize', {
         protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'spec', version: '1' }
     });
     return {
+        opened,
         request,
         call: async (name: string, args: object): Promise<string> => {
             const result = await request('tools/call', { name, arguments: args }) as {
@@ -64,15 +75,10 @@ export async function copyRagAssets(outDir: string): Promise<void> {
     await execFileAsync(process.execPath, ['dev-tools/rag/copy-rag-assets.mjs', outDir]);
 }
 
-/** Runs the real worker entry. Summaries are keyed by source directory name. */
+/** Runs the real sync process. Summaries are keyed by source directory name. */
 export async function syncInWorker(job: SyncJob): Promise<Map<string, SyncSummary>> {
-    const message = await new Promise<{ summaries?: SyncSummary[]; error?: string }>((resolve, reject) => {
-        const worker = new Worker(pathToFileURL(join(process.cwd(), 'src/services/rag/rag-worker.ts')), { workerData: job });
-        worker.once('message', resolve);
-        worker.once('error', reject);
-    });
-    assert.equal(message.error, undefined);
-    return new Map((message.summaries ?? []).map((summary) => [summary.sourceId.replace(/_[0-9a-f]{8}$/, ''), summary]));
+    const summaries = await runSyncWorker(pathToFileURL(join(process.cwd(), 'src/services/rag/rag-worker.ts')), job);
+    return new Map(summaries.map((summary) => [summary.sourceId.replace(/_[0-9a-f]{8}$/, ''), summary]));
 }
 
 /** `source:path#qualifiedName` for each symbol id. */

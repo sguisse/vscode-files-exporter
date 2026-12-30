@@ -76,6 +76,34 @@ export async function embedSource(pool: Pool, schema: string, endpoint: Embeddin
     return missing.rows.length;
 }
 
+/**
+ * Call before a sync. The returned function unloads the models that were not in memory then, so that one
+ * someone else is using is left alone (plan §7).
+ */
+export async function holdModels(endpoint?: EmbeddingEndpoint): Promise<() => Promise<void>> {
+    if (!endpoint) {
+        return () => Promise.resolve();
+    }
+    const loaded = async (): Promise<string[]> => {
+        const running = await requestJson<{ models?: Array<{ name?: string }> }>(
+            loopbackUrl(endpoint.baseUrl, '/api/ps'), null, AbortSignal.timeout(5000));
+        return (running.models ?? []).map((item) => item.name ?? '');
+    };
+    // A server that cannot say what it holds is never told to unload
+    const before = await loaded().catch(() => null);
+    return async () => {
+        const after = before && await loaded().catch(() => null);
+        for (const model of [endpoint.model, endpoint.summaryModel]) {
+            const name = model?.includes(':') ? model : `${model}:latest`;
+            // ponytail: a model another process loaded during the sync is unloaded too; it reloads on next use
+            if (model && after && after.includes(name) && !before?.includes(name)) {
+                await requestJson(loopbackUrl(endpoint.baseUrl, '/api/generate'), { model, keep_alive: 0 },
+                    AbortSignal.timeout(5000)).catch(() => undefined);
+            }
+        }
+    };
+}
+
 export interface QueryVector {
     readonly model: string;
     readonly value: readonly number[];

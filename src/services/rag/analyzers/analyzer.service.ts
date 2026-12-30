@@ -9,7 +9,7 @@ import { extractPython } from './python.analyzer.ts';
 import { extractTs } from './ts.analyzer.ts';
 
 /** Bump when extraction changes, so stored units are re-parsed. */
-export const ANALYZER_VERSION = 't3-1';
+export const ANALYZER_VERSION = 't3-2';
 const DOCUMENT_LANGUAGES = new Set(['config', 'sql']);
 /** In a test file these relationships mean "tests". */
 const TESTABLE_KINDS = new Set(['CALLS', 'IMPORTS', 'USES_TYPE', 'CALLS_REMOTE']);

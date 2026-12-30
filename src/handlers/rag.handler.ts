@@ -7,12 +7,14 @@ import type { ConnectionProfile, EmbeddingEndpoint, McpProfile, SourceRequest } 
 import { buildAttachedContext, type AttachedContext } from '../services/rag/context.service';
 import { scopedId } from '../services/rag/identity.util';
 import { git } from '../services/rag/inventory.service';
+import { proposeMcpConfig, writeMcpConfig } from '../services/rag/mcp-config.service';
 import { readProposals } from '../services/rag/proposals.util';
 import { createReadOnlyPool, loadSources } from '../services/rag/query.repository';
 import { PgCtlServerController } from '../services/rag/server/pg-ctl-server.controller';
-import { resolveSources } from '../services/rag/source.service';
+import { findRequest, resolveSources } from '../services/rag/source.service';
+import { killSync, runningSyncPid } from '../services/rag/sync-presence.util';
 import { removeSource } from '../services/rag/sync.service';
-import { runSyncWorker } from '../services/rag/worker.util';
+import { localSyncPid, runSyncWorker, SYNC_STOPPED } from '../services/rag/worker.util';
 import { findSuggestions } from '../services/rag/retriever/retriever.service';
 import type { ModelEndpoint } from '../services/rag/retriever/model.service';
 import { createRagStatusBar } from '../views/rag-status-bar';
@@ -61,7 +63,8 @@ export function createController(): PgCtlServerController {
         dataDir,
         socketDir: setting('socketDir', '~/.vfe-rag/s'),
         logFile: path.join(path.dirname(dataDir), 'pg.log'),
-        pgBinDir: setting('pgBinDir', '') || undefined
+        pgBinDir: setting('pgBinDir', '') || undefined,
+        tcpPort: vscode.workspace.getConfiguration('filesExporter.rag').get<number>('port', 54329)
     });
 }
 
@@ -74,7 +77,11 @@ export async function connectionProfile(): Promise<ConnectionProfile> {
     const gitDir = (await git(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir']))?.trim();
     const identity = fs.realpathSync(gitDir || folder);
     const label = path.basename(path.basename(identity) === '.git' ? path.dirname(identity) : identity);
-    return { socketDir: setting('socketDir', '~/.vfe-rag/s'), databaseName: `rag_${scopedId(label, identity)}` };
+    return {
+        socketDir: setting('socketDir', '~/.vfe-rag/s'),
+        databaseName: `rag_${scopedId(label, identity)}`,
+        port: await createController().port()
+    };
 }
 
 export async function withReader<T>(work: (pool: ReturnType<typeof createReadOnlyPool>) => Promise<T>): Promise<T> {
@@ -201,13 +208,26 @@ async function refreshProfile(): Promise<void> {
 export async function sync(): Promise<void> {
     const profile = await connectionProfile();
     await reviewProposals(profile);
+    await indexSources(profile, syncSources(profile));
+}
+
+async function indexSources(profile: ConnectionProfile, sources: SourceRequest[]): Promise<void> {
     const job = {
-        ...profile, assetsDir: extensionFile('dist', 'rag'), sources: syncSources(profile), embedding: embeddingEndpoint()
+        ...profile, assetsDir: extensionFile('dist', 'rag'), sources, embedding: embeddingEndpoint()
     };
     const summaries = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'RAG: indexing sources…' },
         () => runSyncWorker(extensionFile('dist', 'rag-parser-worker.js'), job)
-    );
+    ).then(undefined, (error: unknown) => {
+        if (error instanceof Error && error.message === SYNC_STOPPED) {
+            return null;
+        }
+        throw error;
+    });
+    if (!summaries) {
+        vscode.window.showInformationMessage('RAG: sync stopped. Sync again to finish indexing.');
+        return;
+    }
     writeProfile(profile);
     const total = (key: 'files' | 'parsed' | 'errors'): number => summaries.reduce((sum, item) => sum + item[key], 0);
     vscode.window.showInformationMessage(
@@ -217,6 +237,20 @@ export async function sync(): Promise<void> {
     if (failed) {
         vscode.window.showWarningMessage(`RAG: indexed without embeddings, search stays lexical. ${failed}`);
     }
+}
+
+/** The process syncing this workspace's database, whoever started it. */
+export async function currentSyncPid(): Promise<number | null> {
+    return await withReader(runningSyncPid).catch(() => null) ?? localSyncPid();
+}
+
+export async function stopSync(): Promise<string | undefined> {
+    const pid = await currentSyncPid();
+    if (!pid) {
+        return undefined;
+    }
+    killSync(pid);
+    return `Sync stopped (PID ${pid}).`;
 }
 
 export async function addSource(): Promise<void> {
@@ -229,8 +263,13 @@ export async function addSource(): Promise<void> {
     }
 }
 
+interface IndexedSource {
+    readonly root_path: string;
+    readonly schema_name: string;
+}
+
 /** Drops the index of one source after confirmation. Files on disk are never touched. */
-export async function removeIndexedSource(source: { root_path: string; schema_name: string }): Promise<void> {
+export async function removeIndexedSource(source: IndexedSource): Promise<void> {
     const profile = await connectionProfile();
     const choice = await vscode.window.showWarningMessage(
         `Drop the index of "${source.root_path}"? No file is deleted.`, { modal: true }, 'Drop Index'
@@ -238,16 +277,42 @@ export async function removeIndexedSource(source: { root_path: string; schema_na
     if (choice !== 'Drop Index') {
         return;
     }
-    const writer = new Pool({ host: profile.socketDir, database: profile.databaseName, max: 1 });
+    await dropSourceIndex(profile, source);
+    await extensionContext?.globalState.update(
+        approvedKey(profile), approvedSources(profile).filter((root) => root !== source.root_path)
+    );
+    await refreshProfile();
+}
+
+/** Drops one source's index and reads it again. Unlike Remove, its approval is kept. */
+export async function rebuildIndexedSource(source: IndexedSource): Promise<void> {
+    const profile = await connectionProfile();
+    // Dropping first and then failing to sync would leave the source empty
+    if (await currentSyncPid()) {
+        throw new Error('A sync is running. Stop it, or wait for it to end.');
+    }
+    const request = await findRequest(syncSources(profile), source.root_path);
+    if (!request) {
+        throw new Error(`"${source.root_path}" is no longer a workspace folder or an approved external source.`);
+    }
+    const choice = await vscode.window.showWarningMessage(
+        `Rebuild the index of "${source.root_path}"? It is dropped and read again; no file is deleted.`,
+        { modal: true }, 'Rebuild Index'
+    );
+    if (choice !== 'Rebuild Index') {
+        return;
+    }
+    await dropSourceIndex(profile, source);
+    await indexSources(profile, [request]);
+}
+
+async function dropSourceIndex(profile: ConnectionProfile, source: IndexedSource): Promise<void> {
+    const writer = new Pool({ host: profile.socketDir, port: profile.port, database: profile.databaseName, max: 1 });
     try {
         await removeSource(writer, source.schema_name);
     } finally {
         await writer.end();
     }
-    await extensionContext?.globalState.update(
-        approvedKey(profile), approvedSources(profile).filter((root) => root !== source.root_path)
-    );
-    await refreshProfile();
 }
 
 async function removeExternalSource(): Promise<void> {
@@ -261,15 +326,55 @@ async function removeExternalSource(): Promise<void> {
     }
 }
 
+/** Drops this workspace's index after its database name is typed. No file is deleted. */
+export async function dropDatabase(): Promise<string | undefined> {
+    const { databaseName } = await connectionProfile();
+    const typed = await vscode.window.showInputBox({
+        title: 'RAG: Drop Database',
+        prompt: `Type ${databaseName} to drop the index of this workspace. No file is deleted.`,
+        placeHolder: databaseName,
+        ignoreFocusOut: true
+    });
+    if (typed === undefined) {
+        return undefined;
+    }
+    await createController().dropDatabase(databaseName, typed);
+    return `Dropped ${databaseName}. Sync builds it again.`;
+}
+
 function mcpArguments(profile: ConnectionProfile): string[] {
     return [path.join(extensionContext?.extensionPath ?? '', 'dist', 'rag-mcp-stdio.js'), profilePath(profile)];
 }
 
+const PREVIEW_SCHEME = 'vfe-rag-preview';
+
+/** Shows `.mcp.json` as it is and as it would be; writes only after the user confirms. */
+async function previewMcpConfig(servers: Record<string, object>): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!folder) {
+        return;
+    }
+    const proposal = await proposeMcpConfig(folder, servers);
+    // The content travels in the query, so both sides are read-only and nothing is saved
+    const side = (name: string, content: string): vscode.Uri =>
+        vscode.Uri.from({ scheme: PREVIEW_SCHEME, path: `/${name}/.mcp.json`, query: content });
+    await vscode.commands.executeCommand('vscode.diff',
+        side('current', proposal.current), side('proposed', proposal.proposed), '.mcp.json: current ↔ proposed');
+    // Not modal, so that the diff can be read before deciding
+    if (await vscode.window.showInformationMessage('Write these changes to .mcp.json?', 'Write') === 'Write') {
+        await writeMcpConfig(proposal);
+    }
+}
+
 export async function copyMcpConfig(): Promise<void> {
     const profile = await connectionProfile();
-    const config = { mcpServers: { 'files-exporter-rag': { command: 'node', args: mcpArguments(profile) } } };
-    await vscode.env.clipboard.writeText(JSON.stringify(config, null, 2));
-    vscode.window.showInformationMessage('RAG: MCP server configuration copied. Run "RAG: Sync" once before using it.');
+    const servers = { 'files-exporter-rag': { command: 'node', args: mcpArguments(profile) } };
+    await vscode.env.clipboard.writeText(JSON.stringify({ mcpServers: servers }, null, 2));
+    // Not awaited: the dashboard button must not stay busy while the message is open
+    void vscode.window.showInformationMessage(
+        'RAG: MCP server configuration copied. Run "RAG: Sync" once before using it.', 'Write to .mcp.json…'
+    ).then((choice) => choice && previewMcpConfig(servers).catch(
+        (error: unknown) => vscode.window.showErrorMessage(`RAG: ${describeError(error)}`)));
 }
 
 async function showStatus(): Promise<void> {
@@ -289,7 +394,13 @@ export async function initialize(): Promise<void> {
 }
 
 export async function lifecycle(action: 'start' | 'stop' | 'restart'): Promise<void> {
-    await createController()[action]();
+    // Stop and Restart wait for a running sync, which can take minutes
+    await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `RAG instance: ${action}, after any running sync…` },
+        () => createController()[action]()
+    );
+    // The MCP server reads the port from the profile; without a workspace there is no profile
+    await refreshProfile().catch(() => undefined);
     vscode.window.showInformationMessage(`RAG instance: ${action} done.`);
 }
 
@@ -302,7 +413,13 @@ const COMMANDS: Readonly<Record<string, () => Promise<void>>> = {
     sync,
     addSource,
     removeSource: removeExternalSource,
-    copyMcpConfig
+    copyMcpConfig,
+    dropDatabase: async () => {
+        const dropped = await dropDatabase();
+        if (dropped) {
+            vscode.window.showInformationMessage(`RAG: ${dropped}`);
+        }
+    }
 };
 
 function registerMcpProvider(): vscode.Disposable | undefined {
@@ -335,6 +452,8 @@ export function registerRag(context: vscode.ExtensionContext, openDashboard: () 
             }
         }));
     }
+    context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(
+        PREVIEW_SCHEME, { provideTextDocumentContent: (uri) => uri.query }));
     const provider = registerMcpProvider();
     if (provider) {
         context.subscriptions.push(provider);

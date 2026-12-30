@@ -16,6 +16,7 @@ export interface IRagServerController {
     reload(): Promise<void>;
     status(): Promise<RagServerStatus>;
     createDatabase(databaseName: string): Promise<void>;
+    dropDatabase(databaseName: string, typedName: string): Promise<void>;
     createSourceSchema(databaseName: string, schemaName: string): Promise<void>;
     removeSourceSchema(databaseName: string, schemaName: string): Promise<void>;
 }

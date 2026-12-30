@@ -87,11 +87,11 @@ Open your editor settings (`settings.json`) and search for `filesExporter`:
 * `filesExporter.tooltipDelay`: Delay in milliseconds before tooltips appear on hover.
 
 ## 🧠 Local RAG Index (macOS / Linux)
-Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance that listens on a Unix socket only. TypeScript, TSX, JavaScript, Java and Python get symbols and links; other files are inventoried. Monorepo modules are detected from `pom.xml`, Gradle build files, `package.json` and `pyproject.toml`. Minified `*.min.js` files are skipped.
+Indexes the workspace and approved external folders into a dedicated local PostgreSQL 19 + `pgvector` instance. The extension uses a private Unix socket; database tools can also log in on `127.0.0.1` with a password. TypeScript, TSX, JavaScript, Java and Python get symbols and links; other files are inventoried. Monorepo modules are detected from `pom.xml`, Gradle build files, `package.json` (so every npm and pnpm workspace package) and `pyproject.toml`, and from the root `settings.gradle` includes and `tsconfig.json` references. Minified `*.min.js` files are skipped.
 
 Besides calls and imports, the index links:
 * **HTTP:** Express, NestJS, Next.js app router, FastAPI, Flask, Django and Spring routes to `fetch`, axios, `requests` and Feign clients; OpenAPI contracts.
-* **Events and data:** Kafka topics, SQL statements, `.sql` schemas, JPA and SQLAlchemy table names.
+* **Events and data:** Kafka topics, AsyncAPI channels, SQL statements, `.sql` schemas, JPA and SQLAlchemy table names.
 * **Configuration:** `application*`, `bootstrap*`, `values*` and `config` files (key names only, never values) to `@Value`, `process.env` and `os.getenv`.
 * **Tests:** links from test files, plus LCOV, `coverage.py` JSON and JaCoCo reports already in the repository.
 
@@ -115,19 +115,23 @@ rules:
 
 Agents cannot change the index unless you enable `filesExporter.rag.allowWriteTriggers`, which adds `rag_trigger_sync`.
 
-The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents.
+The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the instance, an installation checklist, the indexed sources and what changed since the last sync, with a query console to search, read redacted source and list dependents. Each source row has **Rebuild** (drops its index and reads it again, keeping its approval) and **Remove**.
 
 1. In the RAG tab, **Initialize** then **Sync** (run it again after changes). The same actions are in the Command Palette: **RAG: Initialize Instance**, **RAG: Sync**.
 2. Optional: **Add external source…**, or list paths in `.vscode/files-exporter.rag.json` (`{"externalSources": ["../backend"]}`). Each path needs your approval.
 3. Use it:
    * **AI Chat → References → External Files → + RAG** (or the ✨ search icon on that card) attaches files matching the prompt, as redacted text.
-   * Agents in VS Code get the `rag_*` MCP tools, including `rag_blast_radius`, `rag_trace_call_path` and `rag_affected_tests`. For other agents, run **RAG: Copy MCP Server Configuration**.
+   * Agents in VS Code get the `rag_*` MCP tools, including `rag_blast_radius`, `rag_trace_call_path` and `rag_affected_tests`. Every answer says when each source was last synced and whether its redaction rules are outdated. For other agents, run **RAG: Copy MCP Server Configuration**; it copies the configuration and can add it to the workspace `.mcp.json` after showing you the diff. The file holds paths of this machine.
 
-Optionally, set `filesExporter.rag.embeddingModel` to a local Ollama embedding model (e.g. `nomic-embed-text`, after `ollama pull nomic-embed-text`) and run **RAG: Sync**. Search, **+ RAG** and `rag_search` then rank by meaning as well as words. The first embedding of a few hundred files takes about a minute; later syncs embed only changed code. Without a running model, search falls back to words.
+Optionally, set `filesExporter.rag.embeddingModel` to a local Ollama embedding model (e.g. `nomic-embed-text`, after `ollama pull nomic-embed-text`) and run **RAG: Sync**. Search, **+ RAG** and `rag_search` then rank by meaning as well as words. The first embedding of a few hundred files takes about a minute; later syncs embed only changed code. A model the sync had to load is unloaded when it finishes. Without a running model, search falls back to words.
 
 Optionally, set `filesExporter.rag.retrieverModel` to a local model (e.g. `qwen3:14b`) served by the AI Chat target in `filesExporter.rag.retrieverTarget` (default `ollama-local`). **+ RAG** then puts the model's picks, with a reason, ahead of the search results; it never removes a result. Only `http://localhost` is contacted, Ollama cloud models are refused, and a model loaded for this is unloaded afterwards.
 
-Secrets are redacted by known formats and secret-named assignments; other shapes are not detected. The instance keeps running until **RAG: Stop Instance**. To retire it, stop it and delete its data directory yourself.
+A sync runs in its own process: **Stop** (next to **Sync**, with the process ID in its tooltip) ends it at any time, and it keeps running if you close VS Code. Only one sync runs per workspace.
+
+**Database tools (DBeaver and others):** the **Instance** card shows the JDBC URL, the user and the masked password, with a copy button. The password is generated once and kept in the data directory. The port is `filesExporter.rag.port` (default `54329`). An instance started before this version must be restarted first. The login has full rights on this instance.
+
+Secrets are redacted by known formats and secret-named assignments; other shapes are not detected. The instance keeps running until **RAG: Stop Instance**; Stop and Restart wait for a running sync. **RAG: Drop Database** (or **Drop database…** in the RAG tab) deletes this workspace's index after you type its database name. To retire the instance, stop it and delete its data directory yourself.
 
 ## 📜 License
 This extension is distributed under the open-source MIT License.

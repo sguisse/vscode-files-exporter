@@ -1,11 +1,12 @@
-import { execFile } from 'node:child_process';
-import { constants } from 'node:fs';
-import { access, appendFile, chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
-import { delimiter, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
+import { appendFile, chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { userInfo } from 'node:os';
+import { join, resolve } from 'node:path';
+import { SYNC_SESSION_PREFIX } from '../sync-presence.util.ts';
+import { drainSyncWorkers } from '../worker.util.ts';
+import { execute, isErrorCode, resolvePgInstallation, type PgInstallation } from './pg-installation.util.ts';
+import { allowPasswordLogin, PASSWORD_FILE, readDataLine, setPassword } from './tcp-login.util.ts';
 import type { IRagServerController, RagServerStatus } from '../../../interfaces/rag/rag-server-controller.interface';
 
-const execFileAsync = promisify(execFile);
 const DATABASE_PATTERN = /^rag_[a-z0-9_]{1,59}$/;
 const SCHEMA_PATTERN = /^src_[a-z0-9_]{1,59}$/;
 const MARKER_NAME = '.vfe-rag-dedicated.json';
@@ -23,12 +24,18 @@ export interface PgCtlServerOptions {
     readonly socketDir: string;
     readonly logFile: string;
     readonly pgBinDir?: string;
+    /** Also listen on 127.0.0.1 with a password, for database tools. The socket file is named after it. */
+    readonly tcpPort?: number;
 }
 
-interface PgInstallation {
-    readonly binDir: string;
-    readonly version: string;
+export interface TcpLogin {
+    readonly port: number;
+    readonly user: string;
+    readonly password: string;
 }
+
+/** Lines of `postmaster.pid`, which PostgreSQL writes while it runs. */
+const PID_LINE = { pid: 0, port: 3, listenAddress: 5 } as const;
 
 export class PgCtlServerController implements IRagServerController {
     private readonly options: PgCtlServerOptions;
@@ -66,13 +73,12 @@ export class PgCtlServerController implements IRagServerController {
     public async start(): Promise<void> {
         const pg = await this.assertDedicatedCluster();
         await this.prepareSocketDir();
-        await this.execute(join(pg.binDir, 'pg_ctl'), [
-            '-D', this.options.dataDir, '-l', this.options.logFile, '-w', 'start'
-        ]);
+        await this.launch(pg, ['start']);
     }
 
     public async stop(): Promise<void> {
         const pg = await this.assertDedicatedCluster();
+        await this.waitForSyncs(pg.binDir);
         await this.execute(join(pg.binDir, 'pg_ctl'), [
             '-D', this.options.dataDir, '-m', 'fast', '-w', 'stop'
         ]);
@@ -81,9 +87,22 @@ export class PgCtlServerController implements IRagServerController {
     public async restart(): Promise<void> {
         const pg = await this.assertDedicatedCluster();
         await this.prepareSocketDir();
-        await this.execute(join(pg.binDir, 'pg_ctl'), [
-            '-D', this.options.dataDir, '-m', 'fast', '-l', this.options.logFile, '-w', 'restart'
-        ]);
+        await this.waitForSyncs(pg.binDir);
+        await this.launch(pg, ['-m', 'fast', 'restart']);
+    }
+
+    /** The port of the running instance, or the one the next start will use. */
+    public async port(): Promise<number> {
+        return Number(await this.pidFileLine(PID_LINE.port)) || this.options.tcpPort || 5432;
+    }
+
+    /** How a database tool connects over TCP. Null unless the instance is listening on 127.0.0.1. */
+    public async tcpLogin(): Promise<TcpLogin | null> {
+        if (await this.pidFileLine(PID_LINE.listenAddress) !== '127.0.0.1') {
+            return null;
+        }
+        const password = await readDataLine(this.options.dataDir, PASSWORD_FILE);
+        return password ? { port: await this.port(), user: userInfo().username, password } : null;
     }
 
     public async reload(): Promise<void> {
@@ -101,7 +120,7 @@ export class PgCtlServerController implements IRagServerController {
         return {
             running,
             ready,
-            pid: running ? await this.readPid() : null,
+            pid: running ? Number(await this.pidFileLine(PID_LINE.pid)) || null : null,
             pgVersion: pg.version,
             pgvectorAvailable: true,
             dataDirBytes,
@@ -112,7 +131,26 @@ export class PgCtlServerController implements IRagServerController {
     public async createDatabase(databaseName: string): Promise<void> {
         this.assertName(databaseName, DATABASE_PATTERN, 'database');
         const pg = await this.assertDedicatedCluster();
-        await this.execute(join(pg.binDir, 'createdb'), ['-h', this.options.socketDir, databaseName]);
+        await this.execute(join(pg.binDir, 'createdb'), [...await this.socketArgs(), databaseName]);
+    }
+
+    /** Irreversible. Only a `rag_` database that holds a RAG catalog, and only when its full name was typed. */
+    public async dropDatabase(databaseName: string, typedName: string): Promise<void> {
+        this.assertName(databaseName, DATABASE_PATTERN, 'database');
+        if (typedName !== databaseName) {
+            throw new Error(`The typed name does not match ${databaseName}. Nothing was dropped.`);
+        }
+        const pg = await this.assertDedicatedCluster();
+        const catalog = await this.execute(join(pg.binDir, 'psql'), [
+            ...await this.socketArgs(), '-d', databaseName, '-Atqc',
+            "SELECT to_regclass('rag_catalog.sources') IS NOT NULL"
+        ]);
+        if (catalog.stdout.trim() !== 't') {
+            throw new Error(`${databaseName} has no RAG catalog. Nothing was dropped.`);
+        }
+        await this.waitForSyncs(pg.binDir);
+        // --force disconnects idle MCP readers, which would otherwise block the drop
+        await this.execute(join(pg.binDir, 'dropdb'), [...await this.socketArgs(), '--force', databaseName]);
     }
 
     public async createSourceSchema(databaseName: string, schemaName: string): Promise<void> {
@@ -128,61 +166,53 @@ export class PgCtlServerController implements IRagServerController {
         this.assertName(schemaName, SCHEMA_PATTERN, 'schema');
         const pg = await this.assertDedicatedCluster();
         await this.execute(join(pg.binDir, 'psql'), [
-            '-h', this.options.socketDir, '-d', databaseName,
+            ...await this.socketArgs(), '-d', databaseName,
             '-v', 'ON_ERROR_STOP=1', '-c', sql
         ]);
     }
 
-    private async resolvePgInstallation(): Promise<PgInstallation> {
-        if (this.options.pgBinDir) {
-            return this.validatePgInstallation(resolve(this.options.pgBinDir), true);
-        }
-        for (const binDir of this.getAutoDetectedBinDirs()) {
-            const pg = await this.validatePgInstallation(binDir, false);
-            if (pg) {
-                return pg;
-            }
-        }
-        throw new Error('PostgreSQL 19 with pgvector was not found. Configure filesExporter.rag.pgBinDir.');
+    private async socketArgs(): Promise<string[]> {
+        return ['-h', this.options.socketDir, '-p', String(await this.port())];
     }
 
-    private getAutoDetectedBinDirs(): string[] {
-        const known = [
-            '/opt/homebrew/opt/postgresql@19/bin',
-            '/usr/local/opt/postgresql@19/bin',
-            '/Library/PostgreSQL/19/bin',
-            '/usr/lib/postgresql/19/bin',
-            '/usr/pgsql-19/bin'
-        ];
-        const fromPath = (process.env.PATH ?? '').split(delimiter)
-            .filter((directory) => directory.length > 0)
-            .map((directory) => resolve(directory));
-        return [...new Set([...known, ...fromPath])];
+    private async launch(pg: PgInstallation, action: readonly string[]): Promise<void> {
+        const { dataDir, logFile, tcpPort } = this.options;
+        const tcp = tcpPort ? ['-o', `-p ${tcpPort} -c listen_addresses=127.0.0.1`] : [];
+        if (tcpPort) {
+            await allowPasswordLogin(dataDir);
+        }
+        await this.execute(join(pg.binDir, 'pg_ctl'), ['-D', dataDir, '-l', logFile, ...tcp, '-w', ...action])
+            .catch((error: unknown) => {
+                throw tcpPort
+                    ? new Error(`PostgreSQL did not start. Is port ${tcpPort} already in use? See ${logFile}.`, { cause: error })
+                    : error;
+            });
+        if (tcpPort) {
+            await setPassword(dataDir, join(pg.binDir, 'psql'), await this.socketArgs());
+        }
     }
 
-    private validatePgInstallation(binDir: string, configured: true): Promise<PgInstallation>;
-    private validatePgInstallation(binDir: string, configured: false): Promise<PgInstallation | null>;
-    private async validatePgInstallation(binDir: string, configured: boolean): Promise<PgInstallation | null> {
-        const config = join(binDir, 'pg_config');
-        if (!(await this.isExecutable(config))) {
-            if (configured) {
-                throw new Error(`Configured pgBinDir has no executable pg_config: ${binDir}`);
+    /** Waits for syncs of this process, then for any other: other windows, agents, or an earlier session. */
+    private async waitForSyncs(binDir: string): Promise<void> {
+        await drainSyncWorkers();
+        while (await this.isReady(binDir)) {
+            const syncs = await this.execute(join(binDir, 'psql'), [
+                ...await this.socketArgs(), '-d', 'postgres', '-Atqc',
+                `SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE '${SYNC_SESSION_PREFIX}%'`
+            ]);
+            if (Number(syncs.stdout.trim()) === 0) {
+                return;
             }
-            return null;
+            await new Promise((done) => setTimeout(done, 250));
         }
-        const version = (await this.execute(config, ['--version'])).stdout.trim();
-        if (!/^PostgreSQL 19(?:\.|\s|$)/.test(version)) {
-            if (configured) {
-                throw new Error(`Configured pgBinDir must be PostgreSQL 19; found ${version}`);
-            }
-            return null;
-        }
-        const sharedDir = (await this.execute(config, ['--sharedir'])).stdout.trim();
-        const vectorControl = join(sharedDir, 'extension', 'vector.control');
-        if (!(await this.isFile(vectorControl))) {
-            throw new Error(`PostgreSQL 19 pgvector control file not found: ${vectorControl}`);
-        }
-        return { binDir, version };
+    }
+
+    private async pidFileLine(line: number): Promise<string> {
+        return readDataLine(this.options.dataDir, 'postmaster.pid', line);
+    }
+
+    private resolvePgInstallation(): Promise<PgInstallation> {
+        return resolvePgInstallation(this.options.pgBinDir);
     }
 
     private async assertInitializable(): Promise<void> {
@@ -220,8 +250,11 @@ export class PgCtlServerController implements IRagServerController {
     }
 
     private async execute(file: string, args: readonly string[]): Promise<{ stdout: string; stderr: string }> {
-        const result = await execFileAsync(file, [...args], { encoding: 'utf8' });
-        return { stdout: result.stdout, stderr: result.stderr };
+        return execute(file, args);
+    }
+
+    private isErrorCode(error: unknown, code: string | number): boolean {
+        return isErrorCode(error, code);
     }
 
     private async isRunning(binDir: string): Promise<boolean> {
@@ -239,7 +272,7 @@ export class PgCtlServerController implements IRagServerController {
 
     private async isReady(binDir: string): Promise<boolean> {
         try {
-            await this.execute(join(binDir, 'pg_isready'), ['-h', this.options.socketDir]);
+            await this.execute(join(binDir, 'pg_isready'), await this.socketArgs());
             return true;
         } catch (error) {
             if (this.isErrorCode(error, 1) || this.isErrorCode(error, 2)) {
@@ -249,14 +282,9 @@ export class PgCtlServerController implements IRagServerController {
         }
     }
 
-    private async readPid(): Promise<number | null> {
-        const value = Number((await readFile(join(this.options.dataDir, 'postmaster.pid'), 'utf8')).split('\n')[0]);
-        return Number.isSafeInteger(value) && value > 0 ? value : null;
-    }
-
     private async queryDatabaseCount(binDir: string): Promise<number> {
         const result = await this.execute(join(binDir, 'psql'), [
-            '-h', this.options.socketDir, '-d', 'postgres', '-Atqc',
+            ...await this.socketArgs(), '-d', 'postgres', '-Atqc',
             'SELECT count(*) FROM pg_database WHERE datallowconn'
         ]);
         return Number(result.stdout.trim());
@@ -279,36 +307,9 @@ export class PgCtlServerController implements IRagServerController {
         }
     }
 
-    private async isExecutable(path: string): Promise<boolean> {
-        try {
-            await access(path, constants.X_OK);
-            return true;
-        } catch (error) {
-            if (this.isErrorCode(error, 'ENOENT') || this.isErrorCode(error, 'EACCES')) {
-                return false;
-            }
-            throw error;
-        }
-    }
-
-    private async isFile(path: string): Promise<boolean> {
-        try {
-            return (await stat(path)).isFile();
-        } catch (error) {
-            if (this.isErrorCode(error, 'ENOENT')) {
-                return false;
-            }
-            throw error;
-        }
-    }
-
     private assertName(name: string, pattern: RegExp, kind: string): void {
         if (!pattern.test(name)) {
             throw new Error(`Invalid RAG ${kind} name: ${name}`);
         }
-    }
-
-    private isErrorCode(error: unknown, code: string | number): boolean {
-        return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
     }
 }

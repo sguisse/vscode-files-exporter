@@ -5,6 +5,7 @@ import type { ModuleContext } from './module-key.util.ts';
 
 const CONFIG_NAME = /^((application|bootstrap|values)(-[\w.]+)?\.(ya?ml|properties)|config\.(ya?ml|json))$/i;
 const OPENAPI_HEAD = /^\s*["']?(openapi|swagger)["']?\s*:/m;
+const ASYNCAPI_HEAD = /^[ \t]{0,20}["']?asyncapi["']?[ \t]{0,20}:/m;
 const MAX_KEYS = 500;
 
 export interface DocumentAnalysis {
@@ -105,6 +106,34 @@ function contractAnalysis(content: string, context: ModuleContext): DocumentAnal
     return { symbols, content };
 }
 
+/** One definition per channel of an AsyncAPI contract: its `address` (3.x), else its name (2.x). */
+function channelAnalysis(content: string): DocumentAnalysis {
+    const lines = new LineCounter();
+    const channels = parseDocument(content, { lineCounter: lines }).get('channels');
+    const symbols = (isMap(channels) ? channels.items : []).flatMap((pair) => {
+        if (!isScalar(pair.key) || !pair.key.range || !isMap(pair.value)) {
+            return [];
+        }
+        // `address: null` says the topic is not known, which `get` alone cannot tell from a missing key
+        const topic = pair.value.has('address') ? pair.value.get('address') : pair.key.value;
+        if (typeof topic !== 'string') {
+            return [];
+        }
+        const startLine = lines.linePos(pair.key.range[0]).line;
+        const endLine = Math.max(startLine, lines.linePos(pair.value.range?.[1] ?? 0).line);
+        return [toSymbol({ kind: 'topic', name: topic, key: `topic:${topic}`, startLine, endLine })];
+    });
+    return { symbols, content };
+}
+
+/** OpenAPI, Swagger and AsyncAPI files, recognised by their top-level version key. */
+function contractFile(content: string, context: ModuleContext): DocumentAnalysis | null {
+    if (OPENAPI_HEAD.test(content)) {
+        return contractAnalysis(content, context);
+    }
+    return ASYNCAPI_HEAD.test(content) ? channelAnalysis(content) : null;
+}
+
 function sqlAnalysis(content: string, context: ModuleContext): DocumentAnalysis {
     const statement = /\b(?:create|alter)\s+(?:or\s+replace\s+)?(?:table|view)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?(?:["`]?\w+["`]?\.)?["`]?(\w+)[^;]*/gi;
     const symbols = [...content.matchAll(statement)].map((match) => {
@@ -125,5 +154,5 @@ export function analyzeDocument(content: string, language: string, context: Modu
     if (CONFIG_NAME.test(name)) {
         return configAnalysis(content, context);
     }
-    return /\.(ya?ml|json)$/i.test(name) && OPENAPI_HEAD.test(content) ? contractAnalysis(content, context) : null;
+    return /\.(ya?ml|json)$/i.test(name) ? contractFile(content, context) : null;
 }

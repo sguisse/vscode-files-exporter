@@ -3,7 +3,7 @@ import type { Pool } from 'pg';
 import * as z from 'zod';
 import { blastRadius, tracePath } from '../services/rag/impact/impact.service.ts';
 import { affectedTests } from '../services/rag/impact/tests.service.ts';
-import { cite, respond } from './respond.util.ts';
+import { cite, responder } from './respond.util.ts';
 
 const target = {
     symbolId: z.string().optional().describe('From rag_search.'),
@@ -13,6 +13,7 @@ const target = {
 };
 
 export function registerImpactTools(server: McpServer, pool: Pool): void {
+    const respond = responder(pool);
     server.registerTool('rag_blast_radius', {
         description: 'What depends on a symbol, file or contract key, across all sources. '
             + 'A `truncatedBy` value means the answer is partial.',

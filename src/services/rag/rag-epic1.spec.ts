@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { appendFile, cp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -10,8 +10,8 @@ import type { SyncJob } from '../../interfaces/rag/rag.interface.ts';
 import { assertGoldenImpacts, copyRagAssets, startMcp, syncInWorker } from './corpus.util.ts';
 import { checkFreshness } from './freshness.service.ts';
 import { createReadOnlyPool, fileSnippet, loadSources, search, symbolSnippet } from './query.repository.ts';
-import { redact } from './redaction.util.ts';
-import { resolveSources } from './source.service.ts';
+import { REDACTION_RULESET_SHA, redact } from './redaction.util.ts';
+import { findRequest, resolveSources } from './source.service.ts';
 import { suggestFiles } from './suggest.service.ts';
 import { removeSource } from './sync.service.ts';
 import { startTestCluster, type TestCluster } from './test-cluster.util.ts';
@@ -129,10 +129,14 @@ void test('Epic 1 seeded secrets never reach the index or any query exit', async
     assert.equal(redact(redact(config?.content ?? '')), config?.content);
 });
 
-void test('Epic 1 MCP stdio server answers across sources with redacted, quarantined, freshness-checked data', async () => {
+async function mcpProfile(): Promise<string> {
     const profile = join(cluster.root, 'profile.json');
     await writeFile(profile, JSON.stringify({ socketDir: cluster.socketDir, databaseName }));
-    const { request, call, close } = await startMcp(profile);
+    return profile;
+}
+
+void test('Epic 1 MCP stdio server answers across sources with redacted, quarantined, freshness-checked data', async () => {
+    const { request, call, close } = await startMcp(await mcpProfile());
     try {
         const listed = await request('tools/list', {}) as { tools: Array<{ name: string }> };
         assert.deepEqual(listed.tools.map((tool) => tool.name).sort(), [
@@ -151,12 +155,48 @@ void test('Epic 1 MCP stdio server answers across sources with redacted, quarant
         assert.match(snippet, /"citation": "[a-z0-9_]+:[^"]+:\d+-\d+"/);
         const everything = `${found}${snippet}${await call('rag_list_sources', {})}${await call('rag_check_freshness', {})}`;
         SECRETS.forEach((secret) => assert.ok(!everything.includes(secret)));
+        const sourcesText = await call('rag_list_sources', {});
+        assert.match(sourcesText, /"syncedAt": "\d{4}-\d\d-\d\dT/);
+        assert.match(sourcesText, /"redactionDrift": false/);
+        await pool.query("UPDATE rag_catalog.metadata SET value = 'outdated' WHERE key LIKE 'redaction_ruleset_sha:%'");
+        try {
+            // Every answer says when each source was synced and whether its redaction rules are outdated
+            const impact = await call('rag_blast_radius', { symbolId });
+            for (const answer of [await call('rag_list_sources', {}), await call('rag_search', { query: 'login' }), impact]) {
+                assert.match(answer, /"indexState": \[/);
+                assert.match(answer, /"syncedAt": "\d{4}-\d\d-\d\dT/);
+                assert.match(answer, /"redactionDrift": true/);
+            }
+        } finally {
+            await pool.query('UPDATE rag_catalog.metadata SET value = $1 WHERE key LIKE $2', [REDACTION_RULESET_SHA, 'redaction_ruleset_sha:%']);
+        }
     } finally {
         close();
     }
     const readOnly = createReadOnlyPool({ socketDir: cluster.socketDir, databaseName });
     await assert.rejects(readOnly.query('DELETE FROM rag_catalog.sources'), { code: '25006' });
     await readOnly.end();
+});
+
+void test('Epic 1 MCP stdio server serves a 2026-07-28 client, which opens without initialize', async () => {
+    const { opened, call, close } = await startMcp(await mcpProfile(), 'modern');
+    try {
+        assert.deepEqual((opened as { supportedVersions: string[] }).supportedVersions, ['2026-07-28']);
+        assert.match(await call('rag_search', { query: 'formatPrice' }), /<rag_untrusted_source nonce="[0-9a-f]{24}">/);
+    } finally {
+        close();
+    }
+});
+
+void test('a source opened through a link is found by its stored real path', async () => {
+    const real = join(cluster.root, 'linked-target');
+    const link = join(cluster.root, 'linked');
+    await mkdir(real);
+    await symlink(real, link);
+    const requests = [{ rootPath: join(cluster.root, 'gone'), kind: 'external' }, { rootPath: link, kind: 'workspace' }] as const;
+    const [stored] = await resolveSources([requests[1]]);
+    assert.deepEqual(await findRequest(requests, stored.rootPath), requests[1]);
+    assert.equal(await findRequest(requests, join(cluster.root, 'other')), undefined);
 });
 
 void test('Epic 1 incremental sync re-parses only what changed and reports drift first', async () => {

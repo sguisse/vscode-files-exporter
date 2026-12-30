@@ -40,6 +40,7 @@ export interface SearchRequest {
 export function createReadOnlyPool(profile: ConnectionProfile): Pool {
     const pool = new Pool({
         host: profile.socketDir,
+        port: profile.port,
         database: profile.databaseName,
         max: 2,
         options: '-c default_transaction_read_only=on -c statement_timeout=10000'

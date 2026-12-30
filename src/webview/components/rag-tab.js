@@ -2,6 +2,9 @@ import { bridge } from '../js/core/vscode.bridge.js';
 import { escapeHtml, escapeAttr } from '../js/core/dom-safe.js';
 
 const byId = (id) => document.getElementById(id);
+/** Actions that would start a second sync, or change sources under a running one. */
+const BLOCKED_BY_SYNC = ['sync', 'addSource', 'rebuildSource', 'removeSource'];
+const SYNC_POLL_MS = 2000;
 
 function megabytes(bytes) {
     return `${Math.round((Number(bytes) || 0) / 1024 / 1024)} MB`;
@@ -34,6 +37,7 @@ export class RagTab {
         this.hits = [];
         this.selected = null;
         this.loaded = false;
+        this.syncPid = null;
     }
 
     init() {
@@ -53,6 +57,12 @@ export class RagTab {
             }
         });
         byId('tab-main-rag')?.addEventListener('click', () => this.onTabActivated());
+        // Only while the tab is on screen: the command palette, an agent or another window can start a sync
+        setInterval(() => {
+            if (this.loaded && !document.hidden && root.offsetParent) {
+                bridge.postMessage('ragSyncStatus');
+            }
+        }, SYNC_POLL_MS);
     }
 
     onTabActivated() {
@@ -68,12 +78,14 @@ export class RagTab {
     }
 
     onClick(event) {
-        const target = event.target.closest('[data-rag-action], [data-rag-hit], [data-rag-open], [data-rag-impact], #btn-rag-search, #btn-rag-refresh');
+        const target = event.target.closest('[data-rag-action], [data-rag-hit], [data-rag-open], [data-rag-impact], #btn-rag-search, #btn-rag-refresh, #btn-rag-copy-password');
         if (!target) {
             return;
         }
         if (target.id === 'btn-rag-search') {
             this.search();
+        } else if (target.id === 'btn-rag-copy-password') {
+            bridge.postMessage('ragCopyPassword');
         } else if (target.id === 'btn-rag-refresh') {
             this.onTabActivated();
         } else if (target.dataset.ragAction) {
@@ -96,8 +108,29 @@ export class RagTab {
     setBusy(busy) {
         this.busy = busy;
         document.querySelectorAll('#view-main-rag [data-rag-action]').forEach((button) => {
-            button.disabled = busy || button.dataset.unavailable === 'true';
+            const action = button.dataset.ragAction;
+            // Stop stays usable while the action that started the sync is still pending
+            button.disabled = action !== 'stopSync' && (busy || button.dataset.unavailable === 'true'
+                || Boolean(this.syncPid && BLOCKED_BY_SYNC.includes(action)));
         });
+    }
+
+    renderSync(pid) {
+        this.syncPid = pid || null;
+        const stop = byId('btn-rag-stop-sync');
+        if (stop) {
+            stop.hidden = !this.syncPid;
+            stop.setAttribute('data-tooltip', `Stop the sync (PID ${this.syncPid})`);
+        }
+        this.setBusy(this.busy);
+    }
+
+    onSyncStatus(pid) {
+        const ended = this.syncPid && !pid;
+        this.renderSync(pid);
+        if (ended) {
+            this.onTabActivated();
+        }
     }
 
     search() {
@@ -129,6 +162,7 @@ export class RagTab {
             ragState: () => this.renderState(message),
             ragNotice: () => this.notice(message.message, message.ok),
             ragActionDone: () => this.finishAction(),
+            ragSyncStatus: () => this.onSyncStatus(message.pid),
             ragSearchResults: () => this.renderResults(message),
             ragSnippetResult: () => this.renderSnippet(message),
             ragImpactResult: () => this.renderImpact(message),
@@ -144,7 +178,7 @@ export class RagTab {
         }
     }
 
-    renderState({ instance, index }) {
+    renderState({ instance, index, syncPid }) {
         this.loaded = true;
         if (['Reading the instance state…'].includes(byId('rag-notice')?.textContent)) {
             this.notice('', true);
@@ -158,6 +192,7 @@ export class RagTab {
         this.renderTower(instance, index);
         this.renderSources(index);
         this.renderAvailability(instance);
+        this.renderSync(syncPid);
     }
 
     renderFacts(instance, index) {
@@ -170,8 +205,18 @@ export class RagTab {
             ['Disk use', instance.initialized ? megabytes(instance.dataDirBytes) : '–'],
             ['Database', index.database || '–']
         ];
+        const jdbc = instance.jdbc;
+        if (jdbc && index.database) {
+            facts.push(['JDBC URL', `jdbc:postgresql://127.0.0.1:${jdbc.port}/${index.database}`], ['User', jdbc.user]);
+        } else if (instance.running && !jdbc) {
+            facts.push(['JDBC URL', 'Restart the instance to enable it']);
+        }
+        // One star per character; the password itself stays in the extension
+        const password = jdbc && index.database
+            ? `<dt>Password</dt><dd>${'*'.repeat(jdbc.passwordLength)} <vscode-button id="btn-rag-copy-password" appearance="icon" class="icon-btn" aria-label="Copy the database password" data-tooltip="Copy the password"><span class="codicon codicon-copy"></span></vscode-button></dd>`
+            : '';
         byId('rag-instance-facts').innerHTML = facts
-            .map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join('');
+            .map(([name, value]) => `<dt>${escapeHtml(name)}</dt><dd>${escapeHtml(value)}</dd>`).join('') + password;
     }
 
     renderTower(instance, index) {
@@ -203,11 +248,11 @@ export class RagTab {
                 <td>${totals.files}${totals.errors ? ` (${totals.errors} errors)` : ''}</td>
                 <td>${escapeHtml(when(source.syncedAt))}</td>
                 <td>${escapeHtml(drift(source))}</td>
-                <td><vscode-button appearance="icon" class="icon-btn" data-rag-action="removeSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Remove the index of ${escapeAttr(source.rootPath)}" title="Remove this source's index"><span class="codicon codicon-trash"></span></vscode-button></td>
+                <td><vscode-button appearance="icon" class="icon-btn" data-rag-action="rebuildSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Rebuild the index of ${escapeAttr(source.rootPath)}" title="Drop this source's index and read it again"><span class="codicon codicon-refresh"></span></vscode-button> <vscode-button appearance="icon" class="icon-btn" data-rag-action="removeSource" data-source-id="${escapeAttr(source.sourceId)}" aria-label="Remove the index of ${escapeAttr(source.rootPath)}" title="Remove this source's index"><span class="codicon codicon-trash"></span></vscode-button></td>
             </tr>`;
         }).join('');
         byId('rag-sources').innerHTML = `<table class="rag-table">
-            <thead><tr><th>Source</th><th>Files</th><th>Last sync</th><th>Changes since</th><th>Remove</th></tr></thead>
+            <thead><tr><th>Source</th><th>Files</th><th>Last sync</th><th>Changes since</th><th>Actions</th></tr></thead>
             <tbody>${rows}</tbody></table>`;
     }
 
@@ -218,6 +263,8 @@ export class RagTab {
             restart: instance.running,
             testConnection: instance.ready,
             sync: instance.ready,
+            rebuildSource: instance.ready,
+            dropDatabase: instance.ready,
             addSource: instance.ready,
             copyMcpConfig: instance.ready
         };

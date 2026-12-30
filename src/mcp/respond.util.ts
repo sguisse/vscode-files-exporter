@@ -1,4 +1,5 @@
-import { isStale } from '../services/rag/freshness.service.ts';
+import type { Pool } from 'pg';
+import { indexState, isStale } from '../services/rag/freshness.service.ts';
 import { quarantine, REDACTION_RULESET_SHA } from '../services/rag/redaction.util.ts';
 
 export interface ToolResponse {
@@ -7,15 +8,21 @@ export interface ToolResponse {
     isError?: boolean;
 }
 
+export type Responder = (produce: () => Promise<object>) => Promise<ToolResponse>;
+
 /** Every tool answer is quarantined repository data; failures are reported, never replaced. */
-export async function respond(produce: () => Promise<object>): Promise<ToolResponse> {
-    try {
-        const data = { redactionRulesetSha: REDACTION_RULESET_SHA, ...await produce() };
-        return { content: [{ type: 'text', text: quarantine(JSON.stringify(data, null, 2)) }] };
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return { content: [{ type: 'text', text: `RAG index unavailable: ${message}` }], isError: true };
-    }
+export function responder(pool: Pool): Responder {
+    return async (produce) => {
+        try {
+            const data = await produce();
+            // Read after the tool ran, so that a sync it triggered is already reported
+            const answer = { redactionRulesetSha: REDACTION_RULESET_SHA, ...data, indexState: await indexState(pool) };
+            return { content: [{ type: 'text', text: quarantine(JSON.stringify(answer, null, 2)) }] };
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            return { content: [{ type: 'text', text: `RAG index unavailable: ${message}` }], isError: true };
+        }
+    };
 }
 
 interface Cited {

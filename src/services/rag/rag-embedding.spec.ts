@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cp, writeFile } from 'node:fs/promises';
+import { appendFile, cp, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -16,8 +16,8 @@ let server: Server;
 let baseUrl = '';
 let job: SyncJob;
 
-/** What the stub model server received, and whether it claims the model is remote. */
-const stub = { embedded: [] as string[], urls: [] as string[], remoteHost: '' };
+/** What the stub model server received, which models it holds, and whether it claims the model is remote. */
+const stub = { embedded: [] as string[], urls: [] as string[], remoteHost: '', loaded: [] as string[], unloaded: [] as string[] };
 
 /** A "meaning" the words do not share: `monetary` is nowhere in the corpus, but is close to `formatPrice`. */
 const vector = (text: string): number[] => [/monetary|formatPrice/.test(text) ? 1 : 0, 0.1, /order/i.test(text) ? 0.5 : 0];
@@ -32,7 +32,20 @@ before(async () => {
                 response.end(JSON.stringify(stub.remoteHost ? { remote_host: stub.remoteHost } : {}));
                 return;
             }
-            const { input } = JSON.parse(text) as { input: string[] };
+            if (request.url === '/api/ps') {
+                response.end(JSON.stringify({ models: stub.loaded.map((name) => ({ name })) }));
+                return;
+            }
+            const { model, input, keep_alive } = JSON.parse(text) as { model: string; input: string[]; keep_alive?: number };
+            if (request.url === '/api/generate' && keep_alive === 0) {
+                stub.unloaded.push(model);
+                stub.loaded = stub.loaded.filter((name) => name !== `${model}:latest`);
+                response.end('{}');
+                return;
+            }
+            if (!stub.loaded.includes(`${model}:latest`)) {
+                stub.loaded.push(`${model}:latest`);
+            }
             stub.embedded.push(...input);
             response.end(JSON.stringify({ embeddings: input.map(vector) }));
         });
@@ -74,9 +87,23 @@ void test('a sync embeds each chunk once and indexes the vectors', async () => {
     const index = await pool.query('SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexdef LIKE $2',
         [schema, '%USING hnsw%']);
     assert.equal(index.rows.length, 1);
+    // The sync loaded the model, so it releases it
+    assert.deepEqual(stub.unloaded, ['nomic-embed-text']);
     stub.embedded = [];
+    stub.unloaded = [];
     await syncInWorker(job);
     assert.deepEqual(stub.embedded, []);
+    assert.deepEqual(stub.unloaded, []);
+});
+
+void test('a model that was already in memory is left there', async () => {
+    stub.loaded = ['nomic-embed-text:latest'];
+    stub.embedded = [];
+    stub.unloaded = [];
+    await appendFile(join(job.sources[0].rootPath, 'src/money.ts'), 'export const CENTS = 100;\n');
+    await syncInWorker(job);
+    assert.ok(stub.embedded.length > 0);
+    assert.deepEqual(stub.unloaded, []);
 });
 
 void test('search finds by meaning, and stays lexical without a usable model', async () => {

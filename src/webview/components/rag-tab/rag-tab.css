@@ -5,6 +5,13 @@
 .rag-card-title { display: flex; justify-content: space-between; align-items: center; }
 .rag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
+/* Red like the other Stop buttons of the extension */
+.rag-stop-btn { background: linear-gradient(135deg, #c62828 0%, #8e0000 100%); border-color: #d32f2f; color: #ffffff; }
+.rag-stop-btn:hover { background: linear-gradient(135deg, #e53935 0%, #b71c1c 100%); border-color: #ef5350; box-shadow: 0 3px 8px rgba(211, 47, 47, 0.45); }
+.rag-stop-btn[hidden] { display: none; }
+html[data-ui-theme="calm"] .rag-stop-btn { background: #b91c1c; border-color: #b91c1c; }
+html[data-ui-theme="calm"] .rag-stop-btn:hover { background: #991b1b; border-color: #991b1b; }
+
 .rag-notice { padding: 6px 10px; border-radius: 4px; font-size: 12px; border: 1px solid var(--vscode-inputValidation-infoBorder); background: var(--vscode-inputValidation-infoBackground); overflow-wrap: anywhere; }
 .rag-notice.is-error { border-color: var(--vscode-inputValidation-errorBorder); background: var(--vscode-inputValidation-errorBackground); }
 

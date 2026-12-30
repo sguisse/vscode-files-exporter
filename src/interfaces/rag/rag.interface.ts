@@ -14,6 +14,8 @@ export interface RagSource extends SourceRequest {
 export interface ConnectionProfile {
     readonly socketDir: string;
     readonly databaseName: string;
+    /** Names the socket file; PostgreSQL's default when absent. */
+    readonly port?: number;
 }
 
 /** Written by the extension for the MCP server. */

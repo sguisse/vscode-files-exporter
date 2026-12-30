@@ -8,6 +8,16 @@ function contains(parent: string, child: string): boolean {
     return child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
 }
 
+/** The request whose canonical root is `rootPath`: sources are stored by real path, VS Code reports the path as opened. */
+export async function findRequest(requests: readonly SourceRequest[], rootPath: string): Promise<SourceRequest | undefined> {
+    for (const request of requests) {
+        if (await realpath(request.rootPath).catch(() => null) === rootPath) {
+            return request;
+        }
+    }
+    return undefined;
+}
+
 /** Canonicalizes source roots; refuses `/`, `$HOME` or its ancestors, and overlapping sources. */
 export async function resolveSources(requests: readonly SourceRequest[]): Promise<RagSource[]> {
     const home = await realpath(homedir());

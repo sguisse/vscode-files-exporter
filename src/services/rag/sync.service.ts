@@ -5,13 +5,15 @@ import type { ConnectionProfile, RagSource, SyncJob, SyncSummary } from '../../i
 import { createAnalyzer, ANALYZER_VERSION, type Analyzer } from './analyzers/analyzer.service.ts';
 import { serviceName } from './analyzers/facts.util.ts';
 import type { ModuleContext } from './analyzers/module-key.util.ts';
-import { embedSource } from './embedding.service.ts';
+import { embedSource, holdModels } from './embedding.service.ts';
 import { sha256 } from './identity.util.ts';
 import { git, listSourceFiles, readOptional, type InventoryFile } from './inventory.service.ts';
-import { detectModules, moduleOf, pythonLayout, type ModuleInfo, type PythonLayout } from './module.service.ts';
+import { declaredModules, detectModules, moduleOf, pythonLayout, type ModuleInfo, type PythonLayout } from './module.service.ts';
+import { writeModules } from './module.repository.ts';
 import { redact, REDACTION_RULESET_SHA } from './redaction.util.ts';
 import { resolveSources } from './source.service.ts';
 import { summarizeSource } from './summary.service.ts';
+import { announceSync } from './sync-presence.util.ts';
 import { writeUnit, type ParsedUnit, type UnitRecord } from './unit.repository.ts';
 
 const SCHEMA_MAJOR_VERSION = 1;
@@ -60,7 +62,7 @@ export async function provisionDatabase(profile: ConnectionProfile, assetsDir: s
         throw new Error(`Invalid RAG database name: ${profile.databaseName}`);
     }
     const catalogSql = await readFile(join(assetsDir, 'catalog.sql'), 'utf8');
-    const admin = new Pool({ host: profile.socketDir, database: 'postgres', max: 1 });
+    const admin = new Pool({ host: profile.socketDir, port: profile.port, database: 'postgres', max: 1 });
     try {
         const existing = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [profile.databaseName]);
         if (existing.rows.length === 0) {
@@ -69,7 +71,7 @@ export async function provisionDatabase(profile: ConnectionProfile, assetsDir: s
     } finally {
         await admin.end();
     }
-    const pool = new Pool({ host: profile.socketDir, database: profile.databaseName, max: 1 });
+    const pool = new Pool({ host: profile.socketDir, port: profile.port, database: profile.databaseName, max: 1 });
     try {
         await transaction(pool, async (client) => {
             await client.query("SELECT pg_advisory_xact_lock(hashtext('rag_catalog'))");
@@ -86,16 +88,18 @@ function ignoreDuplicateDatabase(error: unknown): void {
     }
 }
 
-/** Provisions, then syncs every source. Runs in the worker thread. */
+/** Provisions, then syncs every source. Runs in its own process. */
 export async function runSync(job: SyncJob): Promise<SyncSummary[]> {
     const sources = await resolveSources(job.sources);
     await provisionDatabase(job, job.assetsDir);
+    const session = await announceSync(job);
     const context: SyncContext = {
-        pool: new Pool({ host: job.socketDir, database: job.databaseName, max: 1 }),
+        pool: new Pool({ host: job.socketDir, port: job.port, database: job.databaseName, max: 1 }),
         analyzer: await createAnalyzer(job.assetsDir),
         sourceSql: await readFile(join(job.assetsDir, 'source.sql'), 'utf8'),
         gcSql: await readFile(join(job.assetsDir, 'gc.sql'), 'utf8')
     };
+    const unloadModels = await holdModels(job.embedding);
     try {
         const summaries: SyncSummary[] = [];
         for (const source of sources) {
@@ -104,7 +108,9 @@ export async function runSync(job: SyncJob): Promise<SyncSummary[]> {
         }
         return summaries;
     } finally {
+        await unloadModels();
         await context.pool.end();
+        await session.end();
     }
 }
 
@@ -188,7 +194,7 @@ async function syncSource(client: PoolClient, context: SyncContext, source: RagS
         source,
         previous: new Map(existing.rows.map((row) => [row.rel_path, row])),
         packageNames: new Map(),
-        modules: detectModules(relPaths),
+        modules: detectModules(relPaths, await declaredModules(source.rootPath)),
         python,
         pythonRootsSha: sha256([...python.localRoots].sort()),
         summary: { files: 0, parsed: 0, reused: 0, errors: 0 }
@@ -209,15 +215,6 @@ async function syncSource(client: PoolClient, context: SyncContext, source: RagS
         [rulesetKey(source.sourceId), REDACTION_RULESET_SHA]
     );
     return { sourceId: source.sourceId, ...run.summary, files: rows.length };
-}
-
-async function writeModules(client: PoolClient, source: RagSource, modules: readonly ModuleInfo[]): Promise<void> {
-    await client.query('DELETE FROM rag_catalog.modules WHERE source_id = $1', [source.sourceId]);
-    await client.query(
-        `INSERT INTO rag_catalog.modules(source_id, module, rel_path, build_tool)
-         SELECT $1, path, path, tool FROM unnest($2::text[], $3::text[]) AS found(path, tool)`,
-        [source.sourceId, modules.map((module) => module.path), modules.map((module) => module.buildTool)]
-    );
 }
 
 async function publishSnapshot(client: PoolClient, source: RagSource, rows: readonly UnitRow[]): Promise<void> {

@@ -132,3 +132,25 @@ void test('Epic 3 affected tests report reaching tests and existing coverage', a
     await appendFile(join(corpus, 'back/orders-api/src/handlers.ts'), '// changed\n');
     assert.equal((await coverageOf())[getOrder], 'outdated');
 });
+
+void test('an AsyncAPI contract defines its topics, so a change reaches producer and consumer', async () => {
+    await mkdir(join(corpus, 'back/contracts'));
+    await writeFile(join(corpus, 'back/contracts/events.yaml'), [
+        'asyncapi: 3.0.0',
+        'channels:',
+        '  invoiceEvents:',
+        '    address: invoices',
+        '  orders.created:',
+        '    publish: {}',
+        '  unknownAddress:',
+        '    address: null',
+        ''
+    ].join('\n'));
+    await syncInWorker(job);
+    const radius = await ask<{ seeds: Hit[]; hits: Hit[] }>(
+        'rag_blast_radius', { sourceId: await sourceId('back'), path: 'contracts/events.yaml' });
+    assert.deepEqual(radius.seeds.map((seed) => seed.qualifiedName).sort(), ['invoices', 'orders.created']);
+    const reached = radius.hits.map((hit) => hit.qualifiedName);
+    assert.ok(reached.includes('InvoiceController.invoice'), 'producer');
+    assert.ok(reached.includes('consume_invoices'), 'consumer');
+});

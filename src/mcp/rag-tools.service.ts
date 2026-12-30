@@ -5,12 +5,13 @@ import { checkFreshness } from '../services/rag/freshness.service.ts';
 import { loadModules, loadSources, search, symbolSnippet } from '../services/rag/query.repository.ts';
 import { readProfile, registerRuleTools, registerSyncTool } from './rag-admin-tools.service.ts';
 import { registerImpactTools } from './rag-impact-tools.service.ts';
-import { cite, respond } from './respond.util.ts';
+import { cite, responder } from './respond.util.ts';
 
 const sourcesInput = z.array(z.string()).optional().describe('Source ids from rag_list_sources. Default: all.');
 
 export function createRagMcpServer(pool: Pool, profilePath: string): McpServer {
     const server = new McpServer({ name: 'files-exporter-rag', version: '1.0.0' });
+    const respond = responder(pool);
     server.registerTool('rag_list_sources', {
         description: 'List the indexed sources and their monorepo modules.',
         inputSchema: z.object({})
@@ -40,6 +41,7 @@ export function createRagMcpServer(pool: Pool, profilePath: string): McpServer {
 }
 
 function registerSearchTools(server: McpServer, pool: Pool, profilePath: string): void {
+    const respond = responder(pool);
     server.registerTool('rag_search', {
         description: 'Find symbols and files by name or content. `stale` marks a file changed since indexing.',
         inputSchema: z.object({
