@@ -74,7 +74,7 @@ export class ExporterWebviewPanel {
                 retainContextWhenHidden: true,
                 localResourceRoots: [
                     vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'),
-                    vscode.Uri.joinPath(this.context.extensionUri, 'brands')
+                    vscode.Uri.joinPath(this.context.extensionUri, 'assets', 'brands')
                 ]
             }
         );
@@ -349,7 +349,7 @@ export class ExporterWebviewPanel {
         const htmlPath = vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview', 'webview.html');
         const html = fs.readFileSync(htmlPath.fsPath, 'utf8');
         const baseUri = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'src', 'webview'));
-        const notebookIcon = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'brands', 'notebook.png'));
+        const notebookIcon = this._panel!.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'assets', 'brands', 'notebook.png'));
         const cspSource = this._panel!.webview.cspSource;
         const nonce = crypto.randomBytes(16).toString('base64');
         return html

@@ -25,12 +25,12 @@ import {
 } from '../interfaces/ai-chat.interface';
 import { ExtensionState } from '../interfaces/export.interface';
 import { ConfigService } from '../services/config.service';
-import { AiChatConfigService, AI_CHAT_SKILL_IDS } from '../services/ai-chat-config.service';
-import { AiChatHistoryService, buildAiChatSessionKey } from '../services/ai-chat-history.service';
+import { AiChatConfigService, AI_CHAT_SKILL_IDS } from '../services/ai-chat/ai-chat-config.service';
+import { AiChatHistoryService, buildAiChatSessionKey } from '../services/ai-chat/ai-chat-history.service';
 import { BrowserDaemonService } from '../services/browser-daemon.service';
-import { AiChatPlaywrightService } from '../services/ai-chat-playwright.service';
-import { AiChatPatchService } from '../services/ai-chat-patch.service';
-import { AiChatYamlDiffService } from '../services/ai-chat-yaml-diff.service';
+import { AiChatPlaywrightService } from '../services/ai-chat/ai-chat-playwright.service';
+import { AiChatPatchService } from '../services/ai-chat/ai-chat-patch.service';
+import { AiChatYamlDiffService } from '../services/ai-chat/ai-chat-yaml-diff.service';
 import { AiChatProviderContext, IAiChatProvider } from '../services/ai-chat/providers/ai-chat-provider.interface';
 import { AiChatProviderRegistry } from '../services/ai-chat/providers/ai-chat-provider.registry';
 import { ReferenceInjectionService } from '../services/ai-chat/providers/reference-injection.service';
@@ -48,8 +48,8 @@ import {
     computeSessionAttachmentDelta,
     serializeSessionAttachmentLedger,
     SessionAttachmentLedgerEntry
-} from '../services/ai-chat-references.util';
-import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat-response-parser.util';
+} from '../services/ai-chat/ai-chat-references.util';
+import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
 import { postTerminalLog } from '../services/output-log.service';
 

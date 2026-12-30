@@ -153,7 +153,7 @@ flowchart TB
 ### Core Reuse Invariants (`vscode-file-exporter`)
 1. **Local LLM Reuse:** Reuse `OllamaProvider` (`src/services/ai-chat/providers/local/ollama.provider.ts`) and `OpenAiCompatibleProvider` via a thin adapter for model discovery, status probing, streaming, and `keep_alive: 0` memory unloading.
 2. **Git Parsing Reuse:** Reuse NUL-delimited Git parsing patterns from `GitService` (`src/services/git.service.ts`) inside pure helper `rag-git-diff-parser.util.ts`.
-3. **Diff Review Reuse:** Reuse `AiChatYamlDiffService` (`src/services/ai-chat-yaml-diff.service.ts`) to preview `.vscode/mcp.json`, `.mcp.json`, and `.rag/arch-rules.yaml` changes in the native VS Code Diff Editor before saving.
+3. **Diff Review Reuse:** Reuse `AiChatYamlDiffService` (`src/services/ai-chat/ai-chat-yaml-diff.service.ts`) to preview `.vscode/mcp.json`, `.mcp.json`, and `.rag/arch-rules.yaml` changes in the native VS Code Diff Editor before saving.
 4. **Security & Anonymization Reuse:** Reuse Export Tab's regex anonymization rules and `.gitignore`/`.copilotignore` resolution inside `PreIngestionAnonymizerService` before any text enters PostgreSQL or Ollama.
 
 ### 2.1 Future Evolution: Interactive Graph RAG with Cytoscape.js

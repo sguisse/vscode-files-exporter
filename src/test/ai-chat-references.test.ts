@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { AiChatConfigService, GEMINI_SKILLS_URL, normalizeGeminiSkillsUrl } from '../services/ai-chat-config.service';
+import { AiChatConfigService, GEMINI_SKILLS_URL, normalizeGeminiSkillsUrl } from '../services/ai-chat/ai-chat-config.service';
 import { AiChatNotebookItem, AiChatTargetNotebooksConfig } from '../interfaces/ai-chat.interface';
 import {
     buildExternalFileFingerprint,
@@ -11,7 +11,7 @@ import {
     sortExtraSkills,
     sortNotebooks,
     sortNotebooksAlphabetically
-} from '../services/ai-chat-references.util';
+} from '../services/ai-chat/ai-chat-references.util';
 
 suite('AI Chat References (Story S6)', () => {
     const createConfigService = (): AiChatConfigService => {

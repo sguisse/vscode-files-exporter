@@ -9,7 +9,7 @@ import {
     AiChatTargetConfig,
     AiChatTargetModelsConfig
 } from '../../../../interfaces/ai-chat.interface';
-import { parseAiChatResponse } from '../../../ai-chat-response-parser.util';
+import { parseAiChatResponse } from '../../ai-chat-response-parser.util';
 import {
     AiChatModelDiscoveryResult,
     AiChatPreparedTurn,

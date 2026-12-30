@@ -21,9 +21,9 @@ import {
     AiChatTransport,
     AiChatValidatorRule,
     AiChatValidatorsDocument
-} from '../interfaces/ai-chat.interface';
-import { ConfigService } from './config.service';
-import { parseSimpleYaml, stringifySimpleYaml } from './simple-yaml.util';
+} from '../../interfaces/ai-chat.interface';
+import { ConfigService } from '../config.service';
+import { parseSimpleYaml, stringifySimpleYaml } from '../simple-yaml.util';
 
 export const GEMINI_SKILLS_URL = 'https://gemini.google.com/customize/skills';
 

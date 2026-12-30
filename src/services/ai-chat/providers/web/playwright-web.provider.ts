@@ -9,7 +9,7 @@ import {
     AiChatTargetModelsConfig
 } from '../../../../interfaces/ai-chat.interface';
 import { BrowserDaemonService } from '../../../browser-daemon.service';
-import { AiChatPlaywrightService } from '../../../ai-chat-playwright.service';
+import { AiChatPlaywrightService } from '../../ai-chat-playwright.service';
 import {
     AiChatModelDiscoveryResult,
     AiChatPreparedTurn,

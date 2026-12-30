@@ -8,7 +8,7 @@ import {
     AiChatHistorySearchFilter,
     AiChatResponseRating,
     AiChatSessionSummary
-} from '../interfaces/ai-chat.interface';
+} from '../../interfaces/ai-chat.interface';
 
 export function buildAiChatSessionKey(
     targetId: string,

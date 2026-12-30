@@ -5,7 +5,7 @@ import {
     AiChatReferenceInjectionMode,
     AiChatSkillDefinition
 } from '../../../interfaces/ai-chat.interface';
-import { assembleAiChatPrompt } from '../../ai-chat-response-parser.util';
+import { assembleAiChatPrompt } from '../ai-chat-response-parser.util';
 import { AiChatInjectedReferences } from './ai-chat-provider.interface';
 
 const BINARY_EXTENSIONS = new Set([

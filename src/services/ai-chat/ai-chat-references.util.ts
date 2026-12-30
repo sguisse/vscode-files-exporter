@@ -3,7 +3,7 @@ import {
     AiChatNotebookItem,
     AiChatNotebookSortMode,
     AiChatSkillSortMode
-} from '../interfaces/ai-chat.interface';
+} from '../../interfaces/ai-chat.interface';
 
 export interface SessionAttachmentLedgerEntry {
     notebooks: Map<string, number>;

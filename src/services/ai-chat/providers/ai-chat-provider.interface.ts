@@ -11,7 +11,7 @@ import {
     AiChatTargetModelsConfig,
     AiChatTransport
 } from '../../../interfaces/ai-chat.interface';
-import { AiChatProgressEvent } from '../../ai-chat-playwright.service';
+import { AiChatProgressEvent } from '../ai-chat-playwright.service';
 
 export type AiChatLogLevel = 'std' | 'debug' | 'info' | 'warn' | 'error' | 'success';
 

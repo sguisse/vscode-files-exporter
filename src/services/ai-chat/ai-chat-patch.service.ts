@@ -7,9 +7,9 @@ import {
     AiChatPatchApplyResult,
     AiChatValidatorExecutionResult,
     AiChatValidatorRule
-} from '../interfaces/ai-chat.interface';
+} from '../../interfaces/ai-chat.interface';
 import { extractAffectedFilesFromPatch } from './ai-chat-response-parser.util';
-import { PathResolverService } from './path-resolver.service';
+import { PathResolverService } from '../path-resolver.service';
 
 interface SpawnExecResult {
     code: number;

@@ -9,15 +9,15 @@ import {
     AiChatSkillDefinition,
     AiChatTargetConfig,
     AiChatTargetModelsConfig
-} from '../interfaces/ai-chat.interface';
+} from '../../interfaces/ai-chat.interface';
 import {
     BrowserDaemonService,
     PlaywrightLocatorLike,
     PlaywrightPageLike
-} from './browser-daemon.service';
+} from '../browser-daemon.service';
 import { normalizeGeminiSkillsUrl } from './ai-chat-config.service';
 import { parseAiChatResponse } from './ai-chat-response-parser.util';
-import { parseSimpleYaml } from './simple-yaml.util';
+import { parseSimpleYaml } from '../simple-yaml.util';
 
 export interface AiChatProgressEvent {
     step: number;

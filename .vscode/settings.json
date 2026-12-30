@@ -20,7 +20,7 @@
 
    "filesExporter.exchange": [
       {
-         "icon": "assets/brands/gemini.svg",
+         "icon": "../../assets/brands/gemini.svg",
          "url": "https://gemini.google.com/",
          "tooltip": "Open Gemini",
          "height": "45px",
@@ -36,7 +36,7 @@
          "openInVSCode": false
       },
       {
-         "icon": "assets/brands/gemini-notebook.svg",
+         "icon": "../../assets/brands/gemini-notebook.svg",
          "url": "https://notebooklm.google.com/",
          "tooltip": "Open NotebookLM",
          "height": "45px",

@@ -135,7 +135,7 @@ export const NotebookSyncModalComponent = {
         dialog.setAttribute('aria-labelledby', 'nb-sync-title');
         dialog.innerHTML = `
             <div class="nb-sync-header">
-                <img src="assets/brands/gemini-notebook.svg" alt="" class="nb-sync-logo">
+                <img src="../../assets/brands/gemini-notebook.svg" alt="" class="nb-sync-logo">
                 <div>
                     <div id="nb-sync-title" class="nb-sync-title">Notebook Auto Sync${options.live ? '' : ' — Interactive'}</div>
                     <div class="nb-sync-subtitle">${options.live ? 'Headless live sync' : 'Read-only preview'} · Notebook ID <code>${escapeHtml(notebookId || '—')}</code></div>

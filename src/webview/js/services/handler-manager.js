@@ -29,7 +29,7 @@ export const HandlerManager = {
         });
         if (notebookEnabled && !notebookAdded) {
             items.push({
-                icon: 'assets/brands/gemini-notebook.svg',
+                icon: '../../assets/brands/gemini-notebook.svg',
                 url: 'https://notebook.google.com/',
                 tooltip: 'Open Gemini Notebook',
                 width: '45px',

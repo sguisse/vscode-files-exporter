@@ -6,7 +6,7 @@ import {
     AiChatParsedResponse,
     AiChatPhaseMarker,
     AiChatSkillDefinition
-} from '../interfaces/ai-chat.interface';
+} from '../../interfaces/ai-chat.interface';
 
 interface FencedBlock {
     lang: string;

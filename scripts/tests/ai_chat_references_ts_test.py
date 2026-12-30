@@ -12,7 +12,7 @@ class TestAiChatReferencesTs(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp_dir = tempfile.mkdtemp(prefix="vfe-ai-chat-refs-")
         tsc_bin = os.path.join(ROOT_DIR, "node_modules", ".bin", "tsc")
-        util_ts = os.path.join(ROOT_DIR, "src", "services", "ai-chat-references.util.ts")
+        util_ts = os.path.join(ROOT_DIR, "src", "services", "ai-chat", "ai-chat-references.util.ts")
         cmd = [
             tsc_bin,
             "--module", "commonjs",
@@ -25,7 +25,7 @@ class TestAiChatReferencesTs(unittest.TestCase):
         proc = subprocess.run(cmd, cwd=ROOT_DIR, capture_output=True, text=True)
         if proc.returncode != 0:
             raise RuntimeError(f"Failed to compile ai-chat-references.util.ts:\n{proc.stdout}\n{proc.stderr}")
-        cls.util_js = os.path.join(cls.tmp_dir, "services", "ai-chat-references.util.js")
+        cls.util_js = os.path.join(cls.tmp_dir, "services", "ai-chat", "ai-chat-references.util.js")
 
     @classmethod
     def tearDownClass(cls):

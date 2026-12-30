@@ -425,7 +425,7 @@ test('Notebook exchange button replaces a matching link only while Notebook is e
         assert.deepEqual(messages.pop(), { command: 'openBrowserTab', data: { url: ordinary.url, openInVSCode: true } });
         HandlerManager.buildExchangeButtons([ordinary]);
         assert.equal(container.children.length, 2);
-        assert.equal(container.children[1].children[0].src, 'assets/brands/gemini-notebook.svg');
+        assert.equal(container.children[1].children[0].src, '../../assets/brands/gemini-notebook.svg');
         container.children[1].click();
         assert.equal(notebookOpens, 2);
         notebook.checked = false;

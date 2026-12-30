@@ -5,7 +5,7 @@ import {
     AiChatNotebookItem,
     AiChatNotebooksDiffSummary,
     AiChatYamlSyncKind
-} from '../interfaces/ai-chat.interface';
+} from '../../interfaces/ai-chat.interface';
 
 export interface PendingYamlSyncMeta {
     detectedModels?: string[];
