@@ -1,0 +1,4 @@
+orders:
+  max-lines: 10
+pricing:
+  url: http://localhost:8000

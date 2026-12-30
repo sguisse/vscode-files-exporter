@@ -1,0 +1,13 @@
+{
+    "comment": "Every link between the frontend, the Java service and the Python service. `from` calls or publishes, `to` serves or consumes. A missed link and an invented one both fail.",
+    "relations": [
+        { "from": "frontend/src/api/customers.ts#fetchCustomer", "to": "backend/java/src/main/java/com/acme/orders/CustomerController.java#CustomerController.find", "via": "GET /api/customers/{}" },
+        { "from": "frontend/src/api/orders.ts#createOrder", "to": "backend/java/src/main/java/com/acme/orders/OrderController.java#OrderController.create", "via": "POST /api/orders" },
+        { "from": "frontend/src/api/orders.ts#fetchOrder", "to": "backend/java/src/main/java/com/acme/orders/OrderController.java#OrderController.find", "via": "GET /api/orders/{}" },
+        { "from": "frontend/src/api/recommendations.ts#fetchRecommendations", "to": "backend/python/app/main.py#recommendations", "via": "GET /api/recommendations/{}" },
+        { "from": "frontend/src/legacy/tracking.js#trackClick", "to": "backend/python/app/main.py#record_event", "via": "POST /api/events" },
+        { "from": "backend/java/src/main/java/com/acme/orders/PricingClient.java#PricingClient.price", "to": "backend/python/app/main.py#get_price", "via": "GET /prices/{}" },
+        { "from": "backend/java/src/main/java/com/acme/orders/PricingClient.java#PricingClient.reserve", "to": "backend/python/app/main.py#reserve_stock", "via": "POST /stock/reservations" },
+        { "from": "backend/java/src/main/java/com/acme/orders/OrderService.java#OrderService.place", "to": "backend/python/app/consumers.py#send_confirmations", "via": "orders.created" }
+    ]
+}

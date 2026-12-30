@@ -224,7 +224,7 @@ export class RagTab {
         const floors = [
             ['Engine', !instance.error, instance.error ? 'PostgreSQL 19 with pgvector was not found.' : 'PostgreSQL 19 with pgvector', null],
             ['Instance', Boolean(instance.ready), instance.ready ? 'Running on a private Unix socket' : instance.initialized ? 'Initialized, stopped' : 'Not created yet', instance.initialized ? ['start', 'Start'] : ['initialize', 'Initialize']],
-            ['Index', sources.length > 0, sources.length > 0 ? `${sources.length} source(s) indexed` : 'Nothing indexed yet', instance.ready ? ['sync', 'Sync'] : null],
+            ['Index', sources.length > 0, sources.length > 0 ? `${sources.length} source(s) indexed` : 'Nothing indexed yet', null],
             ['Agents', Boolean(index.mcpReady) && Boolean(instance.ready), index.mcpReady ? 'MCP server available to agents' : 'Available after the first sync', null]
         ];
         byId('rag-tower').innerHTML = floors.map(([name, done, detail, action], position) => `

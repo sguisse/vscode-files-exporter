@@ -105,7 +105,8 @@ function invocationFacts(node: Node, context: ModuleContext): Fact[] {
 }
 
 export function springFacts(node: Node, context: ModuleContext): Fact[] {
-    if (node.type === 'annotation') {
+    // `@PostMapping` without parentheses is a different node type
+    if (node.type === 'annotation' || node.type === 'marker_annotation') {
         return annotationFacts(node, context);
     }
     if (node.type === 'method_invocation') {

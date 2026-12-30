@@ -1,14 +1,16 @@
 // Retrieval evaluation: each commit subject is a query, the source files it changed are the expected answer.
 // Usage, from the repository root:
-//   node --experimental-strip-types dev-tools/rag/eval-retrieval.ts [ref] [embedding model] [summary model]
+//   node --experimental-strip-types dev-tools/rag/eval-retrieval.ts [ref or folder] [embedding model] [summary model]
+// A folder with a `<folder>.queries.json` next to it is scored on those questions instead, and its links
+// between modules are printed: dev-tools/rag/tests/project-to-test
 // An embedding model (served by Ollama on localhost) adds the hybrid rankers. To compare a ranking change,
 // run with EVAL_SAVE=<file.json> before it and EVAL_BASE=<file.json> after it.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Pool } from 'pg';
 import type { SyncJob } from '../../src/interfaces/rag/rag.interface.ts';
-import { copyRagAssets, syncInWorker } from '../../src/services/rag/corpus.util.ts';
+import { copyRagAssets, crossModuleRelations, syncInWorker } from '../../src/services/rag/corpus.util.ts';
 import { blastRadius } from '../../src/services/rag/impact/impact.service.ts';
 import { createReadOnlyPool, loadSources, search } from '../../src/services/rag/query.repository.ts';
 import { suggestFiles } from '../../src/services/rag/suggest.service.ts';
@@ -18,6 +20,8 @@ const ref = process.argv[2] ?? '0a002f1';
 const model = process.argv[3];
 const summaryModel = process.argv[4];
 const embedding = model ? { baseUrl: 'http://localhost:11434', model, summaryModel } : undefined;
+const questions = `${ref}.queries.json`;
+const project = existsSync(questions) ? ref : null;
 const SOURCE = /^src\/.*\.(ts|js)$|^scripts\/[^/]*\.py$/;
 const GENERATED = /(\.spec\.|\.test\.|\.min\.js$)/;
 
@@ -30,6 +34,9 @@ const git = (...args: string[]): string => execFileSync('git', args, { encoding:
 
 /** Commits of 1 to 6 source files still present at `ref`, with a subject descriptive enough to search for. */
 function cases(): Case[] {
+    if (project) {
+        return (JSON.parse(readFileSync(questions, 'utf8')) as { queries: Case[] }).queries;
+    }
     const present = new Set(git('ls-tree', '-r', '--name-only', ref).split('\n'));
     return git('log', ref, '--no-merges', '--format=@@%s', '--name-only').split('@@').slice(1).flatMap((block) => {
         const [subject, ...files] = block.split('\n').filter(Boolean);
@@ -100,7 +107,7 @@ async function evaluate(pool: Pool): Promise<void> {
         rankers['search (hybrid)'] = (query) => searchFiles(pool, query, embedding);
         rankers['+ RAG (hybrid + graph)'] = (query) => suggested(query, embedding);
     }
-    console.log(`${all.length} queries from commits up to ${ref}`);
+    console.log(`${all.length} queries from ${project ? questions : `commits up to ${ref}`}`);
     console.log(`ranker                      ${[...METRICS, 'p95 ms'].map((name) => name.padStart(10)).join('')}`);
     const results: Results = {};
     for (const [name, rank] of Object.entries(rankers)) {
@@ -178,9 +185,13 @@ const cluster = await startTestCluster();
 try {
     const root = join(cluster.root, 'corpus');
     const assetsDir = join(cluster.root, 'assets');
-    mkdirSync(root);
-    execFileSync('git', ['archive', '-o', join(cluster.root, 'corpus.tar'), ref]);
-    execFileSync('tar', ['-xf', join(cluster.root, 'corpus.tar'), '-C', root]);
+    if (project) {
+        cpSync(project, root, { recursive: true });
+    } else {
+        mkdirSync(root);
+        execFileSync('git', ['archive', '-o', join(cluster.root, 'corpus.tar'), ref]);
+        execFileSync('tar', ['-xf', join(cluster.root, 'corpus.tar'), '-C', root]);
+    }
     await copyRagAssets(assetsDir);
     const job: SyncJob = {
         socketDir: cluster.socketDir, databaseName: 'rag_eval_0a1b2c3d', assetsDir,
@@ -189,7 +200,15 @@ try {
     await syncFully(job);
     const pool = createReadOnlyPool(job);
     await evaluate(pool);
-    await latency(pool, job);
+    if (project) {
+        console.log('\nlinks between modules (from → to)');
+        for (const link of await crossModuleRelations(pool)) {
+            console.log(`${link.from}\n    → ${link.to}  (${link.via})`);
+        }
+    } else {
+        // These targets are about this repository
+        await latency(pool, job);
+    }
     await pool.end();
 } finally {
     await cluster.destroy();

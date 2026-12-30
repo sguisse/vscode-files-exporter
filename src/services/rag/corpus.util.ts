@@ -81,6 +81,35 @@ export async function syncInWorker(job: SyncJob): Promise<Map<string, SyncSummar
     return new Map(summaries.map((summary) => [summary.sourceId.replace(/_[0-9a-f]{8}$/, ''), summary]));
 }
 
+export interface Relation {
+    /** Who calls or publishes. */
+    readonly from: string;
+    /** Who serves or consumes. */
+    readonly to: string;
+    /** `METHOD /path`, or the topic. */
+    readonly via: string;
+}
+
+/** HTTP and event links between symbols of different modules, in the direction the data flows. */
+export async function crossModuleRelations(pool: Pool): Promise<Relation[]> {
+    const ends = (await loadSources(pool)).map(({ source_id: source, schema_name: schema }) =>
+        `SELECT l.key, k.role, '${source}/' || u.module AS module, u.rel_path || '#' || s.qualified_name AS symbol
+         FROM ${schema}.links l JOIN rag_catalog.link_kinds k ON k.kind = l.kind
+         JOIN ${schema}.symbols s ON s.symbol_id = l.symbol_id JOIN ${schema}.units u ON u.unit_id = s.unit_id
+         WHERE l.key ~ '^(http|topic):'`).join(' UNION ALL ');
+    // An HTTP client calls its server, but an event flows from its producer to its consumer
+    const found = await pool.query<Relation>(
+        `WITH ends AS (${ends})
+         SELECT DISTINCT CASE WHEN c.key LIKE 'topic:%' THEN p.symbol ELSE c.symbol END AS "from",
+             CASE WHEN c.key LIKE 'topic:%' THEN c.symbol ELSE p.symbol END AS "to",
+             regexp_replace(c.key, '^(http:[^:]*|topic):', '') AS via
+         FROM ends c JOIN ends p ON p.key = c.key AND p.role = 'provides'
+         WHERE c.role = 'consumes' AND c.module <> p.module
+         ORDER BY 1, 2`
+    );
+    return found.rows;
+}
+
 /** `source:path#qualifiedName` for each symbol id. */
 async function symbolLabels(pool: Pool): Promise<Map<string, string>> {
     const all = new Map<string, string>();

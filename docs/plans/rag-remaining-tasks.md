@@ -14,13 +14,25 @@
 
 The summary code is written but not proven, so do not commit it before S2.
 
-| ID | Task | Status | Priority | Owner | Done when |
-| :-- | :--- | :---: | :---: | :---: | :--- |
-| S1 | Rerun the summary evaluation (about 50 min) with the **lid open and power connected**. The first run is void: the Mac slept and requests were aborted. Commands are below this table. | ⛔ | P1 | You + Agent | Both runs finish with no `embeddingError` |
-| S2 | Keep or drop summaries. Keep only if hybrid search gains MRR or recall@10 with a 95 % interval above zero, and no metric gets significantly worse. | ⬜ | P1 | Agent | Result recorded in the plan |
-| S3 | **If kept:** add the `summaryModel` setting; let one failed summary skip that chunk instead of the whole source's embeddings; add a spec; update README and threat model. | ⬜ | P2 | Agent | `npm test` and lint pass |
-| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ⛔ | P2 | Agent | No summary code left |
-| S5 | Unload the embedding (and summary) model after a sync if the sync loaded it (plan §7). Today Ollama expires it after 5 minutes. | ✅ | P3 | Agent | Spec shows unload only for owned models |
+| ID | Task | Status | Priority | Owner | Done when | Comment |
+| :-- | :--- | :---: | :---: | :---: | :--- | :--- |
+| S1 | Rerun the summary evaluation (about 50 min) with the **lid open and power connected**. The first run is void: the Mac slept and requests were aborted. Commands are below this table. | ✅ | P1 | You + Agent | Both runs finish with no `embeddingError` | Owner decision: run on the test project (U4), not this repository. Both runs finished with no `embeddingError`. Lid closed, on power with external displays. |
+| S2 | Keep or drop summaries. Keep only if hybrid search gains MRR or recall@10 with a 95 % interval above zero, and no metric gets significantly worse. | 🟡 | P1 | Agent | Result recorded in the plan | Partial. Result on U4 recorded below; 24 questions on 33 files are too few to decide. Remaining: the owner decides, or runs the 167-query evaluation. |
+| S3 | **If kept:** add the `summaryModel` setting; let one failed summary skip that chunk instead of the whole source's embeddings; add a spec; update README and threat model. | ⬜ | P2 | Agent | `npm test` and lint pass | |
+| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ⛔ | P2 | Agent | No summary code left | Waits for S2. |
+| S5 | Unload the embedding (and summary) model after a sync if the sync loaded it (plan §7). Today Ollama expires it after 5 minutes. | ✅ | P3 | Agent | Spec shows unload only for owned models | |
+
+Result on the test project (2026-12-30, `nomic-embed-text`, summaries by `qwen2.5-coder:7b`):
+
+| Hybrid search | recall@10 | MRR |
+| :--- | ---: | ---: |
+| Without summaries | 0.896 | 0.601 |
+| With summaries | 0.958 | 0.610 |
+| Gain, 95 % interval | +0.063 [+0.000, +0.167] | +0.009 [−0.053, +0.069] |
+
+Neither interval is above zero, so the S2 bar is not met here. Embeddings themselves do help: hybrid minus lexical is +0.163 MRR [+0.062, +0.268].
+
+On this repository instead:
 
 ```bash
 EVAL_SAVE=/tmp/plain.json node --experimental-strip-types dev-tools/rag/eval-retrieval.ts 0a002f1 nomic-embed-text
@@ -31,7 +43,7 @@ Ollama must be running (`ollama serve`). `caffeinate` does not prevent sleep whe
 
 ## 2. Validation in a real VS Code window (Epic 5 exit gate)
 
-So far the UI was only tested in a browser with a stand-in for the VS Code API.
+So far the UI was only tested in a browser with a stand-in for the VS Code API. Version 3.3.1 is installed for these checks.
 
 | ID | Task | Status | Priority | Owner | Done when |
 | :-- | :--- | :---: | :---: | :---: | :--- |
@@ -79,7 +91,7 @@ E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.
 | :-- | :--- | :---: | :---: | :---: | :--- | :--- |
 | D1 | **Drop RAG database**: `^rag_` name check, `rag_catalog` check, typed confirmation, negative tests (threat T7). Or remove it from the plan. | ✅ | P2 | Agent | Wrong database can never be dropped | Command and RAG tab button. Not yet clicked in VS Code (V1). |
 | D2 | Restart and Stop wait for a running sync worker instead of cutting it off. | ✅ | P2 | Agent | Spec restarts during a sync | Covers any sync of the instance: this window, another one, an agent, or one that outlived VS Code. |
-| D3 | **Rebuild source** with confirmation. Today it takes Remove, then Sync. | 🟡 | P3 | Agent | One action rebuilds one source | Partial. Run with a stubbed `vscode` API. Remaining: run it in VS Code, with a build newer than the installed 3.2.0, which does not contain it. |
+| D3 | **Rebuild source** with confirmation. Today it takes Remove, then Sync. | 🟡 | P3 | Agent | One action rebuilds one source | Partial. Run with a stubbed `vscode` API. Remaining: run it in VS Code with 3.3.1. |
 
 ## 6. MCP and agents (plan §6)
 
@@ -91,13 +103,13 @@ E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.
 
 ## 7. Quality and release
 
-| ID | Task | Status | Priority | Owner | Done when |
-| :-- | :--- | :---: | :---: | :---: | :--- |
-| R1 | Add the threat model to Git, which ignores `_specs`: `git add -f _specs/rag-threat-model.md`. | ⬜ | P1 | You | File is in a commit |
-| R2 | Write the CHANGELOG entry. It still says only "Initial release". | ✅ | P2 | Agent | RAG features listed |
-| R3 | Raise the version from `3.1.0`, which several different builds have used; package and install. | ✅ | P2 | Agent | New version installed |
-| R4 | Clear the lint size warnings (`sync.service.ts`, `rag-epic0.spec.ts`). | ✅ | P3 | Agent | `npm run lint` shows 0 warnings |
-| R5 | Freeze the plan: retitle it (it still says "Epic 0 Baseline") and record the final status and deviations. | ✅ | P3 | Agent | Plan matches the code |
+| ID | Task | Status | Priority | Owner | Done when | Comment |
+| :-- | :--- | :---: | :---: | :---: | :--- | :--- |
+| R1 | Add the threat model to Git, which ignores `_specs`: `git add -f _specs/rag-threat-model.md`. | 🟡 | P1 | You | File is in a commit | Partial. Staged with `git add -f`. Remaining: commit it. |
+| R2 | Write the CHANGELOG entry. It still says only "Initial release". | ✅ | P2 | Agent | RAG features listed | |
+| R3 | Raise the version from `3.1.0`, which several different builds have used; package and install. | ✅ | P2 | Agent | New version installed | Now 3.3.1. |
+| R4 | Clear the lint size warnings (`sync.service.ts`, `rag-epic0.spec.ts`). | ✅ | P3 | Agent | `npm run lint` shows 0 warnings | |
+| R5 | Freeze the plan: retitle it (it still says "Epic 0 Baseline") and record the final status and deviations. | ✅ | P3 | Agent | Plan matches the code | |
 
 ## 8. Parked (not needed to finish the plan)
 
@@ -113,10 +125,11 @@ E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.
 | U1 | Instance card: JDBC URL, user and masked password after **Database**, usable from DBeaver. | ✅ | P1 | Agent | A password login over TCP works | Owner decision: TCP on `127.0.0.1` with a generated password; replaces the plan's "no TCP port, no password" rule. Login checked with `psql`, not DBeaver. Restart an already running instance to enable it. |
 | U2 | Red **Stop** button that stops a running sync at any time. | ✅ | P1 | Agent | A stopped sync leaves the index consistent | The source being written is rolled back; finished sources stay. |
 | U3 | A sync keeps running when VS Code closes. On reopening, **Sync** is disabled and **Stop** shows the sync's PID in its tooltip. | ✅ | P1 | Agent | Spec finds and stops a sync whose starter exited | Checked by killing a stand-in extension host, not by closing VS Code. |
+| U4 | Test project in `dev-tools/rag/tests/project-to-test`: React 19 calling Spring and FastAPI, Spring calling FastAPI, with the links retrievable. | ✅ | P1 | Agent | The links are exactly the expected ones in a spec | It found that Spring mappings without parentheses were ignored; fixed in 3.3.1. |
 
 ## Suggested order
 
-1. **You:** R1, then V1–V5 in VS Code.
-2. **With the lid open:** S1, then S2 and S3 or S4.
+1. **You:** commit (R1), then V1–V7 in VS Code.
+2. **Summaries:** decide S2, then S3 or S4.
 3. **Agent:** nothing is left that needs no decision or check from you.
 4. **After your decisions:** A1 unlocks section 3; E1 unlocks E2; E3, E5, E6 and E8 each need an answer.

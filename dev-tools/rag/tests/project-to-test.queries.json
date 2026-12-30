@@ -1,0 +1,29 @@
+{
+    "comment": "Questions a developer might ask about the test project, with the files that answer them. Worded without the identifiers of the code, so that ranking by meaning has something to add.",
+    "queries": [
+        { "query": "where is the discount applied to the cost of a product", "expected": ["backend/python/app/pricing.py"] },
+        { "query": "take items out of inventory only if enough remain", "expected": ["backend/python/app/stock.py"] },
+        { "query": "suggest things the shopper might like to buy next", "expected": ["backend/python/app/recommendations.py", "frontend/src/components/Recommendations.tsx"] },
+        { "query": "email the buyer once the purchase has gone through", "expected": ["backend/python/app/consumers.py"] },
+        { "query": "refuse a basket that contains too many items", "expected": ["backend/java/src/main/java/com/acme/orders/OrderValidator.java", "backend/java/src/main/resources/application.yml"] },
+        { "query": "show the shopper how far their delivery has got", "expected": ["frontend/src/components/OrderStatus.tsx"] },
+        { "query": "display an amount of money in euros", "expected": ["frontend/src/format.ts"] },
+        { "query": "record button presses for usage statistics", "expected": ["frontend/src/legacy/tracking.js", "backend/python/app/analytics.py"] },
+        { "query": "greet the visitor by their first name", "expected": ["frontend/src/components/CustomerBadge.tsx"] },
+        { "query": "look up a buyer profile on the server", "expected": ["backend/java/src/main/java/com/acme/orders/CustomerController.java", "frontend/src/api/customers.ts"] },
+        { "query": "persist a purchase in the database", "expected": ["backend/java/src/main/java/com/acme/orders/OrderRepository.java"] },
+        { "query": "how does the Java service talk to the pricing service", "expected": ["backend/java/src/main/java/com/acme/orders/PricingClient.java"] },
+        { "query": "work out the total to pay for a basket", "expected": ["backend/java/src/main/java/com/acme/orders/OrderService.java"] },
+        { "query": "publish a message when a purchase is saved", "expected": ["backend/java/src/main/java/com/acme/orders/OrderService.java"] },
+        { "query": "form where the shopper types a product reference and buys it", "expected": ["frontend/src/components/OrderForm.tsx"] },
+        { "query": "browser requests that submit and read purchases", "expected": ["frontend/src/api/orders.ts"] },
+        { "query": "REST endpoints that receive purchases", "expected": ["backend/java/src/main/java/com/acme/orders/OrderController.java"] },
+        { "query": "which warehouse ships the goods", "expected": ["backend/python/app/config.py", "backend/python/app/stock.py"] },
+        { "query": "top level page layout of the shop", "expected": ["frontend/src/App.tsx"] },
+        { "query": "routes exposed by the FastAPI application", "expected": ["backend/python/app/main.py"] },
+        { "query": "run a write statement against the Python database", "expected": ["backend/python/app/db.py"] },
+        { "query": "shared HTTP client settings such as the timeout", "expected": ["frontend/src/api/http.ts"] },
+        { "query": "shape of a purchase and its lines", "expected": ["backend/java/src/main/java/com/acme/orders/Order.java"] },
+        { "query": "start up the Java server", "expected": ["backend/java/src/main/java/com/acme/orders/OrdersApplication.java"] }
+    ]
+}

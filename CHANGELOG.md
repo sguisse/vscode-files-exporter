@@ -4,7 +4,13 @@ All notable changes to the "vscode-files-exporter" extension will be documented 
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## [Unreleased]
+## [3.3.1] - 2026-12-30
+
+### Fixed
+
+- Spring mappings written without parentheses, such as `@PostMapping`, are now linked to their clients.
+
+## [3.3.0] - 2026-12-30
 
 ### Added
 
