@@ -710,10 +710,10 @@ Score is likelihood times impact: P0 16–25, P1 9–15, P2 4–8. Owners and du
 | **0 Prove** | ✅ Done, committed (`539de01`, `598ee57`, `4f4f53c`) | Met by automated specs on a temporary cluster. |
 | **1 First Value** | ✅ Done, committed (`4f4f53c`) | Seeded-secret and two-source tests pass. |
 | **2 Languages** | 🟡 Partial, committed (`a879ee6`) | Java, Python and monorepo modules done. **T2 SCIP deferred:** the staging-folder deletion exception (§9) is not approved. The precision/recall floors are not defined; the Golden Corpus is checked for exact matches instead. |
-| **3 Impact** | 🟡 Done except two items, committed (`9d75c8d`) | Front, back, shared-library and root-config scenarios pass. **Open:** Mermaid `.mmd` files are inventoried but not linked (no rule is defined); p95 latency is not measured by a test. |
+| **3 Impact** | 🟡 Done except Mermaid, committed (`9d75c8d`) | Front, back, shared-library and root-config scenarios pass. Depth-4 impact p95 is 7 ms (300 symbols of this repository, measured by the evaluation harness). **Open:** Mermaid `.mmd` files are inventoried but not linked (no rule is defined). |
 | **4 Hardening** | ✅ Done, committed (`b375348`) | Negative and fuzz tests pass. Rename detection matches exact content only. |
 | **5 Control Plane** | 🟡 Implemented, committed (`0a002f1`) | RAG tab, Status Bar and local retriever done. Checked against the built extension with a stubbed `vscode` API in a browser: Initialize, Start, Stop, Restart, Sources, Query Console, three themes. **Open:** check in a real Extension Development Host, including the Data-Dir folder picker. |
-| **6 Semantics** | 🟡 Hybrid search done, not committed | `halfvec` embeddings with a partial HNSW index per model, reciprocal rank fusion, evaluation harness. Off until `embeddingModel` is set. Gate met on ranking only (see below). **Not built:** Ollama summaries; nothing reads them yet, and they cost hours of model time per index. |
+| **6 Semantics** | 🟡 Hybrid search done, committed (`1562824`) | `halfvec` embeddings with a partial HNSW index per model, reciprocal rank fusion, evaluation harness. Off until `embeddingModel` is set. Gate met on ranking only (see below). **Not built:** Ollama summaries; nothing reads them yet, and they cost hours of model time per index. |
 | **7 Parked** | ⬜ Parked | |
 | **8 Graph Canvas** | ⬜ Not started | Waits for confirmed demand. |
 
@@ -725,7 +725,16 @@ Score is likelihood times impact: P0 16–25, P1 9–15, P2 4–8. Owners and du
 | Hybrid search | 0.363 | 0.460 | 0.441 |
 | Hybrid + graph (+ RAG with a model) | 0.369 | 0.464 | 0.435 |
 
-The MRR gain (+0.057 to +0.070 over three runs) has a 95 % interval above zero: the right file ranks higher. **The recall gains are not significant.** Search p95 stayed under 250 ms. Embedding the 345 files took about 75 s on the first sync.
+The MRR gain (+0.057 to +0.070 over three runs) has a 95 % interval above zero: the right file ranks higher. **The recall gains are not significant.** Embedding the 345 files took about 75 s on the first sync. Tried and dropped: prefixing each embedded chunk with its file path (recall@10 +0.017, MRR −0.013, neither significant).
+
+**Latency targets (same harness, this repository):**
+
+| Target | Plan | Measured |
+| :--- | :--- | :--- |
+| Search p95 | < 400 ms | under 250 ms |
+| Depth-4 impact p95 | < 500 ms | 7 ms (no query stopped by the time budget) |
+| Incremental sync, 50 files | < 8 s | 4.3–4.9 s with embeddings |
+| Extension Host block | 0 ms | at most 3.5 ms, measured outside VS Code |
 
 **Deviations from this plan:**
 * §7 step 2: the local model calls the same read-only query functions in process, not through the MCP server. Its picks are put ahead of the step 1 results and never replace them, because a 14B model stopped at 2 files where the search found 9.

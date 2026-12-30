@@ -11,6 +11,7 @@ import { git, listSourceFiles, readOptional, type InventoryFile } from './invent
 import { detectModules, moduleOf, pythonLayout, type ModuleInfo, type PythonLayout } from './module.service.ts';
 import { redact, REDACTION_RULESET_SHA } from './redaction.util.ts';
 import { resolveSources } from './source.service.ts';
+import { summarizeSource } from './summary.service.ts';
 import { writeUnit, type ParsedUnit, type UnitRecord } from './unit.repository.ts';
 
 const SCHEMA_MAJOR_VERSION = 1;
@@ -113,6 +114,7 @@ async function embedAfterSync(pool: Pool, source: RagSource, job: SyncJob): Prom
         return {};
     }
     try {
+        await summarizeSource(pool, source.schemaName, job.embedding);
         await embedSource(pool, source.schemaName, job.embedding);
         return {};
     } catch (error) {

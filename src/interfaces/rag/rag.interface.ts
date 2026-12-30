@@ -34,6 +34,8 @@ export interface EmbeddingEndpoint {
     /** An Ollama server on this machine. */
     readonly baseUrl: string;
     readonly model: string;
+    /** When set, each chunk is described by this model before it is embedded. */
+    readonly summaryModel?: string;
 }
 
 export interface SyncSummary {

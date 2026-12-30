@@ -1,0 +1,108 @@
+# RAG plan — remaining tasks
+
+- **Plan:** [rag-integration-master-plan-v5.1.md](./rag-integration-master-plan-v5.1.md)
+- **Date:** 2026-12-30
+- **Basis:** the plan's sections compared with the code at commit `1562824`, plus the uncommitted summary experiment in the working tree.
+
+**Status:** 🟡 in progress · ⬜ not started · ⛔ waiting on the owner · 💤 parked
+
+**Priority:** **P1** closes an exit gate or protects the work · **P2** a plan item a user would notice · **P3** minor gap or plan alignment · **P4** parked
+
+**Owner:** *You* needs a person or a decision · *Agent* can be delegated.
+
+## 1. Retrieval quality (Epic 6 summaries)
+
+The summary code is written but not proven, so do not commit it before S2.
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| S1 | Rerun the summary evaluation (about 50 min) with the **lid open and power connected**. The first run is void: the Mac slept and requests were aborted. Commands are below this table. | ⛔ | P1 | You + Agent | Both runs finish with no `embeddingError` |
+| S2 | Keep or drop summaries. Keep only if hybrid search gains MRR or recall@10 with a 95 % interval above zero, and no metric gets significantly worse. | ⬜ | P1 | Agent | Result recorded in the plan |
+| S3 | **If kept:** add the `summaryModel` setting; let one failed summary skip that chunk instead of the whole source's embeddings; add a spec; update README and threat model. | ⬜ | P2 | Agent | `npm test` and lint pass |
+| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ⬜ | P2 | Agent | No summary code left |
+| S5 | Unload the embedding (and summary) model after a sync if the sync loaded it (plan §7). Today Ollama expires it after 5 minutes. | ⬜ | P3 | Agent | Spec shows unload only for owned models |
+
+```bash
+EVAL_SAVE=/tmp/plain.json node --experimental-strip-types dev-tools/rag/eval-retrieval.ts 0a002f1 nomic-embed-text
+EVAL_BASE=/tmp/plain.json caffeinate -i node --experimental-strip-types dev-tools/rag/eval-retrieval.ts 0a002f1 nomic-embed-text qwen2.5-coder:7b
+```
+
+Ollama must be running (`ollama serve`). `caffeinate` does not prevent sleep when the lid closes.
+
+## 2. Validation in a real VS Code window (Epic 5 exit gate)
+
+So far the UI was only tested in a browser with a stand-in for the VS Code API.
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| V1 | RAG tab: Initialize, Start, Stop, Restart, Test connection, Sync, add and remove a source, search, Open file, dependents. | ⛔ | P1 | You | Every action works with no error |
+| V2 | **Data folder…** picker: choose a folder; check it is refused while the instance runs. Never exercised. | ⛔ | P1 | You | Both behaviours seen |
+| V3 | External source approval dialog: accept and cancel. Never exercised. | ⛔ | P1 | You | Cancel indexes nothing |
+| V4 | Agent mode lists the `rag_*` MCP tools and they answer (`registerMcpServerDefinitionProvider` is still unverified). | ⛔ | P1 | You | `rag_search` answers in chat |
+| V5 | AI Chat **+ RAG**: attaches redacted text, with and without `embeddingModel` and `retrieverModel`. | ⛔ | P1 | You | No raw secret in the prompt |
+| V6 | Status bar item and **RAG: Open Dashboard**; Calm, Pastel, Classic and high-contrast themes. | ⛔ | P2 | You | Readable in all themes |
+| V7 | No "extension host unresponsive" warning during a first sync and a dashboard refresh. | ⛔ | P3 | You | Nothing reported |
+
+## 3. Compiler-based (T2) analysis (Epic 2)
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| A1 | Approve or reject the narrow exception that lets the plugin delete its own staging copy outside the workspace (plan §9). Everything below depends on it. | ⛔ | P2 | You | Decision recorded |
+| A2 | Staging copy with guarded cleanup: plugin-created folder under global storage, marker file, real-path check. | ⬜ | P2 | Agent | Refuses every other path in tests |
+| A3 | Workspace Trust and per-source consent before any indexer runs, with an untrusted-workspace test. Highest-rated threat: must exist before A5 ships. | ⬜ | P1 | Agent | Untrusted workspace runs nothing |
+| A4 | Check the SCIP indexers against the Tech Radar and confirm they can be installed. | ⬜ | P2 | Agent | Allowed tools listed |
+| A5 | Run `scip-typescript`, `scip-python` and `scip-java`; redact output; store links with confidence 4. | ⬜ | P2 | Agent | Failed run records a coverage gap |
+| A6 | Bind runs through `snapshot_active_runs` (schema exists, nothing writes it); report tier per language in freshness. | ⬜ | P2 | Agent | No duplicate symbols after merge |
+
+## 4. Extraction coverage
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| E1 | Define how Mermaid `.mmd` and Markdown link to code. The plan names them but gives no rule. | ⛔ | P2 | You | Rule written in the plan |
+| E2 | Link `.mmd` and Markdown (`DOCUMENTS` links) by the E1 rule. Today they are only inventoried. | ⬜ | P2 | Agent | Impact reaches the diagram in a spec |
+| E3 | Define precision and recall floors for the five languages (Epic 2 gate). Today the Golden Corpus demands exact matches. | ⬜ | P2 | You + Agent | Floors asserted in a spec |
+| E4 | AsyncAPI contract extractor (plan §4). | ⬜ | P3 | Agent | Producer and consumer linked in a spec |
+| E5 | Protobuf contract extractor (plan §4). | ⬜ | P3 | Agent | Client and server linked in a spec |
+| E6 | Terraform root configuration keys (plan §3.1). | ⬜ | P3 | Agent | Change reaches module readers |
+| E7 | Detect modules from `settings.gradle`, `pnpm-workspace.yaml`, npm workspaces and `tsconfig` references. Today only per-folder build files count. | ⬜ | P3 | Agent | Monorepo spec for each |
+| E8 | `commit` snapshots: schema and cleanup exist, but nothing creates them. Build them or remove them from the plan. | ⬜ | P3 | You + Agent | Plan and code agree |
+
+## 5. Instance and database lifecycle (plan §2.2)
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| D1 | **Drop RAG database**: `^rag_` name check, `rag_catalog` check, typed confirmation, negative tests (threat T7). Or remove it from the plan. | ⬜ | P2 | Agent | Wrong database can never be dropped |
+| D2 | Restart and Stop wait for a running sync worker instead of cutting it off. | ⬜ | P2 | Agent | Spec restarts during a sync |
+| D3 | **Rebuild source** with confirmation. Today it takes Remove, then Sync. | ⬜ | P3 | Agent | One action rebuilds one source |
+
+## 6. MCP and agents (plan §6)
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| M1 | Test MCP protocol `2026-07-28`; only `2025-11-25` is tested. | ⬜ | P2 | Agent | Specs pass on both |
+| M2 | Freshness in every answer: add redaction-rule drift and last sync time (for example to `rag_list_sources`). | ⬜ | P3 | Agent | Agent can see an outdated index |
+| M3 | Preview a diff before writing `.mcp.json` for external agents. Today the configuration is copied to the clipboard. | ⬜ | P3 | Agent | Diff shown, then file written |
+
+## 7. Quality and release
+
+| ID | Task | Status | Priority | Owner | Done when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| R1 | Add the threat model to Git, which ignores `_specs`: `git add -f _specs/rag-threat-model.md`. | ⬜ | P1 | You | File is in a commit |
+| R2 | Write the CHANGELOG entry. It still says only "Initial release". | ⬜ | P2 | Agent | RAG features listed |
+| R3 | Raise the version from `3.1.0`, which several different builds have used; package and install. | ⬜ | P2 | Agent | New version installed |
+| R4 | Clear the lint size warnings (`sync.service.ts`, `rag-epic0.spec.ts`). | ⬜ | P3 | Agent | `npm run lint` shows 0 warnings |
+| R5 | Freeze the plan: retitle it (it still says "Epic 0 Baseline") and record the final status and deviations. | ⬜ | P3 | Agent | Plan matches the code |
+
+## 8. Parked (not needed to finish the plan)
+
+| ID | Task | Status | Priority | Owner | Starts when |
+| :-- | :--- | :---: | :---: | :---: | :--- |
+| K1 | Epic 7: shared team PostgreSQL with row-level security and CI baselines. | 💤 | P4 | You | Formal enterprise request |
+| K2 | Epic 8: Cytoscape.js graph canvas. | 💤 | P4 | You | Confirmed user demand |
+
+## Suggested order
+
+1. **You:** R1, then V1–V5 in VS Code.
+2. **With the lid open:** S1, then S2 and S3 or S4.
+3. **Agent, no decision needed:** D1, D2, M1, R2, R3.
+4. **After your decisions:** A1 unlocks section 3; E1 unlocks E2.

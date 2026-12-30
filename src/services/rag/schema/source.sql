@@ -61,6 +61,15 @@ CREATE TABLE IF NOT EXISTS chunk_embeddings (
     PRIMARY KEY (chunk_sha, model_id)
 );
 
+-- One description per chunk, model and prompt; only used to compute embeddings
+CREATE TABLE IF NOT EXISTS chunk_summaries (
+    chunk_sha       TEXT NOT NULL REFERENCES chunks ON DELETE CASCADE,
+    llm_model       TEXT NOT NULL,
+    prompt_version  INT  NOT NULL,
+    summary         TEXT NOT NULL,
+    PRIMARY KEY (chunk_sha, llm_model, prompt_version)
+);
+
 CREATE TABLE IF NOT EXISTS defs (
     symbol_id  TEXT NOT NULL REFERENCES symbols ON DELETE CASCADE,
     key        TEXT NOT NULL,

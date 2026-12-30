@@ -3,6 +3,7 @@ import type { EmbeddingEndpoint } from '../../interfaces/rag/rag.interface.ts';
 import { sha256 } from './identity.util.ts';
 import { loopbackUrl, requestJson } from './retriever/loopback.util.ts';
 import { assertLocalModel } from './retriever/model.service.ts';
+import { PROMPT_VERSION } from './summary.service.ts';
 
 const BATCH = 16;
 /** Candidates read from the HNSW index: its default `ef_search`. */
@@ -35,13 +36,22 @@ async function createIndex(client: PoolClient, schema: string, vector: QueryVect
     );
 }
 
+/** Vectors made with and without summaries are not comparable, so they are stored apart. */
+function modelKey(endpoint: EmbeddingEndpoint): string {
+    return endpoint.summaryModel ? `${endpoint.model}+${endpoint.summaryModel}@${PROMPT_VERSION}` : endpoint.model;
+}
+
 /** Embeds the chunks of one source that this model has not seen. Stored chunk text is already redacted. */
 export async function embedSource(pool: Pool, schema: string, endpoint: EmbeddingEndpoint): Promise<number> {
     await assertLocalModel(endpoint.baseUrl, endpoint.model, AbortSignal.timeout(10000));
+    const key = modelKey(endpoint);
     const missing = await pool.query<{ chunk_sha: string; content: string }>(
-        `SELECT c.chunk_sha, c.content FROM ${schema}.chunks c WHERE c.content <> '' AND NOT EXISTS (
+        `SELECT c.chunk_sha, coalesce(cs.summary || E'\\n', '') || c.content AS content FROM ${schema}.chunks c
+         LEFT JOIN ${schema}.chunk_summaries cs
+             ON cs.chunk_sha = c.chunk_sha AND cs.llm_model = $2 AND cs.prompt_version = $3
+         WHERE c.content <> '' AND NOT EXISTS (
              SELECT 1 FROM ${schema}.chunk_embeddings e WHERE e.chunk_sha = c.chunk_sha AND e.model_id = $1)`,
-        [endpoint.model]
+        [key, endpoint.summaryModel ?? null, PROMPT_VERSION]
     );
     const client = await pool.connect();
     try {
@@ -54,10 +64,10 @@ export async function embedSource(pool: Pool, schema: string, endpoint: Embeddin
                  SELECT sha, $3, $4, vector::public.halfvec FROM unnest($1::text[], $2::text[]) AS t(sha, vector)
                  ON CONFLICT DO NOTHING`,
                 [batch.map((row) => row.chunk_sha), vectors.map((vector) => JSON.stringify(vector)),
-                    endpoint.model, vectors[0].length]
+                    key, vectors[0].length]
             );
             if (start === 0) {
-                await createIndex(client, schema, { model: endpoint.model, value: vectors[0] });
+                await createIndex(client, schema, { model: key, value: vectors[0] });
             }
         }
     } finally {
@@ -75,7 +85,7 @@ export async function embedQuery(endpoint: EmbeddingEndpoint, query: string): Pr
     const signal = AbortSignal.timeout(10000);
     await assertLocalModel(endpoint.baseUrl, endpoint.model, signal);
     const [value] = await embed(endpoint, [prefixed(endpoint.model, 'search_query', query.slice(0, 8000))], signal);
-    return { model: endpoint.model, value };
+    return { model: modelKey(endpoint), value };
 }
 
 /** SQL for the symbols whose chunks are closest to the query. Parameters: vector, model, module. */
