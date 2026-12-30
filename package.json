@@ -115,6 +115,11 @@
                 "category": "Files Exporter"
             },
             {
+                "command": "files-exporter.rag.analyze",
+                "title": "RAG: Run Compiler Analysis",
+                "category": "Files Exporter"
+            },
+            {
                 "command": "files-exporter.rag.addSource",
                 "title": "RAG: Add External Source",
                 "category": "Files Exporter"
@@ -217,6 +222,36 @@
                     "default": "",
                     "scope": "machine",
                     "markdownDescription": "Local Ollama embedding model, e.g. `nomic-embed-text`. **RAG: Sync** then also embeds the code, and search ranks by meaning as well as words. Empty: word search only."
+                },
+                "filesExporter.rag.summaries": {
+                    "type": "boolean",
+                    "default": false,
+                    "scope": "machine",
+                    "markdownDescription": "Describe each piece of code with a local model before embedding it. **RAG: Sync** then takes much longer. Needs `filesExporter.rag.embeddingModel`."
+                },
+                "filesExporter.rag.summaryModel": {
+                    "type": "string",
+                    "default": "qwen2.5-coder:7b",
+                    "scope": "machine",
+                    "markdownDescription": "Local Ollama model that writes the summaries when `filesExporter.rag.summaries` is on."
+                },
+                "filesExporter.rag.scipTypescriptPath": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "markdownDescription": "Path of `scip-typescript`, used by **RAG: Run Compiler Analysis**. Empty: looked up on `PATH`."
+                },
+                "filesExporter.rag.scipPythonPath": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "markdownDescription": "Path of `scip-python`. Empty: looked up on `PATH`."
+                },
+                "filesExporter.rag.scipJavaPath": {
+                    "type": "string",
+                    "default": "",
+                    "scope": "machine",
+                    "markdownDescription": "Path of `scip-java`. Empty: looked up on `PATH`."
                 },
                 "filesExporter.rag.embeddingUrl": {
                     "type": "string",

@@ -48,6 +48,23 @@ export interface SyncSummary {
     readonly errors: number;
     /** Set when the source was indexed but could not be embedded. */
     readonly embeddingError?: string;
+    /** Set when some or all code got no summary; the next sync tries again. */
+    readonly summaryError?: string;
+    /** Compiler analyses that could not run. */
+    readonly analysisGaps?: string[];
+}
+
+export type AnalyzerName = 'scip-typescript' | 'scip-python' | 'scip-java';
+
+/** Present only when the user asked for a compiler analysis (T2). */
+export interface AnalysisOptions {
+    readonly trusted: boolean;
+    /** Source roots the user allowed to be analysed. */
+    readonly consented: readonly string[];
+    /** The plugin's own `rag-staging` folder, where sources are copied and the copies removed. */
+    readonly stagingDir: string;
+    /** Absolute paths of the indexers; the others are looked up on `PATH`. */
+    readonly tools: Partial<Record<AnalyzerName, string>>;
 }
 
 export interface SyncJob extends ConnectionProfile {
@@ -55,6 +72,7 @@ export interface SyncJob extends ConnectionProfile {
     readonly sources: readonly SourceRequest[];
     /** Unset: no embeddings, search stays lexical. */
     readonly embedding?: EmbeddingEndpoint;
+    readonly analysis?: AnalysisOptions;
 }
 
 export interface ParsedLink {

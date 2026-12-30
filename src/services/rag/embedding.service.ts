@@ -1,9 +1,10 @@
 import type { Pool, PoolClient } from 'pg';
-import type { EmbeddingEndpoint } from '../../interfaces/rag/rag.interface.ts';
+import type { EmbeddingEndpoint, RagSource } from '../../interfaces/rag/rag.interface.ts';
 import { sha256 } from './identity.util.ts';
+import { redact } from './redaction.util.ts';
 import { loopbackUrl, requestJson } from './retriever/loopback.util.ts';
 import { assertLocalModel } from './retriever/model.service.ts';
-import { PROMPT_VERSION } from './summary.service.ts';
+import { PROMPT_VERSION, summarizeSource } from './summary.service.ts';
 
 const BATCH = 16;
 /** Candidates read from the HNSW index: its default `ef_search`. */
@@ -104,6 +105,38 @@ export async function holdModels(endpoint?: EmbeddingEndpoint): Promise<() => Pr
     };
 }
 
+const keyName = (sourceId: string): string => `embedding_key:${sourceId}`;
+
+/** The vectors the last completed sync wrote, so that a search never needs to know about summaries. */
+export async function searchKey(pool: Pool, sourceId: string, model: string): Promise<string> {
+    const stored = await pool.query<{ value: string }>(
+        'SELECT value FROM rag_catalog.metadata WHERE key = $1', [keyName(sourceId)]);
+    const value = stored.rows[0]?.value;
+    return value?.startsWith(`${model}+`) ? value : model;
+}
+
+/** Summaries (when asked), then vectors. A missing model is reported and never loses the index. */
+export async function indexMeaning(
+    pool: Pool, source: RagSource, endpoint?: EmbeddingEndpoint
+): Promise<{ embeddingError?: string; summaryError?: string }> {
+    if (!endpoint) {
+        return {};
+    }
+    const reason = (error: unknown): string => redact(error instanceof Error ? error.message : String(error));
+    const summaryError = await summarizeSource(pool, source.schemaName, endpoint).catch(reason);
+    try {
+        await embedSource(pool, source.schemaName, endpoint);
+        await pool.query(
+            `INSERT INTO rag_catalog.metadata(key, value) VALUES ($1, $2)
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+            [keyName(source.sourceId), modelKey(endpoint)]
+        );
+        return { ...(summaryError && { summaryError }) };
+    } catch (error) {
+        return { embeddingError: reason(error), ...(summaryError && { summaryError }) };
+    }
+}
+
 export interface QueryVector {
     readonly model: string;
     readonly value: readonly number[];
@@ -113,7 +146,7 @@ export async function embedQuery(endpoint: EmbeddingEndpoint, query: string): Pr
     const signal = AbortSignal.timeout(10000);
     await assertLocalModel(endpoint.baseUrl, endpoint.model, signal);
     const [value] = await embed(endpoint, [prefixed(endpoint.model, 'search_query', query.slice(0, 8000))], signal);
-    return { model: modelKey(endpoint), value };
+    return { model: endpoint.model, value };
 }
 
 /** SQL for the symbols whose chunks are closest to the query. Parameters: vector, model, module. */

@@ -169,12 +169,12 @@ async function syncFully(job: SyncJob): Promise<void> {
         const [summary] = (await syncInWorker(job)).values();
         const minutes = ((Date.now() - started) / 60000).toFixed(1);
         console.log(`sync attempt ${attempt}, ${minutes} min`, summary);
-        if (!summary.embeddingError) {
+        if (!summary.embeddingError && !summary.summaryError) {
             return;
         }
-        // Scoring a partly embedded index would compare the wrong thing
+        // Scoring a partly embedded or partly summarised index would compare the wrong thing
         if (attempt === 5) {
-            throw new Error(`Embedding did not complete: ${summary.embeddingError}`);
+            throw new Error(`Embedding did not complete: ${summary.embeddingError ?? summary.summaryError}`);
         }
     }
 }

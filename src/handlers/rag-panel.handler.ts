@@ -5,9 +5,9 @@ import { checkFreshness, type SourceFreshness } from '../services/rag/freshness.
 import { blastRadius } from '../services/rag/impact/impact.service';
 import { clean, loadSources, search, symbolSnippet } from '../services/rag/query.repository';
 import {
-    addSource, connectionProfile, copyMcpConfig, createController, currentSyncPid, describeError, dropDatabase,
+    addSource, analyze, connectionProfile, copyMcpConfig, createController, currentSyncPid, describeError, dropDatabase,
     embeddingEndpoint, initialize, isNotIndexed, lifecycle, notifyRagChanged, profilePath, rebuildIndexedSource,
-    removeIndexedSource, setting, stopSync, sync, withReader
+    removeIndexedSource, setSummaries, setting, stopSync, summaryOption, sync, withReader
 } from './rag.handler';
 
 type Message = Record<string, unknown>;
@@ -18,6 +18,7 @@ const ACTIONS: Readonly<Record<string, () => Promise<unknown>>> = {
     stop: () => lifecycle('stop'),
     restart: () => lifecycle('restart'),
     sync,
+    analyze,
     stopSync,
     addSource,
     copyMcpConfig,
@@ -92,7 +93,7 @@ async function indexState(): Promise<{ database?: string; sources?: SourceFreshn
 async function dashboardState(): Promise<object> {
     const instance = await instanceState() as { ready?: boolean };
     const index = instance.ready ? await indexState() : { mcpReady: false };
-    return { command: 'ragState', instance, index, syncPid: await currentSyncPid() };
+    return { command: 'ragState', instance, index, syncPid: await currentSyncPid(), summaries: summaryOption() };
 }
 
 async function openSource(message: Message): Promise<void> {
@@ -108,6 +109,11 @@ async function openSource(message: Message): Promise<void> {
 }
 
 const QUERIES: Readonly<Record<string, (message: Message) => Promise<object>>> = {
+    ragSetSummaries: async (message) => {
+        await setSummaries(message.enabled === true);
+        const text = message.enabled === true ? 'Summaries are on.' : 'Summaries are off.';
+        return { command: 'ragNotice', ok: true, message: `${text} Click Sync to apply.` };
+    },
     ragSyncStatus: async () => ({ command: 'ragSyncStatus', pid: await currentSyncPid() }),
     ragCopyPassword: async () => {
         const login = await createController().tcpLogin();

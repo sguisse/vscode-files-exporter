@@ -5,15 +5,15 @@ import type { ConnectionProfile, RagSource, SyncJob, SyncSummary } from '../../i
 import { createAnalyzer, ANALYZER_VERSION, type Analyzer } from './analyzers/analyzer.service.ts';
 import { serviceName } from './analyzers/facts.util.ts';
 import type { ModuleContext } from './analyzers/module-key.util.ts';
-import { embedSource, holdModels } from './embedding.service.ts';
+import { holdModels, indexMeaning } from './embedding.service.ts';
 import { sha256 } from './identity.util.ts';
 import { git, listSourceFiles, readOptional, type InventoryFile } from './inventory.service.ts';
 import { declaredModules, detectModules, moduleOf, pythonLayout, type ModuleInfo, type PythonLayout } from './module.service.ts';
 import { writeModules } from './module.repository.ts';
 import { redact, REDACTION_RULESET_SHA } from './redaction.util.ts';
 import { resolveSources } from './source.service.ts';
-import { summarizeSource } from './summary.service.ts';
 import { announceSync } from './sync-presence.util.ts';
+import { analyzeSource } from './t2/t2.service.ts';
 import { writeUnit, type ParsedUnit, type UnitRecord } from './unit.repository.ts';
 
 const SCHEMA_MAJOR_VERSION = 1;
@@ -104,27 +104,19 @@ export async function runSync(job: SyncJob): Promise<SyncSummary[]> {
         const summaries: SyncSummary[] = [];
         for (const source of sources) {
             const summary = await transaction(context.pool, (client) => syncSource(client, context, source));
-            summaries.push({ ...summary, ...await embedAfterSync(context.pool, source, job) });
+            const analysisGaps = job.analysis && await analyzeSource({
+                pool: context.pool, source, options: job.analysis, roots: sources.map((item) => item.rootPath)
+            });
+            summaries.push({
+                ...summary, ...(analysisGaps?.length && { analysisGaps }),
+                ...await indexMeaning(context.pool, source, job.embedding)
+            });
         }
         return summaries;
     } finally {
         await unloadModels();
         await context.pool.end();
         await session.end();
-    }
-}
-
-/** Outside the sync transaction: model calls are slow, and a missing model must not lose the index. */
-async function embedAfterSync(pool: Pool, source: RagSource, job: SyncJob): Promise<{ embeddingError?: string }> {
-    if (!job.embedding) {
-        return {};
-    }
-    try {
-        await summarizeSource(pool, source.schemaName, job.embedding);
-        await embedSource(pool, source.schemaName, job.embedding);
-        return {};
-    } catch (error) {
-        return { embeddingError: redact(error instanceof Error ? error.message : String(error)) };
     }
 }
 
@@ -136,7 +128,9 @@ export async function removeSource(pool: Pool, schemaName: string): Promise<void
         await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [schemaName]);
         await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
         await client.query('DELETE FROM rag_catalog.sources WHERE schema_name = $1', [schemaName]);
-        await client.query('DELETE FROM rag_catalog.metadata WHERE key = $1', [rulesetKey(schemaName.slice(4))]);
+        const sourceId = schemaName.slice(4);
+        await client.query('DELETE FROM rag_catalog.metadata WHERE key = ANY($1::text[]) OR starts_with(key, $2)',
+            [[rulesetKey(sourceId), `embedding_key:${sourceId}`], `t2_gap:${sourceId}:`]);
     });
 }
 

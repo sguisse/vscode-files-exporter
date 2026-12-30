@@ -17,39 +17,77 @@ let baseUrl = '';
 let job: SyncJob;
 
 /** What the stub model server received, which models it holds, and whether it claims the model is remote. */
-const stub = { embedded: [] as string[], urls: [] as string[], remoteHost: '', loaded: [] as string[], unloaded: [] as string[] };
+const stub = {
+    embedded: [] as string[], urls: [] as string[], remoteHost: '', loaded: [] as string[], unloaded: [] as string[],
+    failSummaries: false
+};
 
 /** A "meaning" the words do not share: `monetary` is nowhere in the corpus, but is close to `formatPrice`. */
-const vector = (text: string): number[] => [/monetary|formatPrice/.test(text) ? 1 : 0, 0.1, /order/i.test(text) ? 0.5 : 0];
+const vector = (text: string): number[] => [
+    /monetary|formatPrice/.test(text) ? 1 : 0, 0.1, /order/i.test(text) ? 0.5 : 0, text.includes('zebra') ? 1 : 0
+];
 
-before(async () => {
-    server = createServer((request, response) => {
+interface ModelRequest {
+    readonly model: string;
+    readonly input: string[];
+    readonly keep_alive?: number;
+    readonly prompt?: string;
+}
+
+interface Answer {
+    readonly status?: number;
+    readonly body: object;
+}
+
+/** `/api/generate` writes a summary when it gets a prompt, and unloads the model otherwise. */
+function generate({ model, keep_alive, prompt }: ModelRequest): Answer {
+    if (prompt !== undefined) {
+        // Only the summary of the parcel code says `zebra`: no source file does
+        const summary = prompt.includes('parcelWeight') ? 'zebra' : 'plain words';
+        return { status: stub.failSummaries ? 500 : 200, body: { response: summary } };
+    }
+    if (keep_alive === 0) {
+        stub.unloaded.push(model);
+        stub.loaded = stub.loaded.filter((name) => name !== `${model}:latest`);
+    }
+    return { body: {} };
+}
+
+function embed({ model, input }: ModelRequest): Answer {
+    if (!stub.loaded.includes(`${model}:latest`)) {
+        stub.loaded.push(`${model}:latest`);
+    }
+    stub.embedded.push(...input);
+    return { body: { embeddings: input.map(vector) } };
+}
+
+function answer(url: string, text: string): Answer {
+    if (url === '/api/show') {
+        const body = stub.remoteHost ? { remote_host: stub.remoteHost } : {};
+        return { status: text.includes('missing-model') ? 404 : 200, body };
+    }
+    if (url === '/api/ps') {
+        return { body: { models: stub.loaded.map((name) => ({ name })) } };
+    }
+    const request = JSON.parse(text) as ModelRequest;
+    return url === '/api/generate' ? generate(request) : embed(request);
+}
+
+function stubServer(): Server {
+    return createServer((request, response) => {
         let text = '';
         request.on('data', (chunk: Buffer) => { text += chunk.toString(); });
         request.on('end', () => {
             stub.urls.push(request.url ?? '');
-            if (request.url === '/api/show') {
-                response.end(JSON.stringify(stub.remoteHost ? { remote_host: stub.remoteHost } : {}));
-                return;
-            }
-            if (request.url === '/api/ps') {
-                response.end(JSON.stringify({ models: stub.loaded.map((name) => ({ name })) }));
-                return;
-            }
-            const { model, input, keep_alive } = JSON.parse(text) as { model: string; input: string[]; keep_alive?: number };
-            if (request.url === '/api/generate' && keep_alive === 0) {
-                stub.unloaded.push(model);
-                stub.loaded = stub.loaded.filter((name) => name !== `${model}:latest`);
-                response.end('{}');
-                return;
-            }
-            if (!stub.loaded.includes(`${model}:latest`)) {
-                stub.loaded.push(`${model}:latest`);
-            }
-            stub.embedded.push(...input);
-            response.end(JSON.stringify({ embeddings: input.map(vector) }));
+            const { status = 200, body } = answer(request.url ?? '', text);
+            response.statusCode = status;
+            response.end(JSON.stringify(body));
         });
     });
+}
+
+before(async () => {
+    server = stubServer();
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     cluster = await startTestCluster();
@@ -140,3 +178,58 @@ void test('source text is never sent to a remote model or host, and the index su
     }
     stub.remoteHost = '';
 });
+
+/** Long enough to be summarised, and without a word the stub treats as meaning. */
+const shippingFunction = (name: string): string => `
+export function ${name}(width: number, height: number, depth: number): number {
+    const volume = width * height * depth;
+    const billable = Math.max(volume / 5000, 1);
+    const rounded = Math.ceil(billable * 2) / 2;
+    return rounded > 30 ? 30 : rounded;
+}
+`;
+
+const summarised = (): SyncJob => ({ ...job, embedding: { baseUrl, model: 'nomic-embed-text', summaryModel: 'stub-summary' } });
+const schema = async (): Promise<string> =>
+    (await pool.query<{ schema_name: string }>('SELECT schema_name FROM rag_catalog.sources')).rows[0].schema_name;
+const keyInUse = async (): Promise<string> =>
+    (await pool.query<{ value: string }>("SELECT value FROM rag_catalog.metadata WHERE key LIKE 'embedding_key:%'")).rows[0].value;
+
+void test('summaries are optional, and search follows whatever the last sync used', async () => {
+    await appendFile(join(job.sources[0].rootPath, 'src/money.ts'), shippingFunction('parcelWeight'));
+    const summary = [...(await syncInWorker(summarised())).values()][0];
+    assert.deepEqual([summary.summaryError, summary.embeddingError], [undefined, undefined]);
+    assert.equal(await keyInUse(), 'nomic-embed-text+stub-summary@1');
+    // The search names no summary model: it reads which vectors the sync wrote
+    const [first] = await search(pool, { query: 'zebra', embedding: { baseUrl, model: 'nomic-embed-text' } });
+    assert.ok(['parcelWeight', 'src/money.ts'].includes(first.name), first.name);
+
+    await syncInWorker(job);
+    assert.equal(await keyInUse(), 'nomic-embed-text');
+});
+
+void test('a failed summary skips that chunk, keeps the embeddings and is retried', async () => {
+    await appendFile(join(job.sources[0].rootPath, 'src/money.ts'), shippingFunction('parcelVolume'));
+    stub.failSummaries = true;
+    const failed = [...(await syncInWorker(summarised())).values()][0];
+    assert.match(failed.summaryError ?? '', /no summary/i);
+    assert.equal(failed.embeddingError, undefined);
+    const missing = async (): Promise<number> => Number((await pool.query<{ count: string }>(
+        `SELECT count(*) AS count FROM ${await schema()}.chunks c WHERE content <> '' AND NOT EXISTS (
+             SELECT 1 FROM ${await schema()}.chunk_embeddings e
+             WHERE e.chunk_sha = c.chunk_sha AND e.model_id = 'nomic-embed-text+stub-summary@1')`)).rows[0].count);
+    assert.equal(await missing(), 0);
+
+    stub.failSummaries = false;
+    stub.embedded = [];
+    const retried = [...(await syncInWorker(summarised())).values()][0];
+    assert.equal(retried.summaryError, undefined);
+    assert.ok(stub.embedded.some((text) => text.includes('plain words') && text.includes('parcelVolume')));
+
+    // A summary model that is not installed costs the summaries, not the embeddings
+    const absent = { baseUrl, model: 'nomic-embed-text', summaryModel: 'missing-model' };
+    const without = [...(await syncInWorker({ ...job, embedding: absent })).values()][0];
+    assert.match(without.summaryError ?? '', /404/);
+    assert.equal(without.embeddingError, undefined);
+});
+

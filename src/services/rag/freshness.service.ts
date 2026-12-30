@@ -6,6 +6,7 @@ import { git, listSourceFiles } from './inventory.service.ts';
 import { loadSources, type SourceRow } from './query.repository.ts';
 import { REDACTION_RULESET_SHA } from './redaction.util.ts';
 import { rulesetKey } from './sync.service.ts';
+import { INDEXERS } from './t2/indexers.service.ts';
 
 export interface SourceFreshness {
     readonly sourceId: string;
@@ -21,6 +22,10 @@ export interface SourceFreshness {
     readonly renamedFiles: ReadonlyArray<{ readonly from: string; readonly to: string }>;
     readonly redactionDrift: boolean;
     readonly staleT2Runs: number;
+    /** How each code language was resolved: T2 while a compiler run matches the indexed files. */
+    readonly tiers: Readonly<Record<string, 'T1' | 'T2'>>;
+    /** Compiler analyses of this source that failed. */
+    readonly analysisGaps: readonly string[];
     readonly unmatchedKeys: number;
     readonly files: ReadonlyArray<{ readonly language: string; readonly status: string; readonly count: number }>;
 }
@@ -127,6 +132,24 @@ export async function indexState(pool: Pool): Promise<object[]> {
         async (source) => ({ sourceId: source.source_id, ...await syncState(pool, source) })));
 }
 
+/** Tier per code language, and why a compiler analysis is missing. */
+async function analyses(
+    pool: Pool, source: SourceRow, languages: readonly string[]
+): Promise<Pick<SourceFreshness, 'tiers' | 'analysisGaps'>> {
+    const live = await pool.query<{ analyzer: string }>(
+        `SELECT analyzer FROM ${source.schema_name}.analysis_runs
+         WHERE run_id IN (SELECT run_id FROM ${source.schema_name}.live_runs)`);
+    const resolved = new Set(live.rows.flatMap(
+        (row) => INDEXERS.find((indexer) => indexer.name === row.analyzer)?.languages ?? []));
+    const gaps = await pool.query<{ value: string }>(
+        'SELECT value FROM rag_catalog.metadata WHERE starts_with(key, $1) ORDER BY key', [`t2_gap:${source.source_id}:`]);
+    const code = languages.filter((language) => INDEXERS.some((indexer) => indexer.languages.includes(language)));
+    return {
+        tiers: Object.fromEntries(code.map((language) => [language, resolved.has(language) ? 'T2' : 'T1'])),
+        analysisGaps: gaps.rows.map((row) => row.value)
+    };
+}
+
 async function describe(pool: Pool, source: SourceRow, all: readonly SourceRow[]): Promise<SourceFreshness> {
     const schema = source.schema_name;
     const indexed = await pool.query<IndexedRow>(
@@ -148,6 +171,7 @@ async function describe(pool: Pool, source: SourceRow, all: readonly SourceRow[]
         headCommit: (await git(source.root_path, ['rev-parse', 'HEAD']))?.trim() ?? '',
         ...await compareDisk(source, indexed.rows),
         staleT2Runs: Number(stale.rows[0].count),
+        ...await analyses(pool, source, languages.rows.map((row) => row.language)),
         unmatchedKeys: await unmatchedKeys(pool, schema, all),
         files: languages.rows.map((row) => ({ language: row.language, status: row.status, count: Number(row.count) }))
     };

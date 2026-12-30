@@ -92,10 +92,25 @@ Indexes the workspace and approved external folders into a dedicated local Postg
 Besides calls and imports, the index links:
 * **HTTP:** Express, NestJS, Next.js app router, FastAPI, Flask, Django and Spring routes to `fetch`, axios, `requests` and Feign clients; OpenAPI contracts.
 * **Events and data:** Kafka topics, AsyncAPI channels, SQL statements, `.sql` schemas, JPA and SQLAlchemy table names.
-* **Configuration:** `application*`, `bootstrap*`, `values*` and `config` files (key names only, never values) to `@Value`, `process.env` and `os.getenv`.
+* **Configuration:** `application*`, `bootstrap*`, `values*` and `config` files, Terraform `environment`/`env` blocks, and Kubernetes `env`, `ConfigMap` and `Secret` entries (key names only, never values) to `@Value`, `process.env` and `os.getenv`. A variable such as `PRICING_URL` also matches the Spring property `pricing.url`. Files of another source do not link.
+* **Documents:** real file links in `.md` and `.mmd` files (`[x](../src/a.ts)`, `click Node "../src/a.ts"`), so that a change shows which documents link the file. Names in text or diagram boxes link nothing.
 * **Tests:** links from test files, plus LCOV, `coverage.py` JSON and JaCoCo reports already in the repository.
 
-Links come from syntax alone: values built at run time (a URL or topic held in a variable), chained calls and inferred types are missed.
+Links come from syntax alone: values built at run time (a URL or topic held in a variable), chained calls and inferred types are missed, unless you run the compiler analysis below.
+
+### Compiler analysis (optional)
+**Compiler analysis…** (RAG tab, or **RAG: Run Compiler Analysis**) syncs, then asks the compiler indexers which symbol each call and type refers to. Install the ones you need:
+
+```bash
+npm install -g @sourcegraph/scip-typescript @sourcegraph/scip-python   # TypeScript, JavaScript, Python
+```
+
+Java needs [`scip-java`](https://sourcegraph.github.io/scip-java/). If VS Code does not find a tool, set `filesExporter.rag.scipTypescriptPath`, `scipPythonPath` or `scipJavaPath`.
+
+* It asks once per source. **`scip-java` runs the Maven or Gradle build of the project, which can run any code it contains**: allow only projects you trust.
+* Tools run on a temporary copy of the source in the extension's storage, which is removed afterwards.
+* Results apply while the files are unchanged. After a change, run it again.
+* A tool that is missing or fails is reported, and the syntax links remain.
 
 ### Architecture rules
 Put `.rag/arch-rules.yaml` in the workspace and ask an agent to run `rag_query_arch_rules`. Each rule selects symbols with `from` (`source`, `path`, `name` globs and `kind`) and sets exactly one constraint:
@@ -124,6 +139,8 @@ The **RAG** tab (or the status bar item, or **RAG: Open Dashboard**) shows the i
    * Agents in VS Code get the `rag_*` MCP tools, including `rag_blast_radius`, `rag_trace_call_path` and `rag_affected_tests`. Every answer says when each source was last synced and whether its redaction rules are outdated. For other agents, run **RAG: Copy MCP Server Configuration**; it copies the configuration and can add it to the workspace `.mcp.json` after showing you the diff. The file holds paths of this machine.
 
 Optionally, set `filesExporter.rag.embeddingModel` to a local Ollama embedding model (e.g. `nomic-embed-text`, after `ollama pull nomic-embed-text`) and run **RAG: Sync**. Search, **+ RAG** and `rag_search` then rank by meaning as well as words. The first embedding of a few hundred files takes about a minute; later syncs embed only changed code. A model the sync had to load is unloaded when it finishes. Without a running model, search falls back to words.
+
+**Summaries (optional).** Tick **Summaries** next to **Sync** (or set `filesExporter.rag.summaries`) to have a local model describe each piece of code before it is embedded. The model is `filesExporter.rag.summaryModel` (default `qwen2.5-coder:7b`, after `ollama pull`). Click **Sync** to apply; until a sync completes, search keeps using the previous vectors. The first run takes much longer and can be stopped and resumed. Code whose summary fails is indexed without one and tried again next time. On small tests the ranking gain was not significant.
 
 Optionally, set `filesExporter.rag.retrieverModel` to a local model (e.g. `qwen3:14b`) served by the AI Chat target in `filesExporter.rag.retrieverTarget` (default `ollama-local`). **+ RAG** then puts the model's picks, with a reason, ahead of the search results; it never removes a result. Only `http://localhost` is contacted, Ollama cloud models are refused, and a model loaded for this is unloaded afterwards.
 

@@ -3,7 +3,7 @@ import { escapeHtml, escapeAttr } from '../js/core/dom-safe.js';
 
 const byId = (id) => document.getElementById(id);
 /** Actions that would start a second sync, or change sources under a running one. */
-const BLOCKED_BY_SYNC = ['sync', 'addSource', 'rebuildSource', 'removeSource'];
+const BLOCKED_BY_SYNC = ['sync', 'analyze', 'addSource', 'rebuildSource', 'removeSource'];
 const SYNC_POLL_MS = 2000;
 
 function megabytes(bytes) {
@@ -32,6 +32,13 @@ function drift(source) {
     return parts.join(', ') || 'up to date';
 }
 
+function compiled(source) {
+    const languages = Object.entries(source.tiers || {}).filter(([, tier]) => tier === 'T2').map(([name]) => name);
+    const gaps = (source.analysisGaps || []).length;
+    const parts = [languages.length ? `compiler: ${languages.join(', ')}` : '', gaps ? `${gaps} analysis failed` : ''];
+    return parts.filter(Boolean).join(' · ');
+}
+
 export class RagTab {
     constructor() {
         this.hits = [];
@@ -57,6 +64,13 @@ export class RagTab {
             }
         });
         byId('tab-main-rag')?.addEventListener('click', () => this.onTabActivated());
+        byId('rag-summaries')?.addEventListener('change', (event) => {
+            // The component also fires when the state is rendered: only a real difference is a choice
+            if (this.summaries && event.target.checked !== this.summaries.enabled) {
+                this.summaries.enabled = event.target.checked;
+                bridge.postMessage('ragSetSummaries', { enabled: event.target.checked });
+            }
+        });
         // Only while the tab is on screen: the command palette, an agent or another window can start a sync
         setInterval(() => {
             if (this.loaded && !document.hidden && root.offsetParent) {
@@ -113,6 +127,21 @@ export class RagTab {
             button.disabled = action !== 'stopSync' && (busy || button.dataset.unavailable === 'true'
                 || Boolean(this.syncPid && BLOCKED_BY_SYNC.includes(action)));
         });
+        const summaries = byId('rag-summaries');
+        if (summaries) {
+            summaries.disabled = busy || Boolean(this.syncPid) || !this.summaries?.available;
+        }
+    }
+
+    renderSummaries(summaries) {
+        this.summaries = summaries;
+        const checkbox = byId('rag-summaries');
+        if (checkbox && summaries) {
+            checkbox.checked = summaries.enabled;
+            checkbox.setAttribute('data-tooltip', summaries.available
+                ? `Describe each piece of code with ${summaries.model} before indexing it`
+                : 'Set filesExporter.rag.embeddingModel first');
+        }
     }
 
     renderSync(pid) {
@@ -178,7 +207,7 @@ export class RagTab {
         }
     }
 
-    renderState({ instance, index, syncPid }) {
+    renderState({ instance, index, syncPid, summaries }) {
         this.loaded = true;
         if (['Reading the instance state…'].includes(byId('rag-notice')?.textContent)) {
             this.notice('', true);
@@ -192,6 +221,7 @@ export class RagTab {
         this.renderTower(instance, index);
         this.renderSources(index);
         this.renderAvailability(instance);
+        this.renderSummaries(summaries);
         this.renderSync(syncPid);
     }
 
@@ -244,7 +274,7 @@ export class RagTab {
         const rows = sources.map((source) => {
             const totals = sourceTotals(source);
             return `<tr>
-                <td>${escapeHtml(source.rootPath)}<br><span class="rag-muted">${escapeHtml(source.kind)}</span></td>
+                <td>${escapeHtml(source.rootPath)}<br><span class="rag-muted">${escapeHtml([source.kind, compiled(source)].filter(Boolean).join(' · '))}</span></td>
                 <td>${totals.files}${totals.errors ? ` (${totals.errors} errors)` : ''}</td>
                 <td>${escapeHtml(when(source.syncedAt))}</td>
                 <td>${escapeHtml(drift(source))}</td>
@@ -263,6 +293,7 @@ export class RagTab {
             restart: instance.running,
             testConnection: instance.ready,
             sync: instance.ready,
+            analyze: instance.ready,
             rebuildSource: instance.ready,
             dropDatabase: instance.ready,
             addSource: instance.ready,

@@ -69,6 +69,21 @@ export function visitOwned<T>(
     }
 }
 
+/** A symbol of a file without a syntax tree: a configuration key, an endpoint, a table. */
+export function plainSymbol(spec: {
+    readonly kind: string;
+    readonly name: string;
+    readonly defs: string[];
+    readonly startLine: number;
+    readonly endLine: number;
+}): ParsedSymbol {
+    const { kind, name, defs, startLine, endLine } = spec;
+    return {
+        kind, name, qualifiedName: name, signature: name, nameLine: startLine, nameCol: 0,
+        startLine, endLine, defs, links: []
+    };
+}
+
 export function deduplicate(symbol: ParsedSymbol): ParsedSymbol {
     const links = new Map(symbol.links.map((item) => [`${item.kind}\0${item.key}`, item]));
     return { ...symbol, defs: [...new Set(symbol.defs)], links: [...links.values()] };

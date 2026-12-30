@@ -9,8 +9,8 @@ import { extractPython } from './python.analyzer.ts';
 import { extractTs } from './ts.analyzer.ts';
 
 /** Bump when extraction changes, so stored units are re-parsed. */
-export const ANALYZER_VERSION = 't3-3';
-const DOCUMENT_LANGUAGES = new Set(['config', 'sql']);
+export const ANALYZER_VERSION = 't3-4';
+const DOCUMENT_LANGUAGES = new Set(['config', 'sql', 'docs', 'iac']);
 /** In a test file these relationships mean "tests". */
 const TESTABLE_KINDS = new Set(['CALLS', 'IMPORTS', 'USES_TYPE', 'CALLS_REMOTE']);
 
@@ -49,6 +49,12 @@ function markTests(symbols: ParsedSymbol[], context: ModuleContext): ParsedSymbo
     }));
 }
 
+/** Every symbol also answers to its file, which is what a document links. */
+function definesFile(analysis: Analysis, context: ModuleContext): Analysis {
+    const key = `file:${context.sourceId}/${context.relPath}`;
+    return { ...analysis, symbols: analysis.symbols.map((symbol) => ({ ...symbol, defs: [...symbol.defs, key] })) };
+}
+
 export async function createAnalyzer(assetsDir: string): Promise<Analyzer> {
     await Parser.init({ locateFile: (name: string) => join(assetsDir, name) });
     const grammars = new Map<string, Language>();
@@ -73,9 +79,9 @@ export async function createAnalyzer(assetsDir: string): Promise<Analyzer> {
         analyze: (content: string, language: string, context: ModuleContext): Analysis | null => {
             if (DOCUMENT_LANGUAGES.has(language)) {
                 const document = analyzeDocument(content, language, context);
-                return document && { ...document, partial: false };
+                return document && definesFile({ ...document, partial: false }, context);
             }
-            return grammars.has(language) ? parse(content, language, context) : null;
+            return grammars.has(language) ? definesFile(parse(content, language, context), context) : null;
         }
     };
 }

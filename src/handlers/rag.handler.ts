@@ -3,7 +3,9 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { Pool } from 'pg';
-import type { ConnectionProfile, EmbeddingEndpoint, McpProfile, SourceRequest } from '../interfaces/rag/rag.interface';
+import type {
+    AnalysisOptions, AnalyzerName, ConnectionProfile, EmbeddingEndpoint, McpProfile, SourceRequest
+} from '../interfaces/rag/rag.interface';
 import { buildAttachedContext, type AttachedContext } from '../services/rag/context.service';
 import { scopedId } from '../services/rag/identity.util';
 import { git } from '../services/rag/inventory.service';
@@ -51,10 +53,31 @@ export function setting(name: string, fallback: string): string {
     return value.replace(/^~(?=$|\/)/, os.homedir());
 }
 
+/** What the RAG tab shows next to Sync. Summaries only improve embeddings, so they need a model for those. */
+export function summaryOption(): { enabled: boolean; available: boolean; model: string } {
+    return {
+        enabled: vscode.workspace.getConfiguration('filesExporter.rag').get<boolean>('summaries', false),
+        available: Boolean(setting('embeddingModel', '')),
+        model: setting('summaryModel', 'qwen2.5-coder:7b')
+    };
+}
+
+export async function setSummaries(enabled: boolean): Promise<void> {
+    await vscode.workspace.getConfiguration('filesExporter.rag')
+        .update('summaries', enabled, vscode.ConfigurationTarget.Global);
+}
+
 /** Undefined when no embedding model is chosen: search then stays lexical. */
 export function embeddingEndpoint(): EmbeddingEndpoint | undefined {
     const model = setting('embeddingModel', '');
-    return model ? { baseUrl: setting('embeddingUrl', 'http://localhost:11434'), model } : undefined;
+    if (!model) {
+        return undefined;
+    }
+    const summaries = summaryOption();
+    return {
+        baseUrl: setting('embeddingUrl', 'http://localhost:11434'), model,
+        ...(summaries.enabled && { summaryModel: summaries.model })
+    };
 }
 
 export function createController(): PgCtlServerController {
@@ -211,12 +234,63 @@ export async function sync(): Promise<void> {
     await indexSources(profile, syncSources(profile));
 }
 
-async function indexSources(profile: ConnectionProfile, sources: SourceRequest[]): Promise<void> {
+/** Sources the user allowed the compiler indexers to run on, stored on this machine only. */
+function analysedKey(profile: ConnectionProfile): string {
+    return `rag.analysedSources.${profile.databaseName}`;
+}
+
+const TOOL_SETTINGS: Readonly<Record<AnalyzerName, string>> = {
+    'scip-typescript': 'scipTypescriptPath', 'scip-python': 'scipPythonPath', 'scip-java': 'scipJavaPath'
+};
+
+/** Approval to read a source is not approval to run tools on it: that is asked once per source. */
+async function consentedRoots(profile: ConnectionProfile, roots: readonly string[]): Promise<string[]> {
+    const granted = [...extensionContext?.globalState.get<string[]>(analysedKey(profile), []) ?? []];
+    for (const root of roots.filter((item) => !granted.includes(item))) {
+        const choice = await vscode.window.showWarningMessage(
+            `Run compiler analysis on "${root}"? Tools installed on this machine analyse a copy of it. For Java they `
+            + 'run the Maven or Gradle build of the project, which can run any code it contains. Allow only a '
+            + 'project you trust.', { modal: true }, 'Allow'
+        );
+        if (choice === 'Allow') {
+            granted.push(root);
+        }
+    }
+    await extensionContext?.globalState.update(analysedKey(profile), granted);
+    return roots.filter((root) => granted.includes(root));
+}
+
+/** A sync followed by the compiler indexers (T2), for the sources the user allows. */
+export async function analyze(): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+        throw new Error('Compiler analysis needs a trusted workspace.');
+    }
+    const profile = await connectionProfile();
+    await reviewProposals(profile);
+    const sources = syncSources(profile);
+    const consented = await consentedRoots(profile, (await resolveSources(sources)).map((source) => source.rootPath));
+    if (consented.length === 0) {
+        return;
+    }
+    const tools = Object.entries(TOOL_SETTINGS)
+        .map(([name, key]) => [name, setting(key, '')]).filter(([, file]) => file);
+    await indexSources(profile, sources, {
+        trusted: true, consented, tools: Object.fromEntries(tools),
+        stagingDir: path.join(extensionContext?.globalStorageUri.fsPath ?? '', 'rag-staging')
+    });
+}
+
+async function indexSources(
+    profile: ConnectionProfile, sources: SourceRequest[], analysis?: AnalysisOptions
+): Promise<void> {
     const job = {
-        ...profile, assetsDir: extensionFile('dist', 'rag'), sources, embedding: embeddingEndpoint()
+        ...profile, assetsDir: extensionFile('dist', 'rag'), sources, embedding: embeddingEndpoint(), analysis
     };
     const summaries = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: 'RAG: indexing sources…' },
+        {
+            location: vscode.ProgressLocation.Notification,
+            title: analysis ? 'RAG: indexing and analysing sources…' : 'RAG: indexing sources…'
+        },
         () => runSyncWorker(extensionFile('dist', 'rag-parser-worker.js'), job)
     ).then(undefined, (error: unknown) => {
         if (error instanceof Error && error.message === SYNC_STOPPED) {
@@ -236,6 +310,14 @@ async function indexSources(profile: ConnectionProfile, sources: SourceRequest[]
     const failed = summaries.find((item) => item.embeddingError)?.embeddingError;
     if (failed) {
         vscode.window.showWarningMessage(`RAG: indexed without embeddings, search stays lexical. ${failed}`);
+    }
+    const unsummarised = summaries.find((item) => item.summaryError)?.summaryError;
+    if (unsummarised) {
+        vscode.window.showWarningMessage(`RAG: ${unsummarised} Sync again to retry.`);
+    }
+    const gaps = summaries.flatMap((item) => item.analysisGaps ?? []);
+    if (gaps.length > 0) {
+        vscode.window.showWarningMessage(`RAG: compiler analysis is incomplete. ${gaps.join(' · ')}`);
     }
 }
 
@@ -281,6 +363,9 @@ export async function removeIndexedSource(source: IndexedSource): Promise<void> 
     await extensionContext?.globalState.update(
         approvedKey(profile), approvedSources(profile).filter((root) => root !== source.root_path)
     );
+    // Adding the source again asks again
+    const analysed = extensionContext?.globalState.get<string[]>(analysedKey(profile), []) ?? [];
+    await extensionContext?.globalState.update(analysedKey(profile), analysed.filter((root) => root !== source.root_path));
     await refreshProfile();
 }
 
@@ -411,6 +496,7 @@ const COMMANDS: Readonly<Record<string, () => Promise<void>>> = {
     restart: () => lifecycle('restart'),
     status: showStatus,
     sync,
+    analyze,
     addSource,
     removeSource: removeExternalSource,
     copyMcpConfig,
@@ -459,7 +545,7 @@ export function registerRag(context: vscode.ExtensionContext, openDashboard: () 
         context.subscriptions.push(provider);
     }
     context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((event) => {
-        const shared = ['allowWriteTriggers', 'embeddingModel', 'embeddingUrl'];
+        const shared = ['allowWriteTriggers', 'embeddingModel', 'embeddingUrl', 'summaries', 'summaryModel'];
         if (shared.some((name) => event.affectsConfiguration(`filesExporter.rag.${name}`))) {
             refreshProfile().catch((error: unknown) => {
                 vscode.window.showErrorMessage(`RAG: ${error instanceof Error ? error.message : String(error)}`);

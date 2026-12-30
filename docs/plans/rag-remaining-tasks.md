@@ -4,7 +4,7 @@
 - **Date:** 2026-12-30
 - **Basis:** the plan's sections compared with the code at commit `1562824`, plus the uncommitted summary experiment in the working tree.
 
-**Status:** 🟡 in progress · ⬜ not started · ✅ done · ⛔ waiting on the owner · 💤 parked
+**Status:** 🟡 in progress · ⬜ not started · ✅ done · ⛔ waiting on the owner · 💤 parked · ➖ not needed
 
 **Priority:** **P1** closes an exit gate or protects the work · **P2** a plan item a user would notice · **P3** minor gap or plan alignment · **P4** parked
 
@@ -12,14 +12,14 @@
 
 ## 1. Retrieval quality (Epic 6 summaries)
 
-The summary code is written but not proven, so do not commit it before S2.
+Summaries are optional and off by default.
 
 | ID | Task | Status | Priority | Owner | Done when | Comment |
 | :-- | :--- | :---: | :---: | :---: | :--- | :--- |
 | S1 | Rerun the summary evaluation (about 50 min) with the **lid open and power connected**. The first run is void: the Mac slept and requests were aborted. Commands are below this table. | ✅ | P1 | You + Agent | Both runs finish with no `embeddingError` | Owner decision: run on the test project (U4), not this repository. Both runs finished with no `embeddingError`. Lid closed, on power with external displays. |
-| S2 | Keep or drop summaries. Keep only if hybrid search gains MRR or recall@10 with a 95 % interval above zero, and no metric gets significantly worse. | 🟡 | P1 | Agent | Result recorded in the plan | Partial. Result on U4 recorded below; 24 questions on 33 files are too few to decide. Remaining: the owner decides, or runs the 167-query evaluation. |
-| S3 | **If kept:** add the `summaryModel` setting; let one failed summary skip that chunk instead of the whole source's embeddings; add a spec; update README and threat model. | ⬜ | P2 | Agent | `npm test` and lint pass | |
-| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ⛔ | P2 | Agent | No summary code left | Waits for S2. |
+| S2 | Keep or drop summaries. Keep only if hybrid search gains MRR or recall@10 with a 95 % interval above zero, and no metric gets significantly worse. | ✅ | P1 | Agent | Result recorded in the plan | Owner decision (2026-12-30): keep, as an option. The gain measured on U4 was not significant. |
+| S3 | **If kept:** add the `summaryModel` setting; let one failed summary skip that chunk instead of the whole source's embeddings; add a spec; update README and threat model. | ✅ | P2 | Agent | `npm test` and lint pass | Also a **Summaries** checkbox next to **Sync**, off by default. |
+| S4 | **If dropped:** remove `summary.service.ts`, the `chunk_summaries` table, `summaryModel` and the harness argument. Keep the harness's resume and half-built-index checks. | ➖ | P2 | Agent | No summary code left | Not needed: summaries are kept. |
 | S5 | Unload the embedding (and summary) model after a sync if the sync loaded it (plan §7). Today Ollama expires it after 5 minutes. | ✅ | P3 | Agent | Spec shows unload only for owned models | |
 
 Result on the test project (2026-12-30, `nomic-embed-text`, summaries by `qwen2.5-coder:7b`):
@@ -47,7 +47,7 @@ So far the UI was only tested in a browser with a stand-in for the VS Code API. 
 
 | ID | Task | Status | Priority | Owner | Done when |
 | :-- | :--- | :---: | :---: | :---: | :--- |
-| V1 | RAG tab: Initialize, Start, Stop, Restart, Test connection, Sync, Stop sync (also after reopening VS Code), add, rebuild and remove a source, search, Open file, dependents, Drop database, DBeaver login. | ⛔ | P1 | You | Every action works with no error |
+| V1 | RAG tab: Initialize, Start, Stop, Restart, Test connection, Sync, Stop sync (also after reopening VS Code), add, rebuild and remove a source, search, Open file, dependents, Drop database, DBeaver login, Summaries, Compiler analysis (consent dialog). | ⛔ | P1 | You | Every action works with no error |
 | V2 | **Data folder…** picker: choose a folder; check it is refused while the instance runs. Never exercised. | ⛔ | P1 | You | Both behaviours seen |
 | V3 | External source approval dialog: accept and cancel. Never exercised. | ⛔ | P1 | You | Cancel indexes nothing |
 | V4 | Agent mode lists the `rag_*` MCP tools and they answer (`registerMcpServerDefinitionProvider` is still unverified). | ⛔ | P1 | You | `rag_search` answers in chat |
@@ -59,29 +59,39 @@ So far the UI was only tested in a browser with a stand-in for the VS Code API. 
 
 | ID | Task | Status | Priority | Owner | Done when |
 | :-- | :--- | :---: | :---: | :---: | :--- |
-| A1 | Approve or reject the narrow exception that lets the plugin delete its own staging copy outside the workspace (plan §9). Everything below depends on it. | ⛔ | P2 | You | Decision recorded |
-| A2 | Staging copy with guarded cleanup: plugin-created folder under global storage, marker file, real-path check. | ⬜ | P2 | Agent | Refuses every other path in tests |
-| A3 | Workspace Trust and per-source consent before any indexer runs, with an untrusted-workspace test. Highest-rated threat: must exist before A5 ships. | ⬜ | P1 | Agent | Untrusted workspace runs nothing |
-| A4 | Check the SCIP indexers against the Tech Radar and confirm they can be installed. | ⬜ | P2 | Agent | Allowed tools listed |
-| A5 | Run `scip-typescript`, `scip-python` and `scip-java`; redact output; store links with confidence 4. | ⬜ | P2 | Agent | Failed run records a coverage gap |
-| A6 | Bind runs through `snapshot_active_runs` (schema exists, nothing writes it); report tier per language in freshness. | ⬜ | P2 | Agent | No duplicate symbols after merge |
+| A1 | Approve or reject the narrow exception that lets the plugin delete its own staging copy outside the workspace (plan §9). Everything below depends on it. | ✅ | P2 | You | Decision recorded |
+| A2 | Staging copy with guarded cleanup: plugin-created folder under global storage, marker file, real-path check. | ✅ | P2 | Agent | Refuses every other path in tests |
+| A3 | Workspace Trust and per-source consent before any indexer runs, with an untrusted-workspace test. Highest-rated threat: must exist before A5 ships. | ✅ | P1 | Agent | Untrusted workspace runs nothing |
+| A4 | Check the SCIP indexers against the Tech Radar and confirm they can be installed. | 🟡 | P2 | You | Allowed tools listed |
+| A5 | Run `scip-typescript`, `scip-python` and `scip-java`; redact output; store links with confidence 4. | 🟡 | P2 | You + Agent | Failed run records a coverage gap |
+| A6 | Bind runs through `snapshot_active_runs` (schema exists, nothing writes it); report tier per language in freshness. | ✅ | P2 | Agent | No duplicate symbols after merge |
+
+A1: approved by sguisse on 2026-12-30. The plugin may delete a staging folder that it created itself, under its global storage, carrying its marker file. Nothing else outside the workspace.
+
+A3: the dialog was run with a stubbed `vscode` API; see it in VS Code with V1.
+
+A4: partial. `scip-typescript` (Apache-2.0) and `scip-python` (MIT) install from npm and ran. Remaining: the Tech Radar check (not done: the owner asked for no Decathlon skills), and `scip-java`, which is not installed here.
+
+A5: partial. TypeScript, TSX, JavaScript and Python verified on the test project (62 compiler links). Remaining: run `scip-java` once it is installed. Failures and missing tools record a coverage gap.
 
 ## 4. Extraction coverage
 
 | ID | Task | Status | Priority | Owner | Done when |
 | :-- | :--- | :---: | :---: | :---: | :--- |
-| E1 | Define how Mermaid `.mmd` and Markdown link to code. The plan names them but gives no rule. | ⛔ | P2 | You | Rule written in the plan |
-| E2 | Link `.mmd` and Markdown (`DOCUMENTS` links) by the E1 rule. Today they are only inventoried. | ⬜ | P2 | Agent | Impact reaches the diagram in a spec |
+| E1 | Define how Mermaid `.mmd` and Markdown link to code. The plan names them but gives no rule. | ✅ | P2 | You | Rule written in the plan |
+| E2 | Link `.mmd` and Markdown (`DOCUMENTS` links) by the E1 rule. Today they are only inventoried. | ✅ | P2 | Agent | Impact reaches the diagram in a spec |
 | E3 | Define precision and recall floors for the five languages (Epic 2 gate). Today the Golden Corpus demands exact matches. | ⬜ | P2 | You + Agent | Floors asserted in a spec |
 | E4 | AsyncAPI contract extractor (plan §4). | ✅ | P3 | Agent | Producer and consumer linked in a spec |
 | E5 | Protobuf contract extractor (plan §4). | ⛔ | P3 | You + Agent | Client and server linked in a spec |
-| E6 | Terraform root configuration keys (plan §3.1). | ⛔ | P3 | You + Agent | Change reaches module readers |
+| E6 | Environment variable names set in Terraform and Kubernetes files link to the code that reads them. | ✅ | P3 | Agent | Change reaches module readers |
 | E7 | Detect modules from `settings.gradle`, `pnpm-workspace.yaml`, npm workspaces and `tsconfig` references. Today only per-folder build files count. | ✅ | P3 | Agent | Monorepo spec for each |
 | E8 | `commit` snapshots: schema and cleanup exist, but nothing creates them. Build them or remove them from the plan. | ⬜ | P3 | You + Agent | Plan and code agree |
 
+E1 rule (sguisse, 2026-12-30): only real file links count. That is a relative Markdown link (`[x](../app/pricing.py)`), a reference definition (`[x]: ../app/pricing.py`) and a Mermaid `click Node "path"` statement, in `.md` and `.mmd` files. Names in text or in diagram boxes link nothing.
+
 E5: waiting (owner, 2026-12-30). The plan gives no key format for an RPC and names no gRPC library.
 
-E6: waiting (owner, 2026-12-30). The plan does not say which Terraform constructs are keys that code reads.
+E6 (sguisse, 2026-12-30): environment variable names from Terraform files and Kubernetes descriptors. Terraform is read line by line, so computed names are missed, and a separate infrastructure repository added as another source does not link.
 
 E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.yaml` and npm `workspaces` are not read. Only the root `settings.gradle` and `tsconfig.json` add modules.
 
@@ -105,7 +115,7 @@ E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.
 
 | ID | Task | Status | Priority | Owner | Done when | Comment |
 | :-- | :--- | :---: | :---: | :---: | :--- | :--- |
-| R1 | Add the threat model to Git, which ignores `_specs`: `git add -f _specs/rag-threat-model.md`. | 🟡 | P1 | You | File is in a commit | Partial. Staged with `git add -f`. Remaining: commit it. |
+| R1 | Add the threat model to Git, which ignores `_specs`: `git add -f _specs/rag-threat-model.md`. | ✅ | P1 | You | File is in a commit | Committed in `079a88e`. |
 | R2 | Write the CHANGELOG entry. It still says only "Initial release". | ✅ | P2 | Agent | RAG features listed | |
 | R3 | Raise the version from `3.1.0`, which several different builds have used; package and install. | ✅ | P2 | Agent | New version installed | Now 3.3.1. |
 | R4 | Clear the lint size warnings (`sync.service.ts`, `rag-epic0.spec.ts`). | ✅ | P3 | Agent | `npm run lint` shows 0 warnings | |
@@ -129,7 +139,7 @@ E7: npm and pnpm packages are found by their `package.json`, so `pnpm-workspace.
 
 ## Suggested order
 
-1. **You:** commit (R1), then V1–V7 in VS Code.
-2. **Summaries:** decide S2, then S3 or S4.
+1. **You:** V1–V7 in VS Code.
+2. **You:** try the **Summaries** checkbox and **Compiler analysis…** during V1.
 3. **Agent:** nothing is left that needs no decision or check from you.
-4. **After your decisions:** A1 unlocks section 3; E1 unlocks E2; E3, E5, E6 and E8 each need an answer.
+4. **You:** A4 (Tech Radar check, install `scip-java` if you need Java), then E3, E5 and E8 each need an answer.

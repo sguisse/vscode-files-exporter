@@ -1,18 +1,18 @@
 import { isMap, isScalar, LineCounter, parseDocument, type Pair, type YAMLMap } from 'yaml';
 import type { ParsedSymbol } from '../../../interfaces/rag/rag.interface.ts';
 import { HTTP_METHODS, normalizePath, tableKey } from './facts.util.ts';
+import { kubernetesAnalysis, linkAnalysis, terraformAnalysis, type DocumentAnalysis } from './infra.analyzer.ts';
 import type { ModuleContext } from './module-key.util.ts';
+import { plainSymbol } from './symbol.util.ts';
 
 const CONFIG_NAME = /^((application|bootstrap|values)(-[\w.]+)?\.(ya?ml|properties)|config\.(ya?ml|json))$/i;
 const OPENAPI_HEAD = /^\s*["']?(openapi|swagger)["']?\s*:/m;
 const ASYNCAPI_HEAD = /^[ \t]{0,20}["']?asyncapi["']?[ \t]{0,20}:/m;
+const MANIFEST_HEAD = /^apiVersion:[ \t]{0,20}\S/m;
+const KIND_HEAD = /^kind:[ \t]{0,20}\S/m;
 const MAX_KEYS = 500;
 
-export interface DocumentAnalysis {
-    readonly symbols: ParsedSymbol[];
-    /** Text the chunks are cut from. */
-    readonly content: string;
-}
+export type { DocumentAnalysis };
 
 interface Definition {
     readonly kind: string;
@@ -22,12 +22,8 @@ interface Definition {
     readonly endLine: number;
 }
 
-function toSymbol(definition: Definition): ParsedSymbol {
-    const { kind, name, key, startLine, endLine } = definition;
-    return {
-        kind, name, qualifiedName: name, signature: name, nameLine: startLine, nameCol: 0,
-        startLine, endLine, defs: [key], links: []
-    };
+function toSymbol({ key, ...spec }: Definition): ParsedSymbol {
+    return plainSymbol({ ...spec, defs: [key] });
 }
 
 interface ContractScope {
@@ -145,14 +141,21 @@ function sqlAnalysis(content: string, context: ModuleContext): DocumentAnalysis 
     return { symbols, content };
 }
 
-/** Contract, configuration and schema files. Null when the file is none of these. */
+const BY_LANGUAGE: Readonly<Record<string, (content: string, context: ModuleContext) => DocumentAnalysis>> = {
+    sql: sqlAnalysis, docs: linkAnalysis, iac: terraformAnalysis
+};
+
+/** Contract, configuration, deployment, schema and document files. Null when the file is none of these. */
 export function analyzeDocument(content: string, language: string, context: ModuleContext): DocumentAnalysis | null {
-    if (language === 'sql') {
-        return sqlAnalysis(content, context);
+    if (Object.hasOwn(BY_LANGUAGE, language)) {
+        return BY_LANGUAGE[language](content, context);
     }
     const name = context.relPath.slice(context.relPath.lastIndexOf('/') + 1);
     if (CONFIG_NAME.test(name)) {
         return configAnalysis(content, context);
+    }
+    if (/\.ya?ml$/i.test(name) && MANIFEST_HEAD.test(content) && KIND_HEAD.test(content)) {
+        return kubernetesAnalysis(content, context);
     }
     return /\.(ya?ml|json)$/i.test(name) ? contractFile(content, context) : null;
 }

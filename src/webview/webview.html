@@ -1557,6 +1557,8 @@
                         <div class="rag-actions">
                             <vscode-button data-rag-action="sync">Sync</vscode-button>
                             <vscode-button id="btn-rag-stop-sync" class="rag-stop-btn" data-rag-action="stopSync" hidden><span class="codicon codicon-debug-stop" aria-hidden="true"></span> Stop</vscode-button>
+                            <vscode-checkbox id="rag-summaries" data-tooltip="Describe each piece of code with a local model before indexing it">Summaries (much slower)</vscode-checkbox>
+                            <vscode-button appearance="secondary" data-rag-action="analyze" data-tooltip="Sync, then resolve calls and types with the compiler indexers">Compiler analysis…</vscode-button>
                             <vscode-button appearance="secondary" data-rag-action="addSource">Add external source…</vscode-button>
                             <vscode-button appearance="secondary" data-rag-action="copyMcpConfig">Copy MCP configuration</vscode-button>
                         </div>

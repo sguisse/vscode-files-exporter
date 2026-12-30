@@ -4,6 +4,19 @@ All notable changes to the "vscode-files-exporter" extension will be documented 
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [Unreleased]
+
+### Added
+
+- **Summaries (optional):** a checkbox next to **Sync** (or `filesExporter.rag.summaries`) has a local model describe the code before it is embedded. It makes the sync much slower and needs an embedding model.
+- **Compiler analysis (optional):** **Compiler analysis…** resolves calls and types with `scip-typescript`, `scip-python` and `scip-java`, on a temporary copy, after you allow each source. You install the tools.
+- **Terraform and Kubernetes variables** link to the code that reads them. Only names are stored.
+- **Markdown and Mermaid file links** tie documents to the files they link.
+
+### Changed
+
+- The first sync after this update re-reads every file.
+
 ## [3.3.1] - 2026-12-30
 
 ### Fixed

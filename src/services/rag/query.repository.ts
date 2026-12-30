@@ -1,6 +1,6 @@
 import { Pool } from 'pg';
 import type { ConnectionProfile, EmbeddingEndpoint, SearchHit } from '../../interfaces/rag/rag.interface.ts';
-import { embedQuery, nearestSql } from './embedding.service.ts';
+import { embedQuery, nearestSql, searchKey } from './embedding.service.ts';
 import { redact, stripInvisible } from './redaction.util.ts';
 
 const SCHEMA_PATTERN = /^src_[a-z0-9_]{1,59}$/;
@@ -147,7 +147,8 @@ async function semanticSearch(pool: Pool, sources: readonly SourceRow[], request
         const hits: SearchHit[] = [];
         for (const source of sources) {
             const result = await pool.query<HitRow>(
-                nearestSql(source.schema_name, vector), [JSON.stringify(vector.value), vector.model, request.module ?? null]
+                nearestSql(source.schema_name, vector),
+                [JSON.stringify(vector.value), await searchKey(pool, source.source_id, vector.model), request.module ?? null]
             );
             hits.push(...result.rows.map((row) => toHit(source, row)));
         }
