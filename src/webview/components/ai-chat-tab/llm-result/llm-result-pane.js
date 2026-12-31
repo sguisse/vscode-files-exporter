@@ -102,6 +102,7 @@ export class LlmResultPane {
         });
         this.thread = new ConversationThreadComponent(state, {
             renderMarkdown: (md) => this.viewer.renderMarkdownToSafeHtml(md),
+            onMissingAction: (action, paths, attachAsManifest) => this.banners.handleMissingAction(action, paths, attachAsManifest),
             onSelectEntry: (entry) => this.selectThreadEntry(entry),
             onRateEntry: (entryId, rating) => this.onRateEntry?.(entryId, rating),
             onForkEntry: (entryId) => this.onForkEntry?.(entryId),
@@ -335,7 +336,12 @@ export class LlmResultPane {
         this.setResultMode(isPatch ? 'patch' : 'text');
         this.viewer.renderHtml(isPatch ? '' : (parsed.rawResponse || ''), false);
 
-        this.banners.renderMissingFiles(parsed.missingFiles);
+        const entryId = historyEntry?.id;
+        this.banners.renderMissingFiles(entryId ? [] : parsed.missingFiles);
+        if (entryId) {
+            this.thread.setMissingFiles(entryId, parsed.missingFiles);
+            if (parsed.missingFiles?.length) this.setViewMode('thread');
+        }
         this.banners.renderPhaseMarker(isPatch, parsed.phaseMarker);
         this.metaStrip.renderAffectedFiles(isPatch ? (parsed.affectedFiles || []) : []);
         if (Array.isArray(this.state.sessionEntries) && this.state.sessionEntries.length > 0) {

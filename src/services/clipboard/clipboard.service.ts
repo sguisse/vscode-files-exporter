@@ -17,4 +17,9 @@ export class ClipboardService {
 
         return this.linux.copyFilesToClipboard(files, timeoutMs);
     }
+
+    /** Only macOS can read copied files today; other platforms return no files. */
+    public async readFilesFromClipboard(timeoutMs: number = 10000): Promise<string[]> {
+        return process.platform === "darwin" ? this.macos.readFilesFromClipboard(timeoutMs) : [];
+    }
 }

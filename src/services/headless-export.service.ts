@@ -45,10 +45,11 @@ export class HeadlessExportService {
         return targetSubdir;
     }
 
-    public async exportPaths(paths: string[], options: HeadlessExportOptions): Promise<void> {
-        if (paths.length === 0) return;
+    public async exportPaths(paths: string[], options: HeadlessExportOptions): Promise<string[]> {
+        if (paths.length === 0) return [];
 
         const primaryUri = options.primaryUri ?? vscode.Uri.file(paths[0]);
+        let generatedFiles: string[] = [];
 
         await vscode.window.withProgress({
             location: vscode.ProgressLocation.Notification,
@@ -129,7 +130,7 @@ export class HeadlessExportService {
 
                             const exportedCount = reportData.results?.summary?.total_exported || 0;
                             const createdCount = reportData.results?.summary?.chunks_generated || 0;
-                            const generatedFiles: string[] = reportData.results?.generated_files?.exports || [];
+                            generatedFiles = reportData.results?.generated_files?.exports || [];
 
                             if (generatedFiles.length > 0) {
                                 const timeoutMs = extensionConfig.get<number>('copyFilesToClipboardTimeout') ?? 10000;
@@ -182,5 +183,6 @@ export class HeadlessExportService {
                 vscode.window.showErrorMessage(`Files Exporter Error: ${err.message}`);
             }
         });
+        return generatedFiles;
     }
 }

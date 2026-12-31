@@ -14,7 +14,8 @@ export class ReferencesTab {
         onStatus,
         onRefsChanged,
         getActiveCapabilities,
-        getActiveMaxTokens
+        getActiveMaxTokens,
+        onPasteImage
     } = {}) {
         this.state = state;
         this.onStatus = onStatus;
@@ -36,7 +37,8 @@ export class ReferencesTab {
         this.externalFilesCard = new ExternalFilesCardComponent(state, {
             getFileAttachStatus: (f) => this.attachPolicyBar.getFileAttachStatus(f),
             getLatestExportAttachStatus: () => this.attachPolicyBar.getLatestExportAttachStatus(),
-            onSelectionChanged: () => this.notifyRefsChanged()
+            onSelectionChanged: () => this.notifyRefsChanged(),
+            onPasteImage
         });
         this.extraSkillsCard = new ExtraSkillsCardComponent(state, {
             onOpenSkillModal,
@@ -102,8 +104,7 @@ export class ReferencesTab {
             attachPolicy: 'new-session-or-changed',
             notebookSearchQuery: '',
             extraSkillSearchQuery: '',
-            notebookSortMode: 'alpha-asc',
-            extraSkillSortMode: 'alpha-asc'
+            notebookSortMode: 'modified-desc',
         });
         for (const id of ['ai-chat-ref-notebooks-search', 'ai-chat-ref-skills-search']) {
             const input = el(id);
@@ -179,6 +180,12 @@ export class ReferencesTab {
     }
 
     setExtraSkillsCardCollapsed(collapsed) {
+        this.extraSkillsCard.setCollapsed(collapsed);
+    }
+
+    setAllCardsCollapsed(collapsed) {
+        this.notebooksCard.setCollapsed(collapsed || !this.notebooksCard.supportsNotebooks);
+        this.externalFilesCard.setCollapsed(collapsed);
         this.extraSkillsCard.setCollapsed(collapsed);
     }
 

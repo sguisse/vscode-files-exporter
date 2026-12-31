@@ -80,6 +80,54 @@ $.NSThread.sleepForTimeInterval(0.2);
         });
     }
 
+    /** Returns the absolute paths of files copied in Finder (public.file-url items); empty when none. */
+    public async readFilesFromClipboard(timeoutMs: number = 10000): Promise<string[]> {
+        const jxa = `
+ObjC.import('AppKit');
+var items = $.NSPasteboard.generalPasteboard.pasteboardItems;
+var res = [];
+if (items) {
+    for (var i = 0; i < items.count; i++) {
+        var str = items.objectAtIndex(i).stringForType('public.file-url');
+        if (str) res.push($.NSURL.URLWithString(str).path.js);
+    }
+}
+JSON.stringify(res);
+`;
+        return new Promise((resolve) => {
+            const child = spawn("osascript", ["-l", "JavaScript", "-"]);
+            let settled = false;
+            let out = "";
+            const finish = (paths: string[]) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                resolve(paths);
+            };
+            const timer = setTimeout(() => {
+                try {
+                    child.kill();
+                } catch {
+                    // already exited
+                }
+                finish([]);
+            }, timeoutMs);
+            child.stdout.on("data", d => { out += d.toString(); });
+            child.on("error", () => finish([]));
+            child.on("close", () => {
+                try {
+                    const parsed: unknown = JSON.parse(out || "[]");
+                    finish(Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : []);
+                } catch {
+                    finish([]);
+                }
+            });
+            child.stdin.on("error", () => finish([]));
+            child.stdin.write(jxa, "utf8");
+            child.stdin.end();
+        });
+    }
+
     // OPTIONAL SAFE VERIFY (kept)
     public async verifyClipboard(expected: string[]): Promise<boolean> {
         return new Promise(resolve => {

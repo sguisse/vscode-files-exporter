@@ -539,6 +539,23 @@ export class AiChatPlaywrightService {
         return '';
     }
 
+    private async readLatestResponseStatus(page: PlaywrightPageLike, selectors: string[]): Promise<string> {
+        for (const selector of selectors) {
+            try {
+                const list = page.locator(selector);
+                const count = await list.count();
+                if (count === 0) {
+                    continue;
+                }
+                const text = (await list.nth(count - 1).innerText()).replace(/\s+/g, ' ').trim();
+                return text.length > 160 ? `${text.slice(0, 157)}...` : text;
+            } catch {
+                // try next selector
+            }
+        }
+        return '';
+    }
+
     private async readSessionTitle(page: PlaywrightPageLike, target: AiChatTargetConfig, fallbackName?: string): Promise<string> {
         for (const selector of target.selectors.sessionTitle) {
             try {
@@ -1398,6 +1415,7 @@ export class AiChatPlaywrightService {
             let latestText = '';
             let lastChangeAt = pollStartedAt;
             let sawNewContent = false;
+            let lastStatusLine = '';
 
             while (Date.now() < (isGenerating ? generatingDeadline : deadline)) {
                 this.throwIfAborted(combinedSignal);
@@ -1437,6 +1455,13 @@ export class AiChatPlaywrightService {
                         `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
                         'debug'
                     );
+                    if (!latestText) {
+                        const statusLine = await this.readLatestResponseStatus(page, target.selectors.responseContainer);
+                        if (statusLine && statusLine !== lastStatusLine) {
+                            lastStatusLine = statusLine;
+                            options.onLog?.(`[4/5] Gemini status (${elapsedSec}s): ${statusLine}`, 'info');
+                        }
+                    }
                 }
 
                 if (sawNewContent && !isGenerating && latestText.length > 0 && stableForMs >= target.timing.stabilityMs) {

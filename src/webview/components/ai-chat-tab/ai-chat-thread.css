@@ -409,6 +409,35 @@ body {
 .ai-chat-msg-excluded-note { color: var(--vscode-errorForeground, #ef4444); font-weight: 600; }
 .ai-chat-msg-actions { display: inline-flex; align-items: center; gap: 3px; }
 
+.ai-chat-missing-footer {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--vscode-panel-border);
+    color: var(--vscode-descriptionForeground);
+    font-size: 11px;
+}
+
+.ai-chat-missing-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.ai-chat-missing-manifest {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.ai-chat-missing-manifest input { margin: 0; }
+.ai-chat-missing-actions { display: flex; align-items: center; gap: 3px; margin-top: 3px; }
+.ai-chat-missing-ignore { margin-left: auto; }
+
 .ai-chat-msg-action-btn {
     display: inline-flex;
     align-items: center;

@@ -87,6 +87,7 @@ export class AiChatTab {
         });
 
         this.referencesTab = new ReferencesTab(this.state, {
+            onPasteImage: (file) => this.savePastedImage(file, getRefsStorageKey(this.state)),
             onFetchNotebooks: () => {
                 if (this.state.isBusy) return;
                 if (!this.getActiveCapabilities().supportsNotebooks) {
@@ -446,6 +447,12 @@ export class AiChatTab {
         this.leftFooter.renderActiveRefsBar();
         this.referencesTab.renderContextBudgetBar();
         this.referencesTab.refreshReferenceKitButtons();
+    }
+
+    setAllBlocksCollapsed(collapsed) {
+        if (this.state.activeLeftTab === 'references') {
+            this.referencesTab.setAllCardsCollapsed(collapsed);
+        }
     }
 
     setBusy(busy, statusText) {

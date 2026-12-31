@@ -1010,14 +1010,14 @@
                             <!-- Left Pane: Context & Prompt + References + Terminal Tabs -->
                             <div id="ai-chat-split-left" class="ai-chat-pane ai-chat-pane-left">
                                 <div class="ai-chat-left-tabs" role="tablist" aria-label="AI Chat Left Panel Tabs">
-                                    <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
-                                        <span class="codicon codicon-edit"></span>
-                                        <span>Context &amp; Prompt</span>
-                                    </button>
                                     <button id="btn-ai-chat-left-tab-references" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-references">
                                         <span class="codicon codicon-references"></span>
                                         <span>References</span>
                                         <span id="ai-chat-references-badge" class="ai-chat-tab-badge" hidden>0</span>
+                                    </button>
+                                    <button id="btn-ai-chat-left-tab-prompt" type="button" class="ai-chat-left-tab active" role="tab" aria-selected="true" aria-controls="ai-chat-left-panel-prompt">
+                                        <span class="codicon codicon-edit"></span>
+                                        <span>Context &amp; Prompt</span>
                                     </button>
                                     <button id="btn-ai-chat-left-tab-terminal" type="button" class="ai-chat-left-tab" role="tab" aria-selected="false" aria-controls="ai-chat-left-panel-terminal">
                                         <span class="codicon codicon-terminal"></span>
@@ -1165,14 +1165,14 @@
                                             <div class="ai-chat-ref-search-row">
                                                 <input id="ai-chat-ref-notebooks-search" type="search" class="ai-chat-input ai-chat-ref-search-input" placeholder="Search notebooks..." aria-label="Search available notebooks" />
                                                 <select id="ai-chat-ref-notebooks-sort" class="ai-chat-select ai-chat-ref-sort-select" aria-label="Sort notebooks" data-tooltip="Sort cached notebooks by name, creation date, or latest modification">
+                                                    <option value="modified-desc" selected>Modified (Latest)</option>
                                                     <option value="alpha-asc">Name (A→Z)</option>
                                                     <option value="alpha-desc">Name (Z→A)</option>
                                                     <option value="created-desc">Created (Newest)</option>
                                                     <option value="created-asc">Created (Oldest)</option>
-                                                    <option value="modified-desc">Modified (Latest)</option>
                                                     <option value="modified-asc">Modified (Oldest)</option>
                                                 </select>
-                                                <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • A→Z</span>
+                                                <span id="ai-chat-ref-notebooks-meta" class="ai-chat-hint-inline">0 cached • Modified ↓</span>
                                             </div>
                                             <div id="ai-chat-ref-notebooks-list" class="ai-chat-ref-list" role="listbox" aria-multiselectable="true" aria-label="Available Notebooks"></div>
                                         </div>
@@ -1190,7 +1190,10 @@
                                                     <span class="codicon codicon-refresh"></span>
                                                 </vscode-button>
                                                 <vscode-button id="btn-ai-chat-ref-files-rag" appearance="icon" class="icon-btn" data-tooltip="Find files for this prompt in the local RAG index (attached redacted)">
-                                                    <span class="codicon codicon-search-sparkle"></span>
+                                                    <span class="codicon codicon-sparkle"></span>
+                                                </vscode-button>
+                                                <vscode-button id="btn-ai-chat-ref-paste" appearance="icon" class="icon-btn" data-tooltip="Paste an image or files from the clipboard">
+                                                    <span class="codicon codicon-clippy"></span>
                                                 </vscode-button>
                                                 <vscode-button id="btn-ai-chat-ref-add-disk" appearance="icon" class="icon-btn" data-tooltip="Attach file(s) from disk">
                                                     <span class="codicon codicon-folder-opened"></span>
@@ -1221,7 +1224,7 @@
                                                     <span class="codicon codicon-git-compare"></span><span>+ Git Diff</span>
                                                 </button>
                                                 <button id="btn-ai-chat-ref-add-rag" type="button" class="ai-chat-ref-quick-btn" data-tooltip="Find files for this prompt in the local RAG index; their redacted content is attached">
-                                                    <span class="codicon codicon-search-sparkle"></span><span>+ RAG</span>
+                                                    <span class="codicon codicon-sparkle"></span><span>+ RAG</span>
                                                 </button>
                                             </div>
                                             <div id="ai-chat-ref-files-health" class="ai-chat-ref-health-bar" hidden>
@@ -1454,15 +1457,6 @@
                                 </div>
 
                                 <!-- Smart Contextual Banners -->
-                                <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-                                    <span id="ai-chat-missing-files-text"></span>
-                                    <div class="ai-chat-banner-actions">
-                                        <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
-                                        <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
-                                        <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
-                                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
-                                    </div>
-                                </div>
                                 <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
                                     <span id="ai-chat-phase-text"></span>
                                     <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
@@ -1514,6 +1508,20 @@
                                                 <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
                                             </button>
                                         </div>
+                                    </div>
+                                </div>
+                                <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+                                    <span id="ai-chat-missing-files-text"></span>
+                                    <div class="ai-chat-banner-actions">
+                                        <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
+                                        <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
+                                        <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
+                                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
+                                        <label class="ai-chat-checkbox-label" for="ai-chat-missing-attach-manifest">
+                                            <input id="ai-chat-missing-attach-manifest" type="checkbox" />
+                                            <span>Attach as YAML manifest</span>
+                                        </label>
+                                        <vscode-button id="btn-ai-chat-ignore-missing" appearance="secondary" class="ai-chat-banner-ignore">Ignore</vscode-button>
                                     </div>
                                 </div>
                             </div>

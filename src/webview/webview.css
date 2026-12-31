@@ -644,7 +644,8 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-banner[hidden] { display: none; }
 .ai-chat-banner-info { background: var(--vscode-inputValidation-infoBackground, rgba(33, 150, 243, 0.12)); border: 1px solid var(--vscode-inputValidation-infoBorder, #2196f3); }
 .ai-chat-banner-error { background: var(--vscode-inputValidation-errorBackground, rgba(244, 67, 54, 0.12)); border: 1px solid var(--vscode-inputValidation-errorBorder, #f44336); color: var(--vscode-errorForeground, #f48771); white-space: pre-wrap; max-height: 110px; overflow-y: auto; }
-.ai-chat-banner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.ai-chat-banner-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-left: auto; }
+.ai-chat-banner-ignore { margin-left: auto; }
 .ai-chat-meta-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
 .ai-chat-meta-strip[hidden] { display: none; }
 .ai-chat-affected-files, .ai-chat-validation-results { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

@@ -41,15 +41,6 @@
     </div>
 
     <!-- Smart Contextual Banners -->
-    <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-        <span id="ai-chat-missing-files-text"></span>
-        <div class="ai-chat-banner-actions">
-            <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
-            <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
-            <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
-            <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
-        </div>
-    </div>
     <div id="ai-chat-phase-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
         <span id="ai-chat-phase-text"></span>
         <vscode-button id="btn-ai-chat-apply-continue" appearance="primary">Apply &amp; Send &quot;Continue&quot;</vscode-button>
@@ -101,6 +92,20 @@
                     <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
                 </button>
             </div>
+        </div>
+    </div>
+    <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+        <span id="ai-chat-missing-files-text"></span>
+        <div class="ai-chat-banner-actions">
+            <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
+            <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
+            <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
+            <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
+            <label class="ai-chat-checkbox-label" for="ai-chat-missing-attach-manifest">
+                <input id="ai-chat-missing-attach-manifest" type="checkbox" />
+                <span>Attach as YAML manifest</span>
+            </label>
+            <vscode-button id="btn-ai-chat-ignore-missing" appearance="secondary" class="ai-chat-banner-ignore">Ignore</vscode-button>
         </div>
     </div>
 </div>

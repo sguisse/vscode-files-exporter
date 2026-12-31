@@ -268,6 +268,63 @@ test('Ollama sends pasted images to vision models and rejects other models', asy
     }
 });
 
+test('External Files paste sends a clipboard image to the image flow, otherwise asks the host for files', {
+    skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
+}, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        await page.addInitScript((imageBase64) => {
+            window.messages = [];
+            window.acquireVsCodeApi = () => ({ postMessage: (message) => window.messages.push(message) });
+            window.clipboardHasImage = true;
+            Object.defineProperty(navigator, 'clipboard', {
+                configurable: true,
+                value: {
+                    read: async () => (window.clipboardHasImage
+                        ? [{
+                            types: ['image/png'],
+                            getType: async () => new Blob([Uint8Array.from(atob(imageBase64), (c) => c.charCodeAt(0))], { type: 'image/png' })
+                        }]
+                        : [])
+                }
+            });
+        }, png);
+        await page.route('**/*', async (route) => {
+            const url = new URL(route.request().url());
+            if (url.hostname !== 'vfe.test') return route.abort();
+            if (url.pathname === '/') {
+                return route.fulfill({ contentType: 'text/html', body: '<button id="btn-ai-chat-ref-paste"></button><div id="ai-chat-ref-files-list"></div><div id="ai-chat-ref-files-body"></div>' });
+            }
+            const file = path.resolve(root, `src/webview${url.pathname}`);
+            if (!file.startsWith(path.join(root, 'src/webview') + path.sep) || !fs.existsSync(file)) return route.abort();
+            return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(file) });
+        });
+        await page.goto('http://vfe.test/');
+        await page.evaluate(async () => {
+            const { ExternalFilesCardComponent } = await import('/components/ai-chat-tab/references-tab/components/external-files-card.component.js');
+            window.pasted = [];
+            const card = new ExternalFilesCardComponent({ isBusy: false, externalFiles: [] }, {
+                onPasteImage: (file) => window.pasted.push(file)
+            });
+            card.init();
+        });
+
+        await page.click('#btn-ai-chat-ref-paste');
+        await page.waitForFunction(() => window.pasted.length === 1);
+        const pasted = await page.evaluate(() => ({ type: window.pasted[0].type, name: window.pasted[0].name }));
+        assert.deepEqual(pasted, { type: 'image/png', name: 'clipboard.png' });
+
+        await page.evaluate(() => { window.clipboardHasImage = false; });
+        await page.click('#btn-ai-chat-ref-paste');
+        await page.waitForFunction(() => window.messages.some((m) => m.command === 'aiChatAddWorkspaceExternalFiles'));
+        assert.equal(await page.evaluate(() => window.pasted.length), 1);
+        assert.ok(await page.evaluate(() => window.messages.some((m) => m.command === 'aiChatAddWorkspaceExternalFiles' && m.mode === 'clipboard')));
+    } finally {
+        await browser.close();
+    }
+});
+
 test('clipboard image storage validates input and generates distinct private PNG files', async () => {
     const { saveClipboardImage, isClipboardImage, readClipboardImage } = loadClipboardImageService();
     const storage = fs.mkdtempSync(path.join(root, '.clipboard-image-test-'));

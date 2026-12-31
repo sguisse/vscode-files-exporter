@@ -65,10 +65,14 @@ export function setBlockCollapsed(block, collapsed, persist = true) {
   }
 }
 
-export function setActiveTabBlocksCollapsed(collapsed, ragTab) {
+export function setActiveTabBlocksCollapsed(collapsed, ragTab, aiChatTab) {
   const view = document.querySelector('#main-mode-panels > vscode-panel-view:not([hidden])');
   if (view?.id === 'view-main-rag') {
     ragTab.setAllBlocksCollapsed(collapsed);
+    return;
+  }
+  if (view?.id === 'view-main-ai-chat') {
+    aiChatTab?.setAllBlocksCollapsed(collapsed);
     return;
   }
   view?.querySelectorAll('.collapsible-block').forEach(block => setBlockCollapsed(block, collapsed, false));

@@ -118,6 +118,49 @@ test('a long pause with the stop button visible does not end the capture', async
     assert.equal(result.rawResponse, 'full answer');
 });
 
+test('shows Gemini\'s own status line in the log while it is still thinking', async () => {
+    const page = {
+        url: () => 'https://gemini.google.com/app',
+        keyboard: { press: async () => {}, insertText: async () => {} },
+        waitForTimeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        locator: () => ({
+            count: async () => 1,
+            nth: () => ({ innerText: async () => (elapsed() < 3500 ? 'Locating   the correct codebase' : 'full answer') })
+        })
+    };
+    const input = { click: async () => {}, evaluate: async () => 'textarea', fill: async () => {} };
+    let sentAt = Infinity;
+    const elapsed = () => Date.now() - sentAt;
+    const logs = [];
+    const service = new AiChatPlaywrightService({ getOrCreatePage: async () => page });
+    Object.assign(service, {
+        waitForAuthAndReady: async () => input,
+        selectModelAndLevel: async () => {},
+        findFirstVisibleMatch: async () => {
+            sentAt = Date.now();
+            return { selector: 'send', locator: { isEnabled: async () => true, click: async () => {} } };
+        },
+        getElementTextLength: async () => 0,
+        countResponses: async () => (elapsed() >= 0 ? 1 : 0),
+        extractLatestResponseMarkdown: async () => (elapsed() < 3500 ? '' : 'full answer'),
+        findVisibleNow: async () => (elapsed() < 6000 ? { selector: 'stop' } : null),
+        captureDebugScreenshot: async () => undefined,
+        readSessionTitle: async () => 'session'
+    });
+    const target = {
+        id: 'google-gemini', name: 'Gemini', baseUrl: 'https://gemini.google.com/app',
+        selectors: { responseContainer: ['model-response'] }, timing: { stabilityMs: 100, responseTimeoutMs: 20000 }
+    };
+
+    const result = await service.sendPrompt(target, {}, 'hi', {
+        responseTimeoutMs: 20000,
+        onLog: (message) => logs.push(message)
+    });
+
+    assert.equal(result.rawResponse, 'full answer');
+    assert.ok(logs.some((line) => /^\[4\/5\] Gemini status \(\d+s\): Locating the correct codebase$/.test(line)), logs.join('\n'));
+});
+
 test('reads only the answer block of a model-response turn, never its thinking headline', {
     skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
 }, async () => {

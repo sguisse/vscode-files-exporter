@@ -15,6 +15,7 @@ import { BrowserDaemonService } from '../services/browser-daemon.service';
 import { AiChatHandler } from '../handlers/ai-chat.handler';
 import { RagPanelHandler } from '../handlers/rag-panel.handler';
 import { GitService } from '../services/git.service';
+import { HeadlessExportService } from '../services/headless-export.service';
 
 const WEBVIEW_INCLUDE_REGEX = /^([ \t]*)<!--\s*@include\s+([^\s]+)\s*-->$/gm;
 
@@ -297,7 +298,13 @@ export class ExporterWebviewPanel {
             this.state,
             this.browserDaemon,
             () => this.refreshLatestExportForAiChat(orchestrator),
-            () => this.resolveRefreshExportConfigInfo()
+            () => this.resolveRefreshExportConfigInfo(),
+            (paths) => new HeadlessExportService(this.configService, this.processRunner).exportPaths(paths, {
+                primaryUri: vscode.Uri.file(paths[0]),
+                scriptPath: this.configService.getPythonScriptPath(this.context.extensionPath),
+                panel: this._panel,
+                formatOverride: 'yaml'
+            })
         );
         const router = new MessageRouter(
             this._panel,

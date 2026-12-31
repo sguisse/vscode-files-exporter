@@ -30,7 +30,7 @@ export function createAiChatState() {
         pendingYamlSync: null,
         selectedNotebookIds: [],
         notebookSearchQuery: '',
-        notebookSortMode: 'alpha-asc',
+        notebookSortMode: 'modified-desc',
         notebooksCardCollapsed: true,
         persistedRepoKey: '',
         includeLatestExport: false,
@@ -82,10 +82,10 @@ export function normalizeNotebookKey(text) {
         .toLowerCase();
 }
 
-export function normalizeNotebookSortMode(raw) {
+export function normalizeNotebookSortMode(raw, fallback = 'alpha-asc') {
     const allowed = ['alpha-asc', 'alpha-desc', 'created-desc', 'created-asc', 'modified-desc', 'modified-asc'];
     const candidate = String(raw || '').trim();
-    return allowed.includes(candidate) ? candidate : 'alpha-asc';
+    return allowed.includes(candidate) ? candidate : fallback;
 }
 
 export function getNotebookSortMetaLabel(mode) {
@@ -340,7 +340,7 @@ export function loadPersistedReferencesForRepo(state) {
         state.externalFiles = [];
         state.selectedExtraSkillIds = [];
         state.attachPolicy = 'new-session-or-changed';
-        state.notebookSortMode = 'alpha-asc';
+        state.notebookSortMode = 'modified-desc';
         state.extraSkillSortMode = 'alpha-asc';
     };
     try {
@@ -377,7 +377,7 @@ export function loadPersistedReferencesForRepo(state) {
             ? Array.from(new Set(parsed.extraSkillIds.map((v) => String(v || '').trim()).filter(Boolean)))
             : [];
         state.attachPolicy = parsed?.attachPolicy === 'always' ? 'always' : 'new-session-or-changed';
-        state.notebookSortMode = normalizeNotebookSortMode(parsed?.notebookSortMode);
+        state.notebookSortMode = normalizeNotebookSortMode(parsed?.notebookSortMode, 'modified-desc');
         state.extraSkillSortMode = normalizeNotebookSortMode(parsed?.extraSkillSortMode);
     } catch {
         resetDefaults();

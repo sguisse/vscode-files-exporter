@@ -320,7 +320,7 @@ function buildFullExchangeCopyPayload(entry, turnNum, primaryErr) {
 }
 
 export class ConversationThreadComponent {
-    constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged } = {}) {
+    constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged, onMissingAction } = {}) {
         this.state = state;
         this.renderMarkdown = renderMarkdown || ((md) => `<pre>${escapeHtml(md)}</pre>`);
         this.onSelectEntry = onSelectEntry;
@@ -330,6 +330,8 @@ export class ConversationThreadComponent {
         this.onOpenPasteDock = onOpenPasteDock;
         this.onFixError = onFixError;
         this.onCollapseStateChanged = onCollapseStateChanged;
+        this.onMissingAction = onMissingAction;
+        this.missingFilesByEntry = new Map();
         this.rawBubbleIds = new Set();
         this.collapsedExchangeIds = new Set();
         this.collapsedBySession = new Map();
@@ -345,7 +347,13 @@ export class ConversationThreadComponent {
     init() {
         const listEl = el('ai-chat-thread-list');
         if (!listEl) return;
+        listEl.addEventListener('change', (e) => {
+            const checkbox = e.target.closest?.('[data-missing-manifest]');
+            const pending = checkbox && this.missingFilesByEntry.get(checkbox.dataset.entryId);
+            if (pending) pending.attachAsManifest = checkbox.checked;
+        });
         listEl.addEventListener('click', (e) => {
+            if (e.target.closest?.('[data-missing-manifest], .ai-chat-missing-manifest')) return;
             const linkEl = e.target.closest?.('a.ai-chat-exchange-link, .ai-chat-file-chip[data-open-link], a[href]');
             if (linkEl) {
                 const target = linkEl.dataset.openLink || linkEl.getAttribute('href') || '';
@@ -372,7 +380,14 @@ export class ConversationThreadComponent {
                     return;
                 }
                 if (!entry) return;
-                if (action === 'like' || action === 'dislike') {
+                if (action.startsWith('missing-')) {
+                    const pending = this.missingFilesByEntry.get(entry.id);
+                    if (pending && !pending.handled) {
+                        this.onMissingAction?.(action.slice(8), pending.paths, pending.attachAsManifest);
+                        pending.handled = true;
+                        actionBtn.closest('.ai-chat-missing-footer')?.remove();
+                    }
+                } else if (action === 'like' || action === 'dislike') {
                     const nextRating = entry.rating === action ? null : action;
                     this.onRateEntry?.(entry.id, nextRating);
                 } else if (action === 'fork') {
@@ -446,6 +461,17 @@ export class ConversationThreadComponent {
                 }
             }
         });
+    }
+
+    setMissingFiles(entryId, missingFiles) {
+        const paths = Array.isArray(missingFiles) ? missingFiles : [];
+        const previous = this.missingFilesByEntry.get(entryId);
+        if (previous && JSON.stringify(previous.paths) === JSON.stringify(paths)) return;
+        if (paths.length) {
+            this.missingFilesByEntry.set(entryId, { paths: [...paths], attachAsManifest: false, handled: false });
+        } else {
+            this.missingFilesByEntry.delete(entryId);
+        }
     }
 
     flashCopyButton(btn, key, restoreIconClass = 'codicon-copy') {
@@ -755,6 +781,26 @@ export class ConversationThreadComponent {
         const collapseHeaderBtn = !isStreaming
             ? `<button type="button" class="ai-chat-bubble-hdr-btn is-collapse" data-thread-action="toggle-collapse" data-entry-id="${escapeAttr(entry.id)}" aria-expanded="true" aria-label="Collapse exchange ${turnNum}" data-tooltip="Collapse exchange ${turnNum}"><span class="codicon codicon-chevron-down" aria-hidden="true"></span></button>`
             : '';
+        const missing = this.missingFilesByEntry.get(entry.id);
+        const missingFooter = !isStreaming && missing && !missing.handled ? `
+            <div class="ai-chat-missing-footer">
+                <div class="ai-chat-missing-heading">
+                    <span><span class="codicon codicon-warning" aria-hidden="true"></span> ${missing.paths.length} missing file${missing.paths.length === 1 ? '' : 's'}</span>
+                    <label class="ai-chat-missing-manifest" data-tooltip="Attach the requested files as a YAML manifest instead of individual files">
+                        <input type="checkbox" data-missing-manifest data-entry-id="${escapeAttr(entry.id)}"${missing.attachAsManifest ? ' checked' : ''}>
+                        <span>YAML manifest</span>
+                    </label>
+                </div>
+                <div class="ai-chat-missing-actions">
+                    ${[
+                        ['attach', 'codicon-references', 'Attach to References'],
+                        ['resend', 'codicon-send', 'Attach to References and re-send'],
+                        ['export', 'codicon-add', 'Add to Export'],
+                        ['open-export', 'codicon-go-to-file', 'Add and open Export'],
+                        ['ignore', 'codicon-close', 'Ignore missing files']
+                    ].map(([action, icon, label]) => `<button type="button" class="ai-chat-msg-action-btn${action === 'ignore' ? ' ai-chat-missing-ignore' : ''}" data-thread-action="missing-${action}" data-entry-id="${escapeAttr(entry.id)}" aria-label="${label}" data-tooltip="${label}"><span class="codicon ${icon}" aria-hidden="true"></span></button>`).join('')}
+                </div>
+            </div>` : '';
 
         return `
             <article class="ai-chat-exchange${exchangeStateCls}" data-history-id="${escapeAttr(entry.id)}" data-turn="${turnNum}">
@@ -784,6 +830,7 @@ export class ConversationThreadComponent {
                             </div>
                         </div>
                         <div class="ai-chat-bubble-body" data-bubble-body-for="${escapeAttr(entry.id)}">${this.renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected, isKo, isCancelled, primaryErr })}</div>
+                        ${missingFooter}
                     </div>
                     <div class="ai-chat-msg-meta is-llm">
                         <div class="ai-chat-msg-meta-stats">${llmMetaParts}</div>

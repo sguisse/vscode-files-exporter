@@ -9,40 +9,43 @@ export class ContextualBannersComponent {
 
     init() {
         el('btn-ai-chat-attach-missing-to-refs')?.addEventListener('click', () => {
-            if (this.state.lastMissingFiles.length > 0) {
-                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
-                    paths: this.state.lastMissingFiles,
-                    autoResend: false
-                });
-            }
+            this.handleMissingAction('attach', this.state.lastMissingFiles, el('ai-chat-missing-attach-manifest')?.checked);
+            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-attach-missing-and-resend')?.addEventListener('click', () => {
-            if (this.state.lastMissingFiles.length > 0) {
-                bridge.postMessage('aiChatAttachMissingFilesToRefs', {
-                    paths: this.state.lastMissingFiles,
-                    autoResend: true
-                });
-            }
+            this.handleMissingAction('resend', this.state.lastMissingFiles, el('ai-chat-missing-attach-manifest')?.checked);
+            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-add-missing-files')?.addEventListener('click', () => {
-            if (this.state.lastMissingFiles.length > 0) {
-                bridge.postMessage('aiChatAddMissingFilesToExport', {
-                    paths: this.state.lastMissingFiles,
-                    autoRunExport: false
-                });
-            }
+            this.handleMissingAction('export', this.state.lastMissingFiles);
+            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-add-missing-and-switch')?.addEventListener('click', () => {
-            if (this.state.lastMissingFiles.length > 0) {
-                bridge.postMessage('aiChatAddMissingFilesToExport', {
-                    paths: this.state.lastMissingFiles,
-                    autoRunExport: true
-                });
-            }
+            this.handleMissingAction('open-export', this.state.lastMissingFiles);
+            this.renderMissingFiles([]);
+        });
+        el('btn-ai-chat-ignore-missing')?.addEventListener('click', () => {
+            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-apply-continue')?.addEventListener('click', () => {
             this.onApplyContinue?.();
         });
+    }
+
+    handleMissingAction(action, paths, attachAsManifest = false) {
+        if (!paths.length) return;
+        if (action === 'attach' || action === 'resend') {
+            bridge.postMessage('aiChatAttachMissingFilesToRefs', {
+                paths,
+                autoResend: action === 'resend',
+                attachAsManifest: Boolean(attachAsManifest)
+            });
+        } else if (action === 'export' || action === 'open-export') {
+            bridge.postMessage('aiChatAddMissingFilesToExport', {
+                paths,
+                autoRunExport: action === 'open-export'
+            });
+        }
     }
 
     showError(message) {

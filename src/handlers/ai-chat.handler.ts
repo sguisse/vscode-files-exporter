@@ -51,6 +51,7 @@ import {
 } from '../services/ai-chat/ai-chat-references.util';
 import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
+import { ClipboardService } from '../services/clipboard/clipboard.service';
 import { postTerminalLog } from '../services/output-log.service';
 import { readClipboardImage, saveClipboardImage } from '../services/ai-chat/clipboard-image.service';
 
@@ -87,7 +88,8 @@ export class AiChatHandler {
         private readonly state: ExtensionState,
         private readonly browserDaemon: BrowserDaemonService,
         private readonly onRefreshExport?: () => Promise<string | void>,
-        private readonly onResolveRefreshExportConfig?: () => Promise<{ configId: string; configName: string }>
+        private readonly onResolveRefreshExportConfig?: () => Promise<{ configId: string; configName: string }>,
+        private readonly onExportMissingFilesAsManifest?: (paths: string[]) => Promise<string[]>
     ) {
         this.aiConfigService = new AiChatConfigService(
             this.configService,
@@ -2894,6 +2896,13 @@ export class AiChatHandler {
                 vscode.window.showInformationMessage('No modified or untracked Git files found.');
                 return;
             }
+        } else if (mode === 'clipboard') {
+            const copied = await new ClipboardService().readFilesFromClipboard();
+            candidatePaths.push(...copied.filter((p) => fs.existsSync(p) && fs.statSync(p).isFile()));
+            if (candidatePaths.length === 0) {
+                vscode.window.showInformationMessage('No files found in the clipboard. Copy a file in Finder, or paste an image.');
+                return;
+            }
         } else if (mode === 'drop') {
             source = 'disk';
             const rawItems: string[] = Array.isArray(message?.rawItems) ? message.rawItems.map(String) : [];
@@ -3008,7 +3017,16 @@ export class AiChatHandler {
                 uniqueResolved.push(info.resolvedPath);
             }
         }
-        const files = uniqueResolved.map((p) => this.inspectExternalFile(p, 'missing-files'));
+        let files = uniqueResolved.map((p) => this.inspectExternalFile(p, 'missing-files'));
+        if (message?.attachAsManifest === true) {
+            const existingPaths = uniqueResolved.filter((p) => fs.existsSync(p) && fs.statSync(p).isFile());
+            if (existingPaths.length > 0) {
+                const manifestFiles = await this.onExportMissingFilesAsManifest?.(existingPaths) ?? [];
+                if (manifestFiles.length > 0) {
+                    files = manifestFiles.map((p) => this.inspectExternalFile(p, 'missing-files'));
+                }
+            }
+        }
         const existingCount = files.filter((f) => f.exists && f.isFile).length;
         this.panel.webview.postMessage({
             command: 'aiChatMissingFilesAttachedToRefs',

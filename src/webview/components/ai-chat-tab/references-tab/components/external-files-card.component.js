@@ -10,17 +10,21 @@ import {
 } from '../../ai-chat-state.js';
 
 export class ExternalFilesCardComponent {
-    constructor(state, { getFileAttachStatus, getLatestExportAttachStatus, onSelectionChanged } = {}) {
+    constructor(state, { getFileAttachStatus, getLatestExportAttachStatus, onSelectionChanged, onPasteImage } = {}) {
         this.state = state;
         this.getFileAttachStatus = getFileAttachStatus;
         this.getLatestExportAttachStatus = getLatestExportAttachStatus;
         this.onSelectionChanged = onSelectionChanged;
+        this.onPasteImage = onPasteImage;
     }
 
     init() {
         initImagePreviews(el('ai-chat-ref-files-list'));
         el('btn-ai-chat-ref-files-toggle')?.addEventListener('click', () => {
             this.setCollapsed(!this.state.externalFilesCardCollapsed);
+        });
+        el('btn-ai-chat-ref-paste')?.addEventListener('click', () => {
+            this.pasteFromClipboard();
         });
         el('btn-ai-chat-ref-inspect-files')?.addEventListener('click', () => {
             this.resolveLatestExport();
@@ -195,6 +199,31 @@ export class ExternalFilesCardComponent {
         this.state.isRefreshingExport = true;
         this.render();
         bridge.postMessage('aiChatRefreshLatestExport', {});
+    }
+
+    async pasteFromClipboard() {
+        if (this.state.isBusy) return;
+        const image = await this.readClipboardImage();
+        if (image) {
+            this.onPasteImage?.(image);
+            return;
+        }
+        bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'clipboard' });
+    }
+
+    async readClipboardImage() {
+        try {
+            const items = await navigator.clipboard.read();
+            for (const item of items) {
+                const type = item.types.find((t) => t.startsWith('image/'));
+                if (type) {
+                    return new File([await item.getType(type)], 'clipboard.png', { type });
+                }
+            }
+        } catch {
+            // Clipboard image access is optional here; files are checked on the host.
+        }
+        return null;
     }
 
     render() {
