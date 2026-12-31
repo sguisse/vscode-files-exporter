@@ -19,6 +19,8 @@ import { normalizeGeminiSkillsUrl } from './ai-chat-config.service';
 import { parseAiChatResponse } from './ai-chat-response-parser.util';
 import { parseSimpleYaml } from '../simple-yaml.util';
 
+const GEMINI_MODEL_CHANGE_SETTLE_MS = 1500;
+
 export interface AiChatProgressEvent {
     step: number;
     total: number;
@@ -197,6 +199,7 @@ export class AiChatPlaywrightService {
 
     private async selectModelAndLevel(
         page: PlaywrightPageLike,
+        target: AiChatTargetConfig,
         modelsConfig: AiChatTargetModelsConfig | undefined,
         option: AiChatModelOption | undefined,
         options: AiChatPlaywrightOptions
@@ -204,6 +207,7 @@ export class AiChatPlaywrightService {
         if (!modelsConfig || !option || option.modelMatchTexts.length === 0) {
             return;
         }
+        const isGemini = new URL(target.baseUrl).hostname === 'gemini.google.com';
         const pickerSelectors = modelsConfig.pickerSelectors.length > 0
             ? modelsConfig.pickerSelectors
             : ['button[data-test-id="bard-mode-menu-button"]', 'bard-mode-switcher button', 'button.input-area-switch'];
@@ -261,7 +265,7 @@ export class AiChatPlaywrightService {
             return;
         }
         await modelItem.locator.click();
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 300);
         options.onLog?.(`[debug] Selected model item "${modelItem.text}".`, 'debug');
 
         if (option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0) {
@@ -279,7 +283,7 @@ export class AiChatPlaywrightService {
             }
             if (levelItem) {
                 await levelItem.locator.click();
-                await page.waitForTimeout(250);
+                await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 250);
                 options.onLog?.(`[debug] Selected inline reflection level "${levelItem.text}".`, 'debug');
                 return;
             }
@@ -291,17 +295,17 @@ export class AiChatPlaywrightService {
             const hoverFn = (levelTrigger.locator as any).hover;
             if (typeof hoverFn === 'function') {
                 await hoverFn.call(levelTrigger.locator).catch(() => {});
-                await page.waitForTimeout(250);
+                await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 250);
                 levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 450);
             }
             if (!levelItem) {
                 await levelTrigger.locator.click();
-                await page.waitForTimeout(250);
+                await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 250);
                 levelItem = await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 2000);
             }
             if (levelItem) {
                 await levelItem.locator.click();
-                await page.waitForTimeout(250);
+                await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 250);
                 options.onLog?.(`[debug] Selected reflection level "${levelItem.text}".`, 'debug');
             } else {
                 options.onLog?.(`Reflection level option not found for "${option.label}"; closing menu.`, 'warn');
@@ -1294,6 +1298,7 @@ export class AiChatPlaywrightService {
 
             await this.selectModelAndLevel(
                 page,
+                target,
                 options.targetModelsConfig,
                 options.selectedModelOption,
                 options
@@ -1834,7 +1839,9 @@ export class AiChatPlaywrightService {
                     const firstModelItem = await this.findVisibleMenuItemByTexts(page, preferredModel.matchTexts, 1000);
                     if (firstModelItem) {
                         await firstModelItem.locator.click();
-                        await page.waitForTimeout(350);
+                        await page.waitForTimeout(
+                            new URL(target.baseUrl).hostname === 'gemini.google.com' ? GEMINI_MODEL_CHANGE_SETTLE_MS : 350
+                        );
                         levelTrigger = await this.findVisibleMenuItemByTexts(page, levelMenuTexts, 700);
                         if (!levelTrigger && (await openPicker())) {
                             const reopenedPanes = await this.readVisibleOverlayPanes(page);
