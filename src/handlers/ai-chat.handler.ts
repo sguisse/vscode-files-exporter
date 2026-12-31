@@ -547,7 +547,7 @@ export class AiChatHandler {
             const repoGitInfo = this.getRepoGitFreshnessInfo();
             const latestExport = await this.resolveLatestExportInfoWithConfig(undefined, repoGitInfo.headTimestampMs);
             const recentHistory = await this.aiHistoryService.search({ repo: currentRepo, limit: 100 });
-            const sessions = await this.listEnrichedSessions();
+            const sessions = await this.listEnrichedSessions('', currentRepo);
             const activeSessionEntries = this.activeSession?.sessionKey
                 ? await this.aiHistoryService.getEntriesForSession(this.activeSession.sessionKey)
                 : [];
@@ -2151,8 +2151,8 @@ export class AiChatHandler {
         return 'web-chat';
     }
 
-    private async listEnrichedSessions(query = ''): Promise<AiChatSessionSummary[]> {
-        const summaries = await this.aiHistoryService.listSessions({ query });
+    private async listEnrichedSessions(query = '', repo = 'all'): Promise<AiChatSessionSummary[]> {
+        const summaries = await this.aiHistoryService.listSessions({ query, repo });
         return summaries.map((s) => ({
             ...s,
             category: this.inferTargetCategoryForSession(s.targetId, s.transport)
@@ -2161,7 +2161,8 @@ export class AiChatHandler {
 
     private async handleListSessions(message: any): Promise<void> {
         const query = typeof message?.query === 'string' ? message.query : '';
-        const sessions = await this.listEnrichedSessions(query);
+        const repo = typeof message?.repo === 'string' ? message.repo : 'all';
+        const sessions = await this.listEnrichedSessions(query, repo);
         this.panel.webview.postMessage({
             command: 'aiChatSessionsUpdated',
             sessions,

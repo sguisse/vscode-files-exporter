@@ -8,8 +8,43 @@
         </div>
     </div>
     <div class="ai-chat-run-actions">
+        <div class="ai-chat-run-llm-group">
+            <div class="ai-chat-toolbar-group">
+                <label class="ai-chat-inline-label" for="btn-ai-chat-target-trigger">
+                    <span id="ai-chat-target-label-icon" class="codicon codicon-globe"></span> Target
+                </label>
+                <div id="ai-chat-target-combobox" class="ai-chat-target-combobox">
+                    <select id="ai-chat-target-select" class="ai-chat-select ai-chat-target-select" aria-label="AI Chat Target" hidden></select>
+                    <button id="btn-ai-chat-target-trigger" type="button" class="ai-chat-target-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="ai-chat-target-menu" data-tooltip="Select AI Chat provider (Web Chat, SDK, or Local LLM)">
+                        <span id="ai-chat-target-trigger-icon" class="codicon codicon-globe ai-chat-target-trigger-icon" aria-hidden="true"></span>
+                        <span id="ai-chat-target-trigger-name" class="ai-chat-target-trigger-name">Google Gemini</span>
+                        <span id="ai-chat-target-trigger-badge" class="ai-chat-cat-pill is-cat-web-chat">Web Chat</span>
+                        <span class="codicon codicon-chevron-down ai-chat-target-trigger-chevron" aria-hidden="true"></span>
+                    </button>
+                    <div id="ai-chat-target-menu" class="ai-chat-target-menu" role="listbox" aria-label="AI Chat Providers by Category" hidden></div>
+                </div>
+                <vscode-button id="btn-ai-chat-set-default-target" appearance="icon" class="icon-btn ai-chat-default-star-btn" aria-label="Set selected LLM as default target" data-tooltip="Set selected LLM as default target in targets.yaml">
+                    <span id="ai-chat-set-default-target-icon" class="codicon codicon-star-empty"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-open-targets-yaml" appearance="icon" class="icon-btn" data-tooltip="Open targets.yaml in VS Code">
+                    <span class="codicon codicon-go-to-file"></span>
+                </vscode-button>
+            </div>
+
+            <div class="ai-chat-toolbar-spacer"></div>
+
+            <div class="ai-chat-toolbar-group">
+                <span id="ai-chat-daemon-pill" class="ai-chat-pill ai-chat-pill-idle" data-tooltip="Warm persistent Chrome daemon status">Chrome: Idle</span>
+                <vscode-button id="btn-ai-chat-close-browser" appearance="icon" class="icon-btn" data-tooltip="Close warm persistent Chrome browser daemon">
+                    <span class="codicon codicon-debug-disconnect"></span>
+                </vscode-button>
+                <vscode-button id="btn-ai-chat-manage-secret" appearance="icon" class="icon-btn" hidden data-tooltip="Configure encrypted API key in VS Code SecretStorage">
+                    <span class="codicon codicon-key"></span>
+                </vscode-button>
+            </div>
+        </div>
         <div class="ai-chat-run-model-group">
-            <label class="ai-chat-inline-label" for="ai-chat-model-select">Model</label>
+            <label class="ai-chat-inline-label" for="ai-chat-model-select"><span class="codicon codicon-chip" aria-hidden="true"></span> Model</label>
             <select id="ai-chat-model-select" class="ai-chat-select ai-chat-model-select" aria-label="LLM Model and reflection level"></select>
             <vscode-button id="btn-ai-chat-set-default-model" appearance="icon" class="icon-btn ai-chat-default-star-btn" aria-label="Set selected model as default for this LLM" data-tooltip="Set selected model as default for this LLM in models.yaml">
                 <span id="ai-chat-set-default-model-icon" class="codicon codicon-star-empty"></span>
@@ -44,9 +79,22 @@
                 <span class="ai-chat-timeout-unit">s</span>
             </label>
             <button id="ai-chat-send-health-pill" type="button" class="ai-chat-pill ai-chat-pill-warn ai-chat-send-health-pill" hidden data-tooltip="Open References to review context health"></button>
+            <vscode-button id="btn-ai-chat-open-validators-yaml" appearance="icon" class="icon-btn" data-tooltip="Open polyglot validators.yaml in VS Code">
+                <span class="codicon codicon-checklist"></span>
+            </vscode-button>
+            <vscode-button id="btn-ai-chat-reload-config" appearance="icon" class="icon-btn" data-tooltip="Reload all AI Chat YAML configuration files">
+                <span class="codicon codicon-refresh"></span>
+            </vscode-button>
             <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
                 <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
             </button>
+            <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
+                <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
+                <div class="ai-chat-progress-track">
+                    <div id="ai-chat-progress-bar" class="ai-chat-progress-bar"></div>
+                </div>
+                <span id="ai-chat-progress-label" class="ai-chat-progress-label"></span>
+            </div>
             <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
                 <span class="codicon codicon-debug-stop"></span><span>Stop</span>
             </button>

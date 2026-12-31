@@ -34,6 +34,7 @@ export class SessionBarComponent {
         this.highlightedIndex = -1;
         this.newSessionMode = true;
         this.pendingNewSessionName = '';
+        this.showAllRepos = false;
     }
 
     init() {
@@ -49,6 +50,7 @@ export class SessionBarComponent {
         const removeBtn = el('btn-ai-chat-remove-session');
         const menu = el('ai-chat-session-menu');
         const root = el('ai-chat-session-combobox');
+        const repoToggleBtn = el('btn-ai-chat-session-repo-toggle');
 
         nameEl?.addEventListener('input', () => {
             this.pendingNewSessionName = '';
@@ -103,8 +105,20 @@ export class SessionBarComponent {
                 this.filterActive = false;
                 this.highlightedIndex = -1;
                 this.setOpen(true);
-                bridge.postMessage('aiChatListSessions', { query: '' });
+                bridge.postMessage('aiChatListSessions', {
+                    query: '',
+                    repo: this.showAllRepos ? 'all' : (this.state.currentRepo || '')
+                });
             }
+        });
+        repoToggleBtn?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            this.showAllRepos = !this.showAllRepos;
+            this.refreshRepoScope();
+            bridge.postMessage('aiChatListSessions', {
+                query: '',
+                repo: this.showAllRepos ? 'all' : (this.state.currentRepo || '')
+            });
         });
         addBtn?.addEventListener('click', () => {
             if (this.state.isBusy) return;
@@ -146,7 +160,25 @@ export class SessionBarComponent {
             if (menu && e.target instanceof Node && menu.contains(e.target)) return;
             this.positionMenu();
         }, true);
+        this.refreshRepoScope();
         this.syncComboboxState();
+    }
+
+    refreshRepoScope() {
+        const button = el('btn-ai-chat-session-repo-toggle');
+        const icon = el('ai-chat-session-repo-toggle-icon');
+        if (button) {
+            button.setAttribute('aria-pressed', this.showAllRepos ? 'true' : 'false');
+            button.setAttribute(
+                'data-tooltip',
+                this.showAllRepos
+                    ? 'All repository sessions (click for current repository)'
+                    : `Current repository sessions${this.state.currentRepo ? `: ${this.state.currentRepo}` : ''} (click for all repositories)`
+            );
+        }
+        if (icon) {
+            icon.className = `codicon ${this.showAllRepos ? 'codicon-comment-discussion' : 'codicon-comment'}`;
+        }
     }
 
     applyCapabilities(capabilities) {
@@ -269,16 +301,37 @@ export class SessionBarComponent {
         const isBusy = Boolean(busy);
         const addBtn = el('btn-ai-chat-add-session');
         const removeBtn = el('btn-ai-chat-remove-session');
+        const repoToggleBtn = el('btn-ai-chat-session-repo-toggle');
         if (addBtn) addBtn.disabled = isBusy;
         const duplicateBtn = el('btn-ai-chat-duplicate-session');
         if (duplicateBtn) duplicateBtn.disabled = isBusy;
         if (removeBtn) removeBtn.disabled = isBusy || !this.resolveActiveSessionForDelete().sessionKey;
+        if (repoToggleBtn) repoToggleBtn.disabled = isBusy;
     }
 
     setSessions(sessions) {
         const list = Array.isArray(sessions) ? [...sessions] : [];
         list.sort((a, b) => Number(b?.lastTimestampMs || 0) - Number(a?.lastTimestampMs || 0));
-        this.sessions = list;
+        this.sessions = this.showAllRepos
+            ? list
+            : list.filter((session) => !this.state.currentRepo || !session.repo || session.repo === this.state.currentRepo);
+        if (this.showAllRepos) {
+            const repoGroups = new Map();
+            this.sessions.forEach((session) => {
+                const repo = String(session.repo || 'Other').trim() || 'Other';
+                if (!repoGroups.has(repo)) {
+                    repoGroups.set(repo, []);
+                }
+                repoGroups.get(repo).push(session);
+            });
+            this.sessions = Array.from(repoGroups.entries())
+                .sort((a, b) => {
+                    const aLatest = Math.max(...a[1].map((session) => Number(session.lastTimestampMs || 0)));
+                    const bLatest = Math.max(...b[1].map((session) => Number(session.lastTimestampMs || 0)));
+                    return bLatest - aLatest;
+                })
+                .flatMap(([, repoSessions]) => repoSessions);
+        }
         if (this.isOpen) {
             this.renderMenu();
             this.positionMenu();
@@ -477,13 +530,16 @@ export class SessionBarComponent {
             const turns = Number(s.turnCount || 0);
             const age = formatRelativeAge(s.lastTimestampMs);
             const fallbackTime = `${s.dateKey || ''} ${String(s.timeKey || '').slice(0, 5)}`.trim();
+            const repoColorClass = this.showAllRepos
+                ? ` ai-chat-session-option-repo-${this.getRepoColorIndex(s.repo)}`
+                : '';
             const metaParts = [
                 `${turns} turn${turns === 1 ? '' : 's'}`,
                 s.repo || '',
                 age || fallbackTime
             ].filter(Boolean);
             return `
-                <button type="button" class="ai-chat-session-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-session-key="${escapeAttr(s.sessionKey)}" tabindex="-1">
+                <button type="button" class="ai-chat-session-option${isSelected ? ' is-selected' : ''}${isHighlighted ? ' is-highlighted' : ''}${repoColorClass}" role="option" aria-selected="${isSelected ? 'true' : 'false'}" data-session-key="${escapeAttr(s.sessionKey)}" tabindex="-1">
                     <span class="ai-chat-session-option-top">
                         <span class="ai-chat-session-option-name" title="${escapeAttr(label)}">${escapeHtml(label)}</span>
                             ${s.isForked ? '<span class="ai-chat-session-fork-tag" title="Forked session"><span class="codicon codicon-repo-forked" aria-hidden="true"></span>Fork</span>' : ''}
@@ -505,6 +561,15 @@ export class SessionBarComponent {
                 }
             });
         });
+    }
+
+    getRepoColorIndex(repo) {
+        const name = String(repo || 'Other').trim();
+        let hash = 0;
+        for (let i = 0; i < name.length; i += 1) {
+            hash = ((hash * 31) + name.charCodeAt(i)) >>> 0;
+        }
+        return hash % 6;
     }
 
     isHeadless() {

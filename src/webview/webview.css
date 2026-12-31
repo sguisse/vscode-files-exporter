@@ -523,7 +523,7 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 /* AI Chat Tab */
 #view-main-ai-chat { top: 0px; padding: 4px 0 0 0; }
 .ai-chat-root { display: flex; flex-direction: column; gap: 8px; width: 100%; height: calc(100vh - 56px); min-height: 380px; }
-.ai-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
+.ai-chat-run-llm-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
 .ai-chat-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ai-chat-toolbar-spacer { flex: 1; min-width: 8px; }
 .ai-chat-toggle-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 4px; border: 1px solid var(--vscode-panel-border); background: var(--vscode-input-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); font-size: 12px; cursor: pointer; opacity: 0.72; transition: all 0.2s ease; }
@@ -864,29 +864,21 @@ body.vscode-high-contrast .ai-chat-root {
     --ai-border-strong: var(--vscode-contrastBorder, var(--vscode-panel-border));
 }
 
-/* Tier 3 — Unified Neutral Header Shell (Target + Session) */
-.ai-chat-root .ai-chat-header-shell {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--ai-border-subtle);
-    border-radius: var(--ai-radius-lg);
-    background: var(--ai-surface);
-    box-shadow: var(--ai-shadow-sm);
-    overflow: hidden;
-    flex-shrink: 0;
-}
-.ai-chat-root .ai-chat-toolbar {
+/* Tier 3 — Unified Neutral Session Bar */
+.ai-chat-root .ai-chat-run-llm-group {
     border: none;
     border-radius: 0;
-    background: var(--ai-tint-stone);
-    padding: 6px 10px;
+    padding: 6px 0;
 }
 .ai-chat-root .ai-chat-session-bar {
-    border: none;
-    border-top: 1px solid var(--ai-border-hairline);
-    border-radius: 0;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    border: 1px solid var(--ai-border-hairline);
+    border-radius: var(--ai-radius-md);
     background: var(--ai-tint-stone-soft);
-    padding: 5px 10px;
+    padding: 6px 8px;
+    box-shadow: var(--ai-shadow-xs);
 }
 .ai-chat-root .vertical-divider {
     background-color: var(--ai-border-subtle);

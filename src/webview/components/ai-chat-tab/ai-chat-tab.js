@@ -750,6 +750,7 @@ export class AiChatTab {
                 this.state.bundle = message.bundle;
                 this.state.providerCapabilitiesByTarget = message.providerCapabilitiesByTarget || {};
                 this.state.currentRepo = message.currentRepo || '';
+                this.sessionBar.refreshRepoScope();
                 this.state.repoGitInfo = message.repoGitInfo || { headTimestampMs: null, recentCommitTimestampsMs: [] };
                 if (message.latestExport) {
                     this.state.latestExportInfo = message.latestExport;

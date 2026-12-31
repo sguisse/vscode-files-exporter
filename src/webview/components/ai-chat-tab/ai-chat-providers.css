@@ -1,6 +1,5 @@
 /* Categorized AI Chat Target Combobox (Web Chat · SDK · Local) */
-.ai-chat-header-shell,
-.ai-chat-toolbar {
+.ai-chat-run-llm-group {
     overflow: visible !important;
 }
 #ai-chat-target-select[hidden] {
@@ -369,6 +368,31 @@ html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
     color: var(--vscode-foreground);
 }
 
+.ai-chat-session-repo-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
+    border-radius: 4px;
+    background: var(--ai-surface, var(--vscode-input-background));
+    color: var(--vscode-descriptionForeground);
+    cursor: pointer;
+}
+
+.ai-chat-session-repo-toggle:hover,
+.ai-chat-session-repo-toggle:focus-visible {
+    color: var(--vscode-foreground);
+    border-color: var(--vscode-focusBorder);
+}
+
+.ai-chat-session-repo-toggle:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+}
+
 .ai-chat-session-combobox.is-open .ai-chat-session-chevron-btn .codicon {
     transform: rotate(180deg);
 }
@@ -458,6 +482,13 @@ html[data-ui-theme="pastel"] .ai-chat-target-option.is-cat-local.is-selected {
     background: var(--vscode-list-activeSelectionBackground, var(--vscode-list-hoverBackground));
     border-color: var(--vscode-focusBorder);
 }
+
+.ai-chat-session-option-repo-0 { background: rgba(59, 130, 246, 0.10); }
+.ai-chat-session-option-repo-1 { background: rgba(16, 185, 129, 0.10); }
+.ai-chat-session-option-repo-2 { background: rgba(245, 158, 11, 0.11); }
+.ai-chat-session-option-repo-3 { background: rgba(168, 85, 247, 0.10); }
+.ai-chat-session-option-repo-4 { background: rgba(236, 72, 153, 0.10); }
+.ai-chat-session-option-repo-5 { background: rgba(20, 184, 166, 0.10); }
 
 .ai-chat-session-option-top,
 .ai-chat-session-option-meta {
