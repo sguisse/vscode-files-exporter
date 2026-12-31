@@ -1,4 +1,4 @@
-import { savePersistedReferencesForRepo } from '../ai-chat-state.js';
+import { el, savePersistedReferencesForRepo } from '../ai-chat-state.js';
 import { AttachPolicyBarComponent } from './components/attach-policy-bar.component.js';
 import { ReferenceKitsBarComponent } from './components/reference-kits-bar.component.js';
 import { NotebooksCardComponent } from './components/notebooks-card.component.js';
@@ -90,6 +90,28 @@ export class ReferencesTab {
         this.attachPolicyBar.syncControl();
         this.notebooksCard.syncSortControl();
         this.extraSkillsCard.syncSortControl();
+    }
+
+    resetToDefaults() {
+        Object.assign(this.state, {
+            selectedNotebookIds: [],
+            includeLatestExport: false,
+            externalFiles: [],
+            selectedExtraSkillIds: [],
+            selectedReferenceKitId: '',
+            attachPolicy: 'new-session-or-changed',
+            notebookSearchQuery: '',
+            extraSkillSearchQuery: '',
+            notebookSortMode: 'alpha-asc',
+            extraSkillSortMode: 'alpha-asc'
+        });
+        for (const id of ['ai-chat-ref-notebooks-search', 'ai-chat-ref-skills-search']) {
+            const input = el(id);
+            if (input) input.value = '';
+        }
+        savePersistedReferencesForRepo(this.state);
+        this.syncControls();
+        this.renderAll();
     }
 
     renderAll() {

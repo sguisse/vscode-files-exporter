@@ -300,6 +300,7 @@ export class AiChatTab {
         }
 
         async savePastedImage(file, repoKey) {
+            const sessionGeneration = this.state.sessionGeneration;
             this.state.pendingClipboardImages++;
             try {
                 if (!file || file.size > 20 * 1024 * 1024) throw new Error('Image is missing or exceeds 20 MB.');
@@ -327,7 +328,7 @@ export class AiChatTab {
                     reader.onabort = () => reject(new Error('Image conversion was cancelled.'));
                     reader.readAsDataURL(blob);
                 });
-                bridge.postMessage('aiChatSaveClipboardImage', { dataUrl, repoKey });
+                bridge.postMessage('aiChatSaveClipboardImage', { dataUrl, repoKey, sessionGeneration });
                 this.sessionBar.setStatus('Saving pasted image...');
             } catch (error) {
                 this.state.pendingClipboardImages--;
@@ -640,24 +641,35 @@ export class AiChatTab {
         }
 
     resetAllFieldsToDefaults(preserveSessionName = '', notifyBackend = true) {
+        this.state.sessionGeneration++;
         this.state.activeHistoryId = '';
             this.state.activeSelectedHistoryId = '';
         this.state.pendingContinueAfterApply = false;
         this.state.activeSession = null;
             this.state.sessionEntries = [];
             this.state.includeExchangeContext = false;
+        this.state.exchangeContextMode = 'compact';
         this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
         if (notifyBackend) {
             bridge.postMessage('aiChatResetActiveSession');
         }
         this.contextPromptTab.resetToDefaults();
+        this.referencesTab.resetToDefaults();
+        this.terminalTab.clear();
         this.llmResultPane.clearOutput(true);
+        const previousTarget = this.headerToolbar.getSelectedTargetId();
+        this.headerToolbar.populateTargets(this.state.bundle?.targetsDoc?.targets || [], this.state.bundle?.targetsDoc?.defaultTargetId, false);
+        if (previousTarget !== this.headerToolbar.getSelectedTargetId()) {
+            this.applyActiveTargetCapabilities();
+            bridge.postMessage('aiChatProbeTarget', { targetId: this.headerToolbar.getSelectedTargetId() });
+        }
         this.leftFooter.selectDefaultModelForTarget(this.headerToolbar.getSelectedTargetId());
+        this.leftFooter.setResponseTimeoutSeconds(this.state.bundle?.responseTimeoutSeconds || 60);
+        this.sessionBar.setHeadless(Boolean(this.state.bundle?.headless));
+        this.headerToolbar.updateProgress(null);
         this.sessionBar.setNewSession(true);
         this.sessionBar.updateActiveSession(null);
         this.sessionBar.setSessionName(preserveSessionName, { allowNewName: Boolean(preserveSessionName) });
-        this.referencesTab.renderNotebooks();
-        this.referencesTab.renderExternalFiles();
         this.syncActiveRefsDisplay();
             this.leftFooter.refreshExchangeContextControls?.();
         this.llmResultPane.refreshActionButtons();
@@ -666,6 +678,7 @@ export class AiChatTab {
     // Like resetAllFieldsToDefaults, but keeps prompt fields, references and model.
     duplicateSessionConfig(name) {
         const modelId = this.leftFooter.getSelectedModelId();
+        this.state.sessionGeneration++;
         this.state.activeHistoryId = '';
         this.state.activeSelectedHistoryId = '';
         this.state.pendingContinueAfterApply = false;
@@ -674,6 +687,7 @@ export class AiChatTab {
         this.state.includeExchangeContext = false;
         this.state.sessionLedger = { sessionUrl: '', notebooks: {}, files: {} };
         bridge.postMessage('aiChatResetActiveSession');
+        this.terminalTab.clear();
         this.llmResultPane.clearOutput(true);
         this.sessionBar.setNewSession(true);
         this.leftFooter.populateModelsForTarget(this.headerToolbar.getSelectedTargetId(), modelId);
@@ -1146,13 +1160,13 @@ export class AiChatTab {
                 this.state.pendingClipboardImages = Math.max(0, this.state.pendingClipboardImages - 1);
                 if (message.error) {
                     this.sessionBar.setStatus(`Pasted image could not be saved: ${message.error}`);
-                } else if (message.file && message.repoKey === getRefsStorageKey(this.state)) {
+                } else if (message.file && message.repoKey === getRefsStorageKey(this.state) && message.sessionGeneration === this.state.sessionGeneration) {
                     this.referencesTab.mergeExternalFiles([message.file]);
                     this.sessionBar.setStatus(`Attached pasted image ${message.file.label}.`);
                 } else if (message.file) {
                     bridge.postMessage('showNotification', {
                         type: 'warn',
-                        text: `Pasted image was saved to ${message.file.path}, but not attached because the repository changed.`
+                        text: `Pasted image was saved to ${message.file.path}, but not attached because the repository or session changed.`
                     });
                 } else {
                     bridge.postMessage('showNotification', { type: 'error', text: 'The pasted image was not returned by the extension.' });

@@ -37,6 +37,7 @@ export function createAiChatState() {
         latestExportInfo: null,
         externalFiles: [],
         pendingClipboardImages: 0,
+        sessionGeneration: 0,
         externalFilesCardCollapsed: true,
         isRefreshingExport: false,
         selectedExtraSkillIds: [],

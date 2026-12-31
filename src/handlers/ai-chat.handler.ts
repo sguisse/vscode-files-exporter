@@ -2738,10 +2738,10 @@ export class AiChatHandler {
         try {
             const filePath = await saveClipboardImage(this.context.globalStorageUri.fsPath, message?.dataUrl);
             const file = this.inspectExternalFile(filePath, 'clipboard');
-            await this.panel.webview.postMessage({ command: 'aiChatClipboardImageSaved', file, repoKey: message?.repoKey });
+            await this.panel.webview.postMessage({ command: 'aiChatClipboardImageSaved', file, repoKey: message?.repoKey, sessionGeneration: message?.sessionGeneration });
         } catch (error: unknown) {
             const detail = error instanceof Error ? error.message : String(error);
-            await this.panel.webview.postMessage({ command: 'aiChatClipboardImageSaved', error: detail, repoKey: message?.repoKey });
+            await this.panel.webview.postMessage({ command: 'aiChatClipboardImageSaved', error: detail, repoKey: message?.repoKey, sessionGeneration: message?.sessionGeneration });
             void vscode.window.showErrorMessage(`Failed to save pasted image: ${detail}`);
         }
     }

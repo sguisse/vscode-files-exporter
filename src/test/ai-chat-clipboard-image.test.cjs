@@ -88,7 +88,7 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
         await page.evaluate(async () => {
             const { AiChatTab } = await import('/components/ai-chat-tab/ai-chat-tab.js');
             window.tab = Object.create(AiChatTab.prototype);
-            tab.state = { currentRepo: 'one', pendingClipboardImages: 0 };
+            tab.state = { currentRepo: 'one', pendingClipboardImages: 0, sessionGeneration: 0 };
             tab.sessionBar = { setStatus() {} };
             tab.referencesTab = { mergeExternalFiles(files) { window.attached = (window.attached || []).concat(files); } };
             tab.initPromptBlockSmartPaste();
@@ -106,16 +106,24 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
         assert.ok(saves.every((m) => m.dataUrl.startsWith('data:image/png;base64,') && m.repoKey.endsWith('.one')));
         await page.evaluate(() => {
             tab.runPrompt();
-            tab.handleMessage({ command: 'aiChatClipboardImageSaved', repoKey: 'vfe.aiChat.refs.one', file: { path: '/one.png', label: 'one.png', source: 'clipboard' } });
+            tab.handleMessage({ command: 'aiChatClipboardImageSaved', repoKey: 'vfe.aiChat.refs.one', sessionGeneration: 0, file: { path: '/one.png', label: 'one.png', source: 'clipboard' } });
             tab.state.currentRepo = 'two';
-            tab.handleMessage({ command: 'aiChatClipboardImageSaved', repoKey: 'vfe.aiChat.refs.one', file: { path: '/two.png', label: 'two.png', source: 'clipboard' } });
+            tab.handleMessage({ command: 'aiChatClipboardImageSaved', repoKey: 'vfe.aiChat.refs.one', sessionGeneration: 0, file: { path: '/two.png', label: 'two.png', source: 'clipboard' } });
             tab.handleMessage({ command: 'aiChatClipboardImageSaved', error: 'disk error' });
         });
         const outcome = await page.evaluate(() => ({ messages, attached, pending: tab.state.pendingClipboardImages }));
         assert.equal(outcome.attached.length, 1);
         assert.equal(outcome.pending, 0);
         assert.ok(outcome.messages.some((m) => m.text?.includes('finish saving')));
-        assert.ok(outcome.messages.some((m) => m.text?.includes('repository changed')));
+        assert.ok(outcome.messages.some((m) => m.text?.includes('repository or session changed')));
+        await page.evaluate(() => {
+            tab.state.currentRepo = 'one';
+            tab.state.sessionGeneration = 1;
+            tab.state.pendingClipboardImages = 1;
+            tab.handleMessage({ command: 'aiChatClipboardImageSaved', repoKey: 'vfe.aiChat.refs.one', sessionGeneration: 0, file: { path: '/old.png', label: 'old.png', source: 'clipboard' } });
+        });
+        assert.equal(await page.evaluate(() => attached.length), 1);
+        assert.equal(await page.evaluate(() => tab.state.pendingClipboardImages), 0);
         await page.evaluate(async () => tab.savePastedImage(new File(['bad'], 'bad.png', { type: 'image/png' }), 'vfe.aiChat.refs.two'));
         assert.ok(await page.evaluate(() => messages.some((m) => m.text?.includes('Failed to paste image'))));
         await page.evaluate(() => {
