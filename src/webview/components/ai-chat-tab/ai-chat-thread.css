@@ -410,32 +410,51 @@ body {
 .ai-chat-msg-actions { display: inline-flex; align-items: center; gap: 3px; }
 
 .ai-chat-missing-footer {
-    margin-top: 8px;
-    padding-top: 6px;
-    border-top: 1px solid var(--vscode-panel-border);
-    color: var(--vscode-descriptionForeground);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border));
+    color: var(--vscode-foreground);
     font-size: 11px;
 }
 
-.ai-chat-missing-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-}
-
-.ai-chat-missing-manifest {
+.ai-chat-missing-count {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    margin-left: auto;
-    cursor: pointer;
+    gap: 5px;
     white-space: nowrap;
+    font-weight: 500;
 }
 
-.ai-chat-missing-manifest input { margin: 0; }
-.ai-chat-missing-actions { display: flex; align-items: center; gap: 3px; margin-top: 3px; }
+.ai-chat-missing-count .codicon { color: var(--vscode-editorWarning-foreground, var(--vscode-foreground)); }
+
+.ai-chat-missing-actions {
+    display: flex;
+    align-items: center;
+    flex: 1 0 188px;
+    gap: 2px;
+}
+
+.ai-chat-missing-separator {
+    width: 1px;
+    height: 14px;
+    margin: 0 4px;
+    background: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+.ai-chat-missing-actions .ai-chat-msg-action-btn { width: 26px; height: 26px; }
+.ai-chat-missing-actions .ai-chat-msg-action-btn:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
+.ai-chat-missing-actions .ai-chat-missing-manifest[aria-pressed="true"] {
+    color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
+    background: var(--vscode-inputOption-activeBackground, var(--vscode-toolbar-hoverBackground));
+    border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
+}
 .ai-chat-missing-ignore { margin-left: auto; }
 
 .ai-chat-msg-action-btn {

@@ -10,19 +10,15 @@ export class ContextualBannersComponent {
     init() {
         el('btn-ai-chat-attach-missing-to-refs')?.addEventListener('click', () => {
             this.handleMissingAction('attach', this.state.lastMissingFiles, el('ai-chat-missing-attach-manifest')?.checked);
-            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-attach-missing-and-resend')?.addEventListener('click', () => {
             this.handleMissingAction('resend', this.state.lastMissingFiles, el('ai-chat-missing-attach-manifest')?.checked);
-            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-add-missing-files')?.addEventListener('click', () => {
             this.handleMissingAction('export', this.state.lastMissingFiles);
-            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-add-missing-and-switch')?.addEventListener('click', () => {
             this.handleMissingAction('open-export', this.state.lastMissingFiles);
-            this.renderMissingFiles([]);
         });
         el('btn-ai-chat-ignore-missing')?.addEventListener('click', () => {
             this.renderMissingFiles([]);

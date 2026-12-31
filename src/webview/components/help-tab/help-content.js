@@ -435,7 +435,7 @@ const renderAiChatPanel = () => `
         bodyHtml: `
             <ul class="help-list">
                 <li><strong>Git Patch / LLM Response:</strong> Streams live from any Web Chat, SDK, or Local provider (or paste any manual reply and click <strong>Parse</strong> to split patch, commit message, and missing files). Use <strong>Raw</strong> to switch between rendered HTML and editable text on standard responses.</li>
-                <li><strong>Smart Recovery:</strong> When the LLM requests missing files, use the icons in its response footer to attach them, re-send, add them to Export, or ignore them. Select <strong>YAML manifest</strong> to attach an export instead of individual files. Multi-phase patches offer <strong>Apply &amp; Send &quot;Continue&quot;</strong>; apply/validator errors expose <strong>Fix in Chat</strong>.</li>
+                <li><strong>Smart Recovery:</strong> When the LLM requests missing files, use the icons in its response footer to attach them, re-send, add them to Export, or ignore them. Toggle the <strong>YAML manifest</strong> icon to attach an export instead of individual files. Actions remain available until ignored or a new request starts. Multi-phase patches offer <strong>Apply &amp; Send &quot;Continue&quot;</strong>; apply/validator errors expose <strong>Fix in Chat</strong>.</li>
                 <li><strong>Safe Patch Pipeline:</strong> Click <strong>Preview Diff</strong> for a non-destructive VS Code Diff dry-run, <strong>Apply &amp; Validate</strong> to write files and run polyglot validators without committing, <strong>Revert</strong> to restore the pre-apply snapshot, or <strong>Apply &amp; Commit</strong> (requires a Git Commit Message and passing validators).</li>
             </ul>
         `

@@ -347,13 +347,7 @@ export class ConversationThreadComponent {
     init() {
         const listEl = el('ai-chat-thread-list');
         if (!listEl) return;
-        listEl.addEventListener('change', (e) => {
-            const checkbox = e.target.closest?.('[data-missing-manifest]');
-            const pending = checkbox && this.missingFilesByEntry.get(checkbox.dataset.entryId);
-            if (pending) pending.attachAsManifest = checkbox.checked;
-        });
         listEl.addEventListener('click', (e) => {
-            if (e.target.closest?.('[data-missing-manifest], .ai-chat-missing-manifest')) return;
             const linkEl = e.target.closest?.('a.ai-chat-exchange-link, .ai-chat-file-chip[data-open-link], a[href]');
             if (linkEl) {
                 const target = linkEl.dataset.openLink || linkEl.getAttribute('href') || '';
@@ -383,9 +377,15 @@ export class ConversationThreadComponent {
                 if (action.startsWith('missing-')) {
                     const pending = this.missingFilesByEntry.get(entry.id);
                     if (pending && !pending.handled) {
-                        this.onMissingAction?.(action.slice(8), pending.paths, pending.attachAsManifest);
-                        pending.handled = true;
-                        actionBtn.closest('.ai-chat-missing-footer')?.remove();
+                        if (action === 'missing-manifest') {
+                            pending.attachAsManifest = !pending.attachAsManifest;
+                            actionBtn.setAttribute('aria-pressed', String(pending.attachAsManifest));
+                        } else if (action === 'missing-ignore') {
+                            pending.handled = true;
+                            actionBtn.closest('.ai-chat-missing-footer')?.remove();
+                        } else {
+                            this.onMissingAction?.(action.slice(8), pending.paths, pending.attachAsManifest);
+                        }
                     }
                 } else if (action === 'like' || action === 'dislike') {
                     const nextRating = entry.rating === action ? null : action;
@@ -472,6 +472,10 @@ export class ConversationThreadComponent {
         } else {
             this.missingFilesByEntry.delete(entryId);
         }
+    }
+
+    dismissMissingFiles() {
+        for (const pending of this.missingFilesByEntry.values()) pending.handled = true;
     }
 
     flashCopyButton(btn, key, restoreIconClass = 'codicon-copy') {
@@ -784,21 +788,20 @@ export class ConversationThreadComponent {
         const missing = this.missingFilesByEntry.get(entry.id);
         const missingFooter = !isStreaming && missing && !missing.handled ? `
             <div class="ai-chat-missing-footer">
-                <div class="ai-chat-missing-heading">
-                    <span><span class="codicon codicon-warning" aria-hidden="true"></span> ${missing.paths.length} missing file${missing.paths.length === 1 ? '' : 's'}</span>
-                    <label class="ai-chat-missing-manifest" data-tooltip="Attach the requested files as a YAML manifest instead of individual files">
-                        <input type="checkbox" data-missing-manifest data-entry-id="${escapeAttr(entry.id)}"${missing.attachAsManifest ? ' checked' : ''}>
-                        <span>YAML manifest</span>
-                    </label>
-                </div>
-                <div class="ai-chat-missing-actions">
+                <span class="ai-chat-missing-count"><span class="codicon codicon-warning" aria-hidden="true"></span><span>${missing.paths.length} missing file${missing.paths.length === 1 ? '' : 's'}</span></span>
+                <div class="ai-chat-missing-actions" role="group" aria-label="Missing file actions">
+                    <button type="button" class="ai-chat-msg-action-btn ai-chat-missing-manifest" data-thread-action="missing-manifest" data-entry-id="${escapeAttr(entry.id)}" aria-label="Attach as YAML manifest" aria-pressed="${missing.attachAsManifest}" data-tooltip="Attach requested files as a YAML manifest instead of individual files"><span class="codicon codicon-file-code" aria-hidden="true"></span></button>
+                    <span class="ai-chat-missing-separator" aria-hidden="true"></span>
                     ${[
                         ['attach', 'codicon-references', 'Attach to References'],
-                        ['resend', 'codicon-send', 'Attach to References and re-send'],
+                        ['resend', 'codicon-send', 'Attach to References and re-send']
+                    ].map(([action, icon, label]) => `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="missing-${action}" data-entry-id="${escapeAttr(entry.id)}" aria-label="${label}" data-tooltip="${label}"><span class="codicon ${icon}" aria-hidden="true"></span></button>`).join('')}
+                    <span class="ai-chat-missing-separator" aria-hidden="true"></span>
+                    ${[
                         ['export', 'codicon-add', 'Add to Export'],
-                        ['open-export', 'codicon-go-to-file', 'Add and open Export'],
-                        ['ignore', 'codicon-close', 'Ignore missing files']
-                    ].map(([action, icon, label]) => `<button type="button" class="ai-chat-msg-action-btn${action === 'ignore' ? ' ai-chat-missing-ignore' : ''}" data-thread-action="missing-${action}" data-entry-id="${escapeAttr(entry.id)}" aria-label="${label}" data-tooltip="${label}"><span class="codicon ${icon}" aria-hidden="true"></span></button>`).join('')}
+                        ['open-export', 'codicon-go-to-file', 'Add and open Export']
+                    ].map(([action, icon, label]) => `<button type="button" class="ai-chat-msg-action-btn" data-thread-action="missing-${action}" data-entry-id="${escapeAttr(entry.id)}" aria-label="${label}" data-tooltip="${label}"><span class="codicon ${icon}" aria-hidden="true"></span></button>`).join('')}
+                    <button type="button" class="ai-chat-msg-action-btn ai-chat-missing-ignore" data-thread-action="missing-ignore" data-entry-id="${escapeAttr(entry.id)}" aria-label="Ignore missing files" data-tooltip="Ignore missing files"><span class="codicon codicon-close" aria-hidden="true"></span></button>
                 </div>
             </div>` : '';
 

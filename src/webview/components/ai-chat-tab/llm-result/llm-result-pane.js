@@ -291,6 +291,7 @@ export class LlmResultPane {
     }
 
     startStreaming() {
+        this.thread.dismissMissingFiles();
         this.clearOutput(true);
         this.state.isStreamingResponse = true;
         this.viewer.renderHtml('', true);
