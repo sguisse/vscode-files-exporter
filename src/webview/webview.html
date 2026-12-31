@@ -1398,13 +1398,6 @@
                                             <button id="btn-ai-chat-run-playwright" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send prompt via warm Playwright Chrome session and capture response">
                                                 <span class="codicon codicon-play"></span><span>Send (Playwright)</span>
                                             </button>
-                                            <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap" hidden>
-                                                <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
-                                                <div class="ai-chat-progress-track">
-                                                    <div id="ai-chat-progress-bar" class="ai-chat-progress-bar"></div>
-                                                </div>
-                                                <span id="ai-chat-progress-label" class="ai-chat-progress-label"></span>
-                                            </div>
                                             <button id="btn-ai-chat-stop-run" type="button" class="btn-run-custom ai-chat-stop-btn" hidden>
                                                 <span class="codicon codicon-debug-stop"></span><span>Stop</span>
                                             </button>
@@ -1488,6 +1481,20 @@
                                             </button>
                                         </div>
                                     </div>
+                                </div>
+
+                                <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap">
+                                    <div id="ai-chat-progress-header" class="ai-chat-progress-header">
+                                        <button id="ai-chat-progress-toggle" type="button" class="ai-chat-progress-toggle" aria-expanded="false" aria-controls="ai-chat-progress-steps">
+                                            <span class="codicon codicon-chevron-right ai-chat-progress-chevron" aria-hidden="true"></span>
+                                            <span class="codicon codicon-pulse" aria-hidden="true"></span>
+                                            <span class="ai-chat-progress-title">Progress</span>
+                                            <span id="ai-chat-progress-step" class="ai-chat-progress-step">0/0</span>
+                                            <span class="ai-chat-progress-track"><span id="ai-chat-progress-bar" class="ai-chat-progress-bar"></span></span>
+                                            <span id="ai-chat-progress-label" class="ai-chat-progress-label">No activity yet</span>
+                                        </button>
+                                    </div>
+                                    <ol id="ai-chat-progress-steps" class="ai-chat-progress-steps" hidden></ol>
                                 </div>
 
                                 <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize Git Patch and Git Commit Message blocks"></div>

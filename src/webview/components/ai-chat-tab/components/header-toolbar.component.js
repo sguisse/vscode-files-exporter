@@ -7,6 +7,8 @@ export class HeaderToolbarComponent {
         this.state = state;
         this.onTargetChanged = onTargetChanged;
         this.onToggleHistory = onToggleHistory;
+        this.progressSteps = new Map();
+        this.lastProgress = null;
         this.targetCombobox = new TargetComboboxComponent({
             onTargetChanged: (targetId) => {
                 this.refreshDefaultTargetStar();
@@ -17,6 +19,14 @@ export class HeaderToolbarComponent {
 
     init() {
         this.targetCombobox.init();
+        el('ai-chat-progress-toggle')?.addEventListener('click', () => {
+            const toggle = el('ai-chat-progress-toggle');
+            const steps = el('ai-chat-progress-steps');
+            if (!toggle || !steps) return;
+            steps.hidden = !steps.hidden;
+            toggle.setAttribute('aria-expanded', String(!steps.hidden));
+        });
+        this.updateProgress(null);
         el('btn-ai-chat-set-default-target')?.addEventListener('click', () => {
             if (this.state.isBusy) return;
             const targetId = this.getSelectedTargetId();
@@ -151,26 +161,62 @@ export class HeaderToolbarComponent {
     }
 
     updateProgress(progress) {
-        const wrap = el('ai-chat-progress-wrap');
         const stepEl = el('ai-chat-progress-step');
         const barEl = el('ai-chat-progress-bar');
         const labelEl = el('ai-chat-progress-label');
-        if (!wrap || !stepEl || !barEl || !labelEl) return;
+        const stepsEl = el('ai-chat-progress-steps');
+        if (!stepEl || !barEl || !labelEl || !stepsEl) return;
 
-        if (!progress || !progress.total) {
-            wrap.hidden = true;
-            return;
+        const total = Math.max(0, Number(progress?.total) || 0);
+        const step = Math.max(0, Math.min(total, Number(progress?.step) || 0));
+        if (!progress || (progress.state === 'running' && this.lastProgress
+            && (this.lastProgress.state !== 'running' || total !== this.lastProgress.total || (step > 0 && step < this.lastProgress.step)))) {
+            this.progressSteps.clear();
         }
-        wrap.hidden = false;
-        const step = Math.max(0, Math.min(progress.total, Number(progress.step) || 0));
-        const total = Math.max(1, Number(progress.total) || 1);
-        const pct = Math.round((step / total) * 100);
-
+        if (progress) {
+            const previousStep = this.lastProgress?.step || 0;
+            const stepKey = step || Array.from(this.progressSteps.keys()).at(-1) || 0;
+            if (step > previousStep) {
+                for (const [number, item] of this.progressSteps) {
+                    if (number < step && item.status === 'running') item.status = 'done';
+                }
+            }
+            const previous = this.progressSteps.get(stepKey);
+            this.progressSteps.set(stepKey, {
+                label: (progress.state !== 'running' && previous?.label) || progress.label || 'Task',
+                status: progress.state === 'error'
+                    ? (/cancel|stop/i.test(progress.label || '') ? 'stopped' : 'error')
+                    : (progress.state === 'done' ? 'done' : 'running'),
+                detail: progress.detail || ''
+            });
+        }
+        this.lastProgress = progress ? { step, total, state: progress.state } : null;
         stepEl.textContent = `${step}/${total}`;
-        barEl.style.width = `${pct}%`;
-        barEl.className = `ai-chat-progress-bar${progress.state === 'done' ? ' is-done' : (progress.state === 'error' ? ' is-error' : '')}`;
-        const desc = progress.detail ? `${progress.label} — ${progress.detail}` : (progress.label || '');
+        barEl.style.width = `${total ? Math.round((step / total) * 100) : 0}%`;
+        barEl.className = `ai-chat-progress-bar${progress?.state === 'done' ? ' is-done' : (progress?.state === 'error' ? ' is-error' : '')}`;
+        const desc = progress ? (progress.detail ? `${progress.label} — ${progress.detail}` : (progress.label || '')) : 'No activity yet';
         labelEl.textContent = desc;
         labelEl.title = desc;
+
+        stepsEl.replaceChildren();
+        for (const [number, item] of this.progressSteps) {
+            const row = document.createElement('li');
+            row.className = 'ai-chat-progress-item';
+            const name = document.createElement('span');
+            name.className = 'ai-chat-progress-item-name';
+            name.textContent = `${number ? `${number}. ` : ''}${item.label}`;
+            name.title = item.detail;
+            const status = document.createElement('span');
+            status.className = `ai-chat-progress-item-status is-${item.status}`;
+            status.textContent = { running: 'Running', done: 'Done', error: 'Failed', stopped: 'Stopped' }[item.status];
+            row.append(name, status);
+            stepsEl.appendChild(row);
+        }
+        if (!this.progressSteps.size) {
+            const row = document.createElement('li');
+            row.className = 'ai-chat-progress-empty';
+            row.textContent = 'No steps yet';
+            stepsEl.appendChild(row);
+        }
     }
 }

@@ -437,6 +437,7 @@ const renderAiChatPanel = () => `
                 <li><strong>Git Patch / LLM Response:</strong> Streams live from any Web Chat, SDK, or Local provider (or paste any manual reply and click <strong>Parse</strong> to split patch, commit message, and missing files). Use <strong>Raw</strong> to switch between rendered HTML and editable text on standard responses.</li>
                 <li><strong>Smart Recovery:</strong> When the LLM requests missing files, use the icons in its response footer to attach them, re-send, add them to Export, or ignore them. Toggle the <strong>YAML manifest</strong> icon to attach an export instead of individual files. Actions remain available until ignored or a new request starts. Multi-phase patches offer <strong>Apply &amp; Send &quot;Continue&quot;</strong>; apply/validator errors expose <strong>Fix in Chat</strong>.</li>
                 <li><strong>Safe Patch Pipeline:</strong> Select a patch response to view and edit its commit message. Use its header to parse or preview it, then <strong>Apply &amp; Validate</strong> or <strong>Apply &amp; Commit</strong> (requires a commit message and passing validators). The selected latest validated or committed patch can be reverted from its header; this restores its snapshot and validates restored files, but does not remove a Git commit. Applied patches cannot be applied again until reverted.</li>
+                <li><strong>Progress:</strong> The response footer shows the current task; expand it to see observed steps and their statuses.</li>
             </ul>
         `
     })}

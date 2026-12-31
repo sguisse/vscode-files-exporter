@@ -589,7 +589,7 @@ export class AiChatTab {
         }
 
         updateProgressScreenshotButton(screenshotPath) {
-            const wrap = el('ai-chat-progress-wrap');
+            const wrap = el('ai-chat-progress-header');
             if (!wrap) return;
             const cleanPath = String(screenshotPath || '').trim();
             let btn = el('btn-ai-chat-progress-screenshot');
@@ -685,6 +685,7 @@ export class AiChatTab {
         this.leftFooter.setResponseTimeoutSeconds(this.state.bundle?.responseTimeoutSeconds || 60);
         this.sessionBar.setHeadless(Boolean(this.state.bundle?.headless));
         this.headerToolbar.updateProgress(null);
+        this.updateProgressScreenshotButton('');
         this.sessionBar.setNewSession(true);
         this.sessionBar.updateActiveSession(null);
         this.sessionBar.setSessionName(preserveSessionName, { allowNewName: Boolean(preserveSessionName) });
