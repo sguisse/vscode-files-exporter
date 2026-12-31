@@ -21,6 +21,7 @@ import {
     AiChatSkillId,
     AiChatTargetConfig,
     AiChatTokenUsageBreakdown,
+    AiChatValidatorExecutionResult,
     AiChatYamlSyncKind
 } from '../interfaces/ai-chat.interface';
 import { ExtensionState } from '../interfaces/export.interface';
@@ -79,6 +80,7 @@ export class AiChatHandler {
     private activeProvider?: IAiChatProvider;
     private activeSession?: ActiveSessionInfo;
     private lastPatchHistoryId = '';
+    private lastPatchRevertible = false;
     private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
     private busy = false;
 
@@ -304,7 +306,7 @@ export class AiChatHandler {
                 await this.handleUpdateCommitMessage(message);
                 return true;
             case 'aiChatRevertLastPatch':
-                await this.handleRevertLastPatch();
+                await this.handleRevertLastPatch(message);
                 return true;
             case 'aiChatSearchHistory':
                 await this.handleSearchHistory(message);
@@ -576,7 +578,7 @@ export class AiChatHandler {
                 daemonStatus: this.browserDaemon.getStatus(),
                 providerCapabilitiesByTarget,
                 runtimeStatus,
-                hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir()),
+                revertHistoryId: this.lastPatchRevertible ? this.lastPatchHistoryId : '',
                 currentRepo,
                 repoGitInfo,
                 latestExport,
@@ -1886,7 +1888,10 @@ export class AiChatHandler {
                 workspaceRoot,
                 tempPatchPath,
                 validators: validatorsDoc.validators,
-                onSnapshotCreated: () => { this.lastPatchHistoryId = historyId; },
+                onSnapshotCreated: () => {
+                    this.lastPatchHistoryId = historyId;
+                    this.lastPatchRevertible = false;
+                },
                 onApplied: () => { patchApplied = true; },
                 onLog: (line) => {
                     postTerminalLog(this.panel, `${line}\n`);
@@ -1902,7 +1907,10 @@ export class AiChatHandler {
                 }
             });
             patchApplied = result.applied;
-            if (result.snapshotPath) this.lastPatchHistoryId = historyId;
+            if (result.snapshotPath) {
+                this.lastPatchHistoryId = historyId;
+                this.lastPatchRevertible = Boolean(historyId && result.applied && result.allValidatorsPassed && !result.error);
+            }
 
             for (const v of result.validators) {
                 if (v.status === 'failed') {
@@ -1957,15 +1965,18 @@ export class AiChatHandler {
                 command: 'aiChatPatchResult',
                 result,
                 historyEntry: updatedHistoryEntry,
-                hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
+                revertHistoryId: this.lastPatchRevertible ? this.lastPatchHistoryId : ''
             });
 
             if (result.committed) {
                 this.postProgress(totalSteps, totalSteps, 'Committed', result.commitSha || 'HEAD', 'done');
                 this.postTerminal(`Committed successfully${result.commitSha ? ` (${result.commitSha})` : ''}.`, 'success');
-                vscode.window.showInformationMessage(
-                    `Patch applied, validated, and committed${result.commitSha ? ` (${result.commitSha})` : ''}.`
-                );
+                if (result.commitSha) {
+                    void vscode.window.showInformationMessage(`Patch applied, validated, and committed (${result.commitSha}).`);
+                } else {
+                    this.postTerminal('Commit succeeded, but its ID could not be retrieved.', 'warn');
+                    void vscode.window.showWarningMessage('Patch committed, but its commit ID could not be retrieved.');
+                }
             } else if (result.applied && result.allValidatorsPassed) {
                 this.postProgress(totalSteps, totalSteps, 'Validated', `${result.affectedFiles.length} file(s)`, 'done');
                 this.postTerminal(`Applied & validated ${result.affectedFiles.length} file(s) (uncommitted).`, 'success');
@@ -2009,7 +2020,7 @@ export class AiChatHandler {
                     error: errorInfo.message
                 },
                 historyEntry: updatedHistoryEntry,
-                hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
+                revertHistoryId: this.lastPatchRevertible ? this.lastPatchHistoryId : ''
             });
             vscode.window.showErrorMessage(`Patch action failed [${errorInfo.id}]: ${errorInfo.message}`);
         }
@@ -2030,36 +2041,74 @@ export class AiChatHandler {
         }
     }
 
-    private async handleRevertLastPatch(): Promise<void> {
+    private async handleRevertLastPatch(message: any): Promise<void> {
         try {
+            const historyId = typeof message?.historyId === 'string' ? message.historyId : '';
+            if (!historyId || historyId !== this.lastPatchHistoryId || !this.lastPatchRevertible || !this.patchService.getLastSnapshotDir()) {
+                throw new Error('Only the latest validated or committed patch can be reverted.');
+            }
             const confirm = await vscode.window.showWarningMessage(
-                'Revert the last AI Chat patch using its recovery snapshot? Existing files will be restored and newly added files removed.',
+                'Revert the last AI Chat patch using its recovery snapshot? Existing files will be restored and newly added files removed. Any Git commit remains in history.',
                 { modal: true },
                 'Revert Patch'
             );
             if (confirm !== 'Revert Patch') {
                 return;
             }
+            if (historyId !== this.lastPatchHistoryId || !this.lastPatchRevertible) {
+                throw new Error('The latest patch changed while awaiting confirmation.');
+            }
+            this.panel.webview.postMessage({ command: 'aiChatPatchRevertStarted' });
             const workspaceRoot = this.configService.getWorkspaceRootPath();
             const res = await this.patchService.revertLastPatch(workspaceRoot);
+            this.lastPatchRevertible = false;
             this.postTerminal(`Reverted last patch: restored ${res.restoredCount} file(s), removed ${res.removedNewCount} new file(s).`, 'warn');
-            vscode.window.showInformationMessage(
-                `Reverted last AI Chat patch: restored ${res.restoredCount} file(s), removed ${res.removedNewCount} new file(s).`
-            );
-            const historyId = this.lastPatchHistoryId;
+            let historyEntry: AiChatHistoryEntry | undefined;
             if (historyId) {
                 try {
-                    const updated = await this.aiHistoryService.update(historyId, { patchApplied: false });
-                    if (!updated) void vscode.window.showWarningMessage('Patch reverted, but its history entry was not found.');
+                    historyEntry = await this.aiHistoryService.update(historyId, { patchApplied: false, validationSummary: '' });
+                    if (!historyEntry) void vscode.window.showWarningMessage('Patch reverted, but its history entry was not found.');
                 } catch (error: unknown) {
                     const detail = error instanceof Error ? error.message : String(error);
                     void vscode.window.showWarningMessage(`Patch reverted, but its history could not be updated: ${detail}`);
                 }
             }
-            this.panel.webview.postMessage({ command: 'aiChatPatchReverted', result: res, historyId });
+            let validators: AiChatValidatorExecutionResult[] = [];
+            let validationError = '';
+            try {
+                this.postStatus('Patch reverted; validating restored files...');
+                this.postProgress(2, 2, 'Validating restored files', '', 'running');
+                const { doc } = this.aiConfigService.loadValidators();
+                validators = await this.patchService.runValidators(workspaceRoot, res.restoredFiles, doc.validators, (line) => {
+                    postTerminalLog(this.panel, `${line}\n`);
+                    this.postTerminal(line, 'std');
+                });
+                const failed = validators.filter((validator) => validator.status === 'failed');
+                for (const validator of validators) {
+                    const summary = `[${validator.status.toUpperCase()}] ${validator.label}: ${validator.reason || validator.output || validator.commandDisplay}`;
+                    this.postTerminal(summary, validator.status === 'failed' ? 'error' : (validator.status === 'skipped' ? 'warn' : 'success'));
+                }
+                if (failed.length) validationError = `Patch reverted, but validation failed: ${failed.map((v) => v.label).join(', ')}.`;
+            } catch (error: unknown) {
+                const detail = error instanceof Error ? error.message : String(error);
+                validationError = `Patch reverted, but validation could not run: ${detail}`;
+            }
+            const validationSummary = validators.length
+                ? `Validation: ${validators.filter((v) => v.status === 'passed').length} passed, ${validators.filter((v) => v.status === 'skipped').length} skipped.`
+                : 'No validators matched restored files.';
+            if (validationError) {
+                this.postTerminal(validationError, 'error');
+                this.postProgress(2, 2, 'Revert validation failed', validationError, 'error');
+                void vscode.window.showWarningMessage(validationError);
+            } else {
+                this.postProgress(2, 2, 'Reverted', validationSummary, 'done');
+                void vscode.window.showInformationMessage(`Patch reverted. ${validationSummary}`);
+            }
+            this.panel.webview.postMessage({ command: 'aiChatPatchReverted', result: res, historyId, historyEntry, validators, validationError, validationSummary });
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             this.postTerminal(`Revert failed: ${msg}`, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatPatchRevertFailed', error: msg });
             vscode.window.showErrorMessage(`Revert failed: ${msg}`);
         }
     }

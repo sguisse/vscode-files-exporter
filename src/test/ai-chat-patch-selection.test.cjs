@@ -39,13 +39,18 @@ test('host saves commit edits and applied state even when validation fails', asy
             getAiChatPatchTempFilePath: () => '/temp.patch'
         };
         handler.aiConfigService = { loadValidators: () => ({ doc: { validators: [] } }) };
+        const validationCalls = [];
         handler.patchService = {
             applyAndCommit: async () => ({
                 applied: true, committed: false, snapshotPath: '/snapshot',
                 affectedFiles: [], validators: [], allValidatorsPassed: false, error: 'Validation failed'
             }),
             getLastSnapshotDir: () => '/snapshot',
-            revertLastPatch: async () => ({ restoredCount: 1, removedNewCount: 0 })
+            revertLastPatch: async () => ({ restoredCount: 1, removedNewCount: 1, restoredFiles: ['restored.ts'] }),
+            runValidators: async (...args) => {
+                validationCalls.push(args);
+                return [{ label: 'TypeScript', status: 'passed', commandDisplay: 'check' }];
+            }
         };
         handler.postTerminal = handler.postStatus = handler.postProgress = () => {};
         await handler.handleMessage({ command: 'aiChatUpdateCommitMessage', historyId: 'first', commitMessage: 'Edited' });
@@ -53,10 +58,37 @@ test('host saves commit edits and applied state even when validation fails', asy
         await handler.handleMessage({ command: 'aiChatApplyPatch', historyId: 'first', patchText: 'patch', commitMessage: 'Edited' });
         assert.equal(history.patchApplied, true);
         assert.equal(messages.at(-1).historyEntry.patchApplied, true);
-        await handler.handleMessage({ command: 'aiChatRevertLastPatch' });
+        await handler.handleMessage({ command: 'aiChatRevertLastPatch', historyId: 'first' });
+        assert.match(messages.at(-1).error, /latest validated or committed/);
+        assert.equal(history.patchApplied, true);
+        handler.patchService.applyAndCommit = async () => ({
+            applied: true, committed: true, commitSha: 'abc123', snapshotPath: '/snapshot',
+            affectedFiles: [], validators: [], allValidatorsPassed: true
+        });
+        await handler.handleMessage({ command: 'aiChatApplyPatch', historyId: 'first', patchText: 'patch', commitMessage: 'Edited' });
+        assert.equal(history.commitSha, 'abc123');
+        assert.equal(messages.at(-1).revertHistoryId, 'first');
+        await handler.handleMessage({ command: 'aiChatRevertLastPatch', historyId: 'second' });
+        assert.match(messages.at(-1).error, /latest validated or committed/);
+        await handler.handleMessage({ command: 'aiChatRevertLastPatch', historyId: 'first' });
         assert.equal(history.patchApplied, false);
         assert.equal(messages.at(-1).historyId, 'first');
-        assert.deepEqual(notifications, []);
+        assert.deepEqual(validationCalls[0].slice(0, 3), ['/workspace', ['restored.ts'], []]);
+        assert.equal(messages.at(-1).validators[0].status, 'passed');
+        assert.equal(messages.at(-1).validationError, '');
+        assert.equal(notifications.length, 2);
+        handler.patchService.runValidators = async () => [{ label: 'Lint', status: 'failed', commandDisplay: 'lint', output: 'bad' }];
+        await handler.handleMessage({ command: 'aiChatRevertLastPatch', historyId: 'first' });
+        assert.match(messages.at(-1).error, /latest validated or committed/);
+        await handler.handleMessage({ command: 'aiChatApplyPatch', historyId: 'first', patchText: 'patch', commitMessage: 'Edited' });
+        await handler.handleMessage({ command: 'aiChatRevertLastPatch', historyId: 'first' });
+        assert.match(messages.at(-1).validationError, /validation failed: Lint/);
+        assert.equal(messages.at(-1).validators[0].status, 'failed');
+        handler.patchService.runValidators = async () => { throw new Error('validator crashed'); };
+        await handler.handleMessage({ command: 'aiChatApplyPatch', historyId: 'first', patchText: 'patch', commitMessage: 'Edited' });
+        await handler.handleMessage({ command: 'aiChatRevertLastPatch', historyId: 'first' });
+        assert.match(messages.at(-1).validationError, /validation could not run: validator crashed/);
+        assert.equal(history.patchApplied, false);
         handler.patchService.applyAndCommit = async (params) => {
             params.onSnapshotCreated();
             params.onApplied();
@@ -131,6 +163,14 @@ test('patch selection retains edited commit messages and disables applied patche
         )));
         await page.evaluate(() => document.querySelector('[data-history-id="first"] .ai-chat-diff-details summary').click());
         assert.equal(await commit.inputValue(), 'Updated commit');
+        await page.evaluate(() => document.querySelector('[data-history-id="second"] [data-thread-action="preview-diff"]').click());
+        assert.ok(await page.evaluate(() => messages.some((message) =>
+            message.command === 'aiChatPreviewDiff' && message.patchText === tab.state.sessionEntries[1].patchText)));
+        await page.evaluate(() => document.querySelector('[data-history-id="second"] [data-thread-action="parse"]').click());
+        assert.ok(await page.evaluate(() => messages.some((message) =>
+            message.command === 'aiChatParseResponse' && message.historyId === 'second'
+            && message.rawResponse === tab.state.sessionEntries[1].rawResponse)));
+        await page.evaluate(() => document.querySelector('[data-history-id="first"] .ai-chat-diff-details summary').click());
 
         for (const theme of ['classic', 'calm', 'pastel']) {
             const colors = await page.evaluate((theme) => {
@@ -148,10 +188,11 @@ test('patch selection retains edited commit messages and disables applied patche
                 command: 'aiChatPatchResult',
                 result: { applied: true, allValidatorsPassed: false, error: 'Validation failed', validators: [], affectedFiles: [] },
                 historyEntry: { ...tab.state.sessionEntries[0], patchApplied: true, status: 'error' },
-                hasRevertSnapshot: true
+                revertHistoryId: ''
             });
         });
         assert.equal(await apply.isDisabled(), true);
+        assert.equal(await page.locator('[data-history-id="first"] [data-thread-action="revert"]').isDisabled(), true);
         assert.equal(await applyCommit.isDisabled(), true);
         assert.match(await page.locator('#ai-chat-apply-only-tooltip').getAttribute('data-tooltip'), /already applied/i);
         assert.equal(await page.locator('#ai-chat-apply-only-tooltip').getAttribute('tabindex'), '0');
@@ -160,10 +201,54 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.equal(await applyCommit.isDisabled(), false);
         await page.evaluate(() => document.querySelector('[data-history-id="first"] .ai-chat-diff-details summary').click());
         assert.equal(await apply.isDisabled(), true);
-        await page.evaluate(() => tab.handleMessage({ command: 'aiChatPatchReverted', historyId: 'first' }));
+        await page.evaluate(() => {
+            tab.handleMessage({
+                command: 'aiChatPatchResult',
+                result: { applied: true, allValidatorsPassed: true, validators: [], affectedFiles: [] },
+                historyEntry: { ...tab.state.sessionEntries[0], patchApplied: true, status: 'validated' },
+                revertHistoryId: 'first'
+            });
+        });
+        assert.equal(await page.locator('[data-history-id="first"] [data-thread-action="revert"]').isDisabled(), false);
+        await page.evaluate(() => {
+            tab.handleMessage({
+                command: 'aiChatPatchResult',
+                result: { applied: true, committed: true, commitSha: 'abc123', allValidatorsPassed: true, validators: [], affectedFiles: [] },
+                historyEntry: { ...tab.state.sessionEntries[0], patchApplied: true, status: 'committed', commitSha: 'abc123' },
+                revertHistoryId: 'first'
+            });
+        });
+        const firstCard = page.locator('[data-history-id="first"]');
+        const revert = firstCard.locator('[data-thread-action="revert"]');
+        assert.equal(await revert.isDisabled(), false);
+        assert.equal(await firstCard.locator('.ai-chat-bubble-llm .ai-chat-msg-badge').first().innerText(), 'Patch: abc123');
+        assert.deepEqual(await firstCard.locator('.ai-chat-bubble-llm .ai-chat-bubble-badges > *').evaluateAll((nodes) =>
+            nodes.slice(0, 5).map((node) => node.dataset.threadAction || node.innerText)), ['parse', 'preview-diff', 'Patch: abc123', 'committed', 'revert']);
+        await page.evaluate(() => { tab.state.sessionEntries[1].status = 'validated'; tab.state.sessionEntries[1].patchApplied = true; });
+        await page.evaluate(() => document.querySelector('[data-history-id="second"] .ai-chat-diff-details summary').click());
+        assert.equal(await revert.isDisabled(), true);
+        assert.equal(await page.locator('[data-history-id="second"] [data-thread-action="revert"]').isDisabled(), true);
+        await page.evaluate(() => document.querySelector('[data-history-id="first"] .ai-chat-diff-details summary').click());
+        await revert.evaluate((button) => button.click());
+        assert.ok(await page.evaluate(() => messages.some((message) => message.command === 'aiChatRevertLastPatch' && message.historyId === 'first')));
+        await page.evaluate(() => {
+            tab.handleMessage({ command: 'aiChatPatchRevertStarted' });
+        });
+        assert.equal(await apply.isDisabled(), true);
+        assert.equal(await revert.isDisabled(), true);
+        await page.evaluate(() => tab.handleMessage({
+            command: 'aiChatPatchReverted',
+            historyId: 'first',
+            result: { restoredFiles: ['a.txt'] },
+            validators: [{ label: 'Lint', status: 'failed', output: 'bad' }],
+            validationError: 'Patch reverted, but validation failed: Lint.'
+        }));
         assert.equal(await apply.isDisabled(), false);
         assert.equal(await applyCommit.isDisabled(), false);
+        assert.equal(await revert.isDisabled(), true);
         assert.equal(await commit.inputValue(), 'Updated commit');
+        assert.match(await page.locator('#ai-chat-validation-results').innerText(), /Lint/);
+        assert.match(await page.locator('#ai-chat-error-banner').innerText(), /validation failed/);
     } finally {
         await browser.close();
     }

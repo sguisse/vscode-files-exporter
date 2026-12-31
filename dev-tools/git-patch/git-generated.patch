@@ -1,91 +1,14 @@
-diff --git a/src/webview/webview.css b/src/webview/webview.css
+diff --git a/src/webview/components/webview/export-tab/blocks/source-paths.html b/src/webview/components/webview/export-tab/blocks/source-paths.html
 index 0000000..0000000
---- a/src/webview/webview.css
-+++ b/src/webview/webview.css
-@@ -1000,0 +1001,72 @@
-+/* Toolbar User Identity Icon & Hover Popover */
-+.toolbar-user-profile {
-+    position: relative;
-+    display: inline-flex;
-+    align-items: center;
-+    justify-content: center;
-+    width: 28px;
-+    height: 26px;
-+    border-radius: 6px;
-+    border: 1px solid transparent;
-+    color: var(--vscode-foreground);
-+    cursor: pointer;
-+    flex-shrink: 0;
-+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-+}
-+.toolbar-user-profile:hover,
-+.toolbar-user-profile:focus-visible {
-+    background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
-+    border-color: var(--vfe-border-subtle, var(--vscode-panel-border));
-+    outline: none;
-+}
-+.toolbar-user-icon {
-+    font-size: 15px;
-+    line-height: 1;
-+}
-+.toolbar-user-popover {
-+    position: absolute;
-+    top: calc(100% + 8px);
-+    right: 0;
-+    min-width: 220px;
-+    padding: 10px 12px;
-+    border-radius: 10px;
-+    border: 1px solid var(--vfe-border-subtle, var(--vscode-panel-border));
-+    background: var(--vscode-editorHoverWidget-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
-+    color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
-+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.12);
-+    z-index: 99999;
-+    opacity: 0;
-+    visibility: hidden;
-+    transform: translateY(-4px);
-+    pointer-events: none;
-+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
-+}
-+.toolbar-user-profile:hover .toolbar-user-popover,
-+.toolbar-user-profile:focus-within .toolbar-user-popover {
-+    opacity: 1;
-+    visibility: visible;
-+    transform: translateY(0);
-+    pointer-events: auto;
-+}
-+.toolbar-user-popover-header {
-+    display: flex;
-+    align-items: center;
-+    gap: 6px;
-+    padding-bottom: 7px;
-+    margin-bottom: 7px;
-+    border-bottom: 1px solid var(--vfe-border-hairline, var(--vscode-panel-border));
-+    font-size: 11px;
-+    font-weight: 700;
-+    letter-spacing: 0.3px;
-+    text-transform: uppercase;
-+    color: var(--vscode-descriptionForeground);
-+}
-+.toolbar-user-popover-row {
-+    display: flex;
-+    align-items: center;
-+    justify-content: space-between;
-+    gap: 12px;
-+    padding: 3px 0;
-+    font-size: 12px;
-+}
-+.toolbar-user-popover-label {
-+    color: var(--vscode-descriptionForeground);
-+}
-+.toolbar-user-popover-value {
-+    font-family: var(--vscode-editor-font-family, monospace);
-+    font-weight: 600;
-+    color: var(--vscode-foreground);
-+    text-align: right;
-+    word-break: break-word;
-+}
-+.toolbar-user-popover-value.is-muted {
-+    font-family: var(--vscode-font-family);
-+    font-weight: 500;
-+    color: var(--vscode-descriptionForeground);
-+}
+--- a/src/webview/components/webview/export-tab/blocks/source-paths.html
++++ b/src/webview/components/webview/export-tab/blocks/source-paths.html
+@@ -1,9 +1,9 @@
+ <div class="collapsible-block" id="block-sourcepaths">
+     <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute directory or single files locations targeted for aggregation and token estimation context.">
+         <div class="collapsible-title-group">
+             <span class="codicon codicon-chevron-down" id="icon-block-sourcepaths"></span>
+-            <span>📁 Source Paths</span>
++            <span>📁 My Source Paths</span>
+             <span class="source-paths-counts" id="source-paths-counts">(0 folders / 0 files)</span>
+         </div>
+         <span class="collapsible-summary-text" id="summary-block-sourcepaths"></span>

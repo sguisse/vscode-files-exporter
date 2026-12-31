@@ -70,9 +70,6 @@ export class LlmResultPane {
                 }
                 bridge.postMessage('aiChatPreviewDiff', { patchText });
             },
-            onRevert: () => {
-                bridge.postMessage('aiChatRevertLastPatch');
-            },
             onFixError: () => this.onSendErrorBackToChat?.()
         });
         this.banners = new ContextualBannersComponent(state, {
@@ -105,6 +102,20 @@ export class LlmResultPane {
             renderMarkdown: (md) => this.viewer.renderMarkdownToSafeHtml(md),
             onMissingAction: (action, paths, attachAsManifest) => this.banners.handleMissingAction(action, paths, attachAsManifest),
             onSelectEntry: (entry) => this.selectThreadEntry(entry),
+            onParse: (entry) => {
+                this.selectThreadEntry(entry);
+                bridge.postMessage('aiChatParseResponse', {
+                    rawResponse: entry.rawResponse || entry.patchText,
+                    saveToHistory: true,
+                    historyId: entry.id,
+                    request: this.onCollectPromptRequest?.()
+                });
+            },
+            onPreviewDiff: (entry) => {
+                this.selectThreadEntry(entry);
+                bridge.postMessage('aiChatPreviewDiff', { patchText: this.viewer.getValue().trim() });
+            },
+            onRevert: (entry) => bridge.postMessage('aiChatRevertLastPatch', { historyId: entry.id }),
             onRateEntry: (entryId, rating) => this.onRateEntry?.(entryId, rating),
             onForkEntry: (entryId) => this.onForkEntry?.(entryId),
             onOpenInDock: (entry) => {
@@ -292,7 +303,7 @@ export class LlmResultPane {
             rawText,
             hasDiffPatch,
             alreadyParsedAsStd,
-            hasRevertSnapshot: this.state.hasRevertSnapshot
+            patchApplied: this.isPatchApplied()
         });
         this.commitFooter.refreshButtons({
             isBusy: this.state.isBusy,
@@ -303,6 +314,7 @@ export class LlmResultPane {
         });
         const continueBtn = el('btn-ai-chat-apply-continue');
         if (continueBtn) continueBtn.disabled = this.state.isBusy || this.isPatchApplied();
+        this.thread.refreshActionButtons(this.getSelectedEntryId());
     }
 
     clearOutput(includeCommit = true) {

@@ -795,7 +795,7 @@ export class AiChatTab {
                     this.sessionBar.setHeadless(Boolean(this.state.bundle?.headless));
                     this.leftFooter.setResponseTimeoutSeconds(this.state.bundle?.responseTimeoutSeconds || 60);
                 }
-                this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
+                this.state.revertHistoryId = message.revertHistoryId || '';
                 this.headerToolbar.updateDaemonStatus(message.daemonStatus);
                 this.applyActiveTargetCapabilities();
                 if (message.runtimeStatus) {
@@ -967,6 +967,7 @@ export class AiChatTab {
                 break;
             case 'aiChatPatchResult': {
                 const res = message.result || {};
+                this.state.revertHistoryId = message.revertHistoryId || '';
                     if (message.historyEntry) {
                         this.upsertSessionEntry(message.historyEntry);
                         this.llmResultPane.renderThread?.(this.state.sessionEntries, this.llmResultPane.getSelectedEntryId());
@@ -976,7 +977,6 @@ export class AiChatTab {
                 this.setBusy(false, res.committed
                     ? `Committed (${res.commitSha || 'HEAD'}).`
                     : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
-                this.state.hasRevertSnapshot = Boolean(message.hasRevertSnapshot);
                 this.llmResultPane.refreshActionButtons();
                 this.llmResultPane.renderAffectedFiles(res.affectedFiles || []);
                 this.llmResultPane.renderValidators(res.validators || []);
@@ -999,10 +999,27 @@ export class AiChatTab {
                 this.historyDrawer.searchIfOpen();
                 break;
             }
+            case 'aiChatPatchRevertStarted':
+                this.llmResultPane.renderValidators([]);
+                this.setBusy(true, 'Reverting patch and validating restored files...');
+                break;
             case 'aiChatPatchReverted':
+                this.state.revertHistoryId = '';
                 this.llmResultPane.hideErrorBanner();
+                this.state.lastErrorContextForChat = '';
+                if (message.historyEntry) {
+                    this.upsertSessionEntry(message.historyEntry);
+                    this.llmResultPane.renderThread(this.state.sessionEntries, this.llmResultPane.getSelectedEntryId());
+                }
                 this.llmResultPane.setPatchApplied(message.historyId || '', false);
-                this.sessionBar.setStatus('Reverted last patch from recovery snapshot.');
+                this.llmResultPane.renderAffectedFiles(message.result?.restoredFiles || []);
+                this.llmResultPane.renderValidators(message.validators || []);
+                this.setBusy(false, message.validationError || `Patch reverted. ${message.validationSummary || 'Validation completed.'}`);
+                if (message.validationError) this.llmResultPane.showErrorBanner(message.validationError);
+                break;
+            case 'aiChatPatchRevertFailed':
+                this.setBusy(false, `Revert failed: ${message.error || 'Unknown error'}`);
+                this.llmResultPane.showErrorBanner(`Revert failed: ${message.error || 'Unknown error'}`);
                 break;
             case 'aiChatSkillSaved':
                 if (message.skill) {

@@ -24,7 +24,7 @@ export function createAiChatState() {
         lastErrorContextForChat: '',
         lastMissingFiles: [],
         resultMode: 'patch',
-        hasRevertSnapshot: false,
+        revertHistoryId: '',
         rawViewOverride: false,
         isStreamingResponse: false,
         pendingYamlSync: null,

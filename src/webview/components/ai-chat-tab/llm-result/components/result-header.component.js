@@ -1,7 +1,7 @@
 import { el } from '../../ai-chat-state.js';
 
 export class ResultHeaderComponent {
-    constructor({ onSwitchViewMode, onCollapseAll, onExpandAll, onJumpToError, onToggleRaw, onParse, onPreviewDiff, onRevert, onFixError } = {}) {
+    constructor({ onSwitchViewMode, onCollapseAll, onExpandAll, onJumpToError, onToggleRaw, onParse, onPreviewDiff, onFixError } = {}) {
         this.onSwitchViewMode = onSwitchViewMode;
         this.onCollapseAll = onCollapseAll;
         this.onExpandAll = onExpandAll;
@@ -9,7 +9,6 @@ export class ResultHeaderComponent {
         this.onToggleRaw = onToggleRaw;
         this.onParse = onParse;
         this.onPreviewDiff = onPreviewDiff;
-        this.onRevert = onRevert;
         this.onFixError = onFixError;
     }
 
@@ -22,7 +21,6 @@ export class ResultHeaderComponent {
         el('btn-ai-chat-toggle-raw')?.addEventListener('click', () => this.onToggleRaw?.());
         el('btn-ai-chat-parse-result')?.addEventListener('click', () => this.onParse?.());
         el('btn-ai-chat-preview-diff')?.addEventListener('click', () => this.onPreviewDiff?.());
-        el('btn-ai-chat-revert-patch')?.addEventListener('click', () => this.onRevert?.());
         el('btn-ai-chat-fix-error')?.addEventListener('click', () => this.onFixError?.());
     }
 
@@ -66,6 +64,10 @@ export class ResultHeaderComponent {
         const toggleRawBtn = el('btn-ai-chat-toggle-raw');
         const toggleRawLabel = el('ai-chat-toggle-raw-label');
         const toggleRawIcon = el('ai-chat-toggle-raw-icon');
+        const parseBtn = el('btn-ai-chat-parse-result');
+        const previewBtn = el('btn-ai-chat-preview-diff');
+        if (parseBtn) parseBtn.hidden = inThreadView;
+        if (previewBtn) previewBtn.hidden = inThreadView;
 
         if (toggleRawBtn) {
             toggleRawBtn.hidden = inThreadView || !isStdResponse;
@@ -94,13 +96,11 @@ export class ResultHeaderComponent {
         }
     }
 
-    refreshButtons({ isBusy, isPatchMode, rawText, hasDiffPatch, alreadyParsedAsStd, hasRevertSnapshot }) {
+    refreshButtons({ isBusy, rawText, hasDiffPatch, alreadyParsedAsStd, patchApplied }) {
         const parseBtn = el('btn-ai-chat-parse-result');
         const previewBtn = el('btn-ai-chat-preview-diff');
-        const revertBtn = el('btn-ai-chat-revert-patch');
 
-        if (parseBtn) parseBtn.disabled = isBusy || !rawText || alreadyParsedAsStd;
+        if (parseBtn) parseBtn.disabled = isBusy || !rawText || alreadyParsedAsStd || patchApplied;
         if (previewBtn) previewBtn.disabled = isBusy || !hasDiffPatch;
-        if (revertBtn) revertBtn.disabled = isBusy || !isPatchMode || !hasRevertSnapshot;
     }
 }

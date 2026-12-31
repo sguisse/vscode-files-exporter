@@ -320,10 +320,13 @@ function buildFullExchangeCopyPayload(entry, turnNum, primaryErr) {
 }
 
 export class ConversationThreadComponent {
-    constructor(state, { renderMarkdown, onSelectEntry, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged, onMissingAction } = {}) {
+    constructor(state, { renderMarkdown, onSelectEntry, onParse, onPreviewDiff, onRevert, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged, onMissingAction } = {}) {
         this.state = state;
         this.renderMarkdown = renderMarkdown || ((md) => `<pre>${escapeHtml(md)}</pre>`);
         this.onSelectEntry = onSelectEntry;
+        this.onParse = onParse;
+        this.onPreviewDiff = onPreviewDiff;
+        this.onRevert = onRevert;
         this.onRateEntry = onRateEntry;
         this.onForkEntry = onForkEntry;
         this.onOpenInDock = onOpenInDock;
@@ -374,7 +377,14 @@ export class ConversationThreadComponent {
                     return;
                 }
                 if (!entry) return;
-                if (action.startsWith('missing-')) {
+                if (actionBtn.disabled) return;
+                if (action === 'parse') {
+                    this.onParse?.(entry);
+                } else if (action === 'preview-diff') {
+                    this.onPreviewDiff?.(entry);
+                } else if (action === 'revert') {
+                    this.onRevert?.(entry);
+                } else if (action.startsWith('missing-')) {
                     const pending = this.missingFilesByEntry.get(entry.id);
                     if (pending && !pending.handled) {
                         if (action === 'missing-manifest') {
@@ -589,6 +599,20 @@ export class ConversationThreadComponent {
         if (!listEl) return;
         listEl.querySelectorAll('.ai-chat-bubble-llm[data-entry-id]').forEach((node) => {
             node.classList.toggle('is-selected', Boolean(selectedId && node.dataset.entryId === selectedId));
+        });
+        this.refreshActionButtons(selectedId);
+    }
+
+    refreshActionButtons(selectedId) {
+        el('ai-chat-thread-list')?.querySelectorAll('[data-thread-action="parse"], [data-thread-action="preview-diff"], [data-thread-action="revert"]').forEach((button) => {
+            const entry = this.lastEntries.find((item) => item?.id === button.dataset.entryId);
+            const applied = entry?.patchApplied ?? ['validated', 'committed'].includes(entry?.status);
+            if (button.dataset.threadAction === 'revert') {
+                button.disabled = this.state.isBusy || !entry || entry.id !== selectedId || entry.id !== this.state.revertHistoryId
+                    || !applied || !['validated', 'committed'].includes(entry.status);
+            } else {
+                button.disabled = this.state.isBusy || (button.dataset.threadAction === 'parse' && applied);
+            }
         });
     }
 
@@ -822,10 +846,12 @@ export class ConversationThreadComponent {
                         <div class="ai-chat-bubble-header">
                             <span class="ai-chat-bubble-role"><span class="codicon codicon-sparkle" aria-hidden="true"></span><span>${escapeHtml(modelLabel || entry?.targetName || 'LLM')}</span></span>
                             <div class="ai-chat-bubble-badges">
-                                <span class="ai-chat-msg-badge">${escapeHtml(kindLabel)}</span>
+                                ${hasReply && !isStreaming ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="parse" data-entry-id="${escapeAttr(entry.id)}" aria-label="Parse response" data-tooltip="Extract patch, commit message and missing files"><span class="codicon codicon-wand" aria-hidden="true"></span></button>` : ''}
+                                ${hasPatch && !isStreaming ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="preview-diff" data-entry-id="${escapeAttr(entry.id)}" aria-label="Preview diff" data-tooltip="Preview patch in the VS Code Diff Editor"><span class="codicon codicon-diff" aria-hidden="true"></span></button>` : ''}
+                                <span class="ai-chat-msg-badge">${escapeHtml(kindLabel)}${hasPatch && entry?.commitSha ? `: ${escapeHtml(entry.commitSha)}` : ''}</span>
                                 ${errHeaderBadge}
                                 <span class="ai-chat-hist-status-pill is-${escapeAttr(status)}"><span class="codicon ${statusIcon}" aria-hidden="true"></span><span>${escapeHtml(status)}</span></span>
-                                ${entry?.commitSha ? `<span class="ai-chat-file-chip">${escapeHtml(entry.commitSha)}</span>` : ''}
+                                ${hasPatch && !isStreaming ? `<button type="button" class="ai-chat-bubble-hdr-btn" data-thread-action="revert" data-entry-id="${escapeAttr(entry.id)}" aria-label="Revert patch" data-tooltip="Revert the selected latest validated or committed patch" disabled><span class="codicon codicon-discard" aria-hidden="true"></span></button>` : ''}
                                 ${llmHeaderActions}
                             </div>
                         </div>
@@ -869,6 +895,7 @@ export class ConversationThreadComponent {
                 streamingText: options.streamingText || ''
             }))
             .join('');
+        this.refreshActionButtons(selectedId);
         if (options.scrollToEntryId) {
             const targetEl = listEl.querySelector(`[data-history-id="${CSS.escape(options.scrollToEntryId)}"]`);
             if (targetEl) {

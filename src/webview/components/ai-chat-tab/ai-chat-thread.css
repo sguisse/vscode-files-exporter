@@ -289,8 +289,13 @@ body {
     cursor: pointer;
 }
 
-.ai-chat-bubble-hdr-btn:hover,
-.ai-chat-bubble-hdr-btn:focus-visible {
+.ai-chat-bubble-hdr-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.ai-chat-bubble-hdr-btn:not(:disabled):hover,
+.ai-chat-bubble-hdr-btn:not(:disabled):focus-visible {
     background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
     border-color: var(--ai-border-subtle, var(--vscode-panel-border));
     color: var(--vscode-foreground);

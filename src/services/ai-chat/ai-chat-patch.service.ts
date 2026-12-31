@@ -147,7 +147,7 @@ export class AiChatPatchService {
         return snapshotDir;
     }
 
-    public async revertLastPatch(workspaceRoot: string): Promise<{ restoredCount: number; removedNewCount: number; snapshotDir: string }> {
+    public async revertLastPatch(workspaceRoot: string): Promise<{ restoredCount: number; removedNewCount: number; restoredFiles: string[]; snapshotDir: string }> {
         this.assertGitWorkspace(workspaceRoot);
         const snapshotDir = this.lastSnapshotDir;
         if (!snapshotDir || !fs.existsSync(path.join(snapshotDir, 'manifest.json'))) {
@@ -157,9 +157,13 @@ export class AiChatPatchService {
         const manifest = JSON.parse(
             await fs.promises.readFile(path.join(snapshotDir, 'manifest.json'), 'utf8')
         ) as PatchSnapshotManifest;
+        if (path.resolve(manifest.workspaceRoot) !== path.resolve(workspaceRoot)) {
+            throw new Error('The patch snapshot belongs to a different workspace.');
+        }
 
         let restoredCount = 0;
         let removedNewCount = 0;
+        const restoredFiles: string[] = [];
 
         for (const rel of manifest.existingFiles) {
             const src = path.join(snapshotDir, 'files', rel);
@@ -168,6 +172,7 @@ export class AiChatPatchService {
                 await fs.promises.mkdir(path.dirname(dest), { recursive: true });
                 await fs.promises.copyFile(src, dest);
                 restoredCount++;
+                restoredFiles.push(rel);
             }
         }
 
@@ -180,7 +185,7 @@ export class AiChatPatchService {
             }
         }
 
-        return { restoredCount, removedNewCount, snapshotDir };
+        return { restoredCount, removedNewCount, restoredFiles, snapshotDir };
     }
 
     public async previewDiff(patchText: string, workspaceRoot: string): Promise<string[]> {
