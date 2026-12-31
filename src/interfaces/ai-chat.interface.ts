@@ -430,6 +430,7 @@ export interface AiChatHistoryEntry {
     rawResponse: string;
     patchText: string;
     commitMessage: string;
+    patchApplied?: boolean;
     references?: AiChatReferencesSelection;
     status: AiChatHistoryStatus;
     validationSummary?: string;

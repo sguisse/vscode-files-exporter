@@ -6,6 +6,38 @@ const { chromium } = require('playwright-core');
 
 const webview = path.resolve(__dirname, '../webview');
 
+test('conversation bubble tails match the actual border in every state', {
+    skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
+}, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        await page.setContent('<div class="ai-chat-root"><div class="ai-chat-bubble ai-chat-bubble-llm"></div><div class="ai-chat-bubble ai-chat-bubble-user"></div></div>');
+        await page.addStyleTag({ content: fs.readFileSync(path.join(webview, 'components/ai-chat-tab/ai-chat-thread.css'), 'utf8') });
+        await page.addStyleTag({ content: ':root { --vscode-focusBorder: rgb(0, 120, 255); --vscode-contrastBorder: rgb(255, 255, 0); --vscode-editor-background: white; --vscode-foreground: black; --vscode-panel-border: gray; } .ai-chat-bubble { transition: none; }' });
+        for (const bodyClass of ['', 'vscode-dark', 'vscode-high-contrast']) {
+            for (const state of ['', 'is-selected', 'is-error', 'is-error is-selected', 'is-cancelled', 'is-cancelled is-selected']) {
+                const colors = await page.evaluate(({ bodyClass, state }) => {
+                    document.body.className = bodyClass;
+                    const bubble = document.querySelector('.ai-chat-bubble-llm');
+                    bubble.className = `ai-chat-bubble ai-chat-bubble-llm ${state}`;
+                    const user = document.querySelector('.ai-chat-bubble-user');
+                    return [
+                        getComputedStyle(bubble).borderLeftColor,
+                        getComputedStyle(bubble, '::before').borderLeftColor,
+                        getComputedStyle(user).borderBottomColor,
+                        getComputedStyle(user, '::before').borderBottomColor
+                    ];
+                }, { bodyClass, state });
+                assert.equal(colors[1], colors[0], `${bodyClass} ${state}: response tail`);
+                assert.equal(colors[3], colors[2], `${bodyClass}: user tail`);
+            }
+        }
+    } finally {
+        await browser.close();
+    }
+});
+
 test('missing file toolbar supports repeated actions until dismissed or a new request', {
     skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
 }, async () => {

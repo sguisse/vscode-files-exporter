@@ -20,12 +20,13 @@ export function buildClientSessionKey(targetId, sessionUrl, sessionName) {
 }
 
 export class SessionBarComponent {
-    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onDuplicateSession, onRemoveSession } = {}) {
+    constructor(state, { onNewSessionChanged, onLoadSession, onAddSession, onDuplicateSession, onResetSession, onRemoveSession } = {}) {
         this.onDuplicateSession = onDuplicateSession;
         this.state = state;
         this.onNewSessionChanged = onNewSessionChanged;
         this.onLoadSession = onLoadSession;
         this.onAddSession = onAddSession;
+        this.onResetSession = onResetSession;
         this.onRemoveSession = onRemoveSession;
         this.sessions = [];
         this.filteredSessions = [];
@@ -131,6 +132,11 @@ export class SessionBarComponent {
             if (this.state.isBusy) return;
             this.setOpen(false);
             this.onDuplicateSession?.(this.getDuplicateName());
+        });
+        el('btn-ai-chat-reset-session')?.addEventListener('click', () => {
+            if (this.state.isBusy) return;
+            this.setOpen(false);
+            this.onResetSession?.();
         });
         removeBtn?.addEventListener('click', () => {
             if (this.state.isBusy) return;
@@ -305,6 +311,8 @@ export class SessionBarComponent {
         if (addBtn) addBtn.disabled = isBusy;
         const duplicateBtn = el('btn-ai-chat-duplicate-session');
         if (duplicateBtn) duplicateBtn.disabled = isBusy;
+        const resetBtn = el('btn-ai-chat-reset-session');
+        if (resetBtn) resetBtn.disabled = isBusy;
         if (removeBtn) removeBtn.disabled = isBusy || !this.resolveActiveSessionForDelete().sessionKey;
         if (repoToggleBtn) repoToggleBtn.disabled = isBusy;
     }

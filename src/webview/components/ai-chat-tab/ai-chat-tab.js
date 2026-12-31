@@ -70,6 +70,11 @@ export class AiChatTab {
                 this.duplicateSessionConfig(name);
                 this.sessionBar.setStatus(`Session duplicated as "${name}" (configuration only).`);
             },
+            onResetSession: () => {
+                if (this.state.isBusy) return;
+                this.resetAllFieldsToDefaults();
+                this.sessionBar.setStatus('All fields reset; new session ready.');
+            },
             onRemoveSession: ({ sessionKey, sessionName }) => {
                 if (this.state.isBusy || !sessionKey) return;
                 bridge.postMessage('aiChatDeleteSession', { sessionKey, sessionName });
@@ -521,6 +526,10 @@ export class AiChatTab {
 
     applyPatch(commitAfterValidation) {
         if (this.state.isBusy) return;
+        if (this.llmResultPane.isPatchApplied()) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'This patch was already applied. Revert it before applying again.' });
+            return;
+        }
         const patchText = this.llmResultPane.getPatchText().trim();
         const commitMessage = this.llmResultPane.getCommitMessage().trim();
 
@@ -539,6 +548,7 @@ export class AiChatTab {
 
         this.llmResultPane.hideErrorBanner();
         this.setBusy(true, commitAfterValidation ? 'Applying, validating & committing...' : 'Applying & validating...');
+        this.pendingPatchHistoryId = this.state.activeHistoryId || '';
         bridge.postMessage('aiChatApplyPatch', {
             patchText,
             commitMessage,
@@ -959,8 +969,10 @@ export class AiChatTab {
                 const res = message.result || {};
                     if (message.historyEntry) {
                         this.upsertSessionEntry(message.historyEntry);
-                        this.llmResultPane.renderThread?.(this.state.sessionEntries, message.historyEntry.id);
+                        this.llmResultPane.renderThread?.(this.state.sessionEntries, this.llmResultPane.getSelectedEntryId());
                     }
+                if (res.applied) this.llmResultPane.setPatchApplied(message.historyEntry?.id || this.pendingPatchHistoryId || '', true);
+                this.pendingPatchHistoryId = '';
                 this.setBusy(false, res.committed
                     ? `Committed (${res.commitSha || 'HEAD'}).`
                     : (res.applied && res.allValidatorsPassed ? 'Applied & validated (uncommitted).' : 'Apply / validation requires attention.'));
@@ -989,6 +1001,7 @@ export class AiChatTab {
             }
             case 'aiChatPatchReverted':
                 this.llmResultPane.hideErrorBanner();
+                this.llmResultPane.setPatchApplied(message.historyId || '', false);
                 this.sessionBar.setStatus('Reverted last patch from recovery snapshot.');
                 break;
             case 'aiChatSkillSaved':

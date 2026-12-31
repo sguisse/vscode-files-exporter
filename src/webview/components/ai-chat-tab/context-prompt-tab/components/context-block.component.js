@@ -81,7 +81,7 @@ export class ContextBlockComponent {
 
     setSelectedId(id) {
         const selectEl = el('ai-chat-context-select');
-        if (selectEl && id) {
+        if (selectEl) {
             selectEl.value = id;
         }
     }

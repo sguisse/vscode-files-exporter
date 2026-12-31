@@ -27,6 +27,7 @@ export class LlmResultPane {
         this.onSelectEntry = onSelectEntry;
         this.streamingEntryId = '';
         this.collapseOlderTurns = true;
+        this.manualPatchApplied = false;
 
         this.header = new ResultHeaderComponent({
             onSwitchViewMode: (mode) => this.setViewMode(mode),
@@ -125,7 +126,21 @@ export class LlmResultPane {
             onCollapseStateChanged: () => this.syncHeaderThreadControls()
         });
         this.commitFooter = new CommitFooterComponent({
-            onInputChanged: () => this.refreshActionButtons(),
+            onInputChanged: () => {
+                const entry = this.getSelectedEntry();
+                if (entry) {
+                    entry.commitMessage = this.commitFooter.getValue();
+                    this.renderThread(this.state.sessionEntries, entry.id, { preserveScroll: true });
+                }
+                this.refreshActionButtons();
+            },
+            onInputCommitted: () => {
+                const entry = this.getSelectedEntry();
+                if (entry) bridge.postMessage('aiChatUpdateCommitMessage', {
+                    historyId: entry.id,
+                    commitMessage: this.commitFooter.getValue()
+                });
+            },
             onApplyOnly: () => this.onApplyPatch?.(false),
             onApplyCommit: () => this.onApplyPatch?.(true)
         });
@@ -152,6 +167,22 @@ export class LlmResultPane {
 
     getSelectedEntryId() {
         return this.state.activeSelectedHistoryId || this.state.activeHistoryId || '';
+    }
+
+    getSelectedEntry() {
+        return this.state.sessionEntries?.find((entry) => entry?.id === this.getSelectedEntryId());
+    }
+
+    isPatchApplied() {
+        const entry = this.getSelectedEntry();
+        return entry ? (entry.patchApplied ?? ['validated', 'committed'].includes(entry.status)) : this.manualPatchApplied;
+    }
+
+    setPatchApplied(historyId, applied) {
+        const entry = this.state.sessionEntries?.find((item) => item?.id === historyId);
+        if (entry) entry.patchApplied = applied;
+        else if (!historyId) this.manualPatchApplied = applied;
+        this.refreshActionButtons();
     }
 
     setViewMode(mode) {
@@ -267,8 +298,11 @@ export class LlmResultPane {
             isBusy: this.state.isBusy,
             isPatchMode,
             hasDiffPatch,
-            hasCommit
+            hasCommit,
+            patchApplied: this.isPatchApplied()
         });
+        const continueBtn = el('btn-ai-chat-apply-continue');
+        if (continueBtn) continueBtn.disabled = this.state.isBusy || this.isPatchApplied();
     }
 
     clearOutput(includeCommit = true) {
@@ -276,6 +310,7 @@ export class LlmResultPane {
         this.state.isStreamingResponse = false;
         this.state.lastParsed = null;
         this.state.lastMissingFiles = [];
+        this.manualPatchApplied = false;
         this.state.lastErrorContextForChat = '';
         this.viewer.setValue('');
         if (includeCommit) {
@@ -325,6 +360,7 @@ export class LlmResultPane {
 
     renderParsedOutput(parsed, historyEntry) {
         if (!parsed) return;
+        if (!historyEntry?.id) this.manualPatchApplied = false;
         this.state.lastParsed = parsed;
         this.state.isStreamingResponse = false;
         this.streamingEntryId = '';
@@ -332,7 +368,7 @@ export class LlmResultPane {
 
         const isPatch = parsed.responseKind === 'patch' && Boolean((parsed.patchText || '').trim());
         this.viewer.setValue(isPatch ? parsed.patchText : (parsed.rawResponse || ''));
-        this.commitFooter.setValue(isPatch ? (parsed.commitMessage || '') : '');
+        this.commitFooter.setValue(isPatch ? (historyEntry?.commitMessage ?? parsed.commitMessage ?? '') : '');
         this.state.rawViewOverride = false;
         this.setResultMode(isPatch ? 'patch' : 'text');
         this.viewer.renderHtml(isPatch ? '' : (parsed.rawResponse || ''), false);

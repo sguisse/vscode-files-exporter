@@ -6,7 +6,7 @@ const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '../webview');
 
-test('Add resets references, terminal and session fields without deleting kits; Duplicate keeps configuration', async () => {
+test('Add and Reset clear prompt and session fields; Duplicate keeps configuration', async () => {
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage();
@@ -38,14 +38,18 @@ test('Add resets references, terminal and session fields without deleting kits; 
             tab.state.bundle = {
                 targetsDoc: { defaultTargetId: 'default', targets: [{ id: 'default', name: 'Default' }, { id: 'other', name: 'Other' }] },
                 modelsDoc: { targets: [] },
-                contextsDoc: { items: [] },
-                outputsDoc: { items: [] },
+                contextsDoc: { defaultId: 'context', items: [{ id: 'context', label: 'Context', content: 'Default context' }] },
+                outputsDoc: { defaultId: 'output', items: [{ id: 'output', label: 'Output', content: 'Default output' }] },
                 referenceKitsDoc: { items: [{ id: 'kit', label: 'Saved Kit' }] },
                 extraSkills: [],
                 headless: false,
                 responseTimeoutSeconds: 75
             };
             tab.headerToolbar.populateTargets(tab.state.bundle.targetsDoc.targets, 'other');
+            tab.contextPromptTab.onConfigLoaded(true);
+            document.getElementById('ai-chat-context-text').value = 'Edited context';
+            document.getElementById('ai-chat-expected-text').value = 'Edited expected';
+            document.getElementById('ai-chat-output-text').value = 'Edited output';
             Object.assign(tab.state, {
                 activeSession: { sessionKey: 'old', sessionName: 'Old' },
                 sessionEntries: [{ id: 'old' }],
@@ -81,6 +85,7 @@ test('Add resets references, terminal and session fields without deleting kits; 
             skillSearch: document.getElementById('ai-chat-ref-skills-search').value,
             policy: document.getElementById('ai-chat-ref-attach-policy').value,
             kit: document.getElementById('ai-chat-ref-kit-select').value,
+            prompt: tab.contextPromptTab.collectPromptFields(),
             terminal: document.getElementById('ai-chat-terminal-output').textContent,
             badgeHidden: document.getElementById('ai-chat-terminal-badge').hidden
         }));
@@ -102,16 +107,53 @@ test('Add resets references, terminal and session fields without deleting kits; 
         assert.equal(result.skillSearch, '');
         assert.equal(result.policy, 'new-session-or-changed');
         assert.equal(result.kit, '');
+        assert.equal(result.prompt.contextText, '');
+        assert.equal(result.prompt.expectedText, '');
+        assert.equal(result.prompt.outputText, '');
+        assert.equal(result.prompt.contextPresetId, '');
+        assert.equal(result.prompt.outputPresetId, '');
         assert.equal(result.terminal, '');
         assert.equal(result.badgeHidden, true);
 
+        await page.evaluate(() => tab.contextPromptTab.onConfigLoaded(false));
+        assert.deepEqual(await page.evaluate(() => {
+            const fields = tab.contextPromptTab.collectPromptFields();
+            return [fields.contextText, fields.expectedText, fields.outputText, fields.contextPresetId, fields.outputPresetId];
+        }), ['', '', '', '', '']);
+
         await page.evaluate(() => {
+            document.getElementById('ai-chat-context-select').value = 'context';
+            document.getElementById('ai-chat-context-select').dispatchEvent(new Event('change'));
+            document.getElementById('ai-chat-output-select').value = 'output';
+            document.getElementById('ai-chat-output-select').dispatchEvent(new Event('change'));
+            document.getElementById('ai-chat-expected-text').value = 'Keep expected';
             tab.state.selectedNotebookIds = ['keep'];
             tab.terminalTab.appendLog('prior session');
-            tab.duplicateSessionConfig('Copy');
+            document.getElementById('btn-ai-chat-duplicate-session').click();
         });
         assert.deepEqual(await page.evaluate(() => tab.state.selectedNotebookIds), ['keep']);
+        assert.deepEqual(await page.evaluate(() => {
+            const fields = tab.contextPromptTab.collectPromptFields();
+            return [fields.contextText, fields.expectedText, fields.outputText];
+        }), ['Default context', 'Keep expected', 'Default output']);
         assert.equal(await page.locator('#ai-chat-terminal-output').textContent(), '');
+        await page.evaluate(() => {
+            tab.state.isBusy = true;
+            tab.sessionBar.setBusy(true);
+        });
+        assert.equal(await page.locator('#btn-ai-chat-reset-session').isDisabled(), true);
+        await page.evaluate(() => {
+            tab.state.isBusy = false;
+            tab.sessionBar.setBusy(false);
+            document.getElementById('btn-ai-chat-reset-session').click();
+        });
+        assert.deepEqual(await page.evaluate(() => {
+            const fields = tab.contextPromptTab.collectPromptFields();
+            return [fields.contextText, fields.expectedText, fields.outputText, ...tab.state.selectedNotebookIds];
+        }), ['', '', '']);
+        assert.equal(await page.locator('#ai-chat-session-name').inputValue(), '');
+        assert.equal(await page.evaluate(() => tab.state.bundle.referenceKitsDoc.items.length), 1);
+        assert.equal(await page.evaluate(() => messages.filter((message) => message.command === 'aiChatResetActiveSession').length), 3);
     } finally {
         await browser.close();
     }

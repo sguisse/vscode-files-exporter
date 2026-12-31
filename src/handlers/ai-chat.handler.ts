@@ -78,6 +78,7 @@ export class AiChatHandler {
     private readonly secretsService: ProviderSecretsService;
     private activeProvider?: IAiChatProvider;
     private activeSession?: ActiveSessionInfo;
+    private lastPatchHistoryId = '';
     private sessionAttachmentLedger = new Map<string, SessionAttachmentLedgerEntry>();
     private busy = false;
 
@@ -298,6 +299,9 @@ export class AiChatHandler {
                 return true;
             case 'aiChatApplyPatch':
                 await this.handleApplyPatch(message);
+                return true;
+            case 'aiChatUpdateCommitMessage':
+                await this.handleUpdateCommitMessage(message);
                 return true;
             case 'aiChatRevertLastPatch':
                 await this.handleRevertLastPatch();
@@ -1862,6 +1866,7 @@ export class AiChatHandler {
 
     private async handleApplyPatch(message: any): Promise<void> {
         const historyId = typeof message.historyId === 'string' ? message.historyId.trim() : '';
+        let patchApplied = false;
         try {
             const workspaceRoot = this.configService.getWorkspaceRootPath();
             const { doc: validatorsDoc } = this.aiConfigService.loadValidators();
@@ -1881,6 +1886,8 @@ export class AiChatHandler {
                 workspaceRoot,
                 tempPatchPath,
                 validators: validatorsDoc.validators,
+                onSnapshotCreated: () => { this.lastPatchHistoryId = historyId; },
+                onApplied: () => { patchApplied = true; },
                 onLog: (line) => {
                     postTerminalLog(this.panel, `${line}\n`);
                     this.postStatus(line);
@@ -1894,6 +1901,8 @@ export class AiChatHandler {
                     }
                 }
             });
+            patchApplied = result.applied;
+            if (result.snapshotPath) this.lastPatchHistoryId = historyId;
 
             for (const v of result.validators) {
                 if (v.status === 'failed') {
@@ -1925,6 +1934,7 @@ export class AiChatHandler {
                     updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
                         patchText,
                         commitMessage,
+                        patchApplied: result.applied,
                         validationSummary,
                         commitSha: result.commitSha,
                         status: 'error'
@@ -1933,6 +1943,7 @@ export class AiChatHandler {
                     updatedHistoryEntry = await this.aiHistoryService.update(historyId, {
                         patchText,
                         commitMessage,
+                        patchApplied: result.applied,
                         validationSummary,
                         commitSha: result.commitSha,
                         status: result.committed ? 'committed' : 'validated',
@@ -1975,16 +1986,22 @@ export class AiChatHandler {
             });
             let updatedHistoryEntry: AiChatHistoryEntry | undefined;
             if (historyId) {
-                updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
-                    status: 'error'
-                });
+                try {
+                    updatedHistoryEntry = await this.aiHistoryService.appendError(historyId, errorInfo, {
+                        status: 'error',
+                        ...(patchApplied ? { patchApplied: true } : {})
+                    });
+                } catch (historyError: unknown) {
+                    const detail = historyError instanceof Error ? historyError.message : String(historyError);
+                    void vscode.window.showErrorMessage(`Failed to update patch history: ${detail}`);
+                }
             }
             this.postProgress(1, 4, 'Patch failed', errorInfo.message, 'error');
             this.postTerminal(`Patch action failed [${errorInfo.id} | ${errorInfo.incidentId}]: ${errorInfo.message}`, 'error');
             this.panel.webview.postMessage({
                 command: 'aiChatPatchResult',
                 result: {
-                    applied: false,
+                    applied: patchApplied,
                     committed: false,
                     affectedFiles: [],
                     validators: [],
@@ -1995,6 +2012,21 @@ export class AiChatHandler {
                 hasRevertSnapshot: Boolean(this.patchService.getLastSnapshotDir())
             });
             vscode.window.showErrorMessage(`Patch action failed [${errorInfo.id}]: ${errorInfo.message}`);
+        }
+    }
+
+    private async handleUpdateCommitMessage(message: any): Promise<void> {
+        const historyId = typeof message?.historyId === 'string' ? message.historyId.trim() : '';
+        if (!historyId || typeof message?.commitMessage !== 'string') {
+            void vscode.window.showErrorMessage('Cannot save the commit message: invalid history entry.');
+            return;
+        }
+        try {
+            const updated = await this.aiHistoryService.update(historyId, { commitMessage: message.commitMessage });
+            if (!updated) void vscode.window.showErrorMessage('Cannot save the commit message: history entry not found.');
+        } catch (error: unknown) {
+            const detail = error instanceof Error ? error.message : String(error);
+            void vscode.window.showErrorMessage(`Failed to save the commit message: ${detail}`);
         }
     }
 
@@ -2014,7 +2046,17 @@ export class AiChatHandler {
             vscode.window.showInformationMessage(
                 `Reverted last AI Chat patch: restored ${res.restoredCount} file(s), removed ${res.removedNewCount} new file(s).`
             );
-            this.panel.webview.postMessage({ command: 'aiChatPatchReverted', result: res });
+            const historyId = this.lastPatchHistoryId;
+            if (historyId) {
+                try {
+                    const updated = await this.aiHistoryService.update(historyId, { patchApplied: false });
+                    if (!updated) void vscode.window.showWarningMessage('Patch reverted, but its history entry was not found.');
+                } catch (error: unknown) {
+                    const detail = error instanceof Error ? error.message : String(error);
+                    void vscode.window.showWarningMessage(`Patch reverted, but its history could not be updated: ${detail}`);
+                }
+            }
+            this.panel.webview.postMessage({ command: 'aiChatPatchReverted', result: res, historyId });
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             this.postTerminal(`Revert failed: ${msg}`, 'error');

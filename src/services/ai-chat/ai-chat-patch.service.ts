@@ -345,6 +345,8 @@ export class AiChatPatchService {
         tempPatchPath: string;
         validators: AiChatValidatorRule[];
         onLog?: (line: string) => void;
+        onSnapshotCreated?: () => void;
+        onApplied?: () => void;
     }): Promise<AiChatPatchApplyResult> {
         this.assertGitWorkspace(params.workspaceRoot);
         const cleanPatch = String(params.patchText || '').trim();
@@ -390,6 +392,7 @@ export class AiChatPatchService {
         }
 
         const snapshotPath = await this.createRecoverySnapshot(params.workspaceRoot, affectedFiles);
+        params.onSnapshotCreated?.();
         params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`);
 
         const applyRes = await this.runProcess(
@@ -413,6 +416,7 @@ export class AiChatPatchService {
             };
         }
 
+        params.onApplied?.();
         params.onLog?.(`✅ Patch applied to ${affectedFiles.length} file(s). Running validators...`);
         const validators = await this.runValidators(
             params.workspaceRoot,

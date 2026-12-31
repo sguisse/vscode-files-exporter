@@ -165,7 +165,8 @@ body {
     left: -8px;
     border-style: solid;
     border-width: 0 0 10px 8px;
-    border-color: transparent transparent var(--ai-bubble-user-border) transparent;
+    border-color: transparent;
+    border-bottom-color: inherit;
 }
 
 .ai-chat-bubble-user::after {
@@ -204,7 +205,8 @@ body {
     right: -8px;
     border-style: solid;
     border-width: 10px 0 0 8px;
-    border-color: transparent transparent transparent var(--ai-bubble-llm-border);
+    border-color: transparent;
+    border-left-color: inherit;
 }
 
 .ai-chat-bubble-llm::after {

@@ -43,15 +43,17 @@ export class ContextPromptTab {
 
     onConfigLoaded(firstLoad) {
         const bundle = this.state.bundle;
-        const prevCtxId = this.contextBlock.getSelectedId() || bundle?.contextsDoc?.defaultId;
-        const prevOutId = this.outputBlock.getSelectedId() || bundle?.outputsDoc?.defaultId;
+        const prevCtxId = this.contextBlock.getSelectedId() || (firstLoad ? bundle?.contextsDoc?.defaultId : '');
+        const prevOutId = this.outputBlock.getSelectedId() || (firstLoad ? bundle?.outputsDoc?.defaultId : '');
         this.contextBlock.populate(bundle?.contextsDoc?.items || [], prevCtxId);
         this.outputBlock.populate(bundle?.outputsDoc?.items || [], prevOutId);
+        if (!firstLoad && !prevCtxId) this.contextBlock.setSelectedId('');
+        if (!firstLoad && !prevOutId) this.outputBlock.setSelectedId('');
 
-        if (firstLoad || !this.contextBlock.getValue().trim()) {
+        if (firstLoad || (prevCtxId && !this.contextBlock.getValue().trim())) {
             this.contextBlock.applyPreset(this.contextBlock.getSelectedId());
         }
-        if (firstLoad || !this.outputBlock.getValue().trim()) {
+        if (firstLoad || (prevOutId && !this.outputBlock.getValue().trim())) {
             this.outputBlock.applyPreset(this.outputBlock.getSelectedId(), firstLoad);
         }
         this.refreshPresetDeleteButtons();
@@ -79,23 +81,14 @@ export class ContextPromptTab {
     }
 
     resetToDefaults() {
-        const bundle = this.state.bundle;
-        const defaultCtxId = bundle?.contextsDoc?.defaultId || bundle?.contextsDoc?.items?.[0]?.id || '';
-        const defaultOutId = bundle?.outputsDoc?.defaultId || bundle?.outputsDoc?.items?.[0]?.id || '';
-        if (defaultCtxId) {
-            this.contextBlock.setSelectedId(defaultCtxId);
-            this.contextBlock.applyPreset(defaultCtxId);
-        } else {
-            this.contextBlock.setValue('');
-        }
+        this.contextBlock.setSelectedId('');
+        this.contextBlock.setValue('');
         this.expectedBlock.setValue('');
-        if (defaultOutId) {
-            this.outputBlock.setSelectedId(defaultOutId);
-            this.outputBlock.applyPreset(defaultOutId, true);
-        } else {
-            this.outputBlock.setValue('');
-            this.outputSkillsBar.selectDefaultSkills();
-        }
+        this.outputBlock.setSelectedId('');
+        this.outputBlock.setValue('');
+        this.outputSkillsBar.selectDefaultSkills();
+        this.contextBlock.onContentChanged?.();
+        this.outputBlock.onOutputChanged?.();
         this.refreshPresetDeleteButtons();
     }
 

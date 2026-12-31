@@ -450,9 +450,6 @@ export class ConversationThreadComponent {
                 }
                 return;
             }
-            if (e.target.closest?.('summary, details, a, pre, code')) {
-                return;
-            }
             const bubble = e.target.closest?.('.ai-chat-bubble-llm[data-entry-id]');
             if (bubble) {
                 const entry = this.lastEntries.find((item) => item && item.id === bubble.dataset.entryId);

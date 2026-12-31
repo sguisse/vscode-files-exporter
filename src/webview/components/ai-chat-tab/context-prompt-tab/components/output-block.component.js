@@ -85,7 +85,7 @@ export class OutputBlockComponent {
 
     setSelectedId(id) {
         const selectEl = el('ai-chat-output-select');
-        if (selectEl && id) {
+        if (selectEl) {
             selectEl.value = id;
         }
     }

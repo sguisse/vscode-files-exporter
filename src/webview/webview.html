@@ -830,6 +830,9 @@
                                 <button id="btn-ai-chat-duplicate-session" type="button" class="ai-chat-session-action-btn" data-tooltip="Start a new session with the same configuration (prompt, references, model), without history">
                                     <span class="codicon codicon-copy" aria-hidden="true"></span><span>Duplicate</span>
                                 </button>
+                                <button id="btn-ai-chat-reset-session" type="button" class="ai-chat-session-action-btn" data-tooltip="Reset all AI Chat fields and start a new session; saved history is kept">
+                                    <span class="codicon codicon-discard" aria-hidden="true"></span><span>Reset</span>
+                                </button>
                                 <button id="btn-ai-chat-remove-session" type="button" class="ai-chat-session-action-btn is-danger" data-tooltip="Delete selected session history and reset all AI Chat fields to defaults" disabled>
                                     <span class="codicon codicon-trash" aria-hidden="true"></span><span>Remove</span>
                                 </button>
@@ -1501,12 +1504,16 @@
                                     <div class="ai-chat-commit-footer-body">
                                         <textarea id="ai-chat-commit-message" class="ai-chat-textarea ai-chat-textarea-commit" rows="3" placeholder="feat(scope): concise Conventional Commit message..."></textarea>
                                         <div class="ai-chat-commit-actions">
-                                            <vscode-button id="btn-ai-chat-apply-only" appearance="secondary" data-tooltip="Apply patch to disk and run polyglot validators without committing">
-                                                <span class="codicon codicon-check" style="margin-right: 4px;"></span>Apply &amp; Validate
-                                            </vscode-button>
-                                            <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
-                                                <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
-                                            </button>
+                                            <span id="ai-chat-apply-only-tooltip" class="ai-chat-apply-tooltip" data-tooltip="Apply patch to disk and run polyglot validators without committing">
+                                                <button id="btn-ai-chat-apply-only" type="button" class="btn-run-custom ai-chat-send-btn">
+                                                    <span class="codicon codicon-check"></span><span>Apply &amp; Validate</span>
+                                                </button>
+                                            </span>
+                                            <span id="ai-chat-apply-commit-tooltip" class="ai-chat-apply-tooltip" data-tooltip="Apply patch, run polyglot validators, and commit only if all checks pass and commit message is filled">
+                                                <button id="btn-ai-chat-apply-commit" type="button" class="btn-run-custom ai-chat-commit-btn">
+                                                    <span class="codicon codicon-git-commit"></span><span>Apply &amp; Commit</span>
+                                                </button>
+                                            </span>
                                         </div>
                                     </div>
                                 </div>
