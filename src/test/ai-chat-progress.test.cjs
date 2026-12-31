@@ -100,6 +100,14 @@ test('response footer shows progress, step states and screenshot actions', {
                 for (const [source, progress] of styles) assert.equal(progress, source, `${theme}/${mode}`);
             }
         }
+        await page.evaluate(() => {
+            document.documentElement.style.setProperty('--vscode-toolbar-hoverBackground', '#ff0000');
+            document.body.appendChild(document.getElementById('ai-chat-progress-wrap'));
+        });
+        const toggle = page.locator('#ai-chat-progress-toggle');
+        const background = await toggle.evaluate((button) => getComputedStyle(button).backgroundColor);
+        await toggle.hover();
+        assert.equal(await toggle.evaluate((button) => getComputedStyle(button).backgroundColor), background);
         await page.evaluate(() => tab.headerToolbar.updateProgress(null));
         assert.equal(await page.locator('#ai-chat-progress-label').textContent(), 'No activity yet');
         assert.equal(await page.locator('#ai-chat-progress-steps').textContent(), 'No steps yet');

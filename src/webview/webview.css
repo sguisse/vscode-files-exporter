@@ -543,7 +543,6 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-progress-header { display: flex; align-items: center; min-width: 0; }
 .ai-chat-progress-toggle { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--vscode-foreground); font: inherit; text-align: left; cursor: pointer; }
 .ai-chat-progress-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -2px; }
-.ai-chat-progress-toggle:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
 .ai-chat-progress-toggle[aria-expanded="true"] .ai-chat-progress-chevron { transform: rotate(90deg); }
 .ai-chat-progress-title { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .ai-chat-progress-step { font-size: 11px; font-weight: 700; font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-textLink-foreground, #3794ff); white-space: nowrap; }
