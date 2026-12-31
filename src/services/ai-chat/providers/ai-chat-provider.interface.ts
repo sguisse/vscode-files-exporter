@@ -37,6 +37,7 @@ export interface AiChatPreparedTurn {
     systemInstructions: string;
     priorTranscript: AiChatTranscriptMessage[];
     injectedReferences: AiChatInjectedReferences;
+    clipboardImages?: Uint8Array[];
     targetModelsConfig?: AiChatTargetModelsConfig;
     selectedModelOption?: AiChatModelOption;
     responseTimeoutMs: number;

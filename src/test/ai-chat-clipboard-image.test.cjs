@@ -20,6 +20,254 @@ function loadClipboardImageService() {
     return loaded.exports;
 }
 
+function loadVscodeLmProvider(vscode, source = 'sdk/vscode-lm.provider.ts', exportName = 'VscodeLmProvider') {
+    const oldLoad = Module._load;
+    const oldTs = require.extensions['.ts'];
+    const filename = require.resolve(`../services/ai-chat/providers/${source}`);
+    try {
+        Module._load = function (request, ...args) {
+            return request === 'vscode' ? vscode : oldLoad.call(this, request, ...args);
+        };
+        require.extensions['.ts'] = (loaded, source) => loaded._compile(ts.transpileModule(fs.readFileSync(source, 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS }
+        }).outputText, source);
+        delete require.cache[filename];
+        return require(filename)[exportName];
+    } finally {
+        Module._load = oldLoad;
+        if (oldTs) require.extensions['.ts'] = oldTs;
+        else delete require.extensions['.ts'];
+    }
+}
+
+class MockCancellationTokenSource {
+    constructor() {
+        this.listeners = new Set();
+        this.token = {
+            isCancellationRequested: false,
+            onCancellationRequested: (listener) => {
+                this.listeners.add(listener);
+                return { dispose: () => this.listeners.delete(listener) };
+            }
+        };
+    }
+    cancel() {
+        this.token.isCancellationRequested = true;
+        for (const listener of this.listeners) listener();
+    }
+    dispose() { this.listeners.clear(); }
+}
+
+test('VS Code LM sends pasted PNGs as image parts and preserves text-only requests', async () => {
+    let sent;
+    const model = {
+        id: 'vision-model', name: 'Vision', vendor: 'copilot',
+        sendRequest: async (messages) => {
+            sent = messages;
+            return { text: (async function* () { yield 'response'; })() };
+        }
+    };
+    const vscode = {
+        lm: { selectChatModels: async () => [model] },
+        LanguageModelChatMessage: {
+            User: (content) => ({ role: 'user', content }),
+            Assistant: (content) => ({ role: 'assistant', content })
+        },
+        LanguageModelTextPart: class { constructor(value) { this.value = value; } },
+        LanguageModelDataPart: { image: (data, mime) => ({ data, mime }) },
+        CancellationTokenSource: MockCancellationTokenSource
+    };
+    const VscodeLmProvider = loadVscodeLmProvider(vscode);
+    const provider = new VscodeLmProvider();
+    const target = { id: 'copilot', name: 'Copilot', vendor: 'copilot' };
+    const prepared = {
+        sessionId: 'session', systemInstructions: '', userTurnContent: 'Describe this',
+        priorTranscript: [{ role: 'user', content: 'Earlier question' }],
+        responseTimeoutMs: 5000, clipboardImages: [Buffer.from('first'), Buffer.from('second')]
+    };
+    await provider.sendPrompt(target, {}, prepared, {});
+    assert.equal(sent[0].content, 'Earlier question');
+    assert.equal(sent[1].content[0].value, 'Describe this');
+    assert.deepEqual(sent[1].content.slice(1).map((part) => [part.data.toString(), part.mime]), [
+        ['first', 'image/png'], ['second', 'image/png']
+    ]);
+
+    await provider.sendPrompt(target, {}, { ...prepared, clipboardImages: [] }, {});
+    assert.equal(sent[1].content, 'Describe this');
+    vscode.LanguageModelDataPart = undefined;
+    await assert.rejects(provider.sendPrompt(target, {}, prepared, {}), /does not support image inputs/);
+});
+
+for (const stage of ['model lookup', 'prompt token count', 'request', 'stream', 'completion token count']) {
+    test(`Stop cancels VS Code LM during ${stage}`, async () => {
+        let reached;
+        const atStage = new Promise((resolve) => { reached = resolve; });
+        const stall = () => { reached(); return new Promise(() => {}); };
+        let sends = 0;
+        let counts = 0;
+        const logs = [];
+        const model = {
+            id: 'model', name: 'Model', vendor: 'copilot',
+            countTokens: async () => {
+                counts++;
+                if ((stage === 'prompt token count' && counts === 1) || (stage === 'completion token count' && counts === 2)) return stall();
+                return 1;
+            },
+            sendRequest: async () => {
+                sends++;
+                if (stage === 'request') return stall();
+                return {
+                    text: {
+                        [Symbol.asyncIterator]: () => ({
+                            next: () => stage === 'stream' ? stall() : Promise.resolve({ done: false, value: 'answer' })
+                        })
+                    }
+                };
+            }
+        };
+        if (stage !== 'stream') {
+            model.sendRequest = async () => {
+                sends++;
+                if (stage === 'request') return stall();
+                return { text: (async function* () { yield 'answer'; })() };
+            };
+        }
+        const vscode = {
+            lm: { selectChatModels: async () => stage === 'model lookup' ? stall() : [model] },
+            LanguageModelChatMessage: { User: (content) => content, Assistant: (content) => content },
+            CancellationTokenSource: MockCancellationTokenSource
+        };
+        const provider = new (loadVscodeLmProvider(vscode))();
+        const result = provider.sendPrompt(
+            { id: 'copilot', name: 'Copilot', vendor: 'copilot' }, {},
+            { sessionId: 'session', systemInstructions: '', userTurnContent: 'Hello', priorTranscript: [], responseTimeoutMs: 30000 },
+            { onLog: (line) => logs.push(line) }
+        );
+        await atStage;
+        provider.abort();
+        await assert.rejects(result, /Stopped by user/);
+        const loggedStage = {
+            'model lookup': '[2/5] model lookup',
+            'prompt token count': '[2/5] local token count',
+            request: '[3/5] sendRequest',
+            stream: '[4/5] first response chunk',
+            'completion token count': '[5/5] completion token count'
+        }[stage];
+        assert.ok(logs.at(-1).startsWith(`Failed at ${loggedStage}:`), logs.at(-1));
+        if (stage === 'model lookup' || stage === 'prompt token count') assert.equal(sends, 0);
+    });
+}
+
+test('a late model lookup cannot start a request after Stop', async () => {
+    let resolveLookup;
+    let lookups = 0;
+    const vscode = {
+        lm: { selectChatModels: () => { lookups++; return new Promise((resolve) => { resolveLookup = resolve; }); } },
+        LanguageModelChatMessage: { User: (content) => content, Assistant: (content) => content },
+        CancellationTokenSource: MockCancellationTokenSource
+    };
+    const provider = new (loadVscodeLmProvider(vscode))();
+    const result = provider.sendPrompt(
+        { id: 'copilot', name: 'Copilot', vendor: 'copilot' }, { modelId: 'model' },
+        { sessionId: 'session', systemInstructions: '', userTurnContent: 'Hello', priorTranscript: [], responseTimeoutMs: 30000 },
+        {}
+    );
+    provider.abort();
+    await assert.rejects(result, /Stopped by user/);
+    resolveLookup([]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(lookups, 1);
+});
+
+test('an already-aborted signal does not start model lookup', async () => {
+    let lookups = 0;
+    const vscode = {
+        lm: { selectChatModels: async () => { lookups++; return []; } },
+        LanguageModelChatMessage: { User: (content) => content, Assistant: (content) => content },
+        CancellationTokenSource: MockCancellationTokenSource
+    };
+    const provider = new (loadVscodeLmProvider(vscode))();
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(provider.sendPrompt(
+        { id: 'copilot', name: 'Copilot' }, {},
+        { sessionId: 'session', systemInstructions: '', userTurnContent: 'Hello', priorTranscript: [], responseTimeoutMs: 30000 },
+        { signal: controller.signal }
+    ), /Stopped by user/);
+    assert.equal(lookups, 0);
+});
+
+for (const stage of ['prompt', 'completion']) {
+    test(`a stalled ${stage} tokenizer does not block the Copilot response`, async () => {
+        let count = 0;
+        let stalledToken;
+        let sends = 0;
+        const logs = [];
+        const model = {
+            id: 'model', name: 'Model', vendor: 'copilot',
+            countTokens: (_text, token) => {
+                count++;
+                if ((stage === 'prompt' && count === 1) || (stage === 'completion' && count === 2)) {
+                    stalledToken = token;
+                    return new Promise(() => {});
+                }
+                return Promise.resolve(3);
+            },
+            sendRequest: async () => {
+                sends++;
+                return { text: (async function* () { yield 'answer'; })() };
+            }
+        };
+        const vscode = {
+            lm: { selectChatModels: async () => [model] },
+            LanguageModelChatMessage: { User: (content) => content, Assistant: (content) => content },
+            CancellationTokenSource: MockCancellationTokenSource
+        };
+        const provider = new (loadVscodeLmProvider(vscode))();
+        const result = await provider.sendPrompt(
+            { id: 'copilot', name: 'Copilot' }, {},
+            { sessionId: 'session', systemInstructions: '', userTurnContent: 'Hello', priorTranscript: [], responseTimeoutMs: 5000 },
+            { onLog: (message, level) => logs.push({ message, level }) }
+        );
+        assert.equal(result.rawResponse, 'answer');
+        assert.equal(sends, 1);
+        assert.equal(stalledToken.isCancellationRequested, true);
+        assert.ok(logs.some((entry) => entry.level === 'warn' && entry.message.includes(`${stage} tokens`) && entry.message.includes('timed out')));
+    });
+}
+
+test('Ollama sends pasted images to vision models and rejects other models', async () => {
+    let capabilities = ['completion', 'vision'];
+    const chats = [];
+    const server = require('node:http').createServer((req, res) => {
+        let body = '';
+        req.on('data', (chunk) => { body += chunk; });
+        req.on('end', () => {
+            if (req.url === '/api/show') return res.end(JSON.stringify({ capabilities }));
+            chats.push(JSON.parse(body));
+            res.end(`${JSON.stringify({ message: { content: 'a cat' }, done: true })}\n`);
+        });
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const provider = new (loadVscodeLmProvider({}, 'local/ollama.provider.ts', 'OllamaProvider'))();
+        const target = { id: 'ollama', name: 'Ollama', baseUrl: `http://127.0.0.1:${server.address().port}` };
+        const prepared = {
+            sessionId: 'session', systemInstructions: '', userTurnContent: 'Describe this', priorTranscript: [],
+            responseTimeoutMs: 5000, selectedModelOption: { model: 'model' }, clipboardImages: [Buffer.from('png')]
+        };
+        const result = await provider.sendPrompt(target, {}, prepared, {});
+        assert.equal(result.rawResponse, 'a cat');
+        assert.deepEqual(chats[0].messages.at(-1).images, [Buffer.from('png').toString('base64')]);
+
+        capabilities = ['completion'];
+        await assert.rejects(provider.sendPrompt(target, {}, prepared, {}), /does not support images/);
+        assert.equal(chats.length, 1);
+    } finally {
+        server.close();
+    }
+});
+
 test('clipboard image storage validates input and generates distinct private PNG files', async () => {
     const { saveClipboardImage, isClipboardImage, readClipboardImage } = loadClipboardImageService();
     const storage = fs.mkdtempSync(path.join(root, '.clipboard-image-test-'));
@@ -136,6 +384,21 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
         });
         assert.equal(await page.locator('#ai-chat-expected-text').inputValue(), 'hello');
         assert.ok(await page.evaluate(() => messages.some((m) => m.text?.includes('cannot receive pasted images'))));
+        await page.evaluate(() => {
+            tab.getActiveCapabilities = () => ({ referenceInjection: 'inline-envelope', transport: 'vscode-lm' });
+            tab.collectPromptRequest = () => ({
+                contextText: '', expectedText: 'Describe this', outputText: '',
+                references: { externalFiles: [{ source: 'clipboard', path: '/saved.png' }] }
+            });
+            tab.referencesTab.countBrokenReferences = () => 0;
+            tab.headerToolbar = { getSelectedTarget: () => ({}), updateProgress() {} };
+            tab.llmResultPane = { startStreaming() {} };
+            tab.leftTabsNav = { switchTo() {} };
+            tab.updateProgressScreenshotButton = () => {};
+            tab.setBusy = () => {};
+            tab.runPrompt();
+        });
+        assert.ok(await page.evaluate(() => messages.some((m) => m.command === 'aiChatRunPrompt')));
         await page.evaluate(async (file) => {
             const { imageReferenceIcon, initImagePreviews } = await import('/components/ai-chat-tab/components/image-preview.component.js');
             const list = document.getElementById('preview-list');

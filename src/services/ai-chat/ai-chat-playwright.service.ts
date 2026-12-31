@@ -521,7 +521,12 @@ export class AiChatPlaywrightService {
                             parts.push('\n');
                         }
                     };
-                    walk(root);
+                    // A bare <model-response> also holds the thinking headline; only its answer block is the reply.
+                    const isTurnWrapper = String(root.tagName || '').toLowerCase() === 'model-response';
+                    const answer = isTurnWrapper
+                        ? Array.from(root.querySelectorAll('message-content, .markdown')).find((el: any) => !el.closest('model-thoughts'))
+                        : root;
+                    walk(answer);
                     return parts.join('').replace(/\n{3,}/g, '\n\n').trim();
                 });
                 if (extracted) {
@@ -1388,7 +1393,8 @@ export class AiChatPlaywrightService {
             // High-reasoning models can think past the user timeout; the cap guards against a stuck stop button.
             const generatingDeadline = pollStartedAt + Math.max(effectiveResponseTimeoutMs, target.timing.responseTimeoutMs);
             let isGenerating = false;
-            const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 4000);
+            // Only reached while the stop button stays visible: keep it long, a thinking or tool pause can last many seconds.
+            const forceStableMs = Math.max(target.timing.stabilityMs * 2.5, 30000);
             let latestText = '';
             let lastChangeAt = pollStartedAt;
             let sawNewContent = false;

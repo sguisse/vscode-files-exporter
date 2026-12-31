@@ -500,7 +500,10 @@ export class AiChatHandler {
             workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
             onStatus: (text) => this.postStatus(text),
             onProgress: (ev) => this.postProgress(ev.step, ev.total, ev.label, ev.detail || '', ev.state || 'running'),
-            onLog: (line, level) => this.postTerminal(line, level || 'info'),
+            onLog: (line, level) => {
+                console.log(`[AI Chat] ${level || 'info'}: ${line}`);
+                this.postTerminal(line, level || 'info');
+            },
             ...(onStreamChunk ? { onStreamChunk } : {})
         };
     }
@@ -1515,7 +1518,11 @@ export class AiChatHandler {
         const notebooksToAttach: AiChatNotebookItem[] = delta.notebooksToAttach
             .map((nbId) => notebookById.get(nbId))
             .filter((nb): nb is AiChatNotebookItem => Boolean(nb));
-        const filesToAttach = delta.filesToAttach;
+        const clipboardImagePaths = target.transport === 'vscode-lm' || target.transport === 'ollama'
+            ? [...new Set((refs?.externalFiles || []).filter((file) => file.source === 'clipboard').map((file) => file.path))]
+            : [];
+        const clipboardImagePathSet = new Set(clipboardImagePaths);
+        const filesToAttach = delta.filesToAttach.filter((filePath) => !clipboardImagePathSet.has(filePath));
 
         const injectedSkills = this.loadRequestedSkills(request);
         const ragEnvelope = await this.buildRagEnvelope(refs);
@@ -1604,7 +1611,7 @@ export class AiChatHandler {
             this.postTerminal(`--- Prompt Run: ${target.name} [${target.transport}] (${needsFreshRemoteOrSdk ? (oldForkUrl ? 'Fork Boot' : 'New Session') : 'Reuse Session'}${modelInfo}${exchangeNote}, timeout=${effectiveTimeoutSec}s) ---`, 'info');
             this.postProgress(1, 5, 'Preparing request', target.name, 'running');
 
-            const result = await this.sessionTranscriptService.withSessionLock(sessionKey, () =>
+            const result = await this.sessionTranscriptService.withSessionLock(sessionKey, async () =>
                 provider.sendPrompt(target, effectiveRequest, {
                     sessionId: sessionKey,
                     assembledPrompt: injection.assembledPrompt,
@@ -1612,6 +1619,10 @@ export class AiChatHandler {
                     systemInstructions: injection.systemInstructions,
                     priorTranscript,
                     injectedReferences: injection.injectedReferences,
+                    clipboardImages: await Promise.all(clipboardImagePaths.map(async (filePath) => {
+                        const dataUrl = await readClipboardImage(this.context.globalStorageUri.fsPath, filePath);
+                        return Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64');
+                    })),
                     targetModelsConfig,
                     selectedModelOption,
                     responseTimeoutMs: effectiveTimeoutSec * 1000

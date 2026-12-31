@@ -41,13 +41,38 @@ interface VscodeLmApiLike {
 }
 
 interface VscodeLmMessageFactory {
-    User(content: string): unknown;
+    User(content: string | Array<vscode.LanguageModelTextPart | vscode.LanguageModelDataPart>): unknown;
     Assistant(content: string): unknown;
 }
 
 interface VscodeWithLm {
     lm?: VscodeLmApiLike;
     LanguageModelChatMessage?: VscodeLmMessageFactory;
+}
+
+const TOKEN_COUNT_TIMEOUT_MS = 1000;
+
+async function awaitWithCancellation<T>(
+    operation: PromiseLike<T>,
+    token: vscode.CancellationToken,
+    cancellationError: () => Error
+): Promise<T> {
+    if (token.isCancellationRequested) throw cancellationError();
+    let subscription: vscode.Disposable | undefined;
+    try {
+        return await Promise.race([
+            operation,
+            new Promise<never>((_resolve, reject) => {
+                subscription = token.onCancellationRequested(() => reject(cancellationError()));
+                if (token.isCancellationRequested) reject(cancellationError());
+            })
+        ]);
+    } catch (error) {
+        if (token.isCancellationRequested) throw cancellationError();
+        throw error;
+    } finally {
+        subscription?.dispose();
+    }
 }
 
 export class VscodeLmProvider implements IAiChatProvider {
@@ -119,7 +144,7 @@ export class VscodeLmProvider implements IAiChatProvider {
         };
     }
 
-    private async queryModels(target: AiChatTargetConfig, modelId?: string): Promise<VscodeLmModelLike[]> {
+    private async queryModels(target: AiChatTargetConfig, modelId?: string, token?: vscode.CancellationToken): Promise<VscodeLmModelLike[]> {
         const api = this.getLmApi();
         if (!api) {
             throw new Error('VS Code Language Model API (vscode.lm) is not available in this VS Code version (requires 1.90+).');
@@ -130,6 +155,7 @@ export class VscodeLmProvider implements IAiChatProvider {
                 id: cleanModelId,
                 ...(target.vendor ? { vendor: target.vendor } : {})
             });
+            if (token?.isCancellationRequested) throw new Error('Stopped by user.');
             if (exact.length > 0) {
                 return exact;
             }
@@ -138,6 +164,7 @@ export class VscodeLmProvider implements IAiChatProvider {
         if (target.vendor) selector.vendor = target.vendor;
         if (target.family) selector.family = target.family;
         const matched = await api.lm.selectChatModels(selector);
+        if (token?.isCancellationRequested) throw new Error('Stopped by user.');
         if (matched.length > 0) {
             return matched;
         }
@@ -216,68 +243,176 @@ export class VscodeLmProvider implements IAiChatProvider {
             throw new Error('VS Code Language Model API (vscode.lm) requires VS Code 1.90+.');
         }
 
-        const requestedModel = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
-        ctx.onProgress?.({ step: 2, total: 5, label: 'Select LM model', detail: requestedModel || target.name, state: 'running' });
-        const candidates = await this.queryModels(target, requestedModel);
-        const model = candidates[0];
-        if (!model) {
-            throw new Error(
-                `No available VS Code Language Model for "${target.name}". Sign in to GitHub Copilot Chat and click Fetch Models.`
-            );
-        }
-
-        const messages: unknown[] = [];
-        for (const msg of prepared.priorTranscript) {
-            messages.push(msg.role === 'assistant' ? api.Message.Assistant(msg.content) : api.Message.User(msg.content));
-        }
-        const fullTurnText = prepared.systemInstructions.trim()
-            ? `${prepared.systemInstructions}\n\n${prepared.userTurnContent}`
-            : prepared.userTurnContent;
-        messages.push(api.Message.User(fullTurnText));
-
-        let promptTokens: number | undefined;
-        if (typeof model.countTokens === 'function') {
-            try {
-                promptTokens = await model.countTokens(fullTurnText);
-                ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor}, ~${promptTokens} prompt tokens / ${model.maxInputTokens || '?'} max)`, 'info');
-            } catch {
-                ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor})`, 'info');
-            }
-        } else {
-            ctx.onLog?.(`[2/5] Selected ${model.name || model.id} (${model.vendor})`, 'info');
-        }
-
         const cts = new vscode.CancellationTokenSource();
         this.activeCancellation = cts;
-        const timeoutTimer = setTimeout(() => cts.cancel(), Math.max(5000, prepared.responseTimeoutMs));
+        let timedOut = false;
+        const cancellationError = () => new Error(timedOut ? 'VS Code Language Model request timed out.' : 'Stopped by user.');
+        const timeoutTimer = setTimeout(() => {
+            timedOut = true;
+            cts.cancel();
+        }, Math.max(5000, prepared.responseTimeoutMs));
         const onAbort = () => cts.cancel();
         ctx.signal?.addEventListener('abort', onAbort, { once: true });
+        if (ctx.signal?.aborted) cts.cancel();
 
+        const elapsed = () => `+${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
+        const log = (text: string, level: 'info' | 'warn' | 'error' = 'info') => ctx.onLog?.(`${text} (${elapsed()})`, level);
+        let stage = '[2/5] model lookup';
+        let chunks = 0;
         let rawResponse = '';
+        const heartbeat = setInterval(() => {
+            log(`Still waiting at ${stage}: ${chunks} chunk(s), ${rawResponse.length} chars received`, 'warn');
+        }, 5000);
+
         try {
+            if (cts.token.isCancellationRequested) throw cancellationError();
+            const requestedModel = String(prepared.selectedModelOption?.model || request.modelId || '').trim();
+            ctx.onProgress?.({ step: 2, total: 5, label: 'Select LM model', detail: requestedModel || target.name, state: 'running' });
+            log(`[2/5] Looking up model "${requestedModel || 'any'}" (vendor=${target.vendor || 'any'}, family=${target.family || 'any'})`);
+            const candidates = await awaitWithCancellation(this.queryModels(target, requestedModel, cts.token), cts.token, cancellationError);
+            const model = candidates[0];
+            if (!model) {
+                throw new Error(
+                    `No available VS Code Language Model for "${target.name}". Sign in to GitHub Copilot Chat and click Fetch Models.`
+                );
+            }
+
+            log(`[2/5] Found ${candidates.length} model(s), using id=${model.id}, vendor=${model.vendor}, family=${model.family}, max=${model.maxInputTokens || '?'} tokens`);
+
+            const messages: unknown[] = [];
+            for (const msg of prepared.priorTranscript) {
+                messages.push(msg.role === 'assistant' ? api.Message.Assistant(msg.content) : api.Message.User(msg.content));
+            }
+            const fullTurnText = prepared.systemInstructions.trim()
+                ? `${prepared.systemInstructions}\n\n${prepared.userTurnContent}`
+                : prepared.userTurnContent;
+            if (prepared.clipboardImages?.length) {
+                if (!vscode.LanguageModelTextPart || !vscode.LanguageModelDataPart?.image) {
+                    throw new Error('This VS Code version does not support image inputs for language models.');
+                }
+                messages.push(api.Message.User([
+                    new vscode.LanguageModelTextPart(fullTurnText),
+                    ...prepared.clipboardImages.map((image) => vscode.LanguageModelDataPart.image(image, 'image/png'))
+                ]));
+            } else {
+                messages.push(api.Message.User(fullTurnText));
+            }
+
+            const countTokens = async (text: string, label: string): Promise<number | undefined> => {
+                if (!model.countTokens) return undefined;
+                const countCts = new vscode.CancellationTokenSource();
+                const subscription = cts.token.onCancellationRequested(() => countCts.cancel());
+                if (cts.token.isCancellationRequested) countCts.cancel();
+                let countTimedOut = false;
+                const timer = setTimeout(() => {
+                    countTimedOut = true;
+                    countCts.cancel();
+                }, TOKEN_COUNT_TIMEOUT_MS);
+                try {
+                    if (cts.token.isCancellationRequested) throw cancellationError();
+                    return await awaitWithCancellation(
+                        model.countTokens(text, countCts.token),
+                        countCts.token,
+                        () => new Error(countTimedOut ? 'token counting timed out' : 'Stopped by user.')
+                    );
+                } catch (error: unknown) {
+                    if (cts.token.isCancellationRequested) throw cancellationError();
+                    const detail = countTimedOut ? 'token counting timed out' : (error instanceof Error ? error.message : String(error));
+                    log(`Could not count ${label} tokens: ${detail}; using estimates.`, 'warn');
+                    return undefined;
+                } finally {
+                    clearTimeout(timer);
+                    subscription.dispose();
+                    countCts.dispose();
+                }
+            };
+            stage = '[2/5] local token count';
+            const promptTokens = await countTokens(fullTurnText, 'prompt');
+            log(promptTokens === undefined
+                ? `[2/5] Selected ${model.name || model.id} (${model.vendor})`
+                : `[2/5] Selected ${model.name || model.id} (${model.vendor}, ~${promptTokens} prompt tokens / ${model.maxInputTokens || '?'} max)`);
+
+            stage = '[3/5] sendRequest';
             ctx.onProgress?.({ step: 3, total: 5, label: 'Send request', detail: model.name || model.id, state: 'running' });
             ctx.onStatus?.(`Streaming response from ${model.name || model.id}...`);
-            const response = await model.sendRequest(messages, {}, cts.token);
-            ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: model.name || model.id, state: 'running' });
+            log(`[3/5] Sending ${messages.length} message(s), ${fullTurnText.length} chars in this turn, ${prepared.clipboardImages?.length || 0} image(s), timeout ${prepared.responseTimeoutMs / 1000}s`);
+            const response = await awaitWithCancellation(model.sendRequest(messages, {}, cts.token), cts.token, cancellationError);
+            stage = '[4/5] first response chunk';
+            ctx.onProgress?.({ step: 4, total: 5, label: 'Wait for first chunk', detail: model.name || model.id, state: 'running' });
+            log('[4/5] VS Code accepted the request, waiting for the first chunk (this does not prove Copilot sent it to the model)');
             let lastEmitAt = 0;
-            for await (const fragment of response.text) {
-                if (cts.token.isCancellationRequested) {
-                    throw new Error('Stopped by user.');
+            const iterator = response.text[Symbol.asyncIterator]();
+            let streamDone = false;
+            try {
+                while (true) {
+                    const next = await awaitWithCancellation(iterator.next(), cts.token, cancellationError);
+                    if (next.done) {
+                        streamDone = true;
+                        break;
+                    }
+                    rawResponse += next.value;
+                    if (++chunks === 1) {
+                        stage = '[4/5] response stream';
+                        log(`[4/5] First chunk received (${rawResponse.length} chars)`);
+                    }
+                    const now = Date.now();
+                    if (now - lastEmitAt >= 80) {
+                        lastEmitAt = now;
+                        const elapsedSec = Math.round((now - startedAt) / 1000);
+                        ctx.onStreamChunk?.(rawResponse);
+                        ctx.onStatus?.(`Streaming ${model.name || model.id} (${rawResponse.length} chars, ${elapsedSec}s)...`);
+                        ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${rawResponse.length} chars (${elapsedSec}s)`, state: 'running' });
+                    }
                 }
-                rawResponse += fragment;
-                const now = Date.now();
-                if (now - lastEmitAt >= 80) {
-                    lastEmitAt = now;
-                    const elapsedSec = Math.round((now - startedAt) / 1000);
-                    ctx.onStreamChunk?.(rawResponse);
-                    ctx.onStatus?.(`Streaming ${model.name || model.id} (${rawResponse.length} chars, ${elapsedSec}s)...`);
-                    ctx.onProgress?.({ step: 4, total: 5, label: 'Stream response', detail: `${rawResponse.length} chars (${elapsedSec}s)`, state: 'running' });
+            } finally {
+                const closeStream = iterator.return;
+                if (!streamDone && closeStream) {
+                    void Promise.resolve().then(() => closeStream.call(iterator)).catch((err: unknown) => {
+                        ctx.onLog?.(`Failed to close language model stream: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+                    });
                 }
             }
             if (rawResponse) {
                 ctx.onStreamChunk?.(rawResponse);
             }
+
+            if (!rawResponse.trim()) {
+                throw new Error(`${model.name || model.id} returned an empty response.`);
+            }
+
+            stage = '[5/5] completion token count';
+            log(`[5/5] Stream finished: ${chunks} chunk(s), ${rawResponse.length} chars`);
+            const completionTokens = await countTokens(rawResponse, 'completion');
+            const totalTokens = (promptTokens || 0) + (completionTokens || 0);
+            const parsed = parseAiChatResponse(rawResponse);
+            ctx.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
+
+            return {
+                targetId: target.id,
+                targetName: target.name,
+                transport: this.transport,
+                modelId: model.id,
+                modelLabel: model.name || model.id,
+                sessionUrl: prepared.sessionId,
+                sessionName: request.sessionName?.trim() || `${target.name} — ${model.name || model.id}`,
+                turnCount: Math.floor(prepared.priorTranscript.length / 2) + 1,
+                rawResponse,
+                parsed,
+                durationMs: Date.now() - startedAt,
+                ...(totalTokens > 0 ? {
+                    usage: {
+                        promptTokens,
+                        completionTokens,
+                        totalTokens
+                    }
+                } : {})
+            };
+        } catch (error: unknown) {
+            const failure = error as { name?: string; code?: string; message?: string; cause?: unknown };
+            log(`Failed at ${stage}: ${failure.name || 'Error'}${failure.code ? ` [${failure.code}]` : ''}: ${failure.message || String(error)}${failure.cause ? ` | cause: ${String(failure.cause)}` : ''}`, 'error');
+            throw error;
         } finally {
+            clearInterval(heartbeat);
             clearTimeout(timeoutTimer);
             ctx.signal?.removeEventListener('abort', onAbort);
             if (this.activeCancellation === cts) {
@@ -285,43 +420,6 @@ export class VscodeLmProvider implements IAiChatProvider {
             }
             cts.dispose();
         }
-
-        if (!rawResponse.trim()) {
-            throw new Error(`${model.name || model.id} returned an empty response.`);
-        }
-
-        let completionTokens: number | undefined;
-        if (typeof model.countTokens === 'function') {
-            try {
-                completionTokens = await model.countTokens(rawResponse);
-            } catch {
-                // ignore countTokens errors on output
-            }
-        }
-        const totalTokens = (promptTokens || 0) + (completionTokens || 0);
-        const parsed = parseAiChatResponse(rawResponse);
-        ctx.onProgress?.({ step: 5, total: 5, label: 'Completed', detail: `${((Date.now() - startedAt) / 1000).toFixed(1)}s`, state: 'done' });
-
-        return {
-            targetId: target.id,
-            targetName: target.name,
-            transport: this.transport,
-            modelId: model.id,
-            modelLabel: model.name || model.id,
-            sessionUrl: prepared.sessionId,
-            sessionName: request.sessionName?.trim() || `${target.name} — ${model.name || model.id}`,
-            turnCount: Math.floor(prepared.priorTranscript.length / 2) + 1,
-            rawResponse,
-            parsed,
-            durationMs: Date.now() - startedAt,
-            ...(totalTokens > 0 ? {
-                usage: {
-                    promptTokens,
-                    completionTokens,
-                    totalTokens
-                }
-            } : {})
-        };
     }
 
     public abort(): void {

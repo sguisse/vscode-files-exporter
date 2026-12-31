@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const ts = require('typescript');
+const { chromium } = require('playwright-core');
 
 require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true }
@@ -39,7 +40,7 @@ for (const [host, expectedModelWait, expectedLevelWait] of [
 
             assert.deepEqual(events, inline
                 ? ['picker', 300, 'model', expectedModelWait, 'level', expectedLevelWait]
-                : ['picker', 300, 'model', expectedModelWait, 'trigger', 250, 'level', expectedLevelWait]);
+                : ['picker', 300, 'model', expectedModelWait, 'trigger', expectedLevelWait, 'level', expectedLevelWait]);
         });
     }
 }
@@ -80,4 +81,59 @@ test('keeps waiting past the user timeout while the stop button is visible', asy
     const result = await service.sendPrompt(target, {}, 'hi', { responseTimeoutMs: 500 });
 
     assert.equal(result.rawResponse, 'late answer');
+});
+
+test('a long pause with the stop button visible does not end the capture', async () => {
+    const page = {
+        url: () => 'https://gemini.google.com/app',
+        keyboard: { press: async () => {}, insertText: async () => {} },
+        waitForTimeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        locator: () => ({ count: async () => 0 })
+    };
+    const input = { click: async () => {}, evaluate: async () => 'textarea', fill: async () => {} };
+    let sentAt = Infinity;
+    const elapsed = () => Date.now() - sentAt;
+    const service = new AiChatPlaywrightService({ getOrCreatePage: async () => page });
+    Object.assign(service, {
+        waitForAuthAndReady: async () => input,
+        selectModelAndLevel: async () => {},
+        findFirstVisibleMatch: async () => {
+            sentAt = Date.now();
+            return { selector: 'send', locator: { isEnabled: async () => true, click: async () => {} } };
+        },
+        getElementTextLength: async () => 0,
+        countResponses: async () => (elapsed() >= 0 ? 1 : 0),
+        extractLatestResponseMarkdown: async () => (elapsed() < 0 ? '' : elapsed() < 5500 ? 'first part' : 'full answer'),
+        findVisibleNow: async () => (elapsed() < 6000 ? { selector: 'stop' } : null),
+        captureDebugScreenshot: async () => undefined,
+        readSessionTitle: async () => 'session'
+    });
+    const target = {
+        id: 'google-gemini', name: 'Gemini', baseUrl: 'https://gemini.google.com/app',
+        selectors: {}, timing: { stabilityMs: 100, responseTimeoutMs: 20000 }
+    };
+
+    const result = await service.sendPrompt(target, {}, 'hi', { responseTimeoutMs: 20000 });
+
+    assert.equal(result.rawResponse, 'full answer');
+});
+
+test('reads only the answer block of a model-response turn, never its thinking headline', {
+    skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
+}, async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+        const page = await browser.newPage();
+        const service = new AiChatPlaywrightService({});
+        const read = () => service.extractLatestResponseMarkdown(page, ['model-response']);
+        const thinking = '<model-thoughts><button>Figuring out how it works</button><div class="markdown">draft</div></model-thoughts><h6>Gemini said</h6>';
+
+        await page.setContent(`<model-response>${thinking}</model-response>`);
+        assert.equal(await read(), '');
+
+        await page.setContent(`<model-response>${thinking}<message-content><div class="markdown"><p>The answer</p></div></message-content></model-response>`);
+        assert.equal(await read(), 'The answer');
+    } finally {
+        await browser.close();
+    }
 });

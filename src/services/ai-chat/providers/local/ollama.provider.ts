@@ -335,14 +335,22 @@ export class OllamaProvider implements IAiChatProvider {
             Number(prepared.selectedModelOption?.maxInputTokens || target.defaultContextLength || 32768)
         );
         const enableThinking = prepared.selectedModelOption?.level?.toLowerCase() === 'thinking';
-        const messages: Array<{ role: string; content: string }> = [];
+        const messages: Array<{ role: string; content: string; images?: string[] }> = [];
         if (prepared.systemInstructions.trim()) {
             messages.push({ role: 'system', content: prepared.systemInstructions });
         }
         for (const msg of prepared.priorTranscript) {
             messages.push({ role: msg.role, content: msg.content });
         }
-        messages.push({ role: 'user', content: prepared.userTurnContent });
+        const images = (prepared.clipboardImages || []).map((image) => Buffer.from(image).toString('base64'));
+        if (images.length) {
+            const show = await this.requestJson<OllamaShowResponse>(`${baseUrl}/api/show`, 'POST', { model: modelName }, 5000)
+                .catch(() => undefined);
+            if (show?.capabilities?.length && !show.capabilities.includes('vision')) {
+                throw new Error(`Ollama model "${modelName}" does not support images. Select a model with vision capability (see "ollama show <model>") or remove the image references.`);
+            }
+        }
+        messages.push({ role: 'user', content: prepared.userTurnContent, ...(images.length ? { images } : {}) });
 
         const body: Record<string, unknown> = {
             model: modelName,

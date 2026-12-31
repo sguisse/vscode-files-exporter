@@ -485,6 +485,7 @@ export class AiChatTab {
         }
         const request = this.collectPromptRequest(overrideExpected);
         if (this.getActiveCapabilities().referenceInjection === 'inline-envelope'
+            && !['vscode-lm', 'ollama'].includes(this.getActiveCapabilities().transport)
             && request.references.externalFiles.some((file) => file.source === 'clipboard')) {
             bridge.postMessage('showNotification', { type: 'warn', text: 'This target cannot receive pasted images. Choose a target that supports image attachments or remove the image references.' });
             return;
