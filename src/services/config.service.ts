@@ -6,7 +6,7 @@ import { execSync } from 'child_process';
 
 export class ConfigService {
     private static readonly PREFIX = 'filesExporter';
-    private static readonly DEFAULT_TARGET_FOLDER = '.exported-files';
+    private static readonly DEFAULT_TARGET_FOLDER = '.file-exporter/exported-files';
     private static readonly DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS = [
         '${workspaceFolder}/${targetWorkspaceFolderName}',
         '~/.exported-files/save'
@@ -79,7 +79,7 @@ export class ConfigService {
         if (activeWs) {
             return path.join(activeWs, this.getTargetWorkspaceFolderName());
         }
-        return path.join(os.homedir(), ConfigService.DEFAULT_TARGET_FOLDER, 'save');
+        return path.join(os.homedir(), '.exported-files', 'save');
     }
 
     public getDefaultToggledConfigSearchPaths(): string[] {
@@ -134,6 +134,24 @@ export class ConfigService {
 
     public isGitignoreAutoUpdateDisabled(): boolean {
         return this.getConfiguration().get<boolean>('disableGitignoreAutoUpdate') ?? false;
+    }
+
+    public ensureWorkspaceStorage(): void {
+        for (const folder of vscode.workspace.workspaceFolders || []) {
+            const storageDir = path.join(folder.uri.fsPath, '.file-exporter');
+            try {
+                fs.mkdirSync(storageDir, { recursive: true });
+                try {
+                    fs.writeFileSync(path.join(storageDir, '.gitignore'), '*\n', { flag: 'wx' });
+                } catch (error: unknown) {
+                    if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
+                }
+            } catch (error: unknown) {
+                const detail = error instanceof Error ? error.message : String(error);
+                console.error(`Failed to initialize workspace storage at ${storageDir}:`, error);
+                void vscode.window.showErrorMessage(`Failed to initialize Files Exporter storage: ${detail}`);
+            }
+        }
     }
 
     private ensureIgnoreEntries(ignoreFilePath: string, entries: string[]): void {

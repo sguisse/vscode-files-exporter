@@ -113,7 +113,7 @@ export class AiChatPatchService {
 
     private async createRecoverySnapshot(workspaceRoot: string, affectedFiles: string[]): Promise<string> {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const snapshotDir = path.join(workspaceRoot, '.recovery-snapshots', `ai-chat-patch-${stamp}`);
+        const snapshotDir = path.join(workspaceRoot, '.file-exporter', 'recovery-snapshots', `ai-chat-patch-${stamp}`);
         const filesDir = path.join(snapshotDir, 'files');
         await fs.promises.mkdir(filesDir, { recursive: true });
 

@@ -472,13 +472,12 @@ def _check_git_dirty_files(target_root, candidate_files):
     return sorted(set(dirty))
 
 
-def _create_recovery_snapshot(files_to_backup, target_root, report_path, prefix="pre-remove"):
+def _create_recovery_snapshot(files_to_backup, target_root, prefix="pre-remove", workspace_root=""):
     """Creates a lightweight ZIP recovery snapshot of files about to be removed or overwritten."""
     existing_files = [f for f in files_to_backup if os.path.isfile(f)]
     if not existing_files:
         return ""
-    report_dir = os.path.dirname(os.path.abspath(report_path))
-    backups_dir = os.path.join(report_dir, ".recovery-snapshots")
+    backups_dir = os.path.join(workspace_root or target_root, ".file-exporter", "recovery-snapshots")
     os.makedirs(backups_dir, exist_ok=True)
     ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_zip = os.path.join(backups_dir, f"{prefix}-{ts}.zip")
@@ -677,7 +676,7 @@ def execute_extract(report_path, target_dir, reverse_anonymize=False, check_git_
             if not force:
                 raise GitDirtyWorkingTreeError(dirty_files, operation="extract")
             recovery_snapshot = _create_recovery_snapshot(
-                dirty_files, target_root, report_path, prefix="pre-overwrite"
+                dirty_files, target_root, prefix="pre-overwrite"
             )
 
     extracted_files = []
@@ -789,7 +788,7 @@ def execute_remove(
     recovery_snapshot = ""
     if (backup_before_remove or (check_git_clean and force)) and candidates_to_remove:
         recovery_snapshot = _create_recovery_snapshot(
-            candidates_to_remove, target_root, report_path, prefix="pre-remove"
+            candidates_to_remove, target_root, prefix="pre-remove", workspace_root=boundary_root
         )
 
     removed_files = []

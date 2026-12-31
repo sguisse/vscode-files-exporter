@@ -309,7 +309,7 @@
                 },
                 "filesExporter.targetWorkspaceFolderName": {
                     "type": "string",
-                    "default": ".exported-files",
+                    "default": ".file-exporter/exported-files",
                     "description": "Target workspace folder name used to store exported files."
                 },
                 "filesExporter.toggledConfigSearchPaths": {

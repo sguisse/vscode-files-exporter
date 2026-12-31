@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as path from 'path';
 import { ConfigService } from './services/config.service';
 import { HistoryService } from './services/history.service';
 import { ProcessRunnerService } from './services/process-runner.service';
@@ -17,6 +18,7 @@ let activeBrowserDaemon: BrowserDaemonService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
     const configService = new ConfigService();
+    configService.ensureWorkspaceStorage();
     configService.ensureTargetFolderInGitignore();
 
     const historyService = new HistoryService(configService.getHistoryFilePath());
@@ -97,10 +99,10 @@ export function activate(context: vscode.ExtensionContext) {
             return;
         }
 
-        const searchRoots = configService.getToggledConfigSearchPaths();
+        const searchRoots = [...configService.getToggledConfigSearchPaths(), path.join(wsPath, '.file-exporter')];
         const snapshots = await diffPreviewProvider.discoverRecoverySnapshots(searchRoots);
         if (snapshots.length === 0) {
-            vscode.window.showInformationMessage('No .recovery-snapshots/*.zip files found in configured search paths.');
+            vscode.window.showInformationMessage('No recovery ZIP snapshots found in workspace storage or configured search paths.');
             return;
         }
 

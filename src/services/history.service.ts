@@ -43,7 +43,7 @@ export class HistoryService {
             config: {
               ...cfg,
               src: expandWs(cfg.src || workspaceRoot),
-              dest: expandWs(cfg.dest || path.join(workspaceRoot, '.exported-files')),
+              dest: expandWs(cfg.dest || path.join(workspaceRoot, '.file-exporter', 'exported-files')),
               instructionFile: expandWs(cfg.instructionFile || '')
             }
           };

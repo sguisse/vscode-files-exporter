@@ -14,7 +14,7 @@ export interface RecoverySnapshotItem {
 
 /**
  * Virtual TextDocumentContentProvider (`files-exporter-preview://`) powering
- * native `vscode.diff` dry-run previews and 1-click `.recovery-snapshots/*.zip` restoration.
+ * native `vscode.diff` dry-run previews and recovery ZIP restoration.
  */
 export class DiffPreviewProvider implements vscode.TextDocumentContentProvider, vscode.Disposable {
     public static readonly SCHEME = 'files-exporter-preview';
@@ -63,31 +63,36 @@ export class DiffPreviewProvider implements vscode.TextDocumentContentProvider, 
      */
     public async discoverRecoverySnapshots(searchRoots: string[]): Promise<RecoverySnapshotItem[]> {
         const snapshots: RecoverySnapshotItem[] = [];
+        const scanned = new Set<string>();
 
         const scanSnapshotsDir = async (dirPath: string): Promise<void> => {
-            const snapDir = path.join(dirPath, '.recovery-snapshots');
-            try {
-                const st = await fs.promises.stat(snapDir);
-                if (!st.isDirectory()) {
-                    return;
-                }
-                const entries = await fs.promises.readdir(snapDir, { withFileTypes: true });
-                for (const entry of entries) {
-                    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.zip')) {
+            for (const name of ['recovery-snapshots', '.recovery-snapshots']) {
+                const snapDir = path.join(dirPath, name);
+                if (scanned.has(snapDir)) continue;
+                scanned.add(snapDir);
+                try {
+                    const st = await fs.promises.stat(snapDir);
+                    if (!st.isDirectory()) {
                         continue;
                     }
-                    const zipPath = path.join(snapDir, entry.name);
-                    const fstat = await fs.promises.stat(zipPath);
-                    snapshots.push({
-                        zipPath,
-                        fileName: entry.name,
-                        reportFolder: path.basename(dirPath),
-                        mtimeMs: fstat.mtimeMs,
-                        sizeBytes: fstat.size
-                    });
+                    const entries = await fs.promises.readdir(snapDir, { withFileTypes: true });
+                    for (const entry of entries) {
+                        if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.zip')) {
+                            continue;
+                        }
+                        const zipPath = path.join(snapDir, entry.name);
+                        const fstat = await fs.promises.stat(zipPath);
+                        snapshots.push({
+                            zipPath,
+                            fileName: entry.name,
+                            reportFolder: path.basename(dirPath),
+                            mtimeMs: fstat.mtimeMs,
+                            sizeBytes: fstat.size
+                        });
+                    }
+                } catch {
+                    // Ignore folders without recovery snapshots.
                 }
-            } catch {
-                // Ignore folders without .recovery-snapshots
             }
         };
 
@@ -100,7 +105,7 @@ export class DiffPreviewProvider implements vscode.TextDocumentContentProvider, 
                 await scanSnapshotsDir(root);
                 const entries = await fs.promises.readdir(root, { withFileTypes: true });
                 for (const entry of entries) {
-                    if (entry.isDirectory() && entry.name !== '.recovery-snapshots') {
+                    if (entry.isDirectory() && entry.name !== '.recovery-snapshots' && entry.name !== 'recovery-snapshots') {
                         await scanSnapshotsDir(path.join(root, entry.name));
                     }
                 }

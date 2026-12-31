@@ -30,6 +30,7 @@ Instead of manually copying and pasting files, Files Exporter crawls your direct
 
 ### 💾 Indexed Export Folders (`00X_<MD5>`), Override & Custom Icons
 * **Indexed Subfolders:** Each export is stored in an indexed `00X_<MD5>` subfolder inside the destination directory based on the MD5 hash of the configuration.
+* **Workspace Storage:** Exports default to `.file-exporter/exported-files`; recovery snapshots are stored in `.file-exporter/recovery-snapshots`. On every extension launch, a missing `.file-exporter/.gitignore` is created with `*` (existing files are preserved). Custom export destinations and the home archive are unchanged; existing exports and snapshots are not moved.
 * **Override Existing:** Check **Override existing** to overwrite the matching MD5 subfolder instead of creating a new index. Confirm replacement when the export folder is outside the workspace or the workspace has no Git. When a matching folder already exists, the **RUN EXPORT** button switches to an orange-yellow gradient with an override icon and warning tooltip.
 * **Timestamp in Filename:** Optionally omit the timestamp from generated filenames (`--no-timestamp`) while always keeping it recorded inside `report.json`.
 * **Home / Workspace Shortcut:** Quickly toggle the destination path between the workspace export folder and `USER_HOME/.exported-files/save`.

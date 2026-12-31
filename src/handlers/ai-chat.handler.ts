@@ -2668,7 +2668,8 @@ export class AiChatHandler {
                 return;
             }
             for (const entry of entries) {
-                if (entry.name.startsWith('.') && entry.name !== '.exported-files') continue;
+                if (entry.name.startsWith('.') && entry.name !== '.exported-files' && entry.name !== '.file-exporter') continue;
+                if (entry.name === 'recovery-snapshots') continue;
                 if (entry.name === 'node_modules' || entry.name === '.git') continue;
                 const fullPath = path.join(currentDir, entry.name);
                 if (entry.isDirectory()) {

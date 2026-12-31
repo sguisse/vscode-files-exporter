@@ -220,6 +220,7 @@ class TestRemovalGuardrailPythonAndShell(unittest.TestCase):
         self.assertEqual(payload["git_restore_hint"], "git checkout -- .")
         snapshot_path = payload["recovery_snapshot"]
         self.assertTrue(snapshot_path and os.path.isfile(snapshot_path))
+        self.assertEqual(os.path.dirname(snapshot_path), os.path.join(self.workspace_dir, ".file-exporter", "recovery-snapshots"))
         with zipfile.ZipFile(snapshot_path, "r") as zf:
             self.assertIn(os.path.join("src", "toggle_me.ts"), zf.namelist())
 
