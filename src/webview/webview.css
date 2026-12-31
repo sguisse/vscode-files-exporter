@@ -16,6 +16,7 @@ vscode-text-area {
 }
 vscode-dropdown {
     --dropdown-background: var(--vfe-dropdown-bg);
+    background: transparent;
 }
 vscode-text-field::part(root),
 vscode-text-area::part(control) {

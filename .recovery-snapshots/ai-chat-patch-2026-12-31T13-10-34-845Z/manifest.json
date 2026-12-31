@@ -1,8 +1,0 @@
-{
-  "createdAt": "2026-12-31T13:10:34.849Z",
-  "workspaceRoot": "/Users/mac-SGUISS21/01-work/01-projects/10-tools/01-plugins/01-vscode/vscode-files-exporter",
-  "existingFiles": [
-    "src/webview/components/webview/export-tab/blocks/source-paths.html"
-  ],
-  "newFiles": []
-}
