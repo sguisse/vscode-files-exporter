@@ -9,7 +9,7 @@ export interface PlaywrightLocatorLike {
     isEnabled(): Promise<boolean>;
     click(): Promise<void>;
     fill(value: string): Promise<void>;
-    innerText(): Promise<string>;
+    innerText(options?: { timeout?: number }): Promise<string>;
     evaluate<R>(pageFunction: (element: any) => R): Promise<R>;
 }
 

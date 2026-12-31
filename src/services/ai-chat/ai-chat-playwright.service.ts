@@ -1416,11 +1416,32 @@ export class AiChatPlaywrightService {
             let lastChangeAt = pollStartedAt;
             let sawNewContent = false;
             let lastStatusLine = '';
+            let sawThinkingOverlay = false;
+            const isGemini = new URL(target.baseUrl).hostname === 'gemini.google.com';
 
             while (Date.now() < (isGenerating ? generatingDeadline : deadline)) {
                 this.throwIfAborted(combinedSignal);
                 const currentCount = await this.countResponses(page, target.selectors.responseContainer);
                 const currentText = await this.extractLatestResponseMarkdown(page, target.selectors.responseContainer);
+
+                if (isGemini) {
+                    const overlay = page.locator('thinking-overlay [data-test-id="thinking-overlay-content"]:visible');
+                    const count = await overlay.count();
+                    if (count > 0) {
+                        const statusLine = (await overlay.nth(count - 1).innerText({ timeout: 250 }).catch((err: unknown) => {
+                            options.onLog?.(`[debug] Gemini status disappeared before it could be read: ${err instanceof Error ? err.message : String(err)}`, 'debug');
+                            return '';
+                        })).replace(/\s+/g, ' ').trim();
+                        if (statusLine && statusLine !== lastStatusLine) {
+                            sawThinkingOverlay = true;
+                            lastStatusLine = statusLine;
+                            const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+                            options.onStatus?.(statusLine);
+                            options.onProgress?.({ step: 4, total: 5, label: 'Thinking / searching', detail: statusLine, state: 'running' });
+                            options.onLog?.(`[4/5] Gemini status (${elapsedSec}s): ${statusLine}`, 'info');
+                        }
+                    }
+                }
 
                 if (currentCount > beforeCount || (currentText && currentText !== beforeText)) {
                     sawNewContent = true;
@@ -1447,7 +1468,7 @@ export class AiChatPlaywrightService {
                 if (now - lastHeartbeatAt >= 3000) {
                     lastHeartbeatAt = now;
                     const elapsedSec = Math.round((now - startedAt) / 1000);
-                    if (!sawNewContent && isGenerating) {
+                    if (!sawNewContent && isGenerating && !sawThinkingOverlay) {
                         options.onStatus?.(`Gemini is thinking / searching (${elapsedSec}s)...`);
                         options.onProgress?.({ step: 4, total: 5, label: 'Thinking / searching', detail: `${elapsedSec}s`, state: 'running' });
                     }
@@ -1455,7 +1476,7 @@ export class AiChatPlaywrightService {
                         `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
                         'debug'
                     );
-                    if (!latestText) {
+                    if (!latestText && !sawThinkingOverlay) {
                         const statusLine = await this.readLatestResponseStatus(page, target.selectors.responseContainer);
                         if (statusLine && statusLine !== lastStatusLine) {
                             lastStatusLine = statusLine;

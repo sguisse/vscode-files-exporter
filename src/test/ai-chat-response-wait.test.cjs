@@ -161,6 +161,69 @@ test('shows Gemini\'s own status line in the log while it is still thinking', as
     assert.ok(logs.some((line) => /^\[4\/5\] Gemini status \(\d+s\): Locating the correct codebase$/.test(line)), logs.join('\n'));
 });
 
+test('streams Gemini overlay updates separately from the answer', {
+    skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
+}, async (t) => {
+    const browser = await chromium.launch({ headless: true });
+    t.after(() => browser.close());
+    const browserPage = await browser.newPage();
+    await browserPage.setContent(`
+        <thinking-overlay style="display:none"><div data-test-id="thinking-overlay-content">Old status</div></thinking-overlay>
+        <thinking-overlay><div data-test-id="thinking-overlay-content">Evaluating   attached notebooks</div></thinking-overlay>
+        <model-response></model-response>
+    `);
+    let sentAt = Infinity;
+    const elapsed = () => Date.now() - sentAt;
+    const statuses = [];
+    const logs = [];
+    const chunks = [];
+    const progress = [];
+    const page = {
+        url: () => 'https://gemini.google.com/app',
+        keyboard: { press: async () => {}, insertText: async () => {} },
+        waitForTimeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        locator: (selector) => browserPage.locator(selector)
+    };
+    const input = { click: async () => {}, evaluate: async () => 'textarea', fill: async () => {} };
+    const service = new AiChatPlaywrightService({ getOrCreatePage: async () => page });
+    Object.assign(service, {
+        waitForAuthAndReady: async () => input,
+        selectModelAndLevel: async () => {},
+        findFirstVisibleMatch: async () => {
+            sentAt = Date.now();
+            await browserPage.evaluate(() => {
+                const status = document.querySelectorAll('[data-test-id="thinking-overlay-content"]')[1];
+                setTimeout(() => { status.textContent = 'Reading sources'; }, 1300);
+                setTimeout(() => { status.textContent = 'Checking answer'; }, 1800);
+            });
+            return { selector: 'send', locator: { isEnabled: async () => true, click: async () => {} } };
+        },
+        getElementTextLength: async () => 0,
+        countResponses: async () => (elapsed() >= 0 ? 1 : 0),
+        extractLatestResponseMarkdown: async () => (elapsed() >= 1650 ? 'The answer' : ''),
+        findVisibleNow: async () => (elapsed() < 2300 ? { selector: 'stop' } : null),
+        captureDebugScreenshot: async () => undefined,
+        readSessionTitle: async () => 'session'
+    });
+    const target = {
+        id: 'google-gemini', name: 'Gemini', baseUrl: 'https://gemini.google.com/app',
+        selectors: { responseContainer: ['model-response'] }, timing: { stabilityMs: 100, responseTimeoutMs: 10000 }
+    };
+    const result = await service.sendPrompt(target, {}, 'hi', {
+        onStatus: (value) => statuses.push(value),
+        onLog: (value) => logs.push(value),
+        onProgress: (value) => progress.push(value),
+        onStreamChunk: (value) => chunks.push(value)
+    });
+
+    const expected = ['Evaluating attached notebooks', 'Reading sources', 'Checking answer'];
+    assert.deepEqual(logs.filter((line) => line.includes('Gemini status')).map((line) => line.replace(/^.*: /, '')), expected);
+    assert.deepEqual(progress.filter((item) => item.label === 'Thinking / searching').map((item) => item.detail), expected);
+    assert.ok(expected.every((value) => statuses.includes(value)));
+    assert.deepEqual(chunks, ['The answer']);
+    assert.equal(result.rawResponse, 'The answer');
+});
+
 test('reads only the answer block of a model-response turn, never its thinking headline', {
     skip: !fs.existsSync(chromium.executablePath()) && 'Playwright Chromium is not installed'
 }, async () => {

@@ -6,19 +6,31 @@
             <section class="help-card rag-block is-amber" data-rag-block="instance" aria-labelledby="rag-instance-title">
                 <div class="collapsible-block-header rag-card-title">
                     <button type="button" class="rag-block-toggle" id="rag-instance-title" data-rag-toggle aria-expanded="true"><span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-database help-card-icon" aria-hidden="true"></span> Instance</button>
+                    <span id="rag-instance-status" class="rag-status-pill is-running" role="status" aria-live="polite">
+                        <span class="rag-status-dot" aria-hidden="true"></span>
+                        <span>Running</span>
+                    </span>
                     <vscode-button id="btn-rag-refresh" appearance="icon" class="icon-btn" aria-label="Refresh the dashboard" data-tooltip="Refresh the dashboard">
                         <span class="codicon codicon-refresh"></span>
                     </vscode-button>
                 </div>
                 <div class="rag-block-body help-card-body">
-                <dl id="rag-instance-facts" class="rag-facts"></dl>
-                <div class="rag-actions">
-                    <vscode-button data-rag-action="start">Start</vscode-button>
-                    <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
-                    <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
-                    <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
-                    <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
-                    <vscode-button appearance="secondary" data-rag-action="dropDatabase">Drop database…</vscode-button>
+                <div class="rag-instance-meta">
+                    <dl id="rag-instance-facts" class="rag-facts"></dl>
+                </div>
+                <div class="rag-instance-toolbar" role="group" aria-label="Instance actions">
+                    <div class="rag-actions rag-actions-lifecycle">
+                        <vscode-button data-rag-action="start">Start</vscode-button>
+                        <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
+                        <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
+                    </div>
+                    <div class="rag-actions rag-actions-tools">
+                        <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
+                        <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
+                    </div>
+                    <div class="rag-actions rag-actions-danger">
+                        <vscode-button appearance="secondary" class="rag-danger-btn" data-rag-action="dropDatabase">Drop database…</vscode-button>
+                    </div>
                 </div>
                 </div>
             </section>
