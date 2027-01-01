@@ -39,10 +39,14 @@ export function createAiChatState() {
         reattachedFilePaths: new Set(),
         inFlightReattachedFilePaths: [],
         pendingClipboardImages: 0,
+        pendingClipboardFiles: 0,
         sessionGeneration: 0,
         externalFilesCardCollapsed: true,
         isRefreshingExport: false,
         selectedExtraSkillIds: [],
+        reattachedSkillIds: new Set(),
+        inFlightSkillIds: [],
+        inFlightOutputSkillIds: [],
         extraSkillSearchQuery: '',
         extraSkillSortMode: 'alpha-asc',
         extraSkillsCardCollapsed: true,
@@ -336,6 +340,7 @@ export function getRefsStorageKey(state) {
 export function loadPersistedReferencesForRepo(state) {
     const key = getRefsStorageKey(state);
     state.persistedRepoKey = key;
+    state.reattachedSkillIds = new Set();
     const resetDefaults = () => {
         state.selectedNotebookIds = [];
         state.includeLatestExport = false;
@@ -343,6 +348,7 @@ export function loadPersistedReferencesForRepo(state) {
         state.reattachedFilePaths = new Set();
         state.inFlightReattachedFilePaths = [];
         state.selectedExtraSkillIds = [];
+        state.reattachedSkillIds = new Set();
         state.attachPolicy = 'new-session-or-changed';
         state.notebookSortMode = 'modified-desc';
         state.extraSkillSortMode = 'alpha-asc';

@@ -115,6 +115,18 @@ export class OutputSkillsBarComponent {
         this.syncPills();
     }
 
+    clearSkills(ids) {
+        if (ids.includes('git-patch-manifest-builder')) {
+            const input = el('ai-chat-inject-skill-patch');
+            if (input) input.checked = false;
+        }
+        if (ids.includes('missing-files-list-builder')) {
+            const input = el('ai-chat-inject-skill-missing');
+            if (input) input.checked = false;
+        }
+        this.syncPills();
+    }
+
     isPatchSkillChecked() {
         return Boolean(el('ai-chat-inject-skill-patch')?.checked);
     }

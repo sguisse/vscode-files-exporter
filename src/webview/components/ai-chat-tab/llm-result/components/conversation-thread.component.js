@@ -353,6 +353,7 @@ export class ConversationThreadComponent {
         const listEl = el('ai-chat-thread-list');
         if (!listEl) return;
         listEl.addEventListener('click', (e) => {
+            if (e.target.closest?.('#ai-chat-commit-footer')) return;
             const linkEl = e.target.closest?.('a.ai-chat-exchange-link, .ai-chat-file-chip[data-open-link], a[href]');
             if (linkEl) {
                 const target = linkEl.dataset.openLink || linkEl.getAttribute('href') || '';
@@ -611,7 +612,32 @@ export class ConversationThreadComponent {
         listEl.querySelectorAll('.ai-chat-bubble-llm[data-entry-id]').forEach((node) => {
             node.classList.toggle('is-selected', Boolean(selectedId && node.dataset.entryId === selectedId));
         });
+        this.dockCommitFooter();
         this.refreshActionButtons(selectedId);
+    }
+
+    // The single Git Commit block sits in the footer of the selected Response Card, else at the bottom of the pane.
+    dockCommitFooter() {
+        const footer = el('ai-chat-commit-footer');
+        const resizer = el('ai-chat-result-resizer');
+        if (!footer || !resizer) return;
+        const selectedId = this.state.activeSelectedHistoryId || this.state.activeHistoryId;
+        const card = selectedId && this.state.resultViewMode !== 'raw'
+            ? el('ai-chat-thread-list')?.querySelector(`.ai-chat-bubble-llm[data-entry-id="${CSS.escape(selectedId)}"]`)
+            : null;
+        if (card ? footer.parentElement === card : footer.previousElementSibling === resizer) return;
+        const focused = footer.contains(document.activeElement) ? document.activeElement : null;
+        if (card) card.appendChild(footer);
+        else resizer.after(footer);
+        focused?.focus({ preventScroll: true });
+    }
+
+    updateCommitLine(entryId, message) {
+        const line = el('ai-chat-thread-list')?.querySelector(`[data-bubble-body-for="${CSS.escape(entryId)}"] .ai-chat-bubble-commit`);
+        if (!line) return;
+        const firstLine = String(message || '').trim().split('\n')[0];
+        line.hidden = !firstLine;
+        line.lastElementChild.textContent = firstLine;
     }
 
     refreshActionButtons(selectedId) {
@@ -709,9 +735,8 @@ export class ConversationThreadComponent {
             const diffText = patch || raw;
             const files = extractAffectedFilesQuick(diffText);
             const openAttr = (!this.collapseOlder || isLatestOrSelected) ? ' open' : '';
-            const commitLine = entry?.commitMessage?.trim()
-                ? `<div class="ai-chat-bubble-commit"><span class="codicon codicon-git-commit" aria-hidden="true"></span><span>${escapeHtml(entry.commitMessage.trim().split('\n')[0])}</span></div>`
-                : '';
+            const commitFirstLine = String(entry?.commitMessage || '').trim().split('\n')[0];
+            const commitLine = `<div class="ai-chat-bubble-commit"${commitFirstLine ? '' : ' hidden'}><span class="codicon codicon-git-commit" aria-hidden="true"></span><span>${escapeHtml(commitFirstLine)}</span></div>`;
             const chips = files.length > 0
                 ? `<div class="ai-chat-bubble-files">${files.slice(0, 12).map((f) => `<button type="button" class="ai-chat-file-chip is-link" data-open-link="${escapeAttr(f)}" title="${escapeAttr(`Open in VS Code editor tab: ${f}`)}">${escapeHtml(f)}</button>`).join('')}${files.length > 12 ? `<span class="ai-chat-file-chip">+${files.length - 12} more</span>` : ''}</div>`
                 : '';
@@ -919,6 +944,9 @@ export class ConversationThreadComponent {
         }
         const prevScrollTop = listEl.scrollTop;
         const wasNearBottom = (listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight) < 80;
+        const footer = el('ai-chat-commit-footer');
+        const focused = footer?.contains(document.activeElement) ? document.activeElement : null;
+        if (footer && listEl.contains(footer)) el('ai-chat-result-resizer')?.after(footer);
         if (this.lastEntries.length === 0) {
             listEl.innerHTML = '<div class="ai-chat-thread-empty"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span><div class="ai-chat-thread-empty-title">Conversation Thread</div><p>Send a prompt from <strong>&lt;context&gt;</strong> + <strong>&lt;expected&gt;</strong> + <strong>&lt;output&gt;</strong>, or switch to <strong>Raw / Paste</strong> to parse a manual reply.</p></div>';
             return;
@@ -931,6 +959,8 @@ export class ConversationThreadComponent {
                 streamingText: options.streamingText || ''
             }))
             .join('');
+        this.dockCommitFooter();
+        focused?.focus({ preventScroll: true });
         this.refreshActionButtons(selectedId);
         if (options.scrollToEntryId) {
             const targetEl = listEl.querySelector(`[data-history-id="${CSS.escape(options.scrollToEntryId)}"]`);

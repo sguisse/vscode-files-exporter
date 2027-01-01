@@ -11,6 +11,20 @@ import {
     savePersistedReferencesForRepo
 } from '../../ai-chat-state.js';
 
+// Output skills and their <output> checkbox, in display order.
+const OUTPUT_SKILL_INPUTS = {
+    'git-patch-manifest-builder': 'ai-chat-inject-skill-patch',
+    'missing-files-list-builder': 'ai-chat-inject-skill-missing'
+};
+
+function uncheckOutputSkill(inputId) {
+    const input = el(inputId);
+    if (!input?.checked) return false;
+    input.checked = false;
+    input.dispatchEvent(new Event('change'));
+    return true;
+}
+
 export class ExtraSkillsCardComponent {
     constructor(state, { onOpenSkillModal, onSelectionChanged } = {}) {
         this.state = state;
@@ -29,8 +43,10 @@ export class ExtraSkillsCardComponent {
             bridge.postMessage('aiChatOpenSkillsDir');
         });
         el('btn-ai-chat-ref-skills-clear')?.addEventListener('click', () => {
-            if (this.state.selectedExtraSkillIds.length === 0) return;
+            const unchecked = Object.values(OUTPUT_SKILL_INPUTS).filter(uncheckOutputSkill).length;
+            if (this.state.selectedExtraSkillIds.length === 0 && unchecked === 0) return;
             this.state.selectedExtraSkillIds = [];
+            this.state.reattachedSkillIds.clear();
             savePersistedReferencesForRepo(this.state);
             this.render();
             this.onSelectionChanged?.();
@@ -96,7 +112,8 @@ export class ExtraSkillsCardComponent {
 
     getExtraSkills() {
         const list = Array.isArray(this.state.bundle?.extraSkills) ? this.state.bundle.extraSkills : [];
-        return this.sortByMode(list, this.state.extraSkillSortMode);
+        const builtins = Object.values(this.state.bundle?.skills || {});
+        return this.sortByMode([...list, ...builtins], this.state.extraSkillSortMode);
     }
 
     findById(skillId) {
@@ -116,10 +133,13 @@ export class ExtraSkillsCardComponent {
     toggleSelection(skillId) {
         const id = String(skillId || '').trim();
         if (!id) return;
-        if (this.state.selectedExtraSkillIds.includes(id)) {
+        const wasTicked = uncheckOutputSkill(OUTPUT_SKILL_INPUTS[id]);
+        if (wasTicked || this.state.selectedExtraSkillIds.includes(id)) {
             this.state.selectedExtraSkillIds = this.state.selectedExtraSkillIds.filter((item) => item !== id);
+            this.state.reattachedSkillIds.delete(id);
         } else {
             this.state.selectedExtraSkillIds = [...this.state.selectedExtraSkillIds, id];
+            this.state.reattachedSkillIds.add(id);
         }
         savePersistedReferencesForRepo(this.state);
         this.render();
@@ -146,8 +166,12 @@ export class ExtraSkillsCardComponent {
         const missingSelected = this.state.selectedExtraSkillIds
             .filter((id) => !byId.has(id))
             .map((id) => ({ id, name: id, description: '', instructions: '', missingSkill: true }));
-        const selectedItems = [...selectedPresent, ...missingSelected];
-        const unselectedItems = allSkills.filter((s) => !selectedSet.has(s.id) && matchesQuery(s));
+        const ticked = new Set(Object.keys(OUTPUT_SKILL_INPUTS).filter((id) => el(OUTPUT_SKILL_INPUTS[id])?.checked));
+        const pinned = Object.keys(OUTPUT_SKILL_INPUTS)
+            .filter((id) => byId.has(id) && (selectedSet.has(id) || ticked.has(id)))
+            .map((id) => byId.get(id));
+        const selectedItems = [...pinned, ...selectedPresent.filter((s) => !pinned.includes(s)), ...missingSelected];
+        const unselectedItems = allSkills.filter((s) => !selectedItems.includes(s) && matchesQuery(s));
 
         if (countEl) {
             countEl.textContent = `${selectedItems.length} selected`;
@@ -165,7 +189,7 @@ export class ExtraSkillsCardComponent {
         }
 
         if (allSkills.length === 0 && selectedItems.length === 0) {
-            listEl.innerHTML = '<div class="ai-chat-empty-hint">No extra skills yet. Click <strong>+</strong> above to create a custom skill YAML (built-in patch and missing-files skills are managed under &lt;output&gt;).</div>';
+            listEl.innerHTML = '<div class="ai-chat-empty-hint">No skills available. Click <strong>+</strong> above to create a custom skill YAML.</div>';
             return;
         }
 
@@ -189,6 +213,17 @@ export class ExtraSkillsCardComponent {
             }
             if (isMissing) {
                 badges.push('<span class="ai-chat-ref-mini-pill is-missing" data-tooltip="Skill YAML file not found in skillsConfigDir">Missing YAML</span>');
+            }
+            if (isSelected && !isMissing) {
+                const ledger = this.state.sessionLedger?.sessionUrl === this.state.activeSession?.sessionUrl
+                    ? this.state.sessionLedger?.skills?.[skill.id] : null;
+                const reattach = this.state.reattachedSkillIds.has(skill.id) || (ledger && ticked.has(skill.id));
+                const changed = ledger && skill.modifiedAt && ledger.modifiedAt !== skill.modifiedAt;
+                const always = this.state.attachPolicy === 'always' || Boolean(el('ai-chat-new-session')?.checked)
+                    || ticked.has(skill.id);
+                const label = reattach ? 'Will re-attach' : always ? 'Will attach' : changed ? 'Pending (Changed)' : ledger ? `Attached (T${ledger.turn})` : 'Pending';
+                const cls = reattach || always ? 'is-will-attach' : ledger && !changed ? 'is-attached' : 'is-pending';
+                badges.push(`<span class="ai-chat-ref-mini-pill ${cls}" data-tooltip="The latest skill content is used when attached">${escapeHtml(label)}</span>`);
             }
             const metaParts = [skill.description || skill.id];
             if (!isMissing) {
@@ -216,10 +251,12 @@ export class ExtraSkillsCardComponent {
                         </div>
                     </div>
                     <div class="ai-chat-ref-row-actions">
+                        ${isSelected && !isMissing && !ticked.has(skill.id) ? `<button type="button" class="ai-chat-ref-icon-btn" data-reattach-skill-id="${escapeAttr(skill.id)}" title="Re-attach latest skill on next send" aria-label="Re-attach ${escapeAttr(skill.name || skill.id)}"><span class="codicon codicon-refresh"></span></button>` : ''}
                         ${!isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-peek-skill-id="${escapeAttr(skill.id)}" title="Peek / Edit Extra Skill"><span class="codicon codicon-eye"></span></button>` : ''}
-                        ${!isMissing
+                        ${isSelected ? `<button type="button" class="ai-chat-ref-icon-btn" data-remove-skill-id="${escapeAttr(skill.id)}" title="Remove skill reference" aria-label="Remove ${escapeAttr(skill.name || skill.id)}"><span class="codicon codicon-close"></span></button>` : ''}
+                        ${!isMissing && skill.isExtra
                             ? `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-skill-id="${escapeAttr(skill.id)}" title="Delete Extra Skill YAML"><span class="codicon codicon-trash"></span></button>`
-                            : `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-remove-missing-skill-id="${escapeAttr(skill.id)}" title="Remove missing skill reference"><span class="codicon codicon-trash"></span></button>`}
+                            : ''}
                     </div>
                 </div>
             `;
@@ -236,6 +273,15 @@ export class ExtraSkillsCardComponent {
             htmlParts.push('<div class="ai-chat-empty-hint">No other extra skills match your filter.</div>');
         }
         listEl.innerHTML = htmlParts.join('');
+        listEl.querySelectorAll('[data-reattach-skill-id]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.state.reattachedSkillIds.add(btn.dataset.reattachSkillId);
+                this.render();
+                this.onSelectionChanged?.();
+            });
+        });
         listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
             row.addEventListener('click', (e) => {
                 if (e.target.closest('.ai-chat-ref-row-actions')) return;
@@ -256,11 +302,11 @@ export class ExtraSkillsCardComponent {
                 bridge.postMessage('aiChatDeleteExtraSkill', { skillId: btn.dataset.deleteSkillId });
             });
         });
-        listEl.querySelectorAll('[data-remove-missing-skill-id]').forEach((btn) => {
+        listEl.querySelectorAll('[data-remove-skill-id]').forEach((btn) => {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                this.toggleSelection(btn.dataset.removeMissingSkillId);
+                this.toggleSelection(btn.dataset.removeSkillId);
             });
         });
     }

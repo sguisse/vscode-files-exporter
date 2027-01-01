@@ -22,4 +22,11 @@ export class ClipboardService {
     public async readFilesFromClipboard(timeoutMs: number = 10000): Promise<string[]> {
         return process.platform === "darwin" ? this.macos.readFilesFromClipboard(timeoutMs) : [];
     }
+
+    /** Files of the latest drag & drop; macOS only, like the clipboard read. */
+    public async readFilesFromDrag(timeoutMs: number = 10000): Promise<string[]> {
+        return process.platform === "darwin"
+            ? this.macos.readFilesFromClipboard(timeoutMs, "$.NSPasteboard.pasteboardWithName($.NSPasteboardNameDrag)")
+            : [];
+    }
 }

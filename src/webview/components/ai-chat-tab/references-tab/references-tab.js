@@ -101,6 +101,9 @@ export class ReferencesTab {
             externalFiles: [],
             reattachedFilePaths: new Set(),
             inFlightReattachedFilePaths: [],
+            reattachedSkillIds: new Set(),
+            inFlightSkillIds: [],
+            inFlightOutputSkillIds: [],
             selectedExtraSkillIds: [],
             selectedReferenceKitId: '',
             attachPolicy: 'new-session-or-changed',
@@ -236,6 +239,7 @@ export class ReferencesTab {
 
     restoreFromHistory(refs) {
         if (!refs) return;
+        this.state.reattachedSkillIds.clear();
         if (Array.isArray(refs.notebookIds)) {
             this.state.selectedNotebookIds = [...refs.notebookIds];
         }

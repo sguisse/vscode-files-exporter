@@ -9,6 +9,8 @@ import {
     savePersistedReferencesForRepo
 } from '../../ai-chat-state.js';
 
+const FILE_DRAG_TYPES = ['Files', 'resourceurls', 'codefiles', 'application/vnd.code.uri-list'];
+
 export class ExternalFilesCardComponent {
     constructor(state, { getFileAttachStatus, getLatestExportAttachStatus, onSelectionChanged, onPasteImage } = {}) {
         this.state = state;
@@ -100,25 +102,36 @@ export class ExternalFilesCardComponent {
                 e.preventDefault();
                 dragDepth = 0;
                 setDragHighlight(false);
-                const rawItems = [];
-                const uriList = e.dataTransfer?.getData('text/uri-list') || '';
-                if (uriList) {
-                    rawItems.push(...uriList.split(/\r?\n/));
+                const files = Array.from(e.dataTransfer?.files || []);
+                let rawItems = [];
+                try {
+                    rawItems = JSON.parse(e.dataTransfer?.getData('resourceurls') || '[]');
+                } catch {
+                    rawItems = [];
                 }
-                const plainText = e.dataTransfer?.getData('text/plain') || '';
-                if (rawItems.length === 0 && plainText) {
-                    rawItems.push(...plainText.split(/\r?\n/));
+                if (rawItems.length === 0) {
+                    const text = e.dataTransfer?.getData('text/uri-list')
+                        || (files.length ? '' : e.dataTransfer?.getData('text/plain')) || '';
+                    rawItems = text.split(/\r?\n/).filter(Boolean);
                 }
-                if (e.dataTransfer?.files?.length) {
-                    Array.from(e.dataTransfer.files).forEach((f) => {
-                        if (f?.path) rawItems.push(f.path);
-                    });
-                }
-                if (rawItems.length > 0) {
-                    bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'drop', rawItems });
+                files.forEach((f) => {
+                    if (f.path) rawItems.push(f.path);
+                });
+                const fileNames = files.map((f) => f.name).filter(Boolean);
+                if (rawItems.length > 0 || fileNames.length > 0) {
+                    bridge.postMessage('aiChatAddWorkspaceExternalFiles', { mode: 'drop', rawItems, fileNames });
                 }
             });
         }
+        // VS Code hands an OS file drag to the editor as soon as it reaches window, anywhere on the panel.
+        const keepFileDrag = (e) => {
+            const types = Array.from(e.dataTransfer?.types || []);
+            if (!card?.getClientRects().length || !types.some((type) => FILE_DRAG_TYPES.includes(type))) return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (!card.contains(e.target)) e.dataTransfer.dropEffect = 'none';
+        };
+        ['dragenter', 'dragover', 'drop'].forEach((type) => document.addEventListener(type, keepFileDrag));
     }
 
     setCollapsed(collapsed) {

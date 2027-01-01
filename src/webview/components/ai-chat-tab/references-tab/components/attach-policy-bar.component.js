@@ -46,7 +46,7 @@ export class AttachPolicyBarComponent {
     getFileAttachStatus(file) {
         if (!file?.path) return null;
         if (this.state.reattachedFilePaths?.has(file.path)) {
-            return { cls: 'is-will-attach', label: 'Will reload', shortDot: 'will-attach', title: file.source === 'rag-mcp' ? 'The redacted index reference will be provided again on the next send' : 'The current file will be provided again on the next send' };
+            return { cls: 'is-will-attach', label: 'Will re-attach', shortDot: 'will-attach', title: file.source === 'rag-mcp' ? 'The redacted index reference will be provided again on the next send' : 'The latest file content will be provided again on the next send' };
         }
         const isNew = Boolean(el('ai-chat-new-session')?.checked);
         const hasActiveSession = Boolean(this.state.activeSession?.sessionUrl);

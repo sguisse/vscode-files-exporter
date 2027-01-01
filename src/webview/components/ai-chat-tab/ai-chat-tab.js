@@ -50,6 +50,7 @@ export class AiChatTab {
                 }
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
+                this.referencesTab.renderExtraSkills();
                 this.syncActiveRefsDisplay();
             },
             onLoadSession: (sessionKey) => {
@@ -269,6 +270,13 @@ export class AiChatTab {
                 if (!textarea || textarea.dataset.smartPasteBound === '1') return;
                 textarea.dataset.smartPasteBound = '1';
                 textarea.addEventListener('paste', (e) => {
+                    this.state.pendingClipboardFiles++;
+                    bridge.postMessage('aiChatAddWorkspaceExternalFiles', {
+                        mode: 'clipboard',
+                        promptPaste: true,
+                        repoKey: getRefsStorageKey(this.state),
+                        sessionGeneration: this.state.sessionGeneration
+                    });
                     const images = Array.from(e.clipboardData?.items || [])
                         .filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
                     if (images.length) {
@@ -478,6 +486,8 @@ export class AiChatTab {
 
     collectPromptRequest(overrideExpected) {
         const promptFields = this.contextPromptTab.collectPromptFields(overrideExpected);
+        const references = this.referencesTab.collectSelection();
+        references.extraSkillIds = [...new Set([...references.extraSkillIds, ...promptFields.injectSkills])];
         return {
             targetId: this.headerToolbar.getSelectedTargetId(),
             modelId: this.leftFooter.getSelectedModelId(),
@@ -487,8 +497,9 @@ export class AiChatTab {
             sessionName: this.sessionBar.getSessionName(),
             sessionUrl: this.state.activeSession?.sessionUrl || '',
             headless: this.sessionBar.isHeadless(),
-                references: this.referencesTab.collectSelection(),
+                references,
                 reattachedFilePaths: [...this.state.reattachedFilePaths],
+                reattachedSkillIds: [...this.state.reattachedSkillIds],
                 includeExchangeContext: Boolean(this.state.includeExchangeContext),
                 exchangeContextMode: this.state.exchangeContextMode === 'full' ? 'full' : 'compact',
                 isForkedSession: Boolean(this.state.activeSession?.isForked)
@@ -499,6 +510,10 @@ export class AiChatTab {
         if (this.state.isBusy) return;
         if (this.state.pendingClipboardImages > 0) {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Wait for pasted images to finish saving before sending.' });
+            return;
+        }
+        if (this.state.pendingClipboardFiles > 0) {
+            bridge.postMessage('showNotification', { type: 'warn', text: 'Wait for pasted files to finish attaching before sending.' });
             return;
         }
         const request = this.collectPromptRequest(overrideExpected);
@@ -530,6 +545,9 @@ export class AiChatTab {
         this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
         this.state.inFlightReattachedFilePaths = request.reattachedFilePaths;
         request.reattachedFilePaths.forEach((filePath) => this.state.reattachedFilePaths.delete(filePath));
+        this.state.inFlightSkillIds = request.reattachedSkillIds;
+        this.state.inFlightOutputSkillIds = request.injectSkills;
+        request.reattachedSkillIds.forEach((id) => this.state.reattachedSkillIds.delete(id));
         bridge.postMessage('aiChatRunPrompt', { request });
     }
 
@@ -725,6 +743,7 @@ export class AiChatTab {
         this.sessionBar.setSessionName(name, { allowNewName: true });
         this.referencesTab.renderNotebooks();
         this.referencesTab.renderExternalFiles();
+        this.referencesTab.renderExtraSkills();
         this.syncActiveRefsDisplay();
         this.leftFooter.refreshExchangeContextControls?.();
         this.llmResultPane.refreshActionButtons();
@@ -820,6 +839,12 @@ export class AiChatTab {
                 }
                     if (Array.isArray(message.activeSessionEntries)) {
                         this.state.sessionEntries = message.activeSessionEntries;
+                        if (firstLoad && message.activeSession && this.state.sessionEntries.length) {
+                            const latest = this.state.sessionEntries[this.state.sessionEntries.length - 1];
+                            this.contextPromptTab.outputSkillsBar.clearSkills(['git-patch-manifest-builder', 'missing-files-list-builder']);
+                            if (latest.references) this.referencesTab.restoreFromHistory(latest.references);
+                            this.sessionBar.setNewSession(false);
+                        }
                         this.llmResultPane.applySessionCollapsePolicy?.(this.state.sessionEntries, message.activeSession?.sessionKey || message.activeSession?.sessionUrl || '');
                         this.llmResultPane.renderThread?.(this.state.sessionEntries, this.state.activeSelectedHistoryId || this.state.activeHistoryId);
                     }
@@ -907,6 +932,13 @@ export class AiChatTab {
                 break;
             case 'aiChatRunResult': {
                 this.state.inFlightReattachedFilePaths = [];
+                const attachedSkills = message.historyEntry?.skillAttachments || {};
+                const attachedOutputSkills = this.state.inFlightOutputSkillIds.filter((id) => attachedSkills[id]);
+                this.contextPromptTab.outputSkillsBar.clearSkills(attachedOutputSkills);
+                this.state.selectedExtraSkillIds = [...new Set([...this.state.selectedExtraSkillIds, ...attachedOutputSkills])];
+                savePersistedReferencesForRepo(this.state);
+                this.state.inFlightSkillIds = [];
+                this.state.inFlightOutputSkillIds = [];
                     this.updateProgressScreenshotButton('');
                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
                 this.state.activeHistoryId = message.historyEntry?.id || '';
@@ -932,6 +964,7 @@ export class AiChatTab {
                 }
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
+                this.referencesTab.renderExtraSkills();
                 this.syncActiveRefsDisplay();
                     this.llmResultPane.renderParsedOutput(message.result?.parsed, message.historyEntry);
                 this.llmResultPane.renderValidators([]);
@@ -943,6 +976,9 @@ export class AiChatTab {
                 case 'aiChatRunError': {
                 this.state.inFlightReattachedFilePaths.forEach((filePath) => this.state.reattachedFilePaths.add(filePath));
                 this.state.inFlightReattachedFilePaths = [];
+                this.state.inFlightSkillIds.forEach((id) => this.state.reattachedSkillIds.add(id));
+                this.state.inFlightSkillIds = [];
+                this.state.inFlightOutputSkillIds = [];
                 this.state.pendingContinueAfterApply = false;
                 this.llmResultPane.stopStreaming();
                     if (message.historyEntry) {
@@ -1157,6 +1193,7 @@ export class AiChatTab {
                 this.sessionBar.updateActiveSession(session);
                 this.referencesTab.renderNotebooks();
                 this.referencesTab.renderExternalFiles();
+                this.referencesTab.renderExtraSkills();
                 this.syncActiveRefsDisplay();
                     this.leftFooter.refreshExchangeContextControls?.();
                 this.llmResultPane.refreshActionButtons();
@@ -1195,6 +1232,7 @@ export class AiChatTab {
                     this.sessionBar.updateActiveSession(session);
                     this.referencesTab.renderNotebooks();
                     this.referencesTab.renderExternalFiles();
+                    this.referencesTab.renderExtraSkills();
                     this.syncActiveRefsDisplay();
                     this.leftFooter.refreshExchangeContextControls?.();
                     this.llmResultPane.refreshActionButtons();
@@ -1249,6 +1287,24 @@ export class AiChatTab {
                 this.sessionBar.setStatus(reattached > 0
                     ? `Attached ${added} new file(s); ${reattached} existing file(s) will be re-provided on next send.`
                     : `Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
+                break;
+            }
+            case 'aiChatPromptClipboardFiles': {
+                this.state.pendingClipboardFiles = Math.max(0, this.state.pendingClipboardFiles - 1);
+                if (message.error) {
+                    bridge.postMessage('showNotification', { type: 'error', text: `Could not read clipboard files: ${message.error}` });
+                } else if (message.repoKey !== getRefsStorageKey(this.state) || message.sessionGeneration !== this.state.sessionGeneration) {
+                    if (message.files?.length) {
+                        bridge.postMessage('showNotification', { type: 'warn', text: 'Clipboard files were not attached because the repository or session changed.' });
+                    }
+                } else if (message.files?.length) {
+                    const previouslySelected = new Set(this.state.externalFiles.map((file) => file.path));
+                    const added = this.referencesTab.mergeExternalFiles(message.files);
+                    const reattached = message.files.filter((file) => previouslySelected.has(file.path)).length;
+                    this.sessionBar.setStatus(reattached
+                        ? `Attached ${added} new file(s); ${reattached} existing file(s) will be re-provided on next send.`
+                        : `Attached ${added} new external file(s).`);
+                }
                 break;
             }
             case 'aiChatClipboardImageSaved':

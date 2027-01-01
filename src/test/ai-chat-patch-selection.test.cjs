@@ -15,12 +15,15 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vfe-fix-test-'));
     try {
         Module._load = function (request, ...args) {
-            if (request === 'vscode') return { window: { showErrorMessage: () => {} } };
-            if (request === './rag.handler') return {};
+            if (request === 'vscode') return {
+                window: { showErrorMessage: () => {}, showInformationMessage: () => {}, createOutputChannel: () => ({ append() {} }) },
+                env: { clipboard: { writeText: async () => {} } }
+            };
+            if (request === './rag.handler') return { describeError: (error) => error instanceof Error ? error.message : String(error) };
             return oldLoad.call(this, request, ...args);
         };
         require.extensions['.ts'] = (loaded, filename) => loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-            compilerOptions: { module: ts.ModuleKind.CommonJS }
+            compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
         }).outputText, filename);
         const { AiChatHandler } = require('../handlers/ai-chat.handler.ts');
         const { AiChatConfigService } = require('../services/ai-chat/ai-chat-config.service.ts');
@@ -43,6 +46,7 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         preflight.configService = {
             getAiChatHeadless: () => true,
             getAiChatResponseTimeoutSeconds: () => 30,
+            getRepoName: () => 'repo',
             getActiveWorkspaceRootPath: () => dir,
             getWorkspaceRootPath: () => dir
         };
@@ -69,6 +73,67 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         assert.match(capturedParams.contextText, /use the latest content instead of earlier copies/);
         assert.deepEqual(capturedParams.requiredFiles, [large]);
         assert.match(preflightMessages.at(-1).error, /Cannot reattach all requested files/);
+        const skill = { id: 'custom', name: 'Custom', description: '', instructions: 'version one' };
+        const records = [];
+        const sent = [];
+        const transcript = [];
+        const provider = {
+            getCapabilities: () => ({ category: 'local', sessionMemory: 'client-replay', referenceInjection: 'inline-envelope', supportsNotebooks: false }),
+            sendPrompt: async (target, request, prepared) => {
+                sent.push(prepared);
+                return { targetId: 'target', targetName: 'Target', sessionUrl: 'session', sessionName: 'Session', rawResponse: 'done', turnCount: sent.length, durationMs: 1, parsed: { patchText: '', commitMessage: '', responseKind: 'text', affectedFiles: [] } };
+            }
+        };
+        preflight.aiConfigService.getTargetById = () => ({ id: 'target', name: 'Target', transport: 'openai-compatible' });
+        preflight.providerRegistry = {
+            getForTarget: () => provider,
+            getCapabilitiesForTarget: () => provider.getCapabilities(),
+            getRuntimeStatusSafe: async () => ({})
+        };
+        preflight.loadRequestedSkills = () => [{ ...skill }];
+        preflight.referenceInjectionService = injection;
+        preflight.aiHistoryService = {
+            append: async (entry) => { const saved = { ...entry, id: String(records.length + 1), timestamp: new Date().toISOString() }; records.push(saved); return saved; },
+            update: async (id, fields) => Object.assign(records.find((entry) => entry.id === id), fields),
+            getEntriesForSession: async () => records
+        };
+        preflight.sessionTranscriptService = {
+            withSessionLock: async (key, fn) => fn(),
+            getMessages: () => transcript,
+            appendTurn: (key, user, assistant) => { transcript.push({ role: 'user', content: user }, { role: 'assistant', content: assistant }); return transcript.length / 2; },
+            replaceSession: (key, messages) => { transcript.splice(0, transcript.length, ...messages); return messages.length / 2; }
+        };
+        preflight.browserDaemon = { getStatus: () => ({}) };
+        preflight.buildProviderContext = () => ({});
+        preflight.postProgress = () => {};
+        preflight.postStatus = () => {};
+        preflight.listEnrichedSessions = async () => [];
+        const skillRequest = {
+            targetId: 'target', newSession: true, expectedText: 'Go', contextText: '', outputText: '',
+            references: { externalFiles: [], extraSkillIds: ['custom'], attachPolicy: 'new-session-or-changed' }
+        };
+        preflight.loadRequestedSkills = () => [];
+        await preflight.handleRunPrompt({ request: { ...skillRequest, reattachedSkillIds: ['custom'] } });
+        assert.match(preflightMessages.at(-1).error, /Cannot re-attach missing skill YAML/);
+        preflight.loadRequestedSkills = () => [{ ...skill }];
+        await preflight.handleRunPrompt({ request: skillRequest });
+        assert.match(sent[0].systemInstructions, /version one/);
+        assert.match(transcript[0].content, /version one/);
+        assert.ok(records[0].skillAttachments.custom);
+        skillRequest.newSession = false;
+        await preflight.handleRunPrompt({ request: skillRequest });
+        assert.equal(sent[1].systemInstructions, '');
+        skill.instructions = 'version two';
+        await preflight.handleRunPrompt({ request: skillRequest });
+        assert.match(sent[2].systemInstructions, /version two/);
+        assert.match(sent[2].userTurnContent, /latest instructions/);
+        await preflight.handleRunPrompt({ request: { ...skillRequest, reattachedSkillIds: ['custom'] } });
+        assert.match(sent[3].systemInstructions, /version two/);
+        preflight.sessionAttachmentLedger.clear();
+        await preflight.handleLoadSession({ sessionKey: 'saved' });
+        assert.match(transcript[0].content, /version one/);
+        await preflight.handleRunPrompt({ request: skillRequest });
+        assert.equal(sent[4].systemInstructions, '');
         const { AiChatPatchService } = require('../services/ai-chat/ai-chat-patch.service.ts');
         fs.mkdirSync(path.join(dir, 'scripts'));
         const scriptPath = path.join(dir, 'scripts', 'check.sh');
@@ -82,10 +147,36 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         const messages = [];
         handler.panel = { webview: { postMessage: (message) => messages.push(message) } };
         handler.context = { globalStorageUri: { fsPath: path.join(dir, 'storage') } };
-        handler.configService = { getWorkspaceRootPath: () => dir };
+        handler.configService = { getWorkspaceRootPath: () => dir, getActiveWorkspaceRootPath: () => dir };
         handler.inspectExternalFile = (filePath) => ({ path: filePath, exists: fs.existsSync(filePath), isFile: true });
         const names = Array.from({ length: 10 }, (_, index) => `file ${index}.txt`);
         names.forEach((name) => fs.writeFileSync(path.join(dir, name), `content ${name}\n`));
+        const { ClipboardService } = require('../services/clipboard/clipboard.service.ts');
+        const originalClipboardRead = ClipboardService.prototype.readFilesFromClipboard;
+        try {
+            ClipboardService.prototype.readFilesFromClipboard = async () => [path.join(dir, names[0]), path.join(dir, names[0])];
+            await handler.handleMessage({ command: 'aiChatAddWorkspaceExternalFiles', mode: 'clipboard', promptPaste: true, repoKey: 'repo', sessionGeneration: 2 });
+            assert.equal(messages.at(-1).command, 'aiChatPromptClipboardFiles');
+            assert.equal(messages.at(-1).files.length, 1);
+            assert.equal(messages.at(-1).repoKey, 'repo');
+            assert.equal(messages.at(-1).sessionGeneration, 2);
+            ClipboardService.prototype.readFilesFromClipboard = async () => [];
+            await handler.handleMessage({ command: 'aiChatAddWorkspaceExternalFiles', mode: 'clipboard', promptPaste: true });
+            assert.deepEqual(messages.at(-1).files, []);
+            ClipboardService.prototype.readFilesFromClipboard = async () => { throw new Error('clipboard unavailable'); };
+            await handler.handleMessage({ command: 'aiChatAddWorkspaceExternalFiles', mode: 'clipboard', promptPaste: true });
+            assert.match(messages.at(-1).error, /clipboard unavailable/);
+            const originalDragRead = ClipboardService.prototype.readFilesFromDrag;
+            try {
+                ClipboardService.prototype.readFilesFromDrag = async () => [path.join(dir, names[0]), path.join(dir, names[1])];
+                await handler.handleMessage({ command: 'aiChatAddWorkspaceExternalFiles', mode: 'drop', rawItems: [], fileNames: [names[1]] });
+                assert.deepEqual(messages.at(-1).files.map((file) => file.path), [path.join(dir, names[1])]);
+            } finally {
+                ClipboardService.prototype.readFilesFromDrag = originalDragRead;
+            }
+        } finally {
+            ClipboardService.prototype.readFilesFromClipboard = originalClipboardRead;
+        }
         const patch = (files) => files.map((name) => `diff --git "a/${name}" "b/${name}"`).join('\n');
         await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: patch(names.slice(0, 9)) });
         assert.deepEqual(messages.at(-1).files.map((f) => path.basename(f.path)), names.slice(0, 9));
@@ -292,24 +383,219 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.deepEqual(await fileRow.locator('.ai-chat-ref-row-actions button').evaluateAll((buttons) =>
             buttons.map((button) => button.title)), ['Force file to be reattached on next send', 'Open file in VS Code', 'Remove file reference']);
         await fileRow.locator('[data-reattach-file-path]').evaluate((button) => button.click());
-        assert.match(await fileRow.textContent(), /Will reload/);
+        assert.match(await fileRow.textContent(), /Will re-attach/);
         assert.deepEqual(await page.evaluate(() => tab.collectPromptRequest().reattachedFilePaths), ['/same.txt']);
         await page.evaluate(() => {
             tab.state.reattachedFilePaths.clear();
             tab.referencesTab.mergeExternalFiles([{ path: '/same.txt', label: 'same.txt', exists: true, isFile: true, sizeBytes: 4, mtimeMs: 2 }]);
         });
-        assert.match(await fileRow.textContent(), /Will reload/);
+        assert.match(await fileRow.textContent(), /Will re-attach/);
         assert.equal(await page.evaluate(() => tab.state.externalFiles.find((file) => file.path === '/same.txt').sizeBytes), 4);
         await page.evaluate(() => {
             tab.referencesTab.removeExternalFile('/same.txt');
             tab.state.reattachedFilePaths.clear();
             tab.state.activeSession = null;
         });
+        for (const id of ['ai-chat-context-text', 'ai-chat-expected-text', 'ai-chat-output-text']) {
+            const result = await page.evaluate((target) => {
+                const data = new DataTransfer();
+                data.setData('text/plain', 'ordinary text');
+                const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+                document.getElementById(target).dispatchEvent(event);
+                const message = messages.filter((item) => item.command === 'aiChatAddWorkspaceExternalFiles').at(-1);
+                tab.handleMessage({
+                    command: 'aiChatPromptClipboardFiles',
+                    repoKey: message.repoKey, sessionGeneration: message.sessionGeneration,
+                    files: [{ path: '/copied.txt', label: 'copied.txt', exists: true, isFile: true }]
+                });
+                return { prevented: event.defaultPrevented, mode: message.mode, promptPaste: message.promptPaste };
+            }, id);
+            assert.deepEqual(result, { prevented: false, mode: 'clipboard', promptPaste: true });
+        }
+        assert.equal(await page.evaluate(() => tab.state.externalFiles.filter((file) => file.path === '/copied.txt').length), 1);
+        assert.equal(await page.evaluate(() => tab.state.reattachedFilePaths.has('/copied.txt')), true);
+        assert.match(await page.locator('[data-file-path="/copied.txt"]').textContent(), /Will re-attach/);
+        await page.evaluate(() => {
+            const data = new DataTransfer();
+            document.getElementById('ai-chat-context-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data }));
+            const message = messages.filter((item) => item.command === 'aiChatAddWorkspaceExternalFiles').at(-1);
+            tab.state.sessionGeneration++;
+            tab.handleMessage({
+                command: 'aiChatPromptClipboardFiles', repoKey: message.repoKey,
+                sessionGeneration: message.sessionGeneration,
+                files: [{ path: '/stale.txt', label: 'stale.txt', exists: true, isFile: true }]
+            });
+        });
+        assert.equal(await page.evaluate(() => tab.state.externalFiles.some((file) => file.path === '/stale.txt')), false);
+        assert.ok(await page.evaluate(() => messages.some((message) => message.text?.includes('repository or session changed'))));
+        await page.evaluate(() => {
+            const id = 'git-patch-manifest-builder';
+            const skill = { id, name: 'Git Patch', description: 'Patch', instructions: 'Latest', isExtra: false, modifiedAt: '2027-01-01' };
+            tab.state.bundle = { skills: { [id]: skill }, extraSkills: [] };
+            tab.state.selectedExtraSkillIds = [];
+            tab.state.reattachedSkillIds.clear();
+            document.getElementById('ai-chat-inject-skill-patch').checked = true;
+            document.getElementById('ai-chat-inject-skill-missing').checked = false;
+            tab.state.inFlightSkillIds = [id];
+            tab.state.inFlightOutputSkillIds = [id];
+            tab.handleMessage({ command: 'aiChatRunError', cancelled: true });
+            window.failedSkillState = {
+                checked: document.getElementById('ai-chat-inject-skill-patch').checked,
+                retry: tab.state.reattachedSkillIds.has(id)
+            };
+            const request = tab.collectPromptRequest();
+            window.skillRequest = request;
+            tab.state.reattachedSkillIds.clear();
+            tab.state.inFlightOutputSkillIds = request.injectSkills;
+            const info = { fingerprint: 'hash', turn: 1, modifiedAt: skill.modifiedAt };
+            window.skillEntry = {
+                id: 'skill-entry', targetId: 'target', sessionUrl: 'session', sessionName: 'Session',
+                contextText: '', expectedText: 'Go', outputText: '', status: 'received',
+                references: request.references, skillAttachments: { [id]: info }
+            };
+            tab.handleMessage({
+                command: 'aiChatRunResult', historyEntry: window.skillEntry,
+                result: { durationMs: 1, parsed: {} },
+                activeSession: { targetId: 'target', sessionUrl: 'session', sessionName: 'Session' },
+                sessionLedger: { sessionUrl: 'session', notebooks: {}, files: {}, skills: { [id]: info } }
+            });
+        });
+        assert.deepEqual(await page.evaluate(() => failedSkillState), { checked: true, retry: true });
+        assert.deepEqual(await page.evaluate(() => skillRequest.references.extraSkillIds), ['git-patch-manifest-builder']);
+        assert.equal(await page.locator('#ai-chat-inject-skill-patch').isChecked(), false);
+        const skillRow = page.locator('[data-extra-skill-id="git-patch-manifest-builder"]');
+        assert.match(await skillRow.textContent(), /Attached \(T1\)/);
+        assert.ok(await page.evaluate(() => tab.state.selectedExtraSkillIds.includes('git-patch-manifest-builder')));
+        await skillRow.locator('[data-reattach-skill-id]').evaluate((button) => button.click());
+        assert.match(await skillRow.textContent(), /Will re-attach/);
+        assert.deepEqual(await page.evaluate(() => tab.collectPromptRequest().reattachedSkillIds), ['git-patch-manifest-builder']);
+        await skillRow.locator('[data-remove-skill-id]').evaluate((button) => button.click());
+        assert.equal(await page.evaluate(() => tab.state.selectedExtraSkillIds.length), 0);
+        await skillRow.evaluate((row) => row.click());
+        assert.match(await skillRow.textContent(), /Will re-attach/);
+        await page.evaluate(() => {
+            tab.handleMessage({
+                command: 'aiChatSessionLoaded',
+                session: { targetId: 'target', sessionUrl: 'session', sessionName: 'Session' },
+                latestEntry: window.skillEntry, entries: [window.skillEntry],
+                sessionLedger: tab.state.sessionLedger
+            });
+        });
+        assert.equal(await page.locator('#ai-chat-inject-skill-patch').isChecked(), false);
+        assert.match(await skillRow.textContent(), /Attached \(T1\)/);
+        await skillRow.locator('[data-remove-skill-id]').evaluate((button) => button.click());
+
+        await page.evaluate(() => {
+            const skill = (id, name) => ({ id, name, description: '', instructions: '', isExtra: id === 'alpha' });
+            tab.state.bundle = {
+                skills: {
+                    'git-patch-manifest-builder': skill('git-patch-manifest-builder', 'Zeta patch'),
+                    'missing-files-list-builder': skill('missing-files-list-builder', 'Missing files')
+                },
+                extraSkills: [skill('alpha', 'Alpha')]
+            };
+            tab.state.selectedExtraSkillIds = ['alpha'];
+            for (const id of ['ai-chat-inject-skill-patch', 'ai-chat-inject-skill-missing']) {
+                const input = document.getElementById(id);
+                input.checked = true;
+                input.dispatchEvent(new Event('change'));
+            }
+        });
+        const skillOrder = () => page.locator('#ai-chat-ref-skills-list .ai-chat-ref-row')
+            .evaluateAll((rows) => rows.map((row) => row.dataset.extraSkillId));
+        assert.deepEqual(await skillOrder(), ['git-patch-manifest-builder', 'missing-files-list-builder', 'alpha']);
+        assert.match(await skillRow.textContent(), /Will re-attach/);
+        await skillRow.locator('[data-remove-skill-id]').evaluate((button) => button.click());
+        assert.equal(await page.locator('#ai-chat-inject-skill-patch').isChecked(), false);
+        assert.deepEqual(await skillOrder(), ['missing-files-list-builder', 'alpha', 'git-patch-manifest-builder']);
+        await page.locator('#btn-ai-chat-ref-skills-clear').evaluate((button) => button.click());
+        assert.equal(await page.locator('#ai-chat-inject-skill-missing').isChecked(), false);
+        assert.equal(await page.locator('#ai-chat-ref-skills-list input:checked').count(), 0);
+
+        await page.evaluate(() => {
+            window.aiChatView = document.getElementById('view-main-ai-chat');
+            window.aiChatViewStyle = aiChatView.getAttribute('style');
+            aiChatView.style.display = 'block';
+        });
+        const drag = await page.evaluate(() => {
+            tab.leftTabsNav.switchTo('references');
+            let reachedWindow = 0;
+            const spy = () => reachedWindow++;
+            window.addEventListener('dragenter', spy);
+            const fire = (target, type, data) => {
+                const event = new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true });
+                target.dispatchEvent(event);
+                return event.defaultPrevented;
+            };
+            const text = new DataTransfer();
+            text.setData('text/plain', 'selected text');
+            const textHeld = fire(document.body, 'dragenter', text);
+            const finder = new DataTransfer();
+            finder.items.add(new File(['x'], 'finder.txt'));
+            const fileHeld = fire(document.body, 'dragenter', finder);
+            const card = document.getElementById('ai-chat-ref-files-card');
+            fire(card, 'drop', finder);
+            const finderDrop = messages.filter((message) => message.mode === 'drop').at(-1);
+            const explorer = new DataTransfer();
+            explorer.setData('resourceurls', JSON.stringify(['file:///repo/a.txt']));
+            explorer.setData('text/plain', '~/repo/a.txt');
+            fire(card, 'drop', explorer);
+            window.removeEventListener('dragenter', spy);
+            return { textHeld, fileHeld, reachedWindow, finderDrop, explorerDrop: messages.filter((message) => message.mode === 'drop').at(-1) };
+        });
+        assert.equal(drag.textHeld, false);
+        assert.equal(drag.fileHeld, true);
+        assert.equal(drag.reachedWindow, 1, 'only the text drag may reach the VS Code window listener');
+        assert.deepEqual([drag.finderDrop.rawItems, drag.finderDrop.fileNames], [[], ['finder.txt']]);
+        assert.deepEqual(drag.explorerDrop.rawItems, ['file:///repo/a.txt']);
+        await page.evaluate(() => {
+            tab.state.bundle = null;
+            tab.state.activeSession = null;
+            const patch = 'diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new';
+            tab.state.sessionEntries = [
+                { id: 'first', patchText: patch, rawResponse: patch, commitMessage: 'First commit', status: 'received' },
+                { id: 'second', patchText: patch, rawResponse: patch, commitMessage: 'Second commit', status: 'received' }
+            ];
+            tab.llmResultPane.renderThread(tab.state.sessionEntries, 'second');
+            document.querySelector('[data-history-id="first"] .ai-chat-diff-details summary').click();
+        });
         const commit = page.locator('#ai-chat-commit-message');
         const apply = page.locator('#btn-ai-chat-apply-only');
         const applyCommit = page.locator('#btn-ai-chat-apply-commit');
         assert.equal(await commit.inputValue(), 'First commit');
         assert.equal(await apply.isDisabled(), false);
+        const footerHost = () => page.evaluate(() => {
+            const footer = document.getElementById('ai-chat-commit-footer');
+            return footer.closest('.ai-chat-bubble-llm')?.dataset.entryId || footer.previousElementSibling.id;
+        });
+        assert.equal(await footerHost(), 'first');
+        await page.evaluate(() => tab.leftTabsNav.switchTo('prompt'));
+        await commit.fill('');
+        await commit.pressSequentially('Typed');
+        assert.equal(await commit.inputValue(), 'Typed');
+        assert.equal(await page.locator('[data-history-id="first"] .ai-chat-bubble-commit').innerText(), 'Typed');
+        await page.evaluate(() => tab.llmResultPane.renderThread(tab.state.sessionEntries, 'first'));
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'ai-chat-commit-message');
+        await page.evaluate(() => tab.llmResultPane.setViewMode('raw'));
+        assert.equal(await footerHost(), 'ai-chat-result-resizer');
+        await page.evaluate(() => tab.llmResultPane.setViewMode('thread'));
+        assert.equal(await footerHost(), 'first');
+        for (const theme of ['classic', 'calm', 'pastel']) {
+            const style = await page.evaluate((theme) => {
+                const previous = document.documentElement.dataset.uiTheme;
+                document.documentElement.dataset.uiTheme = theme;
+                const computed = getComputedStyle(document.getElementById('ai-chat-commit-footer'));
+                const result = [computed.borderTopColor, computed.borderLeftColor, computed.borderLeftWidth, parseFloat(computed.borderTopLeftRadius) > 0];
+                if (previous) document.documentElement.dataset.uiTheme = previous;
+                else delete document.documentElement.dataset.uiTheme;
+                return result;
+            }, theme);
+            assert.deepEqual(style, ['rgb(16, 185, 129)', 'rgb(16, 185, 129)', '1px', true], theme);
+        }
+        await page.evaluate(() => {
+            if (aiChatViewStyle === null) aiChatView.removeAttribute('style');
+            else aiChatView.setAttribute('style', aiChatViewStyle);
+        });
         await page.evaluate(() => {
             const input = document.getElementById('ai-chat-commit-message');
             input.value = 'Updated commit';

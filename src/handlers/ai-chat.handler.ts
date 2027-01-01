@@ -492,7 +492,7 @@ export class AiChatHandler {
         const messages: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
         for (const entry of entries) {
             const ts = Date.parse(entry.timestamp || '') || Date.now();
-            const userText = (entry.expectedText || entry.assembledPrompt || '').trim();
+            const userText = (entry.assembledPrompt || entry.expectedText || '').trim();
             const assistantText = (entry.rawResponse || entry.patchText || '').trim();
             if (userText && assistantText) {
                 messages.push({ role: 'user', content: userText, timestamp: ts });
@@ -1411,7 +1411,9 @@ export class AiChatHandler {
         const target = this.aiConfigService.getTargetById(request.targetId);
         if (!target) {
             this.busy = false;
-            vscode.window.showErrorMessage('No AI Chat target configured in targets.yaml.');
+            const error = 'No AI Chat target configured in targets.yaml.';
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error });
+            vscode.window.showErrorMessage(error);
             return;
         }
 
@@ -1543,7 +1545,26 @@ export class AiChatHandler {
         const clipboardImagePathSet = new Set(clipboardImagePaths);
         const filesToAttach = delta.filesToAttach.filter((filePath) => !clipboardImagePathSet.has(filePath));
 
-        const injectedSkills = this.loadRequestedSkills(request);
+        const requestedSkills = this.loadRequestedSkills(request);
+        const reattachedSkillIds = new Set([...(request.reattachedSkillIds || []), ...(request.injectSkills || [])]);
+        const selectedSkillIds = new Set([...(refs?.extraSkillIds || []), ...(request.injectSkills || [])]);
+        const unavailableSkills = [...reattachedSkillIds].filter((id) =>
+            selectedSkillIds.has(id) && !requestedSkills.some((skill) => skill.id === id));
+        if (unavailableSkills.length) {
+            const error = `Cannot re-attach missing skill YAML: ${unavailableSkills.join(', ')}`;
+            this.busy = false;
+            this.postTerminal(error, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error });
+            void vscode.window.showErrorMessage(error);
+            return;
+        }
+        const skillFingerprints = new Map(requestedSkills.map((skill) => [
+            skill.id,
+            crypto.createHash('sha256').update(JSON.stringify([skill.name, skill.description, skill.instructions])).digest('hex')
+        ]));
+        const injectedSkills = requestedSkills.filter((skill) =>
+            needsFreshRemoteOrSdk || attachPolicy === 'always' || reattachedSkillIds.has(skill.id)
+            || prevLedger?.skills?.get(skill.id)?.fingerprint !== skillFingerprints.get(skill.id));
         const ragEnvelope = await this.buildRagEnvelope(refs);
         const requiredFixFiles = Array.isArray(request.requiredFixFiles) ? request.requiredFixFiles.filter((p): p is string => typeof p === 'string') : [];
         const reattachedPaths = new Set(Array.isArray(request.reattachedFilePaths) ? request.reattachedFilePaths : []);
@@ -1556,7 +1577,9 @@ export class AiChatHandler {
             mode: capabilities.referenceInjection,
             contextText: [request.contextText || '', hasReattachments
                 ? 'For files provided again in this turn, use the latest content instead of earlier copies of the same files.'
-                : ''].filter(Boolean).join('\n\n'),
+                : '', injectedSkills.some((skill) => prevLedger?.skills?.has(skill.id))
+                    ? 'For skills provided again in this turn, use the latest instructions instead of earlier versions of the same skills.'
+                    : ''].filter(Boolean).join('\n\n'),
             expectedText: request.expectedText || '',
             outputText: request.outputText || '',
             injectedSkills,
@@ -1570,7 +1593,9 @@ export class AiChatHandler {
         const assembledPrompt = injection.assembledPrompt;
         if (!assembledPrompt.trim()) {
             this.busy = false;
-            vscode.window.showWarningMessage('Prompt is empty. Fill at least one block before sending.');
+            const error = 'Prompt is empty. Fill at least one block before sending.';
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error });
+            vscode.window.showWarningMessage(error);
             return;
         }
         for (const skipped of injection.injectedReferences.skippedFiles) {
@@ -1688,9 +1713,9 @@ export class AiChatHandler {
 
             let finalTurnCount = result.turnCount;
             if (capabilities.sessionMemory === 'client-replay') {
-                finalTurnCount = this.sessionTranscriptService.appendTurn(
+                finalTurnCount =                 this.sessionTranscriptService.appendTurn(
                     result.sessionUrl || sessionKey,
-                    injection.userTurnContent,
+                    [injection.systemInstructions, injection.userTurnContent].filter(Boolean).join('\n\n'),
                     result.rawResponse
                 );
             } else if (oldForkUrl) {
@@ -1725,9 +1750,17 @@ export class AiChatHandler {
             filesToAttach.forEach((p) => {
                 nextFiles.set(p, { fingerprint: delta.fileFingerprints.get(p) || p, turn: finalTurnCount });
             });
+            const nextSkills = new Map(prevLedger?.skills || []);
+            const skillAttachments: NonNullable<AiChatHistoryEntry['skillAttachments']> = Object.create(null);
+            injectedSkills.forEach((skill) => {
+                const info = { fingerprint: skillFingerprints.get(skill.id)!, turn: finalTurnCount, modifiedAt: skill.modifiedAt };
+                nextSkills.set(skill.id, info);
+                skillAttachments[skill.id] = info;
+            });
             const nextLedgerEntry: SessionAttachmentLedgerEntry = {
                 notebooks: nextNotebooks,
-                files: nextFiles
+                files: nextFiles,
+                skills: nextSkills
             };
             this.sessionAttachmentLedger.set(activeKey, nextLedgerEntry);
 
@@ -1753,6 +1786,7 @@ export class AiChatHandler {
                 status: 'received',
                 turnNumber: finalTurnCount,
                 durationMs: result.durationMs,
+                skillAttachments,
                 usage: finalUsage
             });
 
@@ -2379,6 +2413,15 @@ export class AiChatHandler {
             const target = this.aiConfigService.getTargetById(targetId);
             const capabilities = target ? this.providerRegistry.getCapabilitiesForTarget(target) : undefined;
             const effectiveSessionUrl = latestEntry.sessionUrl || sessionKey;
+            if (!this.sessionAttachmentLedger.has(effectiveSessionUrl)) {
+                const skills: NonNullable<SessionAttachmentLedgerEntry['skills']> = new Map();
+                for (const entry of entries) {
+                    for (const [id, info] of Object.entries(entry.skillAttachments || {})) {
+                        skills.set(id, info);
+                    }
+                }
+                this.sessionAttachmentLedger.set(effectiveSessionUrl, { notebooks: new Map(), files: new Map(), skills });
+            }
 
             let hydratedTurnCount = entries.length;
             let loadedExchangeCount = 0;
@@ -3074,8 +3117,27 @@ export class AiChatHandler {
                 return;
             }
         } else if (mode === 'clipboard') {
-            const copied = await new ClipboardService().readFilesFromClipboard();
-            candidatePaths.push(...copied.filter((p) => fs.existsSync(p) && fs.statSync(p).isFile()));
+            try {
+                const copied = await new ClipboardService().readFilesFromClipboard();
+                candidatePaths.push(...copied.filter((p) => fs.existsSync(p) && fs.statSync(p).isFile()));
+                if (message?.promptPaste) {
+                    this.panel.webview.postMessage({
+                        command: 'aiChatPromptClipboardFiles',
+                        repoKey: message.repoKey,
+                        sessionGeneration: message.sessionGeneration,
+                        files: Array.from(new Set(candidatePaths)).map((p) => this.inspectExternalFile(p, source))
+                    });
+                    return;
+                }
+            } catch (err: unknown) {
+                const error = describeError(err);
+                if (message?.promptPaste) {
+                    this.panel.webview.postMessage({ command: 'aiChatPromptClipboardFiles', error });
+                } else {
+                    void vscode.window.showErrorMessage(`Could not read clipboard files: ${error}`);
+                }
+                return;
+            }
             if (candidatePaths.length === 0) {
                 vscode.window.showInformationMessage('No files found in the clipboard. Copy a file in Finder, or paste an image.');
                 return;
@@ -3100,8 +3162,16 @@ export class AiChatHandler {
                     candidatePaths.push(fsPath);
                 }
             }
+            const droppedNames = new Set((Array.isArray(message?.fileNames) ? message.fileNames : [])
+                .map((name: unknown) => String(name).normalize('NFC')));
+            if (candidatePaths.length === 0 && droppedNames.size > 0) {
+                // The webview gets no path for a Finder drop, so match the names against the macOS drag pasteboard.
+                const dragged = await new ClipboardService().readFilesFromDrag().catch(() => [] as string[]);
+                candidatePaths.push(...dragged.filter((p) =>
+                    droppedNames.has(path.basename(p).normalize('NFC')) && fs.existsSync(p) && fs.statSync(p).isFile()));
+            }
             if (candidatePaths.length === 0) {
-                vscode.window.showWarningMessage('No valid files detected from drag & drop (folders cannot be attached directly).');
+                vscode.window.showWarningMessage('No file could be attached from this drop (folders are not supported). Use "Add from disk" instead.');
                 return;
             }
         }

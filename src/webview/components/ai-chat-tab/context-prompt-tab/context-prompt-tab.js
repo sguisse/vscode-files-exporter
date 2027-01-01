@@ -13,6 +13,7 @@ export class ContextPromptTab {
                 onBudgetChanged?.();
             },
             onMissingSkillToggled: () => {
+                onOutputContractChanged?.();
                 onBudgetChanged?.();
             }
         });
@@ -105,6 +106,7 @@ export class ContextPromptTab {
     }
 
     restoreFromHistory(entry) {
+        this.outputSkillsBar.clearSkills(['git-patch-manifest-builder', 'missing-files-list-builder']);
         if (entry.contextPresetId) {
             this.contextBlock.setSelectedId(entry.contextPresetId);
         }

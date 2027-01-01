@@ -81,10 +81,10 @@ $.NSThread.sleepForTimeInterval(0.2);
     }
 
     /** Returns the absolute paths of files copied in Finder (public.file-url items); empty when none. */
-    public async readFilesFromClipboard(timeoutMs: number = 10000): Promise<string[]> {
+    public async readFilesFromClipboard(timeoutMs: number = 10000, pasteboard: string = "$.NSPasteboard.generalPasteboard"): Promise<string[]> {
         const jxa = `
 ObjC.import('AppKit');
-var items = $.NSPasteboard.generalPasteboard.pasteboardItems;
+var items = ${pasteboard}.pasteboardItems;
 var res = [];
 if (items) {
     for (var i = 0; i < items.count; i++) {
@@ -94,15 +94,22 @@ if (items) {
 }
 JSON.stringify(res);
 `;
-        return new Promise((resolve) => {
+        return new Promise((resolve, reject) => {
             const child = spawn("osascript", ["-l", "JavaScript", "-"]);
             let settled = false;
             let out = "";
+            let err = "";
             const finish = (paths: string[]) => {
                 if (settled) return;
                 settled = true;
                 clearTimeout(timer);
                 resolve(paths);
+            };
+            const fail = (error: Error) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                reject(error);
             };
             const timer = setTimeout(() => {
                 try {
@@ -110,19 +117,25 @@ JSON.stringify(res);
                 } catch {
                     // already exited
                 }
-                finish([]);
+                fail(new Error("clipboard_transaction_timeout"));
             }, timeoutMs);
             child.stdout.on("data", d => { out += d.toString(); });
-            child.on("error", () => finish([]));
-            child.on("close", () => {
+            child.stderr.on("data", d => { err += d.toString(); });
+            child.on("error", fail);
+            child.on("close", (code) => {
+                if (code !== 0) {
+                    fail(new Error(err.trim() || "clipboard_macos_failed"));
+                    return;
+                }
                 try {
                     const parsed: unknown = JSON.parse(out || "[]");
-                    finish(Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === "string") : []);
-                } catch {
-                    finish([]);
+                    if (!Array.isArray(parsed)) throw new Error("Invalid clipboard file list");
+                    finish(parsed.filter((p): p is string => typeof p === "string"));
+                } catch (error: unknown) {
+                    fail(error instanceof Error ? error : new Error(String(error)));
                 }
             });
-            child.stdin.on("error", () => finish([]));
+            child.stdin.on("error", fail);
             child.stdin.write(jxa, "utf8");
             child.stdin.end();
         });

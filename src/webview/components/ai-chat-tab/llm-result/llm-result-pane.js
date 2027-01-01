@@ -144,7 +144,8 @@ export class LlmResultPane {
                 const entry = this.getSelectedEntry();
                 if (entry) {
                     entry.commitMessage = this.commitFooter.getValue();
-                    this.renderThread(this.state.sessionEntries, entry.id, { preserveScroll: true });
+                    // Updated in place: re-rendering would move the textarea being typed in.
+                    this.thread.updateCommitLine(entry.id, entry.commitMessage);
                 }
                 this.refreshActionButtons();
             },
@@ -208,6 +209,7 @@ export class LlmResultPane {
         if (threadWrap) {
             threadWrap.hidden = viewMode !== 'thread';
         }
+        this.thread.dockCommitFooter();
         if (patchWrap) {
             patchWrap.hidden = viewMode === 'thread';
         }

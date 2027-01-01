@@ -381,6 +381,12 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
             window.messages = [];
             window.acquireVsCodeApi = () => ({ postMessage: (message) => {
                 window.messages.push(message);
+                if (message.command === 'aiChatAddWorkspaceExternalFiles' && message.promptPaste) {
+                    queueMicrotask(() => tab.handleMessage({
+                        command: 'aiChatPromptClipboardFiles', files: [],
+                        repoKey: message.repoKey, sessionGeneration: message.sessionGeneration
+                    }));
+                }
                 if (message.command === 'aiChatReadClipboardImage') {
                     window.hostReadImage(message.path).then(
                         (dataUrl) => tab.handleMessage({ command: 'aiChatClipboardImagePreview', path: message.path, dataUrl }),
@@ -393,7 +399,7 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
         await page.evaluate(async () => {
             const { AiChatTab } = await import('/components/ai-chat-tab/ai-chat-tab.js');
             window.tab = Object.create(AiChatTab.prototype);
-            tab.state = { currentRepo: 'one', pendingClipboardImages: 0, sessionGeneration: 0 };
+            tab.state = { currentRepo: 'one', pendingClipboardImages: 0, pendingClipboardFiles: 0, sessionGeneration: 0 };
             tab.sessionBar = { setStatus() {} };
             tab.referencesTab = { mergeExternalFiles(files) { window.attached = (window.attached || []).concat(files); } };
             tab.initPromptBlockSmartPaste();
@@ -445,6 +451,9 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
             tab.getActiveCapabilities = () => ({ referenceInjection: 'inline-envelope', transport: 'vscode-lm' });
             tab.collectPromptRequest = () => ({
                 contextText: '', expectedText: 'Describe this', outputText: '',
+                reattachedFilePaths: [],
+                reattachedSkillIds: [],
+                injectSkills: [],
                 references: { externalFiles: [{ source: 'clipboard', path: '/saved.png' }] }
             });
             tab.referencesTab.countBrokenReferences = () => 0;

@@ -387,6 +387,27 @@ body {
 }
 
 .ai-chat-bubble-commit { display: flex; align-items: center; gap: 5px; font-weight: 600; font-size: 11.5px; }
+.ai-chat-bubble-commit[hidden] { display: none; }
+
+/* Git Commit block docked in the selected Response Card footer (all themes keep their own background). */
+.ai-chat-root { --ai-border-emerald: #10b981; }
+body.vscode-high-contrast .ai-chat-root { --ai-border-emerald: var(--vscode-contrastActiveBorder, #10b981); }
+.ai-chat-root .ai-chat-thread-list .ai-chat-bubble-llm > .ai-chat-commit-footer {
+    flex: none;
+    min-height: 0;
+    max-height: none;
+    margin: 8px 0 0;
+    padding: 8px 10px 10px;
+    overflow: visible;
+    border: 1px solid var(--ai-border-emerald);
+    border-radius: var(--ai-radius-md, 8px);
+    box-shadow: none;
+}
+.ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-header { flex-wrap: wrap; }
+.ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-body { flex-wrap: wrap; }
+.ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-body > :first-child { flex: 1 1 200px; }
+.ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-textarea-commit { min-height: 68px; }
+.ai-chat-pane-right:has(.ai-chat-bubble-llm > .ai-chat-commit-footer) #ai-chat-result-resizer { display: none; }
 .ai-chat-bubble-files { display: flex; flex-wrap: wrap; gap: 4px; }
 .ai-chat-diff-details { border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 6px; background: var(--vscode-editor-background); overflow: hidden; }
 .ai-chat-diff-details > summary { display: flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; }

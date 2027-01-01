@@ -8,12 +8,14 @@ import {
 export interface SessionAttachmentLedgerEntry {
     notebooks: Map<string, number>;
     files: Map<string, { fingerprint: string; turn: number }>;
+    skills?: Map<string, { fingerprint: string; turn: number; modifiedAt?: string }>;
 }
 
 export interface SerializedSessionAttachmentLedger {
     sessionUrl: string;
     notebooks: Record<string, number>;
     files: Record<string, { fingerprint: string; turn: number }>;
+    skills: Record<string, { fingerprint: string; turn: number; modifiedAt?: string }>;
 }
 
 export interface AttachableFileCandidate {
@@ -301,6 +303,7 @@ export function serializeSessionAttachmentLedger(
 ): SerializedSessionAttachmentLedger {
     const notebooks: Record<string, number> = {};
     const files: Record<string, { fingerprint: string; turn: number }> = {};
+    const skills: Record<string, { fingerprint: string; turn: number; modifiedAt?: string }> = Object.create(null);
     if (entry) {
         entry.notebooks.forEach((turn, id) => {
             notebooks[id] = turn;
@@ -308,8 +311,11 @@ export function serializeSessionAttachmentLedger(
         entry.files.forEach((info, filePath) => {
             files[filePath] = { fingerprint: info.fingerprint, turn: info.turn };
         });
+        entry.skills?.forEach((info, id) => {
+            skills[id] = info;
+        });
     }
-    return { sessionUrl, notebooks, files };
+    return { sessionUrl, notebooks, files, skills };
 }
 
 export function estimatePromptTokens(text: string): number {

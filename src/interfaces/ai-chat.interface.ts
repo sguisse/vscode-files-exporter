@@ -335,6 +335,7 @@ export interface AiChatPromptRequest {
     linkedNotebookId?: string;
     references?: AiChatReferencesSelection;
     reattachedFilePaths?: string[];
+    reattachedSkillIds?: string[];
     requiredFixFiles?: string[];
     includeExchangeContext?: boolean;
     exchangeContextMode?: AiChatExchangeContextMode;
@@ -456,6 +457,7 @@ export interface AiChatHistoryEntry {
     uploadedDeltaFileCount?: number;
     attachedNotebookCount?: number;
     attachedSkillCount?: number;
+    skillAttachments?: Record<string, { fingerprint: string; turn: number; modifiedAt?: string }>;
     includedExchangeCount?: number;
     rating?: AiChatResponseRating;
     isForked?: boolean;

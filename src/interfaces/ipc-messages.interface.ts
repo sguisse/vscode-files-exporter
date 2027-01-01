@@ -84,7 +84,7 @@ export type WebviewInboundMessage =
   | { command: 'aiChatRefreshLatestExport'; destDir?: string }
   | { command: 'aiChatPickExternalFiles' }
   | { command: 'aiChatReplaceExternalFile'; oldPath: string }
-  | { command: 'aiChatAddWorkspaceExternalFiles'; mode: 'active-editor' | 'open-tabs' | 'git-diff' | 'drop'; rawItems?: string[] }
+  | { command: 'aiChatAddWorkspaceExternalFiles'; mode: 'active-editor' | 'open-tabs' | 'git-diff' | 'drop' | 'clipboard' | 'rag'; rawItems?: string[]; fileNames?: string[]; prompt?: string; promptPaste?: boolean; repoKey?: string; sessionGeneration?: number }
   | { command: 'aiChatInspectExternalFiles'; files: Array<{ path: string; label?: string; source?: string }> }
   | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean; attachAsManifest?: boolean }
   | { command: 'aiChatPrepareFix'; patchText: string }
