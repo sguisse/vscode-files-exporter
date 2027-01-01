@@ -412,7 +412,7 @@ const renderAiChatPanel = () => `
                     <div class="help-subcard-title">Reference Kits &amp; Attach Policy</div>
                     <ul class="help-list">
                         <li><strong>Reference Kits:</strong> Save and one-click apply combinations of Notebooks, External Files, Extra Skills, and Attach Policy (<code>reference-kits.yaml</code>). An amber selector warns when modified unsaved changes exist.</li>
-                        <li><strong>Attach Policy:</strong> Use <em>New session or changed only (delta)</em> to avoid redundant uploads on follow-up turns, or click <strong>Force re-attach</strong> to reset the session ledger.</li>
+                        <li><strong>Attach Policy:</strong> Use <em>New session or changed only (delta)</em> to avoid redundant uploads on follow-up turns. Re-select a file or use its reload button to reattach it on the next send; <strong>Force re-attach</strong> resets the whole session ledger.</li>
                     </ul>
                 </div>
                 <div class="help-subcard">

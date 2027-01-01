@@ -9,6 +9,7 @@ import { PROMPT_VERSION, summarizeSource } from './summary.service.ts';
 const BATCH = 16;
 /** Candidates read from the HNSW index: its default `ef_search`. */
 const NEAREST = 40;
+const MAX_QUERY_CHARS = 8000;
 
 /** Some models are trained with a task prefix. */
 function prefixed(model: string, task: 'search_query' | 'search_document', text: string): string {
@@ -145,7 +146,10 @@ export interface QueryVector {
 export async function embedQuery(endpoint: EmbeddingEndpoint, query: string): Promise<QueryVector> {
     const signal = AbortSignal.timeout(10000);
     await assertLocalModel(endpoint.baseUrl, endpoint.model, signal);
-    const [value] = await embed(endpoint, [prefixed(endpoint.model, 'search_query', query.slice(0, 8000))], signal);
+    if (query.length > MAX_QUERY_CHARS) {
+        throw new Error(`Query exceeds maximum length of ${MAX_QUERY_CHARS} characters for embedding.`);
+    }
+    const [value] = await embed(endpoint, [prefixed(endpoint.model, 'search_query', query)], signal);
     return { model: endpoint.model, value };
 }
 

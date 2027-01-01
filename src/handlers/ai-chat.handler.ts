@@ -1546,15 +1546,22 @@ export class AiChatHandler {
         const injectedSkills = this.loadRequestedSkills(request);
         const ragEnvelope = await this.buildRagEnvelope(refs);
         const requiredFixFiles = Array.isArray(request.requiredFixFiles) ? request.requiredFixFiles.filter((p): p is string => typeof p === 'string') : [];
+        const reattachedPaths = new Set(Array.isArray(request.reattachedFilePaths) ? request.reattachedFilePaths : []);
+        const requiredReattachments = (refs?.externalFiles || [])
+            .filter((file) => reattachedPaths.has(file.path) && file.source !== 'rag-mcp' && !clipboardImagePathSet.has(file.path))
+            .map((file) => file.path);
+        const hasReattachments = (refs?.externalFiles || []).some((file) => reattachedPaths.has(file.path));
         const workspaceRoot = this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath();
         const injection = this.referenceInjectionService.prepare({
             mode: capabilities.referenceInjection,
-            contextText: request.contextText || '',
+            contextText: [request.contextText || '', hasReattachments
+                ? 'For files provided again in this turn, use the latest content instead of earlier copies of the same files.'
+                : ''].filter(Boolean).join('\n\n'),
             expectedText: request.expectedText || '',
             outputText: request.outputText || '',
             injectedSkills,
             filesToAttach,
-            requiredFiles: requiredFixFiles,
+            requiredFiles: [...requiredFixFiles, ...requiredReattachments],
             notebooksToAttach,
             workspaceRoot,
             maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength,
@@ -1574,6 +1581,17 @@ export class AiChatHandler {
                 path.resolve(workspaceRoot, skipped.path) === path.resolve(filePath)));
         if (unavailableFixFiles.length) {
             const error = `Fix in Chat cannot send all required files. Check file access and model context limits: ${unavailableFixFiles.join(', ')}`;
+            this.busy = false;
+            this.postTerminal(error, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error });
+            void vscode.window.showErrorMessage(error);
+            return;
+        }
+        const unavailableReattachments = requiredReattachments.filter((filePath) =>
+            !filesToAttach.includes(filePath) || injection.injectedReferences.skippedFiles.some((skipped) =>
+                path.resolve(workspaceRoot, skipped.path) === path.resolve(filePath)));
+        if (unavailableReattachments.length) {
+            const error = `Cannot reattach all requested files. Check file access and model context limits: ${unavailableReattachments.join(', ')}`;
             this.busy = false;
             this.postTerminal(error, 'error');
             this.panel.webview.postMessage({ command: 'aiChatRunError', error });

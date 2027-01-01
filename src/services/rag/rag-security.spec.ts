@@ -287,3 +287,11 @@ void test('a renamed file is reported as renamed, not as removed and added', asy
     assert.deepEqual(front?.renamedFiles, [{ from: 'src/api.ts', to: 'src/client.ts' }]);
     assert.deepEqual([front?.addedFiles, front?.removedFiles], [0, 0]);
 });
+
+void test('redaction remains idempotent across ingress and quarantine output', () => {
+    const sample = 'const apiKey = "secret-value";\n// note\n';
+    const once = redact(sample);
+    const twice = redact(once);
+    assert.equal(twice, once);
+    assert.match(quarantine(once), /<rag_untrusted_source nonce="[0-9a-f]{24}">/);
+});

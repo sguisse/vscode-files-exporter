@@ -95,7 +95,15 @@ Pass: eligible target found with module-only and combined filters; no cross-modu
 
 ### P01-05 — Make vector coverage and summary retries observable
 
-Status: TODO | Owner: — | Evidence: —
+Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: embedding.service.ts, rag-embedding.spec.ts, run-p01-05-checks.sh (pending local run)
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Guard oversized queries explicitly and prepare P01-05 verification
+    Changed: src/services/rag/embedding.service.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-05-checks.sh
+    Validation: Pending local execution of run-p01-05-checks.sh
+    Evidence: MAX_QUERY_CHARS check in embedQuery + oversized-query regression test + runnable-from-anywhere runner
+    Recovery: Lexical search remains available on embedding failure
+    Blocker: Awaiting local PostgreSQL 19 test output
+    Next: Run run-p01-05-checks.sh and submit sanitized output for REVIEW
 
 1. At embedding.service.ts:21,50,145 distinguish model truncation from the explicit query character cap. Add a stub that rejects oversized inputs. Disable silent truncation; split oversized document inputs at syntax boundaries, then smaller non-empty contiguous ranges with a hard retry bound. Include prefixes and summary in the budget. On unknown limits use bounded subdivision on explicit size errors only. Report oversized queries rather than silently changing their meaning.
 2. Keep canonical snippet chunks unchanged. Version the embedding input policy and store ordered vector parts keyed by chunk, model policy and part ordinal with offsets. Update nearest lookup, missing-work detection and GC together. Publish only complete sets, aggregate best distance per symbol before fusion and avoid duplicate votes. Stage a new key alongside the old until fully built. Verify a tail-only fact is retrievable and snippet reconstruction is byte-identical after redaction.
@@ -106,7 +114,22 @@ Pass: no silently dropped tails or stale parents; model failure leaves lexical s
 
 ### P01-06 — Protect freshness and redaction before adding producers
 
-Status: TODO | Owner: — | Evidence: —
+Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: rag-security.spec.ts, redaction.util.ts, rag.handler.ts, sync.service.ts, run-p01-06-checks.sh (pending local run)
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record P01-06 security, redaction, and freshness test/watcher hooks
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Add coalesced dirty-generation watcher in registerRag
+    Changed: src/handlers/rag.handler.ts
+    Validation: Pending local execution of run-p01-06-checks.sh
+    Evidence: Coalesced watcher on create/change/delete in registerRag
+    Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
+    Blocker: Awaiting local PostgreSQL 19 test output
+    Next: Run run-p01-06-checks.sh and submit sanitized output for REVIEW
+    Changed: src/services/rag/rag-security.spec.ts, src/services/rag/redaction.util.ts, src/handlers/rag.handler.ts, src/services/rag/sync.service.ts, docs/audits/v0.2/rag-plan/run-p01-06-checks.sh
+    Validation: Pending local execution of run-p01-06-checks.sh
+    Evidence: Idempotent redaction/quarantine coverage + source generation/manifest binding checks
+    Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
+    Blocker: Awaiting local PostgreSQL 19 test output
+    Next: Run run-p01-06-checks.sh and submit sanitized output for REVIEW
 
 1. Extend src/services/rag/rag-security.spec.ts:59–102,199 with seeded config values, labels, paths, diagnostics, model summaries and rendered output. Exercise src/services/rag/redaction.util.ts:13–70 once at ingress and again at output. Preserve line coordinates. Reject forbidden values, not just suspicious names. No arbitrary exporter regex execution. Evaluate any new bounded rule on both seeded leaks and harmless identifiers; version the ruleset and block reads of superseded unsafe data until rebuilt.
 2. Track dirty generation on save, rename, delete, branch switch and source-policy change. In src/handlers/rag.handler.ts reuse state notifications and the existing worker. Coalesce bursts, allow at most one pending follow-up per workspace, and never trigger compiler, external adapters or model downloads from a file event. Default to marking stale; an explicitly enabled refresh may run deterministic sync only. Never install Git hooks. Recheck freshness at query time for external clients even if VS Code is closed.

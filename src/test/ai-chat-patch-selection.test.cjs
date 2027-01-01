@@ -37,6 +37,38 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         const required = injection.prepare({ ...params, requiredFiles: [large] });
         assert.match(required.injectedReferences.skippedFiles[0].reason, /context window budget/);
         assert.doesNotMatch(required.userTurnContent, /truncated/);
+        const preflight = Object.create(AiChatHandler.prototype);
+        const preflightMessages = [];
+        preflight.panel = { webview: { postMessage: (message) => preflightMessages.push(message) } };
+        preflight.configService = {
+            getAiChatHeadless: () => true,
+            getAiChatResponseTimeoutSeconds: () => 30,
+            getActiveWorkspaceRootPath: () => dir,
+            getWorkspaceRootPath: () => dir
+        };
+        preflight.aiConfigService = {
+            getTargetById: () => ({ id: 'target', name: 'Target', transport: 'openai-compatible' }),
+            getTargetModelsConfig: () => ({ options: [{ id: 'small', maxInputTokens: 4096 }], defaultOptionId: 'small' }),
+            getTargetNotebooksConfig: () => undefined
+        };
+        preflight.providerRegistry = { getForTarget: () => ({ getCapabilities: () => ({
+            category: 'local', sessionMemory: 'client-replay', referenceInjection: 'inline-envelope', supportsNotebooks: false
+        }) }) };
+        preflight.sessionAttachmentLedger = new Map();
+        preflight.inspectExternalFile = (filePath) => ({ path: filePath, exists: true, isFile: true, sizeBytes: 80000, mtimeMs: 1 });
+        preflight.loadRequestedSkills = () => [];
+        preflight.buildRagEnvelope = async () => '';
+        preflight.postTerminal = () => {};
+        let capturedParams;
+        preflight.referenceInjectionService = { prepare: (input) => { capturedParams = input; return injection.prepare(input); } };
+        await preflight.handleRunPrompt({ request: {
+            targetId: 'target', newSession: true, expectedText: 'Fix',
+            references: { externalFiles: [{ path: large, source: 'disk' }] },
+            reattachedFilePaths: [large]
+        } });
+        assert.match(capturedParams.contextText, /use the latest content instead of earlier copies/);
+        assert.deepEqual(capturedParams.requiredFiles, [large]);
+        assert.match(preflightMessages.at(-1).error, /Cannot reattach all requested files/);
         const { AiChatPatchService } = require('../services/ai-chat/ai-chat-patch.service.ts');
         fs.mkdirSync(path.join(dir, 'scripts'));
         const scriptPath = path.join(dir, 'scripts', 'check.sh');
@@ -247,6 +279,31 @@ test('patch selection retains edited commit messages and disables applied patche
             ];
             tab.llmResultPane.renderThread(tab.state.sessionEntries, 'second');
             document.querySelector('[data-history-id="first"] .ai-chat-diff-details summary').click();
+        });
+        await page.evaluate(() => {
+            tab.state.activeSession = { sessionUrl: 'session' };
+            const file = { path: '/same.txt', label: 'same.txt', source: 'disk', exists: true, isFile: true, sizeBytes: 3, mtimeMs: 1 };
+            tab.referencesTab.mergeExternalFiles([file]);
+            tab.state.sessionLedger = { sessionUrl: 'session', files: { '/same.txt': { fingerprint: '/same.txt|3|1', turn: 1 } } };
+            tab.referencesTab.renderExternalFiles();
+        });
+        const fileRow = page.locator('[data-file-path="/same.txt"]');
+        assert.match(await fileRow.textContent(), /Attached \(T1\)/);
+        assert.deepEqual(await fileRow.locator('.ai-chat-ref-row-actions button').evaluateAll((buttons) =>
+            buttons.map((button) => button.title)), ['Force file to be reattached on next send', 'Open file in VS Code', 'Remove file reference']);
+        await fileRow.locator('[data-reattach-file-path]').evaluate((button) => button.click());
+        assert.match(await fileRow.textContent(), /Will reload/);
+        assert.deepEqual(await page.evaluate(() => tab.collectPromptRequest().reattachedFilePaths), ['/same.txt']);
+        await page.evaluate(() => {
+            tab.state.reattachedFilePaths.clear();
+            tab.referencesTab.mergeExternalFiles([{ path: '/same.txt', label: 'same.txt', exists: true, isFile: true, sizeBytes: 4, mtimeMs: 2 }]);
+        });
+        assert.match(await fileRow.textContent(), /Will reload/);
+        assert.equal(await page.evaluate(() => tab.state.externalFiles.find((file) => file.path === '/same.txt').sizeBytes), 4);
+        await page.evaluate(() => {
+            tab.referencesTab.removeExternalFile('/same.txt');
+            tab.state.reattachedFilePaths.clear();
+            tab.state.activeSession = null;
         });
         const commit = page.locator('#ai-chat-commit-message');
         const apply = page.locator('#btn-ai-chat-apply-only');

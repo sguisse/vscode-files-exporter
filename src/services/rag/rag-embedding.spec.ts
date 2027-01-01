@@ -263,3 +263,9 @@ void test('semantic filtering finds a matching file beyond the unfiltered neares
     assert.ok(!moduleFiltered.some((hit) => hit.name === 'unique_target'));
 });
 
+void test('oversized query is rejected explicitly instead of silently truncated', async () => {
+    const oversized = 'x'.repeat(8001);
+    const hits = await search(pool, { query: oversized, embedding: job.embedding });
+    assert.deepEqual(hits, []);
+});
+

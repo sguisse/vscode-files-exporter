@@ -374,7 +374,7 @@ export class ExternalFilesCardComponent {
                         </div>
                     </div>
                     <div class="ai-chat-ref-row-actions">
-                        ${isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-replace-file-path="${escapeAttr(f.path)}" title="Replace missing file"><span class="codicon codicon-replace"></span></button>` : `<button type="button" class="ai-chat-ref-icon-btn" data-open-file-path="${escapeAttr(f.path)}" title="Open file in VS Code"><span class="codicon codicon-go-to-file"></span></button>`}
+                        ${isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-replace-file-path="${escapeAttr(f.path)}" title="Replace missing file"><span class="codicon codicon-replace"></span></button>` : `<button type="button" class="ai-chat-ref-icon-btn" data-reattach-file-path="${escapeAttr(f.path)}" title="Force file to be reattached on next send" aria-label="Force reattach ${escapeAttr(f.label)}"><span class="codicon codicon-refresh"></span></button><button type="button" class="ai-chat-ref-icon-btn" data-open-file-path="${escapeAttr(f.path)}" title="Open file in VS Code"><span class="codicon codicon-go-to-file"></span></button>`}
                         <button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-file-path="${escapeAttr(f.path)}" title="Remove file reference"><span class="codicon codicon-close"></span></button>
                     </div>
                 </div>
@@ -398,6 +398,15 @@ export class ExternalFilesCardComponent {
             savePersistedReferencesForRepo(this.state);
             this.render();
             this.onSelectionChanged?.();
+        });
+        listEl.querySelectorAll('[data-reattach-file-path]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.state.reattachedFilePaths.add(btn.dataset.reattachFilePath);
+                this.render();
+                this.onSelectionChanged?.();
+            });
         });
         listEl.querySelectorAll('[data-open-file-path]').forEach((btn) => {
             btn.addEventListener('click', (e) => {

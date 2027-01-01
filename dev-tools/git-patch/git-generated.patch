@@ -2,120 +2,23 @@ diff --git a/docs/audits/v0.2/RAG-Manifest.md b/docs/audits/v0.2/RAG-Manifest.md
 index 0000000..0000000
 --- a/docs/audits/v0.2/RAG-Manifest.md
 +++ b/docs/audits/v0.2/RAG-Manifest.md
-@@ -19,6 +19,14 @@ Open this manifest and one phase at a time. Each phase includes its own evidence,
+@@ -17,12 +17,20 @@
  For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
  
-+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-04 fixing candidate eligibility before HNSW filtering and add runnable-from-anywhere check script
-+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
-+    Validation: Pending local execution of run-p01-04-checks.sh (prior P01-03 webpack compiled in 4249 ms)
-+    Evidence: Same-symbol EXISTS eligibility for module/language/kind + working-unit filter + runnable-from-anywhere runner
-+    Recovery: Exact filtered path under existing timeout with explicit truncation; disable optional filters to fall back
-+    Blocker: No local disk/PostgreSQL execution in chat; P01-01/P01-02/P01-03 DONE sign-off still pending
-+    Next: Run run-p01-04-checks.sh from any directory and attach sanitized output
+     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Advance P01-06 dirty-generation watcher in rag.handler.ts
+     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/handlers/rag.handler.ts
+     Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
+     Evidence: Coalesced workspace file-system watcher in registerRag without triggering external tools
+     Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
+     Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-05 DONE sign-offs still pending
+     Next: Run run-p01-06-checks.sh from any directory and attach sanitized output
+     Reviewer: pending
++
++    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Reconcile P01-06 patch-apply check after watcher already landed in rag.handler.ts
++    Changed: docs/audits/v0.2/RAG-Manifest.md
++    Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
++    Evidence: Confirmed dirtyTimer and FileSystemWatcher already present in src/handlers/rag.handler.ts; skipped duplicate hunk
++    Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
++    Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-05 DONE sign-offs still pending
++    Next: Run run-p01-06-checks.sh from any directory and attach sanitized output
 +    Reviewer: pending
-+
-     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record P01-02 compile result and advance task to REVIEW (awaiting full test/lint output)
-     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
-     Validation: webpack 5.107.2 compiled successfully in 3720 ms (node --test and lint outputs not attached in snippet)
-diff --git a/docs/audits/v0.2/rag-plan/01-baseline.md b/docs/audits/v0.2/rag-plan/01-baseline.md
-index 0000000..0000000
---- a/docs/audits/v0.2/rag-plan/01-baseline.md
-+++ b/docs/audits/v0.2/rag-plan/01-baseline.md
-@@ -70,5 +70,13 @@ Pass: disabled model makes no embedding request, unreachable or refused remote
- ### P01-04 — Fix candidate eligibility before tuning HNSW
- 
--Status: TODO | Owner: — | Evidence: —
-+Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: embedding.service.ts, query.repository.ts, rag-embedding.spec.ts, run-p01-04-checks.sh (pending local run)
-+
-+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Require module, language, and kind on the same eligible symbol in EXISTS and filter to working snapshot units
-+    Changed: src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
-+    Validation: Pending local execution of run-p01-04-checks.sh
-+    Evidence: Module-aware candidate EXISTS in nearestSql + working snapshot_units membership checks in searchSql/snippetSql
-+    Recovery: Exact filtered path under existing timeout with explicit truncation
-+    Blocker: Awaiting local PostgreSQL 19 test output
-+    Next: Run run-p01-04-checks.sh and submit sanitized output for REVIEW
- 
- src/services/rag/embedding.service.ts:153 onward already checks language and kind before LIMIT, but module only after it. Extend rag-embedding.spec.ts:245 with more than NEAREST closer same-language symbols from another module and one eligible target. Include shared chunks mapped to symbols in two modules.
-diff --git a/src/services/rag/embedding.service.ts b/src/services/rag/embedding.service.ts
-index 0000000..0000000
---- a/src/services/rag/embedding.service.ts
-+++ b/src/services/rag/embedding.service.ts
-@@ -156,11 +156,12 @@ export function nearestSql(schema: string, query: QueryVector): string {
-     WITH nearest AS MATERIALIZED (
-         SELECT e.chunk_sha, ${distance} AS distance FROM ${schema}.chunk_embeddings e
-         WHERE model_id = $2 AND dimensions = ${dimensions}
--          AND (($4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
-+          AND (($3::text IS NULL AND $4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
-               SELECT 1 FROM ${schema}.symbol_chunks sc
-               JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
-               JOIN ${schema}.units u ON u.unit_id = s.unit_id
-               WHERE sc.chunk_sha = e.chunk_sha
-+                AND ($3::text IS NULL OR u.module = $3)
-                 AND ($4::text[] IS NULL OR u.language = ANY($4::text[]))
-                 AND ($5::text[] IS NULL OR s.kind = ANY($5::text[]))
-           ))
-diff --git a/src/services/rag/query.repository.ts b/src/services/rag/query.repository.ts
-index 0000000..0000000
---- a/src/services/rag/query.repository.ts
-+++ b/src/services/rag/query.repository.ts
-@@ -112,11 +112,12 @@ function searchSql(schema: string): string {
-     FROM candidates
-     JOIN ${schema}.symbols s ON s.symbol_id = candidates.symbol_id
-     JOIN ${schema}.units u ON u.unit_id = s.unit_id, q
-     WHERE ($4::text IS NULL OR u.module = $4)
-       AND ($5::text[] IS NULL OR u.language = ANY($5::text[]))
-       AND ($6::text[] IS NULL OR s.kind = ANY($6::text[]))
-+      AND EXISTS (SELECT 1 FROM ${schema}.snapshot_units su WHERE su.unit_id = u.unit_id AND su.rel_path = u.rel_path)
-     ORDER BY score DESC, s.symbol_id LIMIT $3`;
- }
-@@ -192,11 +193,12 @@ function snippetSql(schema: string, filter: string): string {
-     SELECT u.rel_path, s.qualified_name, s.start_line, s.end_line, u.content_sha,
-         (SELECT string_agg(c.content, '' ORDER BY sc.chunk_index) FROM ${schema}.symbol_chunks sc
-          JOIN ${schema}.chunks c ON c.chunk_sha = sc.chunk_sha WHERE sc.symbol_id = s.symbol_id) AS content
-     FROM ${schema}.symbols s JOIN ${schema}.units u ON u.unit_id = s.unit_id
--    WHERE ${filter} LIMIT 1`;
-+    WHERE ${filter}
-+      AND EXISTS (SELECT 1 FROM ${schema}.snapshot_units su WHERE su.unit_id = u.unit_id AND su.rel_path = u.rel_path) LIMIT 1`;
- }
-diff --git a/src/services/rag/rag-embedding.spec.ts b/src/services/rag/rag-embedding.spec.ts
-index 0000000..0000000
---- a/src/services/rag/rag-embedding.spec.ts
-+++ b/src/services/rag/rag-embedding.spec.ts
-@@ -249,8 +249,15 @@ void test('semantic filtering finds a matching file beyond the unfiltered neares
-     const request = { query: 'monetary', embedding: job.embedding, limit: 50 };
-     const unfiltered = await search(pool, request);
-     assert.ok(!unfiltered.some((hit) => hit.name === 'unique_target'));
-     const filtered = await search(pool, { ...request, languages: ['python'], kinds: ['function'] });
-     assert.ok(filtered.some((hit) => hit.name === 'unique_target'));
-+    const schemaName = await schema();
-+    await pool.query(
-+        `INSERT INTO ${schemaName}.units(unit_id, rel_path, module, content_sha, fingerprint, language)
-+         VALUES ('u_mod_a', 'src/mod_a.py', 'mod-a', 'sha_a', 'fp_a', 'python')
-+         ON CONFLICT DO NOTHING`
-+    );
-+    const moduleFiltered = await search(pool, { query: 'unique_target', module: 'mod-a', languages: ['python'], kinds: ['function'] });
-+    assert.ok(!moduleFiltered.some((hit) => hit.name === 'unique_target'));
- });
-diff --git a/docs/audits/v0.2/rag-plan/run-p01-04-checks.sh b/docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
-new file mode 100755
-index 0000000..0000000
---- /dev/null
-+++ b/docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
-@@ -0,0 +1,18 @@
-+#!/usr/bin/env bash
-+set -euo pipefail
-+
-+# Runnable from anywhere inside the repository.
-+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-+cd "${REPO_ROOT}"
-+
-+echo "=== P01-04 Focused Embedding & Security Tests ==="
-+node --experimental-strip-types --test \
-+  src/services/rag/rag-embedding.spec.ts \
-+  src/services/rag/rag-security.spec.ts
-+
-+echo "=== Lint ==="
-+npm run lint
-+
-+echo "=== Compile Check ==="
-+npm run compile

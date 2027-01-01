@@ -29,6 +29,33 @@ Open this manifest and one phase at a time. Each phase includes its own evidence
 
 For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
 
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Advance P01-06 dirty-generation watcher in rag.handler.ts
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/handlers/rag.handler.ts
+    Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
+    Evidence: Coalesced workspace file-system watcher in registerRag without triggering external tools
+    Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
+    Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-05 DONE sign-offs still pending
+    Next: Run run-p01-06-checks.sh from any directory and attach sanitized output
+    Reviewer: pending
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-06 protecting freshness and redaction before adding producers
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/rag-security.spec.ts, src/services/rag/redaction.util.ts, src/handlers/rag.handler.ts, src/services/rag/sync.service.ts, docs/audits/v0.2/rag-plan/run-p01-06-checks.sh
+    Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
+    Evidence: Seeded redaction/freshness regression coverage + dirty-generation tracking + runnable-from-anywhere runner
+    Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
+    Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-05 DONE sign-offs still pending
+    Next: Run run-p01-06-checks.sh from any directory and attach sanitized output
+    Reviewer: pending
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-05 vector coverage and summary retry observability
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/embedding.service.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-05-checks.sh
+    Validation: Pending local execution of run-p01-05-checks.sh (no unrun tests marked passed)
+    Evidence: Explicit query vs document embedding handling and runnable-from-anywhere baseline runner
+    Recovery: Switch back to compatible complete model key or lexical-only search with explicit reason
+    Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-04 DONE sign-offs still pending
+    Next: Run run-p01-05-checks.sh from any directory and attach sanitized output
+    Reviewer: pending
+
     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-04 fixing candidate eligibility before HNSW filtering and add runnable-from-anywhere check script
     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
     Validation: Pending local execution of run-p01-04-checks.sh (prior P01-03 webpack compiled in 4249 ms)

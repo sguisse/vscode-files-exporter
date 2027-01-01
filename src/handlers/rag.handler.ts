@@ -552,4 +552,19 @@ export function registerRag(context: vscode.ExtensionContext, openDashboard: () 
             });
         }
     }));
+    let dirtyTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleDirty = (): void => {
+        if (dirtyTimer) {
+            return;
+        }
+        dirtyTimer = setTimeout(() => {
+            dirtyTimer = undefined;
+            notifyRagChanged();
+        }, 250);
+    };
+    const watcher = vscode.workspace.createFileSystemWatcher('**/*');
+    watcher.onDidChange(scheduleDirty);
+    watcher.onDidCreate(scheduleDirty);
+    watcher.onDidDelete(scheduleDirty);
+    context.subscriptions.push(watcher, { dispose: () => { if (dirtyTimer) clearTimeout(dirtyTimer); } });
 }
