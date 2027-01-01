@@ -157,11 +157,12 @@ export function nearestSql(schema: string, query: QueryVector): string {
     WITH nearest AS MATERIALIZED (
         SELECT e.chunk_sha, ${distance} AS distance FROM ${schema}.chunk_embeddings e
         WHERE model_id = $2 AND dimensions = ${dimensions}
-          AND (($4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
+          AND (($3::text IS NULL AND $4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
               SELECT 1 FROM ${schema}.symbol_chunks sc
               JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
               JOIN ${schema}.units u ON u.unit_id = s.unit_id
               WHERE sc.chunk_sha = e.chunk_sha
+                AND ($3::text IS NULL OR u.module = $3)
                 AND ($4::text[] IS NULL OR u.language = ANY($4::text[]))
                 AND ($5::text[] IS NULL OR s.kind = ANY($5::text[]))
           ))

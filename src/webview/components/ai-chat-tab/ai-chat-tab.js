@@ -184,6 +184,11 @@ export class AiChatTab {
         this.llmResultPane = new LlmResultPane(this.state, {
             onCollectPromptRequest: () => this.collectPromptRequest(),
             onApplyPatch: (commitAfterValidation) => this.applyPatch(commitAfterValidation),
+            onRunValidationScript: (entry, scriptPath) => {
+                if (this.state.isBusy) return;
+                this.setBusy(true, `Running ${scriptPath} from workspace root...`);
+                bridge.postMessage('aiChatRunValidationScript', { historyId: entry.id, scriptPath });
+            },
                 onSendErrorBackToChat: () => this.sendErrorBackToChat(),
                 onRateEntry: (entryId, rating) => {
                     if (!entryId) return;
@@ -1011,6 +1016,20 @@ export class AiChatTab {
                 this.historyDrawer.searchIfOpen();
                 break;
             }
+            case 'aiChatValidationScriptResult': {
+                if (message.historyEntry) this.upsertSessionEntry(message.historyEntry);
+                this.llmResultPane.thread.clearValidationScriptRun(message.historyId || message.historyEntry?.id || '', message.scriptPath || '');
+                this.setBusy(false, `Validation script ${message.result?.status || 'finished'}.`);
+                this.llmResultPane.renderThread?.(this.state.sessionEntries, this.llmResultPane.getSelectedEntryId());
+                this.historyDrawer.searchIfOpen();
+                break;
+            }
+            case 'aiChatValidationScriptError':
+                this.llmResultPane.thread.clearValidationScriptRun(message.historyId || '', message.scriptPath || '');
+                this.setBusy(false, 'Validation script failed.');
+                this.llmResultPane.renderThread?.(this.state.sessionEntries, this.llmResultPane.getSelectedEntryId());
+                bridge.postMessage('showNotification', { type: 'error', text: message.error || 'Validation script failed.' });
+                break;
             case 'aiChatFixPrepared': {
                 const prompt = this.pendingFixPrompt;
                 this.pendingFixPrompt = '';

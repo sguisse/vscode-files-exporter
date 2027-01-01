@@ -137,6 +137,10 @@ export class AiChatHistoryService {
         });
     }
 
+    public async findById(id: string): Promise<AiChatHistoryEntry | undefined> {
+        return (await this.readAllEntries()).find((entry) => entry.id === id);
+    }
+
     public async rateEntry(
         id: string,
         rating: AiChatResponseRating

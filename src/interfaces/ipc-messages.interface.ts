@@ -106,6 +106,7 @@ export type WebviewInboundMessage =
   | { command: 'aiChatParseResponse'; rawResponse: string; saveToHistory?: boolean; historyId?: string; request?: Record<string, unknown> }
   | { command: 'aiChatPreviewDiff'; patchText: string }
   | { command: 'aiChatApplyPatch'; patchText: string; commitMessage: string; commitAfterValidation?: boolean; historyId?: string }
+  | { command: 'aiChatRunValidationScript'; historyId: string; scriptPath: string }
   | { command: 'aiChatUpdateCommitMessage'; historyId: string; commitMessage: string }
   | { command: 'aiChatRevertLastPatch'; historyId: string }
   | { command: 'aiChatSearchHistory'; filter?: Record<string, unknown> }

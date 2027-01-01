@@ -305,6 +305,9 @@ export class AiChatHandler {
             case 'aiChatApplyPatch':
                 await this.handleApplyPatch(message);
                 return true;
+            case 'aiChatRunValidationScript':
+                await this.handleRunValidationScript(message);
+                return true;
             case 'aiChatUpdateCommitMessage':
                 await this.handleUpdateCommitMessage(message);
                 return true;
@@ -2047,6 +2050,46 @@ export class AiChatHandler {
                 revertHistoryId: this.lastPatchRevertible ? this.lastPatchHistoryId : ''
             });
             vscode.window.showErrorMessage(`Patch action failed [${errorInfo.id}]: ${errorInfo.message}`);
+        }
+    }
+
+    private async handleRunValidationScript(message: { historyId?: string; scriptPath?: string }): Promise<void> {
+        const historyId = String(message.historyId || '');
+        const scriptPath = String(message.scriptPath || '').replace(/\\/g, '/');
+        let claimedBusy = false;
+        try {
+            if (this.busy) throw new Error('Another AI Chat operation is running.');
+            this.busy = true;
+            claimedBusy = true;
+            const entry = await this.aiHistoryService.findById(historyId);
+            if (!entry?.patchApplied) throw new Error('Apply the patch before running its validation script.');
+            if (!scriptPath || path.posix.extname(scriptPath).toLowerCase() !== '.sh'
+                || path.posix.isAbsolute(scriptPath) || scriptPath.split('/').includes('..')) {
+                throw new Error('Invalid validation script path.');
+            }
+            const changedFiles = extractAffectedFilesFromPatch(entry.patchText || '').map((file) => file.replace(/\\/g, '/'));
+            if (!changedFiles.includes(scriptPath)) throw new Error('The script is not part of this patch.');
+            const workspaceRoot = this.configService.getWorkspaceRootPath();
+            if (!workspaceRoot) throw new Error('No workspace is open.');
+            const absolutePath = path.resolve(workspaceRoot, scriptPath);
+            const realRoot = fs.realpathSync(workspaceRoot);
+            const realPath = fs.realpathSync(absolutePath);
+            if (!PathResolverService.isPathInsideWorkspace(realPath, realRoot)
+                || !fs.statSync(realPath).isFile() || path.extname(realPath).toLowerCase() !== '.sh') {
+                throw new Error('Validation script must be a .sh file inside the workspace.');
+            }
+            const validator = await this.patchService.runValidationScript(realRoot, path.relative(realRoot, realPath));
+            const previous = (entry.validationScripts || []).filter((item) => item.scriptPath !== scriptPath);
+            const validationScripts = [...previous, { ...validator, scriptPath }];
+            const historyEntry = await this.aiHistoryService.update(historyId, { validationScripts });
+            this.panel.webview.postMessage({ command: 'aiChatValidationScriptResult', historyId, historyEntry, scriptPath, result: validator });
+            this.postTerminal(`${validator.label} ${validator.status}: ${validator.commandDisplay}${validator.output ? `\n${validator.output}` : ''}`, validator.status === 'passed' ? 'success' : 'error');
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err);
+            this.panel.webview.postMessage({ command: 'aiChatValidationScriptError', historyId, scriptPath, error });
+            void vscode.window.showErrorMessage(`Validation script failed: ${error}`);
+        } finally {
+            if (claimedBusy) this.busy = false;
         }
     }
 

@@ -29,6 +29,15 @@ Open this manifest and one phase at a time. Each phase includes its own evidence
 
 For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
 
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-04 fixing candidate eligibility before HNSW filtering and add runnable-from-anywhere check script
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
+    Validation: Pending local execution of run-p01-04-checks.sh (prior P01-03 webpack compiled in 4249 ms)
+    Evidence: Same-symbol EXISTS eligibility for module/language/kind + working-unit filter + runnable-from-anywhere runner
+    Recovery: Exact filtered path under existing timeout with explicit truncation; disable optional filters to fall back
+    Blocker: No local disk/PostgreSQL execution in chat; P01-01/P01-02/P01-03 DONE sign-off still pending
+    Next: Run run-p01-04-checks.sh from any directory and attach sanitized output
+    Reviewer: pending
+
     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record P01-02 compile result and advance task to REVIEW (awaiting full test/lint output)
     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
     Validation: webpack 5.107.2 compiled successfully in 3720 ms (node --test and lint outputs not attached in snippet)

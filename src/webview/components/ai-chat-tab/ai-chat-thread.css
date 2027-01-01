@@ -392,6 +392,15 @@ body {
 .ai-chat-diff-details > summary { display: flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; }
 .ai-chat-diff-details > .ai-chat-bubble-diff { border: none; border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 0; }
 .ai-chat-bubble-validation { font-size: 10.5px; color: var(--vscode-descriptionForeground); }
+.ai-chat-validation-script-card { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border)); border-radius: 6px; background: var(--ai-tint-sky, var(--vscode-list-hoverBackground)); }
+.ai-chat-validation-script-title, .ai-chat-validation-script-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.ai-chat-validation-script-title { font-size: 11px; font-weight: 600; }
+.ai-chat-validation-script-note { color: var(--vscode-descriptionForeground); font-size: 10px; font-weight: 400; }
+.ai-chat-validation-script-row code { min-width: 0; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family); font-size: 11px; }
+.ai-chat-validation-script-status { font-size: 10px; color: var(--vscode-descriptionForeground); }
+.ai-chat-validation-script-status.is-passed { color: var(--vscode-testing-iconPassed); }
+.ai-chat-validation-script-status.is-failed { color: var(--vscode-errorForeground); }
+.ai-chat-validation-script-output pre { max-height: 180px; overflow: auto; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; }
 .ai-chat-bubble-error { display: flex; align-items: flex-start; gap: 6px; color: var(--vscode-errorForeground, #ef4444); font-size: 11.5px; }
 .ai-chat-bubble-placeholder { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 11.5px; color: var(--vscode-descriptionForeground); font-style: italic; }
 .ai-chat-bubble-streaming-wait { display: inline-flex; align-items: center; gap: 6px; color: var(--vscode-descriptionForeground); font-size: 11.5px; }

@@ -37,6 +37,13 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         const required = injection.prepare({ ...params, requiredFiles: [large] });
         assert.match(required.injectedReferences.skippedFiles[0].reason, /context window budget/);
         assert.doesNotMatch(required.userTurnContent, /truncated/);
+        const { AiChatPatchService } = require('../services/ai-chat/ai-chat-patch.service.ts');
+        fs.mkdirSync(path.join(dir, 'scripts'));
+        const scriptPath = path.join(dir, 'scripts', 'check.sh');
+        fs.writeFileSync(scriptPath, '#!/usr/bin/env bash\npwd\n');
+        const scriptResult = await new AiChatPatchService().runValidationScript(dir, 'scripts/check.sh');
+        assert.equal(scriptResult.status, 'passed');
+        assert.equal(scriptResult.output, fs.realpathSync(dir));
         const { extractAffectedFilesFromPatch } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
         assert.deepEqual(extractAffectedFilesFromPatch('diff --git "a/old name " "b/new name "\n'), ['old name ', 'new name ']);
         const handler = Object.create(AiChatHandler.prototype);
@@ -72,6 +79,32 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         fs.symlinkSync('/etc/hosts', path.join(dir, 'linked.txt'));
         await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: 'diff --git a/linked.txt b/linked.txt' });
         assert.match(messages.at(-1).error, /resolves outside/);
+        const scriptEntry = {
+            id: 'script-entry',
+            patchApplied: true,
+            patchText: 'diff --git a/scripts/check.sh b/scripts/check.sh',
+            validationScripts: []
+        };
+        handler.aiHistoryService = {
+            findById: async (id) => id === scriptEntry.id ? scriptEntry : undefined,
+            update: async (id, patch) => Object.assign(scriptEntry, patch)
+        };
+        handler.patchService = new AiChatPatchService();
+        handler.postTerminal = () => {};
+        await handler.handleMessage({
+            command: 'aiChatRunValidationScript',
+            historyId: scriptEntry.id,
+            scriptPath: 'scripts/check.sh'
+        });
+        assert.equal(messages.at(-1).command, 'aiChatValidationScriptResult');
+        assert.equal(messages.at(-1).result.status, 'passed');
+        assert.deepEqual(scriptEntry.validationScripts.map((item) => item.scriptPath), ['scripts/check.sh']);
+        await handler.handleMessage({
+            command: 'aiChatRunValidationScript',
+            historyId: scriptEntry.id,
+            scriptPath: '../outside.sh'
+        });
+        assert.equal(messages.at(-1).command, 'aiChatValidationScriptError');
     } finally {
         delete require.cache[require.resolve('../handlers/ai-chat.handler.ts')];
         Module._load = oldLoad;
@@ -338,6 +371,46 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.deepEqual(await page.evaluate(() => window.fixFiles), ['/a.txt']);
         assert.equal(await page.locator('#ai-chat-context-text').inputValue(), 'Check in attachment if files exists, use them to apply needed updates');
         assert.equal(await page.evaluate(() => tab.state.reattachedFilePaths.has('/a.txt')), true);
+        const scriptPatch = 'diff --git a/scripts/check.sh b/scripts/check.sh\n--- a/scripts/check.sh\n+++ b/scripts/check.sh\n@@ -0,0 +1,2 @@\n+#!/usr/bin/env bash\n+exit 0';
+        await page.evaluate((patchText) => {
+            const entry = { id: 'script-entry', patchText, rawResponse: patchText, status: 'received' };
+            tab.state.sessionEntries = [entry];
+            tab.state.activeSelectedHistoryId = entry.id;
+            tab.llmResultPane.setViewMode('thread');
+            tab.llmResultPane.renderThread(tab.state.sessionEntries, entry.id);
+        }, scriptPatch);
+        const validationScript = page.locator('[data-history-id="script-entry"] .ai-chat-validation-script-card');
+        const runScript = validationScript.locator('[data-thread-action="run-validation-script"]');
+        assert.equal(await validationScript.locator('code').innerText(), 'scripts/check.sh');
+        assert.equal(await runScript.isDisabled(), true);
+        await page.evaluate(() => {
+            tab.state.sessionEntries[0].patchApplied = true;
+            tab.llmResultPane.renderThread(tab.state.sessionEntries, 'script-entry');
+        });
+        await page.locator('[data-history-id="script-entry"] [data-thread-action="run-validation-script"]').evaluate((button) => button.click());
+        assert.ok(await page.evaluate(() => messages.some((message) =>
+            message.command === 'aiChatRunValidationScript'
+            && message.historyId === 'script-entry'
+            && message.scriptPath === 'scripts/check.sh')));
+        await page.evaluate(() => tab.handleMessage({
+            command: 'aiChatValidationScriptResult',
+            historyEntry: {
+                ...tab.state.sessionEntries[0],
+                validationScripts: [{ scriptPath: 'scripts/check.sh', status: 'passed', durationMs: 1200, output: 'validated' }]
+            },
+            scriptPath: 'scripts/check.sh',
+            result: { status: 'passed' }
+        }));
+        assert.match(await validationScript.innerText(), /Passed/);
+        assert.match(await validationScript.innerText(), /validated/);
+        await page.addStyleTag({ content: ':root { --vscode-editor-background: #fff; --vscode-foreground: #111; --vscode-list-hoverBackground: #eee; --vscode-panel-border: #ddd; }' });
+        for (const theme of ['classic', 'calm', 'pastel']) {
+            const background = await validationScript.evaluate((node, theme) => {
+                document.documentElement.dataset.uiTheme = theme;
+                return getComputedStyle(node).backgroundColor;
+            }, theme);
+            assert.notEqual(background, 'rgba(0, 0, 0, 0)', theme);
+        }
     } finally {
         await browser.close();
     }

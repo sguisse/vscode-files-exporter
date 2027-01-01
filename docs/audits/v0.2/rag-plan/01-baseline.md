@@ -75,7 +75,15 @@ Pass: disabled model makes no embedding request, unreachable or refused remote m
 
 ### P01-04 — Fix candidate eligibility before tuning HNSW
 
-Status: TODO | Owner: — | Evidence: —
+Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: embedding.service.ts, query.repository.ts, rag-embedding.spec.ts, run-p01-04-checks.sh (pending local run)
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Require module, language, and kind on the same eligible symbol in EXISTS and filter to working snapshot units
+    Changed: src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
+    Validation: Pending local execution of run-p01-04-checks.sh
+    Evidence: Module-aware candidate EXISTS in nearestSql + working snapshot_units membership checks in searchSql/snippetSql
+    Recovery: Exact filtered path under existing timeout with explicit truncation
+    Blocker: Awaiting local PostgreSQL 19 test output
+    Next: Run run-p01-04-checks.sh and submit sanitized output for REVIEW
 
 src/services/rag/embedding.service.ts:153 onward already checks language and kind before LIMIT, but module only after it. Extend rag-embedding.spec.ts:245 with more than NEAREST closer same-language symbols from another module and one eligible target. Include shared chunks mapped to symbols in two modules.
 

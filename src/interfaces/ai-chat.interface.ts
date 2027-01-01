@@ -374,6 +374,10 @@ export interface AiChatValidatorExecutionResult {
     reason?: string;
 }
 
+export interface AiChatValidationScriptResult extends AiChatValidatorExecutionResult {
+    scriptPath: string;
+}
+
 export interface AiChatPatchApplyResult {
     applied: boolean;
     committed: boolean;
@@ -440,6 +444,7 @@ export interface AiChatHistoryEntry {
     references?: AiChatReferencesSelection;
     status: AiChatHistoryStatus;
     validationSummary?: string;
+    validationScripts?: AiChatValidationScriptResult[];
     commitSha?: string;
     errorMessage?: string;
     error?: AiChatErrorInfo;

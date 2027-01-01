@@ -320,7 +320,7 @@ function buildFullExchangeCopyPayload(entry, turnNum, primaryErr) {
 }
 
 export class ConversationThreadComponent {
-    constructor(state, { renderMarkdown, onSelectEntry, onParse, onPreviewDiff, onRevert, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged, onMissingAction } = {}) {
+    constructor(state, { renderMarkdown, onSelectEntry, onParse, onPreviewDiff, onRevert, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged, onMissingAction, onRunValidationScript } = {}) {
         this.state = state;
         this.renderMarkdown = renderMarkdown || ((md) => `<pre>${escapeHtml(md)}</pre>`);
         this.onSelectEntry = onSelectEntry;
@@ -334,6 +334,7 @@ export class ConversationThreadComponent {
         this.onFixError = onFixError;
         this.onCollapseStateChanged = onCollapseStateChanged;
         this.onMissingAction = onMissingAction;
+        this.onRunValidationScript = onRunValidationScript;
         this.missingFilesByEntry = new Map();
         this.rawBubbleIds = new Set();
         this.collapsedExchangeIds = new Set();
@@ -345,6 +346,7 @@ export class ConversationThreadComponent {
         this.streamingRaf = null;
         this.pendingStreamPayload = null;
         this.copyResetTimers = new Map();
+        this.runningScriptKeys = new Set();
     }
 
     init() {
@@ -431,6 +433,15 @@ export class ConversationThreadComponent {
                     }
                 } else if (action === 'fix-error') {
                     this.onFixError?.(entry, resolveEntryError(entry));
+                } else if (action === 'run-validation-script') {
+                    const scriptPath = actionBtn.dataset.scriptPath || '';
+                    const key = `${entry.id}:${scriptPath}`;
+                    if (scriptPath && !this.runningScriptKeys.has(key)) {
+                        this.runningScriptKeys.add(key);
+                        actionBtn.disabled = true;
+                        actionBtn.textContent = 'Running…';
+                        this.onRunValidationScript?.(entry, scriptPath);
+                    }
                 } else if (action === 'toggle-collapse') {
                     if (this.collapsedExchangeIds.has(entry.id)) {
                         this.collapsedExchangeIds.delete(entry.id);
@@ -653,6 +664,7 @@ export class ConversationThreadComponent {
         }
         const raw = String(entry?.rawResponse || '');
         const patch = String(entry?.patchText || '').trim();
+        const validationScriptsHtml = this.renderValidationScriptsHtml(entry, patch || raw);
         const hasReply = Boolean(raw.trim() || patch);
         let errorCardHtml = '';
         if (primaryErr) {
@@ -690,7 +702,7 @@ export class ConversationThreadComponent {
             return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;
         }
         if (this.rawBubbleIds.has(entry.id)) {
-            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>`;
+            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>${validationScriptsHtml}`;
         }
         const isPatch = Boolean(patch) || isDiffContent(raw);
         if (isPatch) {
@@ -706,9 +718,33 @@ export class ConversationThreadComponent {
             const valNote = entry?.validationSummary
                 ? `<div class="ai-chat-bubble-validation">${escapeHtml(entry.validationSummary)}</div>`
                 : '';
-            return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
+            return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}${validationScriptsHtml}`;
         }
-        return `${errorCardHtml}<div class="ai-chat-bubble-md">${linkifySafeHtml(this.renderMarkdown(raw))}</div>`;
+        return `${errorCardHtml}<div class="ai-chat-bubble-md">${linkifySafeHtml(this.renderMarkdown(raw))}</div>${validationScriptsHtml}`;
+    }
+
+    renderValidationScriptsHtml(entry, patchText) {
+        const scripts = extractAffectedFilesQuick(patchText).filter((file) => file.toLowerCase().endsWith('.sh'));
+        if (!scripts.length) return '';
+        const results = Array.isArray(entry?.validationScripts) ? entry.validationScripts : [];
+        const applied = entry?.patchApplied ?? ['validated', 'committed'].includes(entry?.status);
+        return `<section class="ai-chat-validation-script-card" aria-label="Validation scripts">
+            <div class="ai-chat-validation-script-title"><span class="codicon codicon-terminal" aria-hidden="true"></span>Validation scripts <span class="ai-chat-validation-script-note">Runs from workspace root</span></div>
+            ${scripts.map((scriptPath) => {
+                const result = results.find((item) => item.scriptPath === scriptPath);
+                const key = `${entry.id}:${scriptPath}`;
+                const running = this.runningScriptKeys.has(key);
+                const status = result ? `<span class="ai-chat-validation-script-status is-${escapeAttr(result.status)}">${result.status === 'passed' ? 'Passed' : 'Failed'} (${result.durationMs ? `${(result.durationMs / 1000).toFixed(1)}s` : 'done'})</span>` : '';
+                const output = result?.output
+                    ? `<details class="ai-chat-validation-script-output"><summary>Output</summary><pre>${escapeHtml(result.output)}</pre></details>`
+                    : '';
+                return `<div class="ai-chat-validation-script-row"><code>${escapeHtml(scriptPath)}</code><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="run-validation-script" data-entry-id="${escapeAttr(entry.id)}" data-script-path="${escapeAttr(scriptPath)}" ${!applied || running ? 'disabled' : ''}><span class="codicon ${running ? 'codicon-loading codicon-modifier-spin' : 'codicon-play'}" aria-hidden="true"></span><span>${running ? 'Running…' : (!applied ? 'Apply patch first' : (result ? 'Run again' : 'Run validation'))}</span></button>${status}</div>${output}`;
+            }).join('')}
+        </section>`;
+    }
+
+    clearValidationScriptRun(entryId, scriptPath) {
+        this.runningScriptKeys.delete(`${entryId}:${scriptPath}`);
     }
 
     renderExchangeHtml(entry, idx, total, selectedId, { streamingEntryId, streamingText }) {

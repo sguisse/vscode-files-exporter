@@ -328,6 +328,21 @@ export class AiChatPatchService {
         return results;
     }
 
+    public async runValidationScript(workspaceRoot: string, scriptPath: string): Promise<AiChatValidatorExecutionResult> {
+        const absolutePath = path.resolve(workspaceRoot, scriptPath);
+        const startedAt = Date.now();
+        const result = await this.runProcess('bash', [absolutePath], workspaceRoot, { timeoutMs: 300000 });
+        return {
+            id: `script:${scriptPath}`,
+            label: path.basename(scriptPath),
+            status: result.code === 0 ? 'passed' : 'failed',
+            commandDisplay: `bash ${scriptPath}`,
+            exitCode: result.code,
+            durationMs: Date.now() - startedAt,
+            output: [result.stdout, result.stderr].filter(Boolean).join('\n').trim()
+        };
+    }
+
     private buildErrorContextForChat(title: string, details: string, affectedFiles: string[]): string {
         const trimmed = details.length > 3500 ? `${details.slice(0, 3500)}\n... (truncated)` : details;
         return [

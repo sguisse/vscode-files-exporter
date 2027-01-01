@@ -13,6 +13,7 @@ export class LlmResultPane {
         onApplyPatch,
         onSendErrorBackToChat,
         onFixThreadError,
+        onRunValidationScript,
         onRateEntry,
         onForkEntry,
         onSelectEntry
@@ -22,6 +23,7 @@ export class LlmResultPane {
         this.onApplyPatch = onApplyPatch;
         this.onSendErrorBackToChat = onSendErrorBackToChat;
         this.onFixThreadError = onFixThreadError;
+        this.onRunValidationScript = onRunValidationScript;
         this.onRateEntry = onRateEntry;
         this.onForkEntry = onForkEntry;
         this.onSelectEntry = onSelectEntry;
@@ -101,6 +103,7 @@ export class LlmResultPane {
         this.thread = new ConversationThreadComponent(state, {
             renderMarkdown: (md) => this.viewer.renderMarkdownToSafeHtml(md),
             onMissingAction: (action, paths, attachAsManifest) => this.banners.handleMissingAction(action, paths, attachAsManifest),
+            onRunValidationScript: (entry, scriptPath) => this.onRunValidationScript?.(entry, scriptPath),
             onSelectEntry: (entry) => this.selectThreadEntry(entry),
             onParse: (entry) => {
                 this.selectThreadEntry(entry);

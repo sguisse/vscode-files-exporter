@@ -253,5 +253,13 @@ void test('semantic filtering finds a matching file beyond the unfiltered neares
     assert.ok(!unfiltered.some((hit) => hit.name === 'unique_target'));
     const filtered = await search(pool, { ...request, languages: ['python'], kinds: ['function'] });
     assert.ok(filtered.some((hit) => hit.name === 'unique_target'));
+    const schemaName = await schema();
+    await pool.query(
+        `INSERT INTO ${schemaName}.units(unit_id, rel_path, module, content_sha, fingerprint, language)
+         VALUES ('u_mod_a', 'src/mod_a.py', 'mod-a', 'sha_a', 'fp_a', 'python')
+         ON CONFLICT DO NOTHING`
+    );
+    const moduleFiltered = await search(pool, { query: 'unique_target', module: 'mod-a', languages: ['python'], kinds: ['function'] });
+    assert.ok(!moduleFiltered.some((hit) => hit.name === 'unique_target'));
 });
 

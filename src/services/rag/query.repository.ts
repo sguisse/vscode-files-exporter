@@ -117,6 +117,7 @@ function searchSql(schema: string): string {
     WHERE ($4::text IS NULL OR u.module = $4)
       AND ($5::text[] IS NULL OR u.language = ANY($5::text[]))
       AND ($6::text[] IS NULL OR s.kind = ANY($6::text[]))
+      AND EXISTS (SELECT 1 FROM ${schema}.snapshot_units su WHERE su.unit_id = u.unit_id AND su.rel_path = u.rel_path)
     ORDER BY score DESC, s.symbol_id LIMIT $3`;
 }
 
@@ -208,7 +209,8 @@ function snippetSql(schema: string, filter: string): string {
         (SELECT string_agg(c.content, '' ORDER BY sc.chunk_index) FROM ${schema}.symbol_chunks sc
          JOIN ${schema}.chunks c ON c.chunk_sha = sc.chunk_sha WHERE sc.symbol_id = s.symbol_id) AS content
     FROM ${schema}.symbols s JOIN ${schema}.units u ON u.unit_id = s.unit_id
-    WHERE ${filter} LIMIT 1`;
+    WHERE ${filter}
+      AND EXISTS (SELECT 1 FROM ${schema}.snapshot_units su WHERE su.unit_id = u.unit_id AND su.rel_path = u.rel_path) LIMIT 1`;
 }
 
 async function findSnippet(pool: Pool, sourceId: string, where: [filter: string, value: string]): Promise<Snippet | null> {
