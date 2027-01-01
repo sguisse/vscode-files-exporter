@@ -393,7 +393,7 @@ body {
 .ai-chat-root { --ai-border-emerald: #10b981; }
 body.vscode-high-contrast .ai-chat-root { --ai-border-emerald: var(--vscode-contrastActiveBorder, #10b981); }
 .ai-chat-root .ai-chat-thread-list .ai-chat-bubble-llm > .ai-chat-commit-footer {
-    flex: none;
+    flex: none !important; /* the pane resizer leaves an inline flex-basis */
     min-height: 0;
     max-height: none;
     margin: 8px 0 0;
@@ -406,7 +406,9 @@ body.vscode-high-contrast .ai-chat-root { --ai-border-emerald: var(--vscode-cont
 .ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-header { flex-wrap: wrap; }
 .ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-body { flex-wrap: wrap; }
 .ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-body > :first-child { flex: 1 1 200px; }
-.ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-textarea-commit { min-height: 68px; }
+.ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-textarea-commit { height: auto; min-height: 68px; max-height: 60vh; resize: vertical; }
+/* Back at the bottom of the pane the textarea fills the footer, whatever height was dragged in a card. */
+.ai-chat-pane-right > .ai-chat-commit-footer .ai-chat-textarea-commit { height: 100% !important; }
 .ai-chat-pane-right:has(.ai-chat-bubble-llm > .ai-chat-commit-footer) #ai-chat-result-resizer { display: none; }
 .ai-chat-bubble-files { display: flex; flex-wrap: wrap; gap: 4px; }
 .ai-chat-diff-details { border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 6px; background: var(--vscode-editor-background); overflow: hidden; }
@@ -414,6 +416,7 @@ body.vscode-high-contrast .ai-chat-root { --ai-border-emerald: var(--vscode-cont
 .ai-chat-diff-details > .ai-chat-bubble-diff { border: none; border-top: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 0; }
 .ai-chat-bubble-validation { font-size: 10.5px; color: var(--vscode-descriptionForeground); }
 .ai-chat-validation-script-card { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border)); border-radius: 6px; background: var(--ai-tint-sky, var(--vscode-list-hoverBackground)); }
+.ai-chat-bubble > .ai-chat-validation-script-card { margin-top: 8px; }
 .ai-chat-validation-script-title, .ai-chat-validation-script-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ai-chat-validation-script-title { font-size: 11px; font-weight: 600; }
 .ai-chat-validation-script-note { color: var(--vscode-descriptionForeground); font-size: 10px; font-weight: 400; }

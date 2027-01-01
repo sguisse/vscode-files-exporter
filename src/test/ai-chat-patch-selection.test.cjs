@@ -592,6 +592,26 @@ test('patch selection retains edited commit messages and disables applied patche
             }, theme);
             assert.deepEqual(style, ['rgb(16, 185, 129)', 'rgb(16, 185, 129)', '1px', true], theme);
         }
+        await page.evaluate(() => { document.getElementById('ai-chat-commit-footer').style.flex = '0 0 128px'; });
+        await commit.scrollIntoViewIfNeeded();
+        const before = await commit.boundingBox();
+        const corner = { x: before.x + before.width - 3, y: before.y + before.height - 3 };
+        await page.mouse.move(corner.x, corner.y);
+        await page.mouse.down();
+        await page.mouse.move(corner.x, corner.y + 120, { steps: 5 });
+        await page.mouse.up();
+        const resized = (await commit.boundingBox()).height;
+        assert.ok(resized >= before.height + 100, `textarea height ${before.height} -> ${resized}`);
+        assert.ok(await page.evaluate(() => document.getElementById('ai-chat-commit-message').getBoundingClientRect().bottom
+            <= document.getElementById('ai-chat-commit-footer').getBoundingClientRect().bottom), 'card footer grows with it');
+        await page.evaluate(() => tab.llmResultPane.renderThread(tab.state.sessionEntries, 'first'));
+        assert.equal((await commit.boundingBox()).height, resized);
+        await page.evaluate(() => tab.llmResultPane.setViewMode('raw'));
+        assert.ok((await commit.boundingBox()).height < 128, 'pane footer ignores the card height');
+        await page.evaluate(() => {
+            tab.llmResultPane.setViewMode('thread');
+            document.getElementById('ai-chat-commit-footer').style.flex = '';
+        });
         await page.evaluate(() => {
             if (aiChatViewStyle === null) aiChatView.removeAttribute('style');
             else aiChatView.setAttribute('style', aiChatViewStyle);
@@ -726,6 +746,9 @@ test('patch selection retains edited commit messages and disables applied patche
         const runScript = validationScript.locator('[data-thread-action="run-validation-script"]');
         assert.equal(await validationScript.locator('code').innerText(), 'scripts/check.sh');
         assert.equal(await runScript.isDisabled(), true);
+        assert.equal(await page.evaluate(() =>
+            document.getElementById('ai-chat-commit-footer').nextElementSibling?.className), 'ai-chat-validation-script-card',
+        'validation scripts sit under the Git Commit block');
         await page.evaluate(() => {
             tab.state.sessionEntries[0].patchApplied = true;
             tab.llmResultPane.renderThread(tab.state.sessionEntries, 'script-entry');

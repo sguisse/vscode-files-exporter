@@ -627,7 +627,7 @@ export class ConversationThreadComponent {
             : null;
         if (card ? footer.parentElement === card : footer.previousElementSibling === resizer) return;
         const focused = footer.contains(document.activeElement) ? document.activeElement : null;
-        if (card) card.appendChild(footer);
+        if (card) card.insertBefore(footer, card.querySelector(':scope > .ai-chat-validation-script-card'));
         else resizer.after(footer);
         focused?.focus({ preventScroll: true });
     }
@@ -690,7 +690,6 @@ export class ConversationThreadComponent {
         }
         const raw = String(entry?.rawResponse || '');
         const patch = String(entry?.patchText || '').trim();
-        const validationScriptsHtml = this.renderValidationScriptsHtml(entry, patch || raw);
         const hasReply = Boolean(raw.trim() || patch);
         let errorCardHtml = '';
         if (primaryErr) {
@@ -728,7 +727,7 @@ export class ConversationThreadComponent {
             return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;
         }
         if (this.rawBubbleIds.has(entry.id)) {
-            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>${validationScriptsHtml}`;
+            return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>`;
         }
         const isPatch = Boolean(patch) || isDiffContent(raw);
         if (isPatch) {
@@ -743,9 +742,9 @@ export class ConversationThreadComponent {
             const valNote = entry?.validationSummary
                 ? `<div class="ai-chat-bubble-validation">${escapeHtml(entry.validationSummary)}</div>`
                 : '';
-            return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}${validationScriptsHtml}`;
+            return `${errorCardHtml}${commitLine}${chips}<details class="ai-chat-diff-details"${openAttr}><summary><span class="codicon codicon-diff" aria-hidden="true"></span><span>Unified Diff (${diffText.split('\n').length} lines${files.length > 0 ? `, ${files.length} file${files.length === 1 ? '' : 's'}` : ''})</span></summary><pre class="ai-chat-bubble-diff"><code>${escapeHtml(diffText)}</code></pre></details>${valNote}`;
         }
-        return `${errorCardHtml}<div class="ai-chat-bubble-md">${linkifySafeHtml(this.renderMarkdown(raw))}</div>${validationScriptsHtml}`;
+        return `${errorCardHtml}<div class="ai-chat-bubble-md">${linkifySafeHtml(this.renderMarkdown(raw))}</div>`;
     }
 
     renderValidationScriptsHtml(entry, patchText) {
@@ -918,6 +917,7 @@ export class ConversationThreadComponent {
                         </div>
                         <div class="ai-chat-bubble-body" data-bubble-body-for="${escapeAttr(entry.id)}">${this.renderLlmBodyHtml(entry, { isStreaming, streamingText, isLatestOrSelected, isKo, isCancelled, primaryErr })}</div>
                         ${missingFooter}
+                        ${isStreaming ? '' : this.renderValidationScriptsHtml(entry, String(entry?.patchText || '').trim() || String(entry?.rawResponse || ''))}
                     </div>
                     <div class="ai-chat-msg-meta is-llm">
                         <div class="ai-chat-msg-meta-stats">${llmMetaParts}</div>
