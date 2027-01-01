@@ -209,12 +209,7 @@ export class AiChatPatchService {
             }
         }
 
-        const applyRes = await this.runProcess(
-            'git',
-            ['apply', '--recount', '--ignore-whitespace', '-'],
-            tmpDir,
-            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
-        );
+        const applyRes = await this.gitApply(tmpDir, cleanPatch);
         if (applyRes.code !== 0) {
             throw new Error(`Preview dry-run failed:\n${applyRes.stderr || applyRes.stdout}`);
         }
@@ -343,6 +338,29 @@ export class AiChatPatchService {
         };
     }
 
+    /** `git apply`, retried without the end-of-file anchor git adds to a hunk that has no trailing context. */
+    private async gitApply(cwd: string, patch: string, flags: string[] = []): Promise<SpawnExecResult & { relaxed?: boolean }> {
+        const run = (extra: string[]) => this.runProcess(
+            'git',
+            ['apply', '--recount', '--ignore-whitespace', '--verbose', ...extra, '-'],
+            cwd,
+            { stdin: `${patch}\n`, timeoutMs: 30000 }
+        );
+        const strict = await run(flags);
+        // Relaxed mode locates a hunk by its text alone, so every hunk needs at least 3 existing lines.
+        const locatable = patch.split(/^@@.*$/m).slice(1).every((hunk) =>
+            (hunk.split(/^(?:diff --git |--- a\/)/m)[0].match(/^[ -]/gm)?.length || 0) >= 3);
+        if (strict.code === 0 || !locatable) {
+            return strict;
+        }
+        // Without this, relaxed mode would insert an already applied addition a second time.
+        if ((await run(['--check', '--reverse', '--unidiff-zero'])).code === 0) {
+            return { ...strict, stderr: `This patch is already applied.\n${strict.stderr}` };
+        }
+        const relaxed = await run([...flags, '--unidiff-zero']);
+        return relaxed.code === 0 ? { ...relaxed, relaxed: true } : strict;
+    }
+
     private buildErrorContextForChat(title: string, details: string, affectedFiles: string[]): string {
         const trimmed = details.length > 3500 ? `${details.slice(0, 3500)}\n... (truncated)` : details;
         return [
@@ -387,12 +405,7 @@ export class AiChatPatchService {
         await fs.promises.writeFile(params.tempPatchPath, `${cleanPatch}\n`, 'utf8');
 
         params.onLog?.('🧪 Checking patch with git apply --check...');
-        const checkRes = await this.runProcess(
-            'git',
-            ['apply', '--check', '--recount', '--ignore-whitespace', '--verbose', '-'],
-            params.workspaceRoot,
-            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
-        );
+        const checkRes = await this.gitApply(params.workspaceRoot, cleanPatch, ['--check']);
         if (checkRes.code !== 0) {
             const errText = [checkRes.stderr, checkRes.stdout].filter(Boolean).join('\n').trim();
             return {
@@ -411,16 +424,14 @@ export class AiChatPatchService {
             };
         }
 
+        if (checkRes.relaxed) {
+            params.onLog?.('⚠️ A hunk lacks trailing context: placed by its leading context only. Review the diff.');
+        }
         const snapshotPath = await this.createRecoverySnapshot(params.workspaceRoot, affectedFiles);
         params.onSnapshotCreated?.();
         params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`);
 
-        const applyRes = await this.runProcess(
-            'git',
-            ['apply', '--recount', '--ignore-whitespace', '--verbose', '-'],
-            params.workspaceRoot,
-            { stdin: `${cleanPatch}\n`, timeoutMs: 30000 }
-        );
+        const applyRes = await this.gitApply(params.workspaceRoot, cleanPatch);
         if (applyRes.code !== 0) {
             const errText = [applyRes.stderr, applyRes.stdout].filter(Boolean).join('\n').trim();
             return {

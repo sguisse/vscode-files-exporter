@@ -141,6 +141,22 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         const scriptResult = await new AiChatPatchService().runValidationScript(dir, 'scripts/check.sh');
         assert.equal(scriptResult.status, 'passed');
         assert.equal(scriptResult.output, fs.realpathSync(dir));
+        const repo = path.join(dir, 'repo');
+        fs.mkdirSync(repo);
+        require('node:child_process').execFileSync('git', ['init', '-q'], { cwd: repo });
+        const notes = path.join(repo, 'notes.txt');
+        fs.writeFileSync(notes, 'one\ntwo\nthree\nfour\n');
+        const apply = (patchText) => new AiChatPatchService().applyAndCommit({
+            patchText, commitMessage: '', commitAfterValidation: false, workspaceRoot: repo,
+            tempPatchPath: path.join(dir, 'apply.patch'), validators: []
+        });
+        const header = 'diff --git a/notes.txt b/notes.txt\n--- a/notes.txt\n+++ b/notes.txt\n';
+        const noTrailingContext = `${header}@@ -1,5 +1,6 @@\n one\n two\n three\n+added`;
+        assert.equal((await apply(noTrailingContext)).applied, true);
+        assert.equal(fs.readFileSync(notes, 'utf8'), 'one\ntwo\nthree\nadded\nfour\n');
+        assert.match((await apply(noTrailingContext)).error, /already applied/);
+        assert.equal((await apply(`${header}@@ -1 +1,2 @@\n one\n+vague`)).applied, false);
+        assert.equal(fs.readFileSync(notes, 'utf8'), 'one\ntwo\nthree\nadded\nfour\n');
         const { extractAffectedFilesFromPatch } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
         assert.deepEqual(extractAffectedFilesFromPatch('diff --git "a/old name " "b/new name "\n'), ['old name ', 'new name ']);
         const handler = Object.create(AiChatHandler.prototype);

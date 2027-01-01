@@ -4,7 +4,7 @@ index 0000000..0000000
 +++ b/docs/audits/v0.2/RAG-Manifest.md
 @@ -17,12 +17,20 @@
  For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
- 
+
      Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Advance P01-06 dirty-generation watcher in rag.handler.ts
      Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/handlers/rag.handler.ts
      Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
