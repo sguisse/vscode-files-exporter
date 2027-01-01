@@ -9,3 +9,4 @@
 .recovery-snapshots/
 *-anonymization-map.json
 .file-exporter/
+.file-exporter/exported-files/

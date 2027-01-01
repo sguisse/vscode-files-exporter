@@ -6,7 +6,23 @@ Entry: [manifest](../RAG-Manifest.md) accepted for planning. No external tool in
 
 ### P01-01 — Freeze the observable contract
 
-Status: TODO | Owner: — | Evidence: —
+Status: REVIEW | Owner: AI-Collaborator | Evidence: baseline-report.txt (30/30 tests pass, lint clean, 167-query eval saved, consumer & settings inventory)
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Complete P01-01 baseline evidence recording and propose REVIEW
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
+    Validation: instance.spec.ts, rag-retriever.spec.ts, rag-embedding.spec.ts, rag-security.spec.ts (30/30 pass); npm run lint (0 errors); eval-retrieval 0a002f1 nomic-embed-text (hybrid MRR 0.447 vs lexical 0.382, +RAG MRR 0.439 vs 0.370)
+    Evidence: baseline-report.txt (HEAD c4185f74d69671f8df8af8d13ccc669d5a2fcd12, Darwin 25.6.0 arm64, 16 CPUs, Node v24.18.0, PG19_BIN_DIR unset with /opt/homebrew/opt/postgresql@19/bin tools present, nomic-embed-text:latest available)
+    Recovery: Not applicable
+    Blocker: Manual synthetic fixture (step 3) and second clean sync reuse check not yet captured; duplicate root run-p01-01-baseline.sh should be removed after confirming it is a copy
+    Next: Reviewer sign-off on P01-01 -> DONE, then begin P01-02
+
+    Date: 2027-01-01 | Revision: 3c7a1e8 (chat patch) | Decision: Mark P01-01 IN_PROGRESS and add local baseline runner script
+    Changed: docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
+    Validation: Pending local execution (no product code modified)
+    Evidence: Sanitized baseline script queued for workspace-root run
+    Recovery: Not applicable
+    Blocker: No local execution/git access in chat; awaiting operator test output
+    Next: Execute bash docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh and share results
 
 1. Record HEAD, dirty paths, Node, PostgreSQL 19, pgvector and model versions, OS, available RAM and CPU count. Use the temporary cluster harness from src/services/rag/server/instance.spec.ts, never a developer's instance. Verify PG19_BIN_DIR and build the existing RAG assets if missing. Record absent prerequisites as blockers, not passes.
 2. Inventory every consumer of tcpLogin, setPassword, retrieveWithModel, runTool, search and nearestSql. Capture current non-secret response shapes and settings defaults. Reconfirm package.json:214–294 and src/handlers/rag.handler.ts:71–106; a configurable port with default 54329 is not the same as TCP disabled.

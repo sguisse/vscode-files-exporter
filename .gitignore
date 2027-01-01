@@ -21,3 +21,4 @@ _specs
 
 /skills-lock.json
 .file-exporter
+.file-exporter/exported-files/

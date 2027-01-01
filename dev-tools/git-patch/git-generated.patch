@@ -1,88 +1,141 @@
-diff --git a/src/webview/components/webview/rag-tab/rag-tab.html b/src/webview/components/webview/rag-tab/rag-tab.html
+diff --git a/docs/audits/v0.2/RAG-Manifest.md b/docs/audits/v0.2/RAG-Manifest.md
 index 0000000..0000000
---- a/src/webview/components/webview/rag-tab/rag-tab.html
-+++ b/src/webview/components/webview/rag-tab/rag-tab.html
-@@ -4,21 +4,35 @@
-         <div class="options-groups-grid">
-             <section class="help-card rag-block is-amber" data-rag-block="instance" aria-labelledby="rag-instance-title">
-                 <div class="collapsible-block-header rag-card-title">
-                     <button type="button" class="rag-block-toggle" id="rag-instance-title" data-rag-toggle aria-expanded="true"><span class="codicon codicon-chevron-down rag-chevron" aria-hidden="true"></span><span class="codicon codicon-database help-card-icon" aria-hidden="true"></span> Instance</button>
-+                    <span id="rag-instance-status" class="rag-status-pill is-running" role="status" aria-live="polite">
-+                        <span class="rag-status-dot" aria-hidden="true"></span>
-+                        <span>Running</span>
-+                    </span>
-                     <vscode-button id="btn-rag-refresh" appearance="icon" class="icon-btn" aria-label="Refresh the dashboard" data-tooltip="Refresh the dashboard">
-                         <span class="codicon codicon-refresh"></span>
-                     </vscode-button>
-                 </div>
-                 <div class="rag-block-body help-card-body">
--                <dl id="rag-instance-facts" class="rag-facts"></dl>
--                <div class="rag-actions">
--                    <vscode-button data-rag-action="start">Start</vscode-button>
--                    <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
--                    <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
--                    <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
--                    <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
--                    <vscode-button appearance="secondary" data-rag-action="dropDatabase">Drop database…</vscode-button>
-+                <div class="rag-instance-meta">
-+                    <dl id="rag-instance-facts" class="rag-facts"></dl>
-+                </div>
-+                <div class="rag-instance-toolbar" role="group" aria-label="Instance actions">
-+                    <div class="rag-actions rag-actions-lifecycle">
-+                        <vscode-button data-rag-action="start">Start</vscode-button>
-+                        <vscode-button appearance="secondary" data-rag-action="stop">Stop</vscode-button>
-+                        <vscode-button appearance="secondary" data-rag-action="restart">Restart</vscode-button>
-+                    </div>
-+                    <div class="rag-actions rag-actions-tools">
-+                        <vscode-button appearance="secondary" data-rag-action="testConnection">Test connection</vscode-button>
-+                        <vscode-button appearance="secondary" data-rag-action="browseDataDir">Data folder…</vscode-button>
-+                    </div>
-+                    <div class="rag-actions rag-actions-danger">
-+                        <vscode-button appearance="secondary" class="rag-danger-btn" data-rag-action="dropDatabase">Drop database…</vscode-button>
-+                    </div>
-                 </div>
-                 </div>
-             </section>
-diff --git a/src/webview/components/rag-tab/rag-tab.css b/src/webview/components/rag-tab/rag-tab.css
+--- a/docs/audits/v0.2/RAG-Manifest.md
++++ b/docs/audits/v0.2/RAG-Manifest.md
+@@ -7,7 +7,7 @@
+ 
+ | Phase | Requires | Tasks done | Status | Deliverable and exit gate |
+ | --- | --- | --- | --- | --- |
+-| [01 — Baseline](rag-plan/01-baseline.md) | None | 0/6 | TODO | Permission matrix, reliable retrieval, safe cache invalidation and baseline measurements |
++| [01 — Baseline](rag-plan/01-baseline.md) | None | 0/6 | IN_PROGRESS | Permission matrix, reliable retrieval, safe cache invalidation and baseline measurements |
+ | [02 — Tool lifecycle](rag-plan/02-tools.md) | 01 | 0/7 | TODO | Detect, install, enable, disable and recover isolated toolchains without granting implicit execution |
+ | [03 — Evidence fusion](rag-plan/03-fusion.md) | 02 | 0/8 | TODO | One evidence model, snapshot-safe migration, adapter pilot, references and bounded impact |
+ | [04 — Recursive processes](rag-plan/04-process.md) | 03 | 0/6 | TODO | Traceable nested orchestration, reverse lookup, offline validated BPMN XML |
+@@ -17,6 +17,13 @@ Open this manifest and one phase at a time. Each phase includes its own evidence,
+ **Status protocol.** The line under each task heading is authoritative. Keep the ID stable. Change TODO → IN_PROGRESS → REVIEW → DONE. Use BLOCKED with a specific unmet prerequisite and next action, or reopen a failed task to IN_PROGRESS. Never mark unrun tests as passed. Only one task IN_PROGRESS per implementer. A phase is DONE only when all its tasks are DONE and its exit gate passes. Mark a partially delivered phase IN_PROGRESS or BLOCKED. Recompute counts here in the same edit.
+ 
+ For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
++
++    Date: 2027-01-01 | Revision: 3c7a1e8 (no local git/disk access in chat) | Decision: Start P01-01 baseline without modifying product behavior
++    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
++    Validation: Pending local execution of run-p01-01-baseline.sh from workspace root
++    Evidence: Manifest/task status update + local baseline runner script (no unrun tests marked passed)
++    Recovery: Not applicable (read-only baseline task)
++    Blocker: No local disk, git, PostgreSQL 19, or Ollama access in chat environment
++    Next: Run docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh locally and paste sanitized output to complete P01-01
++    Reviewer: pending
+ 
+     Date: YYYY-MM-DD | Revision: commit or working tree | Decision: ...
+     Changed: relative paths | Validation: command, result, measured values
+diff --git a/docs/audits/v0.2/rag-plan/01-baseline.md b/docs/audits/v0.2/rag-plan/01-baseline.md
 index 0000000..0000000
---- a/src/webview/components/rag-tab/rag-tab.css
-+++ b/src/webview/components/rag-tab/rag-tab.css
-@@ -9,8 +9,10 @@
- .rag-card-title { position: relative; }
- .rag-card-title .rag-block-toggle { padding-right: 32px; }
- .rag-card-title #btn-rag-refresh { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); }
-+.rag-card-title .rag-status-pill { margin-right: 36px; }
- .rag-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-+.rag-actions-danger { margin-left: auto; }
- .rag-block-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; text-align: left; cursor: pointer; user-select: none; font: inherit; color: inherit; background: transparent; border: 0; }
- .rag-block-toggle:focus-visible, .rag-table button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
- .rag-block-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-@@ -24,9 +26,41 @@
- .rag-notice { padding: 6px 10px; border-radius: 4px; font-size: 12px; border: 1px solid var(--vscode-inputValidation-infoBorder); background: var(--vscode-inputValidation-infoBackground); overflow-wrap: anywhere; }
- .rag-notice.is-error { border-color: var(--vscode-inputValidation-errorBorder); background: var(--vscode-inputValidation-errorBackground); }
+--- a/docs/audits/v0.2/rag-plan/01-baseline.md
++++ b/docs/audits/v0.2/rag-plan/01-baseline.md
+@@ -7,7 +7,15 @@ Entry: [manifest](../RAG-Manifest.md) accepted for planning. No external tool inst
  
--.rag-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 12px; max-height: 180px; overflow: auto; }
--.rag-facts dt { color: var(--vscode-descriptionForeground); }
--.rag-facts dd { margin: 0; overflow-wrap: anywhere; }
-+.rag-instance-meta { padding: 8px 10px; border: 1px solid var(--rag-border); border-radius: 6px; background: color-mix(in srgb, var(--vscode-editor-background) 85%, var(--vscode-sideBar-background)); }
-+.rag-instance-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid var(--rag-border); }
-+.rag-status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--rag-border); background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); white-space: nowrap; }
-+.rag-status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-+.rag-status-pill.is-running { border-color: color-mix(in srgb, #22c55e 45%, var(--rag-border)); background: color-mix(in srgb, #22c55e 14%, transparent); color: var(--vscode-testing-iconPassed, #22c55e); }
-+.rag-danger-btn { border-color: color-mix(in srgb, #ef4444 55%, var(--rag-border)); color: var(--vscode-errorForeground, #f87171); }
-+.rag-danger-btn:hover { background: color-mix(in srgb, #ef4444 14%, transparent); }
-+
-+/* Theme refinements: Classic (default), Calm, and Pastel */
-+html[data-ui-theme="calm"] .rag-block[data-rag-block="instance"] > .collapsible-block-header { background: var(--vfe-surface-soft, var(--vscode-sideBar-background)); }
-+html[data-ui-theme="calm"] .rag-instance-meta { background: var(--vscode-editor-background); border-radius: 8px; }
-+html[data-ui-theme="calm"] .rag-status-pill.is-running { background: color-mix(in srgb, #16a34a 10%, transparent); }
-+
-+html[data-ui-theme="pastel"] .rag-block[data-rag-block="instance"] > .collapsible-block-header { background: var(--vfe-tint-mint, color-mix(in srgb, #22c55e 12%, var(--vscode-sideBar-background))); }
-+html[data-ui-theme="pastel"] .rag-instance-meta { background: color-mix(in srgb, var(--vfe-tint-sky, transparent) 35%, var(--vscode-editor-background)); border-radius: 8px; }
-+html[data-ui-theme="pastel"] .rag-danger-btn { background: color-mix(in srgb, #e11d48 10%, transparent); border-color: color-mix(in srgb, #e11d48 38%, transparent); }
-+
-+.rag-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; margin: 0; font-size: 12px; max-height: 180px; overflow: auto; }
-+.rag-facts dt { color: var(--vscode-descriptionForeground); font-weight: 500; }
-+.rag-facts dd { margin: 0; overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; }
+ ### P01-01 — Freeze the observable contract
  
- .rag-tower { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
+-Status: TODO | Owner: — | Evidence: —
++Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh (awaiting local run output)
++
++    Date: 2027-01-01 | Revision: 3c7a1e8 (chat patch) | Decision: Mark P01-01 IN_PROGRESS and add local baseline runner script
++    Changed: docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
++    Validation: Pending local execution (no product code modified)
++    Evidence: Sanitized baseline script queued for workspace-root run
++    Recovery: Not applicable
++    Blocker: No local execution/git access in chat; awaiting operator test output
++    Next: Execute bash docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh and share results
+ 
+ 1. Record HEAD, dirty paths, Node, PostgreSQL 19, pgvector and model versions, OS, available RAM and CPU count. Use the temporary cluster harness from src/services/rag/server/instance.spec.ts, never a developer's instance. Verify PG19_BIN_DIR and build the existing RAG assets if missing. Record absent prerequisites as blockers, not passes.
+ 2. Inventory every consumer of tcpLogin, setPassword, retrieveWithModel, runTool, search and nearestSql. Capture current non-secret response shapes and settings defaults. Reconfirm package.json:214–294 and src/handlers/rag.handler.ts:71–106; a configurable port with default 54329 is not the same as TCP disabled.
+diff --git a/docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh b/docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
+new file mode 100755
+index 0000000..0000000
+--- /dev/null
++++ b/docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
+@@ -0,0 +1,115 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++# P01-01 local baseline runner (run from repository root).
++# Does NOT modify product behavior or target a developer's PostgreSQL instance.
++
++OUT_DIR="${TMPDIR:-/tmp}/vfe-p01-01-baseline"
++mkdir -p "${OUT_DIR}"
++REPORT="${OUT_DIR}/baseline-report.txt"
++EVAL_FILE="${OUT_DIR}/eval-0a002f1-nomic-embed-text.json"
++
++{
++  echo "=== P01-01 Baseline Environment ==="
++  echo "Date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
++  echo "HEAD: $(git rev-parse HEAD 2>/dev/null || echo 'NO_GIT')"
++  echo "--- git status --short ---"
++  git status --short 2>/dev/null || true
++  echo "OS: $(uname -srm)"
++  echo "CPU count: $(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 'unknown')"
++  if command -v free >/dev/null 2>&1; then
++    free -h
++  elif command -v vm_stat >/dev/null 2>&1; then
++    vm_stat | head -n 10
++  fi
++  echo "Node: $(node -v 2>/dev/null || echo 'MISSING')"
++  echo "npm: $(npm -v 2>/dev/null || echo 'MISSING')"
++  echo "PG19_BIN_DIR: ${PG19_BIN_DIR:-<unset>}"
++  for tool in initdb pg_ctl psql pg_isready; do
++    if [ -n "${PG19_BIN_DIR:-}" ] && [ -x "${PG19_BIN_DIR}/${tool}" ]; then
++      echo "pg_tool ${tool}: ${PG19_BIN_DIR}/${tool}"
++    elif command -v "${tool}" >/dev/null 2>&1; then
++      echo "pg_tool ${tool}: $(command -v "${tool}")"
++    else
++      echo "pg_tool ${tool}: MISSING"
++    fi
++  done
++  if command -v ollama >/dev/null 2>&1; then
++    echo "--- ollama list ---"
++    ollama list 2>&1 || true
++  else
++    echo "ollama: MISSING"
++  fi
++
++  echo ""
++  echo "=== Symbol Consumer Inventory (non-secret) ==="
++  for sym in tcpLogin setPassword retrieveWithModel runTool search nearestSql; do
++    echo "--- ${sym} ---"
++    grep -rn --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist "${sym}" src dev-tools 2>/dev/null || true
++  done
++
++  echo ""
++  echo "=== Settings Defaults Check (package.json & rag.handler.ts) ==="
++  node -e '
++    const fs = require("fs");
++    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
++    const props = pkg.contributes?.configuration?.properties ?? {};
++    for (const [k, v] of Object.entries(props)) {
++      if (k.startsWith("filesExporter.rag.")) {
++        console.log(`${k}: default=${JSON.stringify(v.default)} scope=${v.scope ?? "window"}`);
++      }
++    }
++  '
++} > "${REPORT}"
++
++echo "Wrote ${REPORT}"
++
++if [ ! -f "dist/rag/catalog.sql" ] || [ ! -f "dist/rag/source.sql" ] || [ ! -f "dist/rag/gc.sql" ]; then
++  echo "Building RAG assets via npm run build:rag-assets..."
++  npm run build:rag-assets | tee -a "${REPORT}"
++fi
++
++echo "=== Focused Baseline Tests ==="
++node --experimental-strip-types --test \
++  src/services/rag/server/instance.spec.ts \
++  src/services/rag/retriever/rag-retriever.spec.ts \
++  src/services/rag/rag-embedding.spec.ts \
++  src/services/rag/rag-security.spec.ts 2>&1 | tee -a "${REPORT}"
++
++echo "=== Lint Gate ==="
++npm run lint 2>&1 | tee -a "${REPORT}"
++
++echo "=== Retrieval Eval Baseline (EVAL_SAVE) ==="
++EVAL_SAVE="${EVAL_FILE}" node --experimental-strip-types dev-tools/rag/eval-retrieval.ts 0a002f1 nomic-embed-text 2>&1 | tee -a "${REPORT}"
++
++echo "Done. Attach sanitized ${REPORT} (do NOT attach ${EVAL_FILE} if it contains local paths you wish to keep private)."

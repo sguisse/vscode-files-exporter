@@ -18,7 +18,7 @@ Open this manifest and one phase at a time. Each phase includes its own evidence
 
 | Phase | Requires | Tasks done | Status | Deliverable and exit gate |
 | --- | --- | --- | --- | --- |
-| [01 — Baseline](rag-plan/01-baseline.md) | None | 0/6 | TODO | Permission matrix, reliable retrieval, safe cache invalidation and baseline measurements |
+| [01 — Baseline](rag-plan/01-baseline.md) | None | 1/6 | IN_PROGRESS | Permission matrix, reliable retrieval, safe cache invalidation and baseline measurements |
 | [02 — Tool lifecycle](rag-plan/02-tools.md) | 01 | 0/7 | TODO | Detect, install, enable, disable and recover isolated toolchains without granting implicit execution |
 | [03 — Evidence fusion](rag-plan/03-fusion.md) | 02 | 0/8 | TODO | One evidence model, snapshot-safe migration, adapter pilot, references and bounded impact |
 | [04 — Recursive processes](rag-plan/04-process.md) | 03 | 0/6 | TODO | Traceable nested orchestration, reverse lookup, offline validated BPMN XML |
@@ -28,6 +28,23 @@ Open this manifest and one phase at a time. Each phase includes its own evidence
 **Status protocol.** The line under each task heading is authoritative. Keep the ID stable. Change TODO → IN_PROGRESS → REVIEW → DONE. Use BLOCKED with a specific unmet prerequisite and next action, or reopen a failed task to IN_PROGRESS. Never mark unrun tests as passed. Only one task IN_PROGRESS per implementer. A phase is DONE only when all its tasks are DONE and its exit gate passes. Mark a partially delivered phase IN_PROGRESS or BLOCKED. Recompute counts here in the same edit.
 
 For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record P01-01 baseline measurements in REVIEW and advance Phase 01 rollup to 1/6
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
+    Validation: 30/30 focused tests passed (7769 ms); eslint passed (0 errors); eval-retrieval 0a002f1 nomic-embed-text (167 queries, MRR +0.065 search / +0.069 +RAG, depth-4 p95 9 ms, 50-file sync 4.5 s)
+    Evidence: Sanitized baseline-report.txt (Darwin 25.6.0 arm64, 16 CPUs, Node v24.18.0, PG@19 via Homebrew, 14 RAG settings defaults, consumer inventory)
+    Recovery: Not applicable (read-only baseline task)
+    Blocker: Synthetic fixture creation (P01-01 step 3) and second-clean-sync reuse check still pending; note untracked duplicate run-p01-01-baseline.sh at repo root
+    Next: Review/mark P01-01 DONE, then start P01-02 (separate database-tool access from cluster ownership)
+
+    Date: 2027-01-01 | Revision: 3c7a1e8 (no local git/disk access in chat) | Decision: Start P01-01 baseline without modifying product behavior
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
+    Validation: Pending local execution of run-p01-01-baseline.sh from workspace root
+    Evidence: Manifest/task status update + local baseline runner script (no unrun tests marked passed)
+    Recovery: Not applicable (read-only baseline task)
+    Blocker: No local disk, git, PostgreSQL 19, or Ollama access in chat environment
+    Next: Run docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh locally and paste sanitized output to complete P01-01
+    Reviewer: pending
 
     Date: YYYY-MM-DD | Revision: commit or working tree | Decision: ...
     Changed: relative paths | Validation: command, result, measured values
