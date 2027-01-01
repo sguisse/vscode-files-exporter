@@ -99,6 +99,8 @@ export class ReferencesTab {
             selectedNotebookIds: [],
             includeLatestExport: false,
             externalFiles: [],
+            reattachedFilePaths: new Set(),
+            inFlightReattachedFilePaths: [],
             selectedExtraSkillIds: [],
             selectedReferenceKitId: '',
             attachPolicy: 'new-session-or-changed',

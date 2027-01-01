@@ -53,9 +53,9 @@ export type WebviewInboundMessage =
   | { command: 'aiChatLoadConfig' }
   | { command: 'aiChatReloadConfig' }
   | { command: 'aiChatOpenConfigFile'; kind: string; skillId?: string }
-  | { command: 'aiChatSavePresets'; kind: 'contexts' | 'outputs'; doc: Record<string, unknown> }
-  | { command: 'aiChatAddPreset'; kind: 'contexts' | 'outputs'; id?: string; label: string; content: string; setDefault?: boolean }
-  | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'outputs'; id: string }
+  | { command: 'aiChatSavePresets'; kind: 'contexts' | 'expecteds' | 'outputs'; doc: Record<string, unknown> }
+  | { command: 'aiChatAddPreset'; kind: 'contexts' | 'expecteds' | 'outputs'; id?: string; label: string; content: string; setDefault?: boolean }
+  | { command: 'aiChatDeletePreset'; kind: 'contexts' | 'expecteds' | 'outputs'; id: string }
   | { command: 'aiChatCopyText'; text: string; label?: string }
   | { command: 'aiChatDownloadText'; text: string; filename: string; label?: string }
   | { command: 'aiChatOpenModelsConfig' }
@@ -86,7 +86,8 @@ export type WebviewInboundMessage =
   | { command: 'aiChatReplaceExternalFile'; oldPath: string }
   | { command: 'aiChatAddWorkspaceExternalFiles'; mode: 'active-editor' | 'open-tabs' | 'git-diff' | 'drop'; rawItems?: string[] }
   | { command: 'aiChatInspectExternalFiles'; files: Array<{ path: string; label?: string; source?: string }> }
-  | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean }
+  | { command: 'aiChatAttachMissingFilesToRefs'; paths: string[]; autoResend?: boolean; attachAsManifest?: boolean }
+  | { command: 'aiChatPrepareFix'; patchText: string }
   | { command: 'aiChatOpenExternalFile'; path: string }
   | { command: 'aiChatSaveReferenceKit'; id?: string; label: string; selection: Record<string, unknown>; setDefault?: boolean }
   | { command: 'aiChatPromptSaveReferenceKit'; selectedKitId?: string; selection: Record<string, unknown> }

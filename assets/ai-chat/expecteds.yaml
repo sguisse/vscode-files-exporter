@@ -1,0 +1,5 @@
+defaultId: "blank"
+items:
+  - id: "blank"
+    label: "Blank"
+    content: ""

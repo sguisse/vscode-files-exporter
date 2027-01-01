@@ -38,10 +38,10 @@ export class PresetModalComponent {
     }
 
     open(kind) {
-        this.state.activePresetModalKind = kind === 'outputs' ? 'outputs' : 'contexts';
-        const isOutput = this.state.activePresetModalKind === 'outputs';
-        el('ai-chat-preset-modal-title').textContent = isOutput ? 'Add Output Preset' : 'Add Context Preset';
-        el('ai-chat-preset-modal-subtitle').textContent = isOutput ? 'Saved directly to outputs.yaml' : 'Saved directly to contexts.yaml';
+        this.state.activePresetModalKind = ['contexts', 'expecteds', 'outputs'].includes(kind) ? kind : 'contexts';
+        const label = { contexts: 'Context', expecteds: 'Expected', outputs: 'Output' }[this.state.activePresetModalKind];
+        el('ai-chat-preset-modal-title').textContent = `Add ${label} Preset`;
+        el('ai-chat-preset-modal-subtitle').textContent = `Saved directly to ${this.state.activePresetModalKind}.yaml`;
         el('ai-chat-preset-label').value = '';
         el('ai-chat-preset-id').value = '';
         el('ai-chat-preset-content').value = '';

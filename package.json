@@ -448,6 +448,11 @@
                     "default": "",
                     "description": "Optional path to a YAML file defining predefined <context> prompt templates for the AI Chat tab. Supports ~ and ${workspaceFolder}."
                 },
+                "filesExporter.aiChat.expectedsConfigPath": {
+                    "type": "string",
+                    "default": "",
+                    "description": "Optional path to a YAML file defining predefined <expected> prompt templates for the AI Chat tab. Supports ~ and ${workspaceFolder}."
+                },
                 "filesExporter.aiChat.outputsConfigPath": {
                     "type": "string",
                     "default": "",

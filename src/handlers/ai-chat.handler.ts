@@ -50,7 +50,7 @@ import {
     serializeSessionAttachmentLedger,
     SessionAttachmentLedgerEntry
 } from '../services/ai-chat/ai-chat-references.util';
-import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat/ai-chat-response-parser.util';
+import { assembleAiChatPrompt, buildExchangeContextXml, classifyAiChatError, extractAffectedFilesFromPatch, extractDebugScreenshotPath, parseAiChatResponse } from '../services/ai-chat/ai-chat-response-parser.util';
 import { PathResolverService } from '../services/path-resolver.service';
 import { ClipboardService } from '../services/clipboard/clipboard.service';
 import { postTerminalLog } from '../services/output-log.service';
@@ -231,6 +231,9 @@ export class AiChatHandler {
                 return true;
             case 'aiChatAttachMissingFilesToRefs':
                 await this.handleAttachMissingFilesToRefs(message);
+                return true;
+            case 'aiChatPrepareFix':
+                await this.handlePrepareFix(message);
                 return true;
             case 'aiChatOpenExternalFile':
                 await this.handleOpenExternalFile(message);
@@ -677,6 +680,7 @@ export class AiChatHandler {
                 || kind === 'notebooks'
                 || kind === 'referenceKits'
                 || kind === 'contexts'
+                || kind === 'expecteds'
                 || kind === 'outputs'
                 || kind === 'validators'
             ) {
@@ -704,7 +708,7 @@ export class AiChatHandler {
 
     private async handleSavePresets(message: any): Promise<void> {
         try {
-            const kind = message.kind === 'outputs' ? 'outputs' : 'contexts';
+            const kind = message.kind === 'outputs' || message.kind === 'expecteds' ? message.kind : 'contexts';
             const doc = message.doc as AiChatPresetsDocument;
             await this.aiConfigService.savePresets(kind, doc);
             await this.handleLoadConfig(false);
@@ -728,7 +732,7 @@ export class AiChatHandler {
 
     private async handleAddPreset(message: any): Promise<void> {
         try {
-            const kind: 'contexts' | 'outputs' = message.kind === 'outputs' ? 'outputs' : 'contexts';
+            const kind: 'contexts' | 'expecteds' | 'outputs' = message.kind === 'outputs' || message.kind === 'expecteds' ? message.kind : 'contexts';
             const label = String(message.label || '').trim();
             const content = String(message.content ?? '');
             const setDefault = Boolean(message.setDefault);
@@ -751,7 +755,7 @@ export class AiChatHandler {
             await this.aiConfigService.savePresets(kind, updated);
             await this.handleLoadConfig(false);
             this.panel.webview.postMessage({ command: 'aiChatPresetSelected', kind, id });
-            this.postTerminal(`Added ${kind === 'outputs' ? 'output' : 'context'} preset "${label}" (${id}).`, 'success');
+            this.postTerminal(`Added ${kind} preset "${label}" (${id}).`, 'success');
             vscode.window.showInformationMessage(`Added "${label}" to ${kind}.yaml.`);
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
@@ -762,7 +766,7 @@ export class AiChatHandler {
 
     private async handleDeletePreset(message: any): Promise<void> {
         try {
-            const kind: 'contexts' | 'outputs' = message.kind === 'outputs' ? 'outputs' : 'contexts';
+            const kind: 'contexts' | 'expecteds' | 'outputs' = message.kind === 'outputs' || message.kind === 'expecteds' ? message.kind : 'contexts';
             const id = String(message.id || '').trim();
             const { doc } = this.aiConfigService.loadPresets(kind);
             const target = doc.items.find((item) => item.id === id);
@@ -775,7 +779,7 @@ export class AiChatHandler {
                 return;
             }
 
-            const kindLabel = kind === 'outputs' ? 'output' : 'context';
+            const kindLabel = kind === 'outputs' ? 'output' : kind === 'expecteds' ? 'expected' : 'context';
             const confirm = await vscode.window.showWarningMessage(
                 `Remove ${kindLabel} preset "${target.label}" (${target.id}) from ${kind}.yaml?`,
                 { modal: true },
@@ -1347,6 +1351,7 @@ export class AiChatHandler {
                 executionMode: 'clipboard',
                 contextPresetId: request.contextPresetId || '',
                 contextText: request.contextText || '',
+                expectedPresetId: request.expectedPresetId || '',
                 expectedText: request.expectedText || '',
                 outputPresetId: request.outputPresetId || '',
                 outputText: request.outputText || '',
@@ -1521,7 +1526,10 @@ export class AiChatHandler {
             attachPolicy,
             previousLedger: prevLedger,
             selectedNotebookIds,
-            candidateFiles
+            candidateFiles,
+            reattachedFilePaths: Array.isArray(request.reattachedFilePaths)
+                ? request.reattachedFilePaths.filter((p): p is string => typeof p === 'string')
+                : []
         });
         const notebooksToAttach: AiChatNotebookItem[] = delta.notebooksToAttach
             .map((nbId) => notebookById.get(nbId))
@@ -1534,6 +1542,8 @@ export class AiChatHandler {
 
         const injectedSkills = this.loadRequestedSkills(request);
         const ragEnvelope = await this.buildRagEnvelope(refs);
+        const requiredFixFiles = Array.isArray(request.requiredFixFiles) ? request.requiredFixFiles.filter((p): p is string => typeof p === 'string') : [];
+        const workspaceRoot = this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath();
         const injection = this.referenceInjectionService.prepare({
             mode: capabilities.referenceInjection,
             contextText: request.contextText || '',
@@ -1541,8 +1551,9 @@ export class AiChatHandler {
             outputText: request.outputText || '',
             injectedSkills,
             filesToAttach,
+            requiredFiles: requiredFixFiles,
             notebooksToAttach,
-            workspaceRoot: this.configService.getActiveWorkspaceRootPath() || this.configService.getWorkspaceRootPath(),
+            workspaceRoot,
             maxContextTokens: selectedModelOption?.maxInputTokens || target.defaultContextLength,
             exchangeContextXml: [exchangeBuild.xml, ragEnvelope].filter(Boolean).join('\n')
         });
@@ -1554,6 +1565,17 @@ export class AiChatHandler {
         }
         for (const skipped of injection.injectedReferences.skippedFiles) {
             this.postTerminal(`Skipped reference "${skipped.path}": ${skipped.reason}`, 'warn');
+        }
+        const unavailableFixFiles = requiredFixFiles.filter((filePath) =>
+            !filesToAttach.includes(filePath) || injection.injectedReferences.skippedFiles.some((skipped) =>
+                path.resolve(workspaceRoot, skipped.path) === path.resolve(filePath)));
+        if (unavailableFixFiles.length) {
+            const error = `Fix in Chat cannot send all required files. Check file access and model context limits: ${unavailableFixFiles.join(', ')}`;
+            this.busy = false;
+            this.postTerminal(error, 'error');
+            this.panel.webview.postMessage({ command: 'aiChatRunError', error });
+            void vscode.window.showErrorMessage(error);
+            return;
         }
 
         const initialTurnNumber = isNewSession ? 1 : (priorEntries.length + 1);
@@ -1581,6 +1603,7 @@ export class AiChatHandler {
             executionMode,
             contextPresetId: request.contextPresetId || '',
             contextText: request.contextText || '',
+            expectedPresetId: request.expectedPresetId || '',
             expectedText: request.expectedText || '',
             outputPresetId: request.outputPresetId || '',
             outputText: request.outputText || '',
@@ -1824,6 +1847,7 @@ export class AiChatHandler {
                     executionMode: 'manual-paste',
                     contextPresetId: req.contextPresetId || '',
                     contextText: req.contextText || '',
+                    expectedPresetId: req.expectedPresetId || '',
                     expectedText: req.expectedText || '',
                     outputPresetId: req.outputPresetId || '',
                     outputText: req.outputText || '',
@@ -3097,6 +3121,61 @@ export class AiChatHandler {
             command: 'aiChatExternalFilesInspected',
             files: inspected
         });
+    }
+
+    private async handlePrepareFix(message: { patchText?: string }): Promise<void> {
+        try {
+            const root = this.configService.getWorkspaceRootPath();
+            const paths = extractAffectedFilesFromPatch(String(message.patchText || ''));
+            if (paths.length && !root) throw new Error('No workspace is open.');
+            const realRoot = paths.length ? fs.realpathSync(root) : '';
+            const existing: string[] = [];
+            const missing: string[] = [];
+            for (const relativePath of paths) {
+                const resolvedPath = path.resolve(root, relativePath);
+                if (path.isAbsolute(relativePath) || resolvedPath === path.resolve(root)
+                    || !PathResolverService.isPathInsideWorkspace(resolvedPath, root)) {
+                    throw new Error(`Patch target is outside the workspace: ${relativePath}`);
+                }
+                if (!fs.existsSync(resolvedPath)) {
+                    missing.push(relativePath);
+                    continue;
+                }
+                const realPath = fs.realpathSync(resolvedPath);
+                if (!PathResolverService.isPathInsideWorkspace(realPath, realRoot)) {
+                    throw new Error(`Patch target resolves outside the workspace: ${relativePath}`);
+                }
+                if (!fs.statSync(realPath).isFile()) throw new Error(`Patch target is not a file: ${relativePath}`);
+                if (!existing.includes(resolvedPath)) existing.push(resolvedPath);
+            }
+            let attachmentPaths = existing;
+            if (paths.length >= 10 && existing.length) {
+                const decoder = new TextDecoder('utf-8', { fatal: true });
+                const entries = await Promise.all(existing.map(async (filePath) => {
+                    const relativePath = path.relative(root, filePath).split(path.sep).join('/');
+                    const bytes = await fs.promises.readFile(filePath);
+                    let content: string;
+                    try {
+                        content = decoder.decode(bytes);
+                    } catch {
+                        throw new Error(`Cannot include non-UTF-8 patch file in YAML manifest: ${relativePath}`);
+                    }
+                    return { filename: path.basename(relativePath), extension: path.extname(relativePath), path: path.posix.dirname(relativePath), content };
+                }));
+                const dir = path.join(this.context.globalStorageUri.fsPath, 'ai-chat', 'fix-manifests');
+                await fs.promises.mkdir(dir, { recursive: true });
+                const manifestPath = path.join(dir, `fix-${crypto.randomUUID()}.yaml`);
+                await fs.promises.writeFile(manifestPath, JSON.stringify({ files: entries }, null, 2), { flag: 'wx', mode: 0o600 });
+                attachmentPaths = [manifestPath];
+            }
+            const files = attachmentPaths.map((filePath) => this.inspectExternalFile(filePath, 'missing-files'));
+            if (files.some((file) => !file.exists || !file.isFile)) throw new Error('A fix attachment could not be read.');
+            this.panel.webview.postMessage({ command: 'aiChatFixPrepared', files, missing });
+        } catch (err: unknown) {
+            const error = err instanceof Error ? err.message : String(err);
+            this.panel.webview.postMessage({ command: 'aiChatFixPrepared', error });
+            void vscode.window.showErrorMessage(`Failed to prepare Fix in Chat: ${error}`);
+        }
     }
 
     private async handleAttachMissingFilesToRefs(message: any): Promise<void> {

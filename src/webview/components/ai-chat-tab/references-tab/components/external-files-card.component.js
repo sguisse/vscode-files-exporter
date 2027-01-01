@@ -150,12 +150,15 @@ export class ExternalFilesCardComponent {
 
     mergeFiles(incomingFiles) {
         const byPath = new Map(this.state.externalFiles.map((f) => [f.path, f]));
+        const existingPaths = new Set(byPath.keys());
+        const reattachedPaths = this.state.reattachedFilePaths || new Set();
         let added = 0;
         for (const raw of (incomingFiles || [])) {
             const p = String(raw?.path || '').trim();
             if (!p) continue;
             const prev = byPath.get(p);
             if (!prev) added++;
+            if (existingPaths.has(p)) reattachedPaths.add(p);
             byPath.set(p, {
                 path: p,
                 label: String(raw?.label || p.split(/[\\/]/).pop() || p),
@@ -169,6 +172,7 @@ export class ExternalFilesCardComponent {
                 pendingInspection: false
             });
         }
+        this.state.reattachedFilePaths = reattachedPaths;
         this.state.externalFiles = Array.from(byPath.values());
         savePersistedReferencesForRepo(this.state);
         this.render();

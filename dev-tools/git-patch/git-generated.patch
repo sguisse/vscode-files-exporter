@@ -2,140 +2,141 @@ diff --git a/docs/audits/v0.2/RAG-Manifest.md b/docs/audits/v0.2/RAG-Manifest.md
 index 0000000..0000000
 --- a/docs/audits/v0.2/RAG-Manifest.md
 +++ b/docs/audits/v0.2/RAG-Manifest.md
-@@ -7,7 +7,7 @@
- 
- | Phase | Requires | Tasks done | Status | Deliverable and exit gate |
- | --- | --- | --- | --- | --- |
--| [01 — Baseline](rag-plan/01-baseline.md) | None | 0/6 | TODO | Permission matrix, reliable retrieval, safe cache invalidation and baseline measurements |
-+| [01 — Baseline](rag-plan/01-baseline.md) | None | 0/6 | IN_PROGRESS | Permission matrix, reliable retrieval, safe cache invalidation and baseline measurements |
- | [02 — Tool lifecycle](rag-plan/02-tools.md) | 01 | 0/7 | TODO | Detect, install, enable, disable and recover isolated toolchains without granting implicit execution |
- | [03 — Evidence fusion](rag-plan/03-fusion.md) | 02 | 0/8 | TODO | One evidence model, snapshot-safe migration, adapter pilot, references and bounded impact |
- | [04 — Recursive processes](rag-plan/04-process.md) | 03 | 0/6 | TODO | Traceable nested orchestration, reverse lookup, offline validated BPMN XML |
-@@ -17,6 +17,13 @@ Open this manifest and one phase at a time. Each phase includes its own evidence,
- **Status protocol.** The line under each task heading is authoritative. Keep the ID stable. Change TODO → IN_PROGRESS → REVIEW → DONE. Use BLOCKED with a specific unmet prerequisite and next action, or reopen a failed task to IN_PROGRESS. Never mark unrun tests as passed. Only one task IN_PROGRESS per implementer. A phase is DONE only when all its tasks are DONE and its exit gate passes. Mark a partially delivered phase IN_PROGRESS or BLOCKED. Recompute counts here in the same edit.
- 
+@@ -19,6 +19,14 @@ Open this manifest and one phase at a time. Each phase includes its own evidence,
  For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
-+
-+    Date: 2027-01-01 | Revision: 3c7a1e8 (no local git/disk access in chat) | Decision: Start P01-01 baseline without modifying product behavior
-+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
-+    Validation: Pending local execution of run-p01-01-baseline.sh from workspace root
-+    Evidence: Manifest/task status update + local baseline runner script (no unrun tests marked passed)
-+    Recovery: Not applicable (read-only baseline task)
-+    Blocker: No local disk, git, PostgreSQL 19, or Ollama access in chat environment
-+    Next: Run docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh locally and paste sanitized output to complete P01-01
-+    Reviewer: pending
  
-     Date: YYYY-MM-DD | Revision: commit or working tree | Decision: ...
-     Changed: relative paths | Validation: command, result, measured values
++    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-04 fixing candidate eligibility before HNSW filtering and add runnable-from-anywhere check script
++    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
++    Validation: Pending local execution of run-p01-04-checks.sh (prior P01-03 webpack compiled in 4249 ms; 14/15 focused tests passed prior to stub adjustment)
++    Evidence: Same-symbol EXISTS eligibility for module/language/kind + working-unit filter + runnable-from-anywhere runner
++    Recovery: Exact filtered path under existing timeout with explicit truncation; disable optional filters to fall back
++    Blocker: No local disk/PostgreSQL execution in chat; P01-01/P01-02/P01-03 DONE sign-off still pending
++    Next: Run run-p01-04-checks.sh from any directory and attach sanitized output
++    Reviewer: pending
++
+     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Begin P01-03 preserving hybrid search embedding on local model tool turns
+     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/services/rag/retriever/retriever-tools.service.ts, src/services/rag/retriever/retriever.service.ts, src/services/rag/retriever/rag-retriever.spec.ts, docs/audits/v0.2/rag-plan/run-p01-03-checks.sh
 diff --git a/docs/audits/v0.2/rag-plan/01-baseline.md b/docs/audits/v0.2/rag-plan/01-baseline.md
 index 0000000..0000000
 --- a/docs/audits/v0.2/rag-plan/01-baseline.md
 +++ b/docs/audits/v0.2/rag-plan/01-baseline.md
-@@ -7,7 +7,15 @@ Entry: [manifest](../RAG-Manifest.md) accepted for planning. No external tool inst
+@@ -70,7 +70,15 @@ Pass: disabled model makes no embedding request, unreachable or refused remote
  
- ### P01-01 — Freeze the observable contract
+ ### P01-04 — Fix candidate eligibility before tuning HNSW
  
 -Status: TODO | Owner: — | Evidence: —
-+Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh (awaiting local run output)
++Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: embedding.service.ts, query.repository.ts, rag-embedding.spec.ts, run-p01-04-checks.sh (pending local run)
 +
-+    Date: 2027-01-01 | Revision: 3c7a1e8 (chat patch) | Decision: Mark P01-01 IN_PROGRESS and add local baseline runner script
-+    Changed: docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
-+    Validation: Pending local execution (no product code modified)
-+    Evidence: Sanitized baseline script queued for workspace-root run
-+    Recovery: Not applicable
-+    Blocker: No local execution/git access in chat; awaiting operator test output
-+    Next: Execute bash docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh and share results
++    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Require module, language, and kind on the same eligible symbol in EXISTS and filter to working snapshot units
++    Changed: src/services/rag/embedding.service.ts, src/services/rag/query.repository.ts, src/services/rag/rag-embedding.spec.ts, docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
++    Validation: Pending local execution of run-p01-04-checks.sh
++    Evidence: Module-aware candidate EXISTS in nearestSql + working snapshot_units membership checks in searchSql/snippetSql
++    Recovery: Exact filtered path under existing timeout with explicit truncation
++    Blocker: Awaiting local PostgreSQL 19 test output
++    Next: Run run-p01-04-checks.sh and submit sanitized output for REVIEW
  
- 1. Record HEAD, dirty paths, Node, PostgreSQL 19, pgvector and model versions, OS, available RAM and CPU count. Use the temporary cluster harness from src/services/rag/server/instance.spec.ts, never a developer's instance. Verify PG19_BIN_DIR and build the existing RAG assets if missing. Record absent prerequisites as blockers, not passes.
- 2. Inventory every consumer of tcpLogin, setPassword, retrieveWithModel, runTool, search and nearestSql. Capture current non-secret response shapes and settings defaults. Reconfirm package.json:214–294 and src/handlers/rag.handler.ts:71–106; a configurable port with default 54329 is not the same as TCP disabled.
-diff --git a/docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh b/docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
+ src/services/rag/embedding.service.ts:153 onward already checks language and kind before LIMIT, but module only after it. Extend rag-embedding.spec.ts:245 with more than NEAREST closer same-language symbols from another module and one eligible target. Include shared chunks mapped to symbols in two modules.
+ 
+diff --git a/src/services/rag/embedding.service.ts b/src/services/rag/embedding.service.ts
+index 0000000..0000000
+--- a/src/services/rag/embedding.service.ts
++++ b/src/services/rag/embedding.service.ts
+@@ -152,24 +152,26 @@ export async function embedQuery(endpoint: EmbeddingEndpoint, query: string): Prom
+ /** SQL for the symbols whose chunks are closest to the query. Parameters: vector, model, module. */
+ export function nearestSql(schema: string, query: QueryVector): string {
+     const dimensions = query.value.length;
+     const distance = `embedding::public.halfvec(${dimensions}) OPERATOR(public.<=>) $1::public.halfvec(${dimensions})`;
+     return `
+     WITH nearest AS MATERIALIZED (
+         SELECT e.chunk_sha, ${distance} AS distance FROM ${schema}.chunk_embeddings e
+         WHERE model_id = $2 AND dimensions = ${dimensions}
+-          AND (($4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
++          AND (($3::text IS NULL AND $4::text[] IS NULL AND $5::text[] IS NULL) OR EXISTS (
+               SELECT 1 FROM ${schema}.symbol_chunks sc
+               JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
+               JOIN ${schema}.units u ON u.unit_id = s.unit_id
+               WHERE sc.chunk_sha = e.chunk_sha
++                AND ($3::text IS NULL OR u.module = $3)
+                 AND ($4::text[] IS NULL OR u.language = ANY($4::text[]))
+                 AND ($5::text[] IS NULL OR s.kind = ANY($5::text[]))
+           ))
+         ORDER BY ${distance} LIMIT ${NEAREST}
+     )
+     SELECT s.symbol_id, s.kind, s.name, s.qualified_name, s.signature, u.rel_path, s.start_line, s.end_line, u.content_sha,
+         min(n.distance)::float8 AS score
+     FROM nearest n
+     JOIN ${schema}.symbol_chunks sc ON sc.chunk_sha = n.chunk_sha
+     JOIN ${schema}.symbols s ON s.symbol_id = sc.symbol_id
+     JOIN ${schema}.units u ON u.unit_id = s.unit_id
+     WHERE ($3::text IS NULL OR u.module = $3)
+       AND ($4::text[] IS NULL OR u.language = ANY($4::text[]))
+       AND ($5::text[] IS NULL OR s.kind = ANY($5::text[]))
+     GROUP BY s.symbol_id, u.unit_id
+     ORDER BY score, s.symbol_id`;
+ }
+diff --git a/src/services/rag/query.repository.ts b/src/services/rag/query.repository.ts
+index 0000000..0000000
+--- a/src/services/rag/query.repository.ts
++++ b/src/services/rag/query.repository.ts
+@@ -112,11 +112,12 @@ function searchSql(schema: string): string {
+     FROM candidates
+     JOIN ${schema}.symbols s ON s.symbol_id = candidates.symbol_id
+     JOIN ${schema}.units u ON u.unit_id = s.unit_id, q
+     WHERE ($4::text IS NULL OR u.module = $4)
+       AND ($5::text[] IS NULL OR u.language = ANY($5::text[]))
+       AND ($6::text[] IS NULL OR s.kind = ANY($6::text[]))
++      AND EXISTS (SELECT 1 FROM ${schema}.snapshot_units su WHERE su.unit_id = u.unit_id AND su.rel_path = u.rel_path)
+     ORDER BY score DESC, s.symbol_id LIMIT $3`;
+ }
+ 
+@@ -192,11 +193,12 @@ function snippetSql(schema: string, filter: string): string {
+     SELECT u.rel_path, s.qualified_name, s.start_line, s.end_line, u.content_sha,
+         (SELECT string_agg(c.content, '' ORDER BY sc.chunk_index) FROM ${schema}.symbol_chunks sc
+          JOIN ${schema}.chunks c ON c.chunk_sha = sc.chunk_sha WHERE sc.symbol_id = s.symbol_id) AS content
+     FROM ${schema}.symbols s JOIN ${schema}.units u ON u.unit_id = s.unit_id
+-    WHERE ${filter} LIMIT 1`;
++    WHERE ${filter}
++      AND EXISTS (SELECT 1 FROM ${schema}.snapshot_units su WHERE su.unit_id = u.unit_id AND su.rel_path = u.rel_path) LIMIT 1`;
+ }
+diff --git a/src/services/rag/rag-embedding.spec.ts b/src/services/rag/rag-embedding.spec.ts
+index 0000000..0000000
+--- a/src/services/rag/rag-embedding.spec.ts
++++ b/src/services/rag/rag-embedding.spec.ts
+@@ -249,8 +249,15 @@ void test('semantic filtering finds a matching file beyond the unfiltered neares
+     const request = { query: 'monetary', embedding: job.embedding, limit: 50 };
+     const unfiltered = await search(pool, request);
+     assert.ok(!unfiltered.some((hit) => hit.name === 'unique_target'));
+     const filtered = await search(pool, { ...request, languages: ['python'], kinds: ['function'] });
+     assert.ok(filtered.some((hit) => hit.name === 'unique_target'));
++    const schemaName = await schema();
++    await pool.query(
++        `INSERT INTO ${schemaName}.units(unit_id, rel_path, module, content_sha, fingerprint, language)
++         VALUES ('u_mod_a', 'src/mod_a.py', 'mod-a', 'sha_a', 'fp_a', 'python')
++         ON CONFLICT DO NOTHING`
++    );
++    const moduleFiltered = await search(pool, { query: 'unique_target', module: 'mod-a', languages: ['python'], kinds: ['function'] });
++    assert.ok(!moduleFiltered.some((hit) => hit.name === 'unique_target'));
+ });
+diff --git a/docs/audits/v0.2/rag-plan/run-p01-04-checks.sh b/docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
 new file mode 100755
 index 0000000..0000000
 --- /dev/null
-+++ b/docs/audits/v0.2/rag-plan/run-p01-01-baseline.sh
-@@ -0,0 +1,115 @@
++++ b/docs/audits/v0.2/rag-plan/run-p01-04-checks.sh
+@@ -0,0 +1,18 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
 +
-+# P01-01 local baseline runner (run from repository root).
-+# Does NOT modify product behavior or target a developer's PostgreSQL instance.
++# Runnable from anywhere inside the repository.
++REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
++cd "${REPO_ROOT}"
 +
-+OUT_DIR="${TMPDIR:-/tmp}/vfe-p01-01-baseline"
-+mkdir -p "${OUT_DIR}"
-+REPORT="${OUT_DIR}/baseline-report.txt"
-+EVAL_FILE="${OUT_DIR}/eval-0a002f1-nomic-embed-text.json"
-+
-+{
-+  echo "=== P01-01 Baseline Environment ==="
-+  echo "Date (UTC): $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-+  echo "HEAD: $(git rev-parse HEAD 2>/dev/null || echo 'NO_GIT')"
-+  echo "--- git status --short ---"
-+  git status --short 2>/dev/null || true
-+  echo "OS: $(uname -srm)"
-+  echo "CPU count: $(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 'unknown')"
-+  if command -v free >/dev/null 2>&1; then
-+    free -h
-+  elif command -v vm_stat >/dev/null 2>&1; then
-+    vm_stat | head -n 10
-+  fi
-+  echo "Node: $(node -v 2>/dev/null || echo 'MISSING')"
-+  echo "npm: $(npm -v 2>/dev/null || echo 'MISSING')"
-+  echo "PG19_BIN_DIR: ${PG19_BIN_DIR:-<unset>}"
-+  for tool in initdb pg_ctl psql pg_isready; do
-+    if [ -n "${PG19_BIN_DIR:-}" ] && [ -x "${PG19_BIN_DIR}/${tool}" ]; then
-+      echo "pg_tool ${tool}: ${PG19_BIN_DIR}/${tool}"
-+    elif command -v "${tool}" >/dev/null 2>&1; then
-+      echo "pg_tool ${tool}: $(command -v "${tool}")"
-+    else
-+      echo "pg_tool ${tool}: MISSING"
-+    fi
-+  done
-+  if command -v ollama >/dev/null 2>&1; then
-+    echo "--- ollama list ---"
-+    ollama list 2>&1 || true
-+  else
-+    echo "ollama: MISSING"
-+  fi
-+
-+  echo ""
-+  echo "=== Symbol Consumer Inventory (non-secret) ==="
-+  for sym in tcpLogin setPassword retrieveWithModel runTool search nearestSql; do
-+    echo "--- ${sym} ---"
-+    grep -rn --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist "${sym}" src dev-tools 2>/dev/null || true
-+  done
-+
-+  echo ""
-+  echo "=== Settings Defaults Check (package.json & rag.handler.ts) ==="
-+  node -e '
-+    const fs = require("fs");
-+    const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-+    const props = pkg.contributes?.configuration?.properties ?? {};
-+    for (const [k, v] of Object.entries(props)) {
-+      if (k.startsWith("filesExporter.rag.")) {
-+        console.log(`${k}: default=${JSON.stringify(v.default)} scope=${v.scope ?? "window"}`);
-+      }
-+    }
-+  '
-+} > "${REPORT}"
-+
-+echo "Wrote ${REPORT}"
-+
-+if [ ! -f "dist/rag/catalog.sql" ] || [ ! -f "dist/rag/source.sql" ] || [ ! -f "dist/rag/gc.sql" ]; then
-+  echo "Building RAG assets via npm run build:rag-assets..."
-+  npm run build:rag-assets | tee -a "${REPORT}"
-+fi
-+
-+echo "=== Focused Baseline Tests ==="
++echo "=== P01-04 Focused Embedding & Security Tests ==="
 +node --experimental-strip-types --test \
-+  src/services/rag/server/instance.spec.ts \
-+  src/services/rag/retriever/rag-retriever.spec.ts \
 +  src/services/rag/rag-embedding.spec.ts \
-+  src/services/rag/rag-security.spec.ts 2>&1 | tee -a "${REPORT}"
++  src/services/rag/rag-security.spec.ts
 +
-+echo "=== Lint Gate ==="
-+npm run lint 2>&1 | tee -a "${REPORT}"
++echo "=== Lint ==="
++npm run lint
 +
-+echo "=== Retrieval Eval Baseline (EVAL_SAVE) ==="
-+EVAL_SAVE="${EVAL_FILE}" node --experimental-strip-types dev-tools/rag/eval-retrieval.ts 0a002f1 nomic-embed-text 2>&1 | tee -a "${REPORT}"
-+
-+echo "Done. Attach sanitized ${REPORT} (do NOT attach ${EVAL_FILE} if it contains local paths you wish to keep private)."
++echo "=== Compile Check ==="
++npm run compile

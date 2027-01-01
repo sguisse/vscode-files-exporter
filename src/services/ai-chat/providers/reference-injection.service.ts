@@ -22,6 +22,7 @@ export interface ReferenceInjectionParams {
     outputText: string;
     injectedSkills: AiChatSkillDefinition[];
     filesToAttach: string[];
+    requiredFiles?: string[];
     notebooksToAttach: AiChatNotebookItem[];
     workspaceRoot?: string;
     maxContextTokens?: number;
@@ -194,6 +195,10 @@ export class ReferenceInjectionService {
                     continue;
                 }
                 if (content.length > remainingChars) {
+                    if (params.requiredFiles?.includes(filePath)) {
+                        skippedFiles.push({ path: displayPath, reason: 'file exceeds remaining context window budget' });
+                        continue;
+                    }
                     const kept = content.slice(0, Math.max(200, remainingChars - 120));
                     content = `${kept}\n...[truncated ${content.length - kept.length} chars to fit model context budget]`;
                 }

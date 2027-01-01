@@ -3,10 +3,83 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const Module = require('node:module');
+const os = require('node:os');
 const ts = require('typescript');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '../webview');
+
+test('Fix in Chat prepares every patch file, using one manifest at ten and rejecting escaped paths', async () => {
+    const oldLoad = Module._load;
+    const oldTs = require.extensions['.ts'];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vfe-fix-test-'));
+    try {
+        Module._load = function (request, ...args) {
+            if (request === 'vscode') return { window: { showErrorMessage: () => {} } };
+            if (request === './rag.handler') return {};
+            return oldLoad.call(this, request, ...args);
+        };
+        require.extensions['.ts'] = (loaded, filename) => loaded._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
+            compilerOptions: { module: ts.ModuleKind.CommonJS }
+        }).outputText, filename);
+        const { AiChatHandler } = require('../handlers/ai-chat.handler.ts');
+        const { AiChatConfigService } = require('../services/ai-chat/ai-chat-config.service.ts');
+        const config = new AiChatConfigService({ getAiChatRawConfigSetting: () => '' }, path.resolve(__dirname, '../..'), path.join(dir, 'storage'));
+        assert.equal(config.loadPresets('expecteds').doc.items[0].id, 'blank');
+        await config.savePresets('expecteds', { defaultId: 'fix', items: [{ id: 'fix', label: 'Fix', content: 'Fix the tests' }] });
+        assert.equal(config.loadPresets('expecteds').doc.items[0].content, 'Fix the tests');
+        const { ReferenceInjectionService } = require('../services/ai-chat/providers/reference-injection.service.ts');
+        const large = path.join(dir, 'large.txt');
+        fs.writeFileSync(large, 'x'.repeat(80000));
+        const injection = new ReferenceInjectionService();
+        const params = { mode: 'inline-envelope', contextText: '', expectedText: 'Fix', outputText: '', injectedSkills: [], filesToAttach: [large], notebooksToAttach: [], workspaceRoot: dir, maxContextTokens: 4096 };
+        assert.match(injection.prepare(params).userTurnContent, /truncated/);
+        const required = injection.prepare({ ...params, requiredFiles: [large] });
+        assert.match(required.injectedReferences.skippedFiles[0].reason, /context window budget/);
+        assert.doesNotMatch(required.userTurnContent, /truncated/);
+        const { extractAffectedFilesFromPatch } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
+        assert.deepEqual(extractAffectedFilesFromPatch('diff --git "a/old name " "b/new name "\n'), ['old name ', 'new name ']);
+        const handler = Object.create(AiChatHandler.prototype);
+        const messages = [];
+        handler.panel = { webview: { postMessage: (message) => messages.push(message) } };
+        handler.context = { globalStorageUri: { fsPath: path.join(dir, 'storage') } };
+        handler.configService = { getWorkspaceRootPath: () => dir };
+        handler.inspectExternalFile = (filePath) => ({ path: filePath, exists: fs.existsSync(filePath), isFile: true });
+        const names = Array.from({ length: 10 }, (_, index) => `file ${index}.txt`);
+        names.forEach((name) => fs.writeFileSync(path.join(dir, name), `content ${name}\n`));
+        const patch = (files) => files.map((name) => `diff --git "a/${name}" "b/${name}"`).join('\n');
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: patch(names.slice(0, 9)) });
+        assert.deepEqual(messages.at(-1).files.map((f) => path.basename(f.path)), names.slice(0, 9));
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: patch(names) });
+        assert.equal(messages.at(-1).files.length, 1);
+        const manifest = JSON.parse(fs.readFileSync(messages.at(-1).files[0].path, 'utf8'));
+        assert.deepEqual(manifest.files.map((file) => file.filename), names);
+        assert.equal(manifest.files[9].content, 'content file 9.txt\n');
+        const unicode = 'é.txt';
+        fs.writeFileSync(path.join(dir, unicode), 'unicode');
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: `${patch(names)}\ndiff --git "a/\\303\\251.txt" "b/\\303\\251.txt"` });
+        assert.equal(JSON.parse(fs.readFileSync(messages.at(-1).files[0].path, 'utf8')).files.length, 11);
+        fs.writeFileSync(path.join(dir, names[9]), Buffer.from([255]));
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: patch(names) });
+        assert.match(messages.at(-1).error, /non-UTF-8.*file 9/);
+        fs.writeFileSync(path.join(dir, names[9]), 'restored');
+        fs.unlinkSync(path.join(dir, names[0]));
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: patch(names.slice(0, 2)) });
+        assert.deepEqual(messages.at(-1).missing, [names[0]]);
+        assert.equal(messages.at(-1).files.length, 1);
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: 'diff --git a/../secret b/../secret' });
+        assert.match(messages.at(-1).error, /outside the workspace/);
+        fs.symlinkSync('/etc/hosts', path.join(dir, 'linked.txt'));
+        await handler.handleMessage({ command: 'aiChatPrepareFix', patchText: 'diff --git a/linked.txt b/linked.txt' });
+        assert.match(messages.at(-1).error, /resolves outside/);
+    } finally {
+        delete require.cache[require.resolve('../handlers/ai-chat.handler.ts')];
+        Module._load = oldLoad;
+        if (oldTs) require.extensions['.ts'] = oldTs;
+        else delete require.extensions['.ts'];
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 test('host saves commit edits and applied state even when validation fails', async () => {
     const oldLoad = Module._load;
@@ -249,6 +322,22 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.equal(await commit.inputValue(), 'Updated commit');
         assert.match(await page.locator('#ai-chat-validation-results').innerText(), /Lint/);
         assert.match(await page.locator('#ai-chat-error-banner').innerText(), /validation failed/);
+        await page.evaluate(() => {
+            tab.runPrompt = (prompt, files) => { window.fixSent = prompt; window.fixFiles = files; };
+            tab.fixThreadErrorInChat(tab.state.sessionEntries[0], { message: 'Patch failed' });
+        });
+        assert.ok(await page.evaluate(() => messages.some((message) =>
+            message.command === 'aiChatPrepareFix' && message.patchText === tab.state.sessionEntries[0].patchText)));
+        assert.equal(await page.evaluate(() => window.fixSent), undefined);
+        await page.evaluate(() => tab.handleMessage({
+            command: 'aiChatFixPrepared',
+            files: [{ path: '/a.txt', label: 'a.txt', exists: true, isFile: true }],
+            missing: []
+        }));
+        assert.match(await page.evaluate(() => window.fixSent), /Patch failed/);
+        assert.deepEqual(await page.evaluate(() => window.fixFiles), ['/a.txt']);
+        assert.equal(await page.locator('#ai-chat-context-text').inputValue(), 'Check in attachment if files exists, use them to apply needed updates');
+        assert.equal(await page.evaluate(() => tab.state.reattachedFilePaths.has('/a.txt')), true);
     } finally {
         await browser.close();
     }

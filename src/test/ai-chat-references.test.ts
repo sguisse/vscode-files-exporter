@@ -189,6 +189,17 @@ suite('AI Chat References (Story S6)', () => {
         assert.deepStrictEqual(t2.notebooksToAttach, []);
         assert.deepStrictEqual(t2.filesToAttach, ['/src/app.ts']);
 
+        const reattached = computeSessionAttachmentDelta({
+            isNewSession: false,
+            attachPolicy: 'new-session-or-changed',
+            previousLedger: ledgerAfterT1,
+            selectedNotebookIds: ['nb-1'],
+            candidateFiles: [fileA1],
+            reattachedFilePaths: ['/export/codebase.yaml']
+        });
+        assert.deepStrictEqual(reattached.notebooksToAttach, []);
+        assert.deepStrictEqual(reattached.filesToAttach, ['/export/codebase.yaml']);
+
         // Turn 3: refreshed Latest Export (same path, new size/mtime) MUST re-upload
         const t3 = computeSessionAttachmentDelta({
             isNewSession: false,

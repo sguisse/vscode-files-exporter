@@ -261,6 +261,7 @@ export interface AiChatConfigBundle {
     notebooksDoc: AiChatNotebooksDocument;
     referenceKitsDoc: AiChatReferenceKitsDocument;
     contextsDoc: AiChatPresetsDocument;
+    expectedsDoc: AiChatPresetsDocument;
     outputsDoc: AiChatPresetsDocument;
     skills: Record<AiChatSkillId, AiChatSkillDefinition>;
     extraSkills: AiChatSkillDefinition[];
@@ -271,6 +272,7 @@ export interface AiChatConfigBundle {
         notebooksConfigPath: string;
         referenceKitsConfigPath: string;
         contextsConfigPath: string;
+        expectedsConfigPath: string;
         outputsConfigPath: string;
         skillsConfigDir: string;
         validatorsConfigPath: string;
@@ -320,6 +322,7 @@ export interface AiChatPromptRequest {
     responseTimeoutSeconds?: number;
     contextPresetId: string;
     contextText: string;
+    expectedPresetId?: string;
     expectedText: string;
     outputPresetId: string;
     outputText: string;
@@ -331,6 +334,8 @@ export interface AiChatPromptRequest {
     linkedExportDir?: string;
     linkedNotebookId?: string;
     references?: AiChatReferencesSelection;
+    reattachedFilePaths?: string[];
+    requiredFixFiles?: string[];
     includeExchangeContext?: boolean;
     exchangeContextMode?: AiChatExchangeContextMode;
     exchangeContextXml?: string;
@@ -423,6 +428,7 @@ export interface AiChatHistoryEntry {
     executionMode: 'clipboard' | 'playwright' | 'manual-paste' | 'sdk' | 'local';
     contextPresetId: string;
     contextText: string;
+    expectedPresetId?: string;
     expectedText: string;
     outputPresetId: string;
     outputText: string;

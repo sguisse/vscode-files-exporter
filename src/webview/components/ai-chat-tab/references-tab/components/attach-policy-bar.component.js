@@ -50,6 +50,9 @@ export class AttachPolicyBarComponent {
         if (isNew) {
             return { cls: 'is-will-attach', label: 'Will attach (New)', shortDot: 'will-attach', title: 'New chat session enabled — will upload on next send' };
         }
+        if (this.state.reattachedFilePaths?.has(file.path)) {
+            return { cls: 'is-will-attach', label: 'Will re-provide', shortDot: 'will-attach', title: 'Selected again — will provide on next send' };
+        }
         if (this.state.attachPolicy === 'always') {
             return { cls: 'is-will-attach', label: 'Will attach (Always)', shortDot: 'will-attach', title: 'Attach policy set to Always' };
         }

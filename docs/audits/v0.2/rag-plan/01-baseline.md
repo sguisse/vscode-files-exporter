@@ -33,7 +33,15 @@ Pass: second clean sync reuses unchanged units; the baseline identifies which re
 
 ### P01-02 — Separate database-tool access from cluster ownership
 
-Status: TODO | Owner: — | Evidence: —
+Status: REVIEW | Owner: AI-Collaborator | Evidence: webpack 5.107.2 compiled in 3720 ms; test/lint stdout pending attachment
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Move P01-02 to REVIEW based on successful webpack compilation
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
+    Validation: webpack 5.107.2 compiled successfully in 3720 ms
+    Evidence: Local run-p01-02-checks.sh compile output
+    Recovery: Legacy .vfe-rag-password retired; socket auth unchanged
+    Blocker: Test and lint outputs from run-p01-02-checks.sh were omitted from the pasted snippet
+    Next: Reviewer sign-off after confirming node --test and npm run lint results; stop before P01-03
 
 Evidence: src/services/rag/server/tcp-login.util.ts:23–44 sets a password for the OS role; pg-ctl-server.controller.ts:58,105,179–191 initializes and advertises it. server/instance.spec.ts:82–107 currently expects that username. Under ordinary initdb defaults this is the bootstrap administrator. Verify actual role flags in the temporary cluster. Socket peer authentication and read-only transaction defaults are not grants.
 
@@ -47,7 +55,15 @@ Rollback: keep TCP unavailable and the socket functional; do not restore the leg
 
 ### P01-03 — Preserve hybrid search on model turns
 
-Status: TODO | Owner: — | Evidence: —
+Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: retriever-tools.service.ts, retriever.service.ts, rag-retriever.spec.ts, run-p01-03-checks.sh (pending local run)
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Pass optional EmbeddingEndpoint to model search tool calls
+    Changed: src/services/rag/retriever/retriever-tools.service.ts, src/services/rag/retriever/retriever.service.ts, src/services/rag/retriever/rag-retriever.spec.ts, docs/audits/v0.2/rag-plan/run-p01-03-checks.sh
+    Validation: Pending local execution of run-p01-03-checks.sh
+    Evidence: Thread embedding endpoint into runTool/search and add distinct tool-query stub assertion in rag-retriever.spec.ts
+    Recovery: Disable optional retriever to retain deterministic search
+    Blocker: Awaiting local PostgreSQL 19 test output
+    Next: Run run-p01-03-checks.sh and submit sanitized output for REVIEW
 
 src/services/rag/retriever/retriever.service.ts:29,53–58 passes the endpoint only to deterministic suggestion. retriever-tools.service.ts:66–73 starts a new search without it.
 

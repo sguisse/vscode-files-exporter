@@ -102,6 +102,12 @@ const dUnchanged = mod.computeSessionAttachmentDelta({{
 }});
 assert.deepStrictEqual(dUnchanged.notebooksToAttach, ['nb-2']);
 assert.deepStrictEqual(dUnchanged.filesToAttach, ['/tmp/extra.ts']);
+const dReattached = mod.computeSessionAttachmentDelta({{
+  isNewSession: false, attachPolicy: 'new-session-or-changed', previousLedger: prev,
+  selectedNotebookIds: ['nb-1'], candidateFiles: [f1],
+  reattachedFilePaths: ['/tmp/export.yaml', '/tmp/not-selected.ts']
+}});
+assert.deepStrictEqual(dReattached.filesToAttach, ['/tmp/export.yaml']);
 const dRefreshed = mod.computeSessionAttachmentDelta({{
   isNewSession: false, attachPolicy: 'new-session-or-changed', previousLedger: prev,
   selectedNotebookIds: ['nb-1'], candidateFiles: [f2]

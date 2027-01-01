@@ -429,13 +429,29 @@ function extractFencedBlocks(markdown: string): FencedBlock[] {
 export function extractAffectedFilesFromPatch(patchText: string): string[] {
     const files = new Set<string>();
     const lines = String(patchText || '').replace(/\r\n/g, '\n').split('\n');
+    const decodeGitPath = (value: string): string => {
+        const chunks: Buffer[] = [];
+        let last = 0;
+        const escapes = /\\([0-7]{3}|[\\'"abfnrtv])/g;
+        const chars: Record<string, string> = { a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+        value.replace(escapes, (match, escape: string, offset: number) => {
+            chunks.push(Buffer.from(value.slice(last, offset)));
+            chunks.push(/^[0-7]{3}$/.test(escape)
+                ? Buffer.from([parseInt(escape, 8)])
+                : Buffer.from(chars[escape] ?? escape));
+            last = offset + match.length;
+            return match;
+        });
+        chunks.push(Buffer.from(value.slice(last)));
+        return Buffer.concat(chunks).toString('utf8');
+    };
     for (const line of lines) {
-        const diffGit = line.match(/^diff --git a\/(.+?) b\/(.+)$/);
+        const diffGit = line.match(/^diff --git (?:"a\/((?:\\.|[^"\\])*)"|a\/(.+?)) (?:"b\/((?:\\.|[^"\\])*)"|b\/(.+))$/);
         if (diffGit) {
-            const target = diffGit[2] !== '/dev/null' ? diffGit[2] : diffGit[1];
-            if (target && target !== '/dev/null') {
-                files.add(target.replace(/^["']|["']$/g, ''));
-            }
+            const source = diffGit[1] !== undefined ? decodeGitPath(diffGit[1]) : diffGit[2];
+            const target = diffGit[3] !== undefined ? decodeGitPath(diffGit[3]) : diffGit[4];
+            if (source && source !== target) files.add(source);
+            if (target && target !== '/dev/null') files.add(target);
             continue;
         }
         const plusPath = line.match(/^\+\+\+ b\/(.+)$/);

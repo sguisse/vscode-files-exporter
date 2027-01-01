@@ -483,19 +483,21 @@ export class AiChatTab {
             sessionUrl: this.state.activeSession?.sessionUrl || '',
             headless: this.sessionBar.isHeadless(),
                 references: this.referencesTab.collectSelection(),
+                reattachedFilePaths: [...this.state.reattachedFilePaths],
                 includeExchangeContext: Boolean(this.state.includeExchangeContext),
                 exchangeContextMode: this.state.exchangeContextMode === 'full' ? 'full' : 'compact',
                 isForkedSession: Boolean(this.state.activeSession?.isForked)
         };
     }
 
-    runPrompt(overrideExpected) {
+    runPrompt(overrideExpected, requiredFixFiles = []) {
         if (this.state.isBusy) return;
         if (this.state.pendingClipboardImages > 0) {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Wait for pasted images to finish saving before sending.' });
             return;
         }
         const request = this.collectPromptRequest(overrideExpected);
+        if (requiredFixFiles.length) request.requiredFixFiles = requiredFixFiles;
         if (this.getActiveCapabilities().referenceInjection === 'inline-envelope'
             && !['vscode-lm', 'ollama'].includes(this.getActiveCapabilities().transport)
             && request.references.externalFiles.some((file) => file.source === 'clipboard')) {
@@ -521,6 +523,8 @@ export class AiChatTab {
             this.updateProgressScreenshotButton('');
         this.headerToolbar.updateProgress({ step: 1, total: 5, label: 'Starting', detail: target?.name || 'AI Chat', state: 'running' });
         this.setBusy(true, `Sending prompt to ${target?.name || 'AI Chat'}...`);
+        this.state.inFlightReattachedFilePaths = request.reattachedFilePaths;
+        request.reattachedFilePaths.forEach((filePath) => this.state.reattachedFilePaths.delete(filePath));
         bridge.postMessage('aiChatRunPrompt', { request });
     }
 
@@ -549,6 +553,7 @@ export class AiChatTab {
         this.llmResultPane.hideErrorBanner();
         this.setBusy(true, commitAfterValidation ? 'Applying, validating & committing...' : 'Applying & validating...');
         this.pendingPatchHistoryId = this.state.activeHistoryId || '';
+        this.pendingPatchText = patchText;
         bridge.postMessage('aiChatApplyPatch', {
             patchText,
             commitMessage,
@@ -559,9 +564,7 @@ export class AiChatTab {
 
     sendErrorBackToChat() {
         if (!this.state.lastErrorContextForChat || this.state.isBusy) return;
-        this.sessionBar.setNewSession(false);
-        this.contextPromptTab.setExpectedText(this.state.lastErrorContextForChat);
-        this.runPrompt(this.state.lastErrorContextForChat);
+        this.prepareFixInChat(this.state.lastErrorContextForChat, this.lastErrorPatchText || '');
     }
 
         fixThreadErrorInChat(entry, errInfo) {
@@ -572,10 +575,13 @@ export class AiChatTab {
             const detail = err?.detail && err.detail.trim() && err.detail.trim() !== msg ? `\n${err.detail.trim()}` : '';
             const contextPrompt = `The previous turn failed with <error><id>${code}</id><message>${msg}</message></error>.${detail}\nPlease diagnose and provide a corrected response/patch.`;
             this.state.lastErrorContextForChat = contextPrompt;
-            this.sessionBar.setNewSession(false);
-            this.contextPromptTab.setExpectedText(contextPrompt);
-            this.leftTabsNav.switchTo('prompt');
-            this.runPrompt(contextPrompt);
+            this.prepareFixInChat(contextPrompt, entry.patchText || '');
+        }
+
+        prepareFixInChat(contextPrompt, patchText) {
+            this.pendingFixPrompt = contextPrompt;
+            this.setBusy(true, 'Preparing patch files for Fix in Chat...');
+            bridge.postMessage('aiChatPrepareFix', { patchText });
         }
 
         extractDebugScreenshotPath(text) {
@@ -895,6 +901,7 @@ export class AiChatTab {
                 this.llmResultPane.handleStreamChunk(message.rawText);
                 break;
             case 'aiChatRunResult': {
+                this.state.inFlightReattachedFilePaths = [];
                     this.updateProgressScreenshotButton('');
                 this.setBusy(false, `Response captured in ${((message.result?.durationMs || 0) / 1000).toFixed(1)}s`);
                 this.state.activeHistoryId = message.historyEntry?.id || '';
@@ -929,6 +936,8 @@ export class AiChatTab {
                 break;
             }
                 case 'aiChatRunError': {
+                this.state.inFlightReattachedFilePaths.forEach((filePath) => this.state.reattachedFilePaths.add(filePath));
+                this.state.inFlightReattachedFilePaths = [];
                 this.state.pendingContinueAfterApply = false;
                 this.llmResultPane.stopStreaming();
                     if (message.historyEntry) {
@@ -968,6 +977,8 @@ export class AiChatTab {
                 break;
             case 'aiChatPatchResult': {
                 const res = message.result || {};
+                this.lastErrorPatchText = res.error ? (this.pendingPatchText || '') : '';
+                this.pendingPatchText = '';
                 this.state.revertHistoryId = message.revertHistoryId || '';
                     if (message.historyEntry) {
                         this.upsertSessionEntry(message.historyEntry);
@@ -998,6 +1009,27 @@ export class AiChatTab {
                     }
                 }
                 this.historyDrawer.searchIfOpen();
+                break;
+            }
+            case 'aiChatFixPrepared': {
+                const prompt = this.pendingFixPrompt;
+                this.pendingFixPrompt = '';
+                this.setBusy(false);
+                if (!prompt || message.error) break;
+                const files = Array.isArray(message.files) ? message.files : [];
+                this.referencesTab.mergeExternalFiles(files);
+                files.forEach((file) => this.state.reattachedFilePaths.add(file.path));
+                if (message.missing?.length) {
+                    bridge.postMessage('showNotification', {
+                        type: 'warn',
+                        text: `Patch files not found (possibly new or deleted): ${message.missing.join(', ')}`
+                    });
+                }
+                this.sessionBar.setNewSession(false);
+                this.contextPromptTab.contextBlock.setValue('Check in attachment if files exists, use them to apply needed updates');
+                this.contextPromptTab.setExpectedText(prompt);
+                this.leftTabsNav.switchTo('prompt');
+                this.runPrompt(prompt, files.map((file) => file.path));
                 break;
             }
             case 'aiChatPatchRevertStarted':
@@ -1192,8 +1224,12 @@ export class AiChatTab {
                 this.sessionBar.setStatus(`Latest Export refresh failed: ${message.error || 'unknown error'}`);
                 break;
             case 'aiChatExternalFilesAdded': {
+                const previouslySelected = new Set(this.state.externalFiles.map((file) => file.path));
                 const added = this.referencesTab.mergeExternalFiles(message.files || []);
-                this.sessionBar.setStatus(`Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
+                const reattached = (message.files || []).filter((file) => previouslySelected.has(file.path)).length;
+                this.sessionBar.setStatus(reattached > 0
+                    ? `Attached ${added} new file(s); ${reattached} existing file(s) will be re-provided on next send.`
+                    : `Attached ${added} new external file(s) (${(message.files || []).length} selected).`);
                 break;
             }
             case 'aiChatClipboardImageSaved':

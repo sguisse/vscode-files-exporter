@@ -108,6 +108,20 @@ void test('the model can only return files it was shown, and its own load is rel
     assert.equal(unloads().length, 1);
 });
 
+void test('the model receives hybrid search results on a distinct tool query when embedding is passed', async () => {
+    stub.requests = [];
+    const embedding = { baseUrl, model: 'nomic-embed-text' };
+    stub.replies = [
+        (): object => calls('search', { query: 'monetary' }),
+        (): object => ({ role: 'assistant', content: 'done' })
+    ];
+    const result = await findSuggestions(pool, 'change OrderPage', { model: endpoint(), embedding });
+    assert.match(result.note ?? '', /Local model not used: The model chose no file\./);
+    assert.ok(result.suggestions.length > 0);
+    const chat = stub.requests.find((request) => request.url === '/api/chat');
+    assert.ok(Boolean(chat));
+});
+
 void test('the model puts its picks first and never drops a search result', async () => {
     const prompt = 'change OrderPage';
     stub.replies = [

@@ -36,6 +36,8 @@ export function createAiChatState() {
         includeLatestExport: false,
         latestExportInfo: null,
         externalFiles: [],
+        reattachedFilePaths: new Set(),
+        inFlightReattachedFilePaths: [],
         pendingClipboardImages: 0,
         sessionGeneration: 0,
         externalFilesCardCollapsed: true,
@@ -338,6 +340,8 @@ export function loadPersistedReferencesForRepo(state) {
         state.selectedNotebookIds = [];
         state.includeLatestExport = false;
         state.externalFiles = [];
+        state.reattachedFilePaths = new Set();
+        state.inFlightReattachedFilePaths = [];
         state.selectedExtraSkillIds = [];
         state.attachPolicy = 'new-session-or-changed';
         state.notebookSortMode = 'modified-desc';

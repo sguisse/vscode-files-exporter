@@ -1068,7 +1068,13 @@
                                     <div class="ai-chat-block ai-chat-block-grow">
                                         <div class="ai-chat-block-header">
                                             <span class="ai-chat-block-title"><span class="codicon codicon-rocket"></span> &lt;expected&gt;</span>
-                                            <span class="ai-chat-hint-inline">Ctrl/Cmd + Enter to send</span>
+                                            <div class="ai-chat-block-controls">
+                                                <select id="ai-chat-expected-select" class="ai-chat-select ai-chat-preset-select" aria-label="Expected preset"></select>
+                                                <vscode-button id="btn-ai-chat-add-expected-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new expected preset to expecteds.yaml"><span class="codicon codicon-add"></span></vscode-button>
+                                                <vscode-button id="btn-ai-chat-save-expected-preset" appearance="icon" class="icon-btn" data-tooltip="Save edited expected back to expecteds.yaml"><span class="codicon codicon-save"></span></vscode-button>
+                                                <vscode-button id="btn-ai-chat-delete-expected-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected expected preset from expecteds.yaml"><span class="codicon codicon-trash"></span></vscode-button>
+                                                <vscode-button id="btn-ai-chat-open-expecteds-yaml" appearance="icon" class="icon-btn" data-tooltip="Open expecteds.yaml in VS Code"><span class="codicon codicon-go-to-file"></span></vscode-button>
+                                            </div>
                                         </div>
                                         <textarea id="ai-chat-expected-text" class="ai-chat-textarea ai-chat-textarea-expected" rows="9" placeholder="Describe the feature, refactoring, or bug fix you want.&#10;Example:&#10;- Add unit tests for AiChatPatchService&#10;- Keep changes minimal and strictly typed"></textarea>
                                     </div>

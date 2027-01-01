@@ -39,6 +39,7 @@ test('Add and Reset clear prompt and session fields; Duplicate keeps configurati
                 targetsDoc: { defaultTargetId: 'default', targets: [{ id: 'default', name: 'Default' }, { id: 'other', name: 'Other' }] },
                 modelsDoc: { targets: [] },
                 contextsDoc: { defaultId: 'context', items: [{ id: 'context', label: 'Context', content: 'Default context' }] },
+                expectedsDoc: { defaultId: 'blank', items: [{ id: 'blank', label: 'Blank', content: '' }, { id: 'fix', label: 'Fix', content: 'Fix the bug' }] },
                 outputsDoc: { defaultId: 'output', items: [{ id: 'output', label: 'Output', content: 'Default output' }] },
                 referenceKitsDoc: { items: [{ id: 'kit', label: 'Saved Kit' }] },
                 extraSkills: [],
@@ -121,6 +122,22 @@ test('Add and Reset clear prompt and session fields; Duplicate keeps configurati
             return [fields.contextText, fields.expectedText, fields.outputText, fields.contextPresetId, fields.outputPresetId];
         }), ['', '', '', '', '']);
 
+        await page.evaluate(() => {
+            document.getElementById('ai-chat-expected-select').value = 'fix';
+            document.getElementById('ai-chat-expected-select').dispatchEvent(new Event('change'));
+        });
+        assert.equal(await page.locator('#ai-chat-expected-text').inputValue(), 'Fix the bug');
+        await page.evaluate(() => {
+            document.getElementById('ai-chat-expected-text').value = 'Fix the tests';
+            document.getElementById('btn-ai-chat-save-expected-preset').click();
+        });
+        assert.ok(await page.evaluate(() => messages.some((message) => message.command === 'aiChatSavePresets'
+            && message.kind === 'expecteds' && message.doc.items.find((item) => item.id === 'fix').content === 'Fix the tests')));
+        await page.evaluate(() => {
+            tab.contextPromptTab.restoreFromHistory({ expectedPresetId: 'fix', expectedText: 'Old expected' });
+        });
+        assert.equal(await page.locator('#ai-chat-expected-select').inputValue(), 'fix');
+        assert.equal(await page.locator('#ai-chat-expected-text').inputValue(), 'Old expected');
         await page.evaluate(() => {
             document.getElementById('ai-chat-context-select').value = 'context';
             document.getElementById('ai-chat-context-select').dispatchEvent(new Event('change'));

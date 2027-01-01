@@ -256,6 +256,7 @@ export function computeSessionAttachmentDelta(params: {
     previousLedger?: SessionAttachmentLedgerEntry;
     selectedNotebookIds: string[];
     candidateFiles: AttachableFileCandidate[];
+    reattachedFilePaths?: string[];
 }): SessionAttachmentDeltaResult {
     const effectivePrev = (params.isNewSession || params.attachPolicy === 'always')
         ? undefined
@@ -269,6 +270,7 @@ export function computeSessionAttachmentDelta(params: {
         : uniqueNotebooks;
 
     const seenPaths = new Set<string>();
+    const reattachedPaths = new Set(params.reattachedFilePaths || []);
     const fileFingerprints = new Map<string, string>();
     const filesToAttach: string[] = [];
 
@@ -281,7 +283,7 @@ export function computeSessionAttachmentDelta(params: {
         const fp = buildExternalFileFingerprint(file);
         fileFingerprints.set(p, fp);
         const prevEntry = effectivePrev?.files.get(p);
-        if (!prevEntry || prevEntry.fingerprint !== fp) {
+        if (!prevEntry || prevEntry.fingerprint !== fp || reattachedPaths.has(p)) {
             filesToAttach.push(p);
         }
     }

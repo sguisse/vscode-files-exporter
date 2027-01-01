@@ -107,13 +107,14 @@ export class AiChatConfigService {
         return { data: {} as T, activePath: writablePath, isOverridden: false };
     }
 
-    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'notebooks' | 'referenceKits' | 'contexts' | 'outputs' | 'validators'): Promise<string> {
+    public async ensureWritableConfigFile(kind: 'targets' | 'models' | 'notebooks' | 'referenceKits' | 'contexts' | 'expecteds' | 'outputs' | 'validators'): Promise<string> {
         const mapping: Record<typeof kind, { key: string; rel: string }> = {
             targets: { key: 'targetsConfigPath', rel: 'targets.yaml' },
             models: { key: 'modelsConfigPath', rel: 'models.yaml' },
             notebooks: { key: 'notebooksConfigPath', rel: 'notebooks.yaml' },
             referenceKits: { key: 'referenceKitsConfigPath', rel: 'reference-kits.yaml' },
             contexts: { key: 'contextsConfigPath', rel: 'contexts.yaml' },
+            expecteds: { key: 'expectedsConfigPath', rel: 'expecteds.yaml' },
             outputs: { key: 'outputsConfigPath', rel: 'outputs.yaml' },
             validators: { key: 'validatorsConfigPath', rel: 'validators.yaml' }
         };
@@ -283,9 +284,9 @@ export class AiChatConfigService {
         return { activePath: targetPath, defaultTargetId: cleanId, targetName: target.name };
     }
 
-    public loadPresets(kind: 'contexts' | 'outputs'): { doc: AiChatPresetsDocument; activePath: string } {
-        const settingKey = kind === 'contexts' ? 'contextsConfigPath' : 'outputsConfigPath';
-        const relPath = kind === 'contexts' ? 'contexts.yaml' : 'outputs.yaml';
+    public loadPresets(kind: 'contexts' | 'expecteds' | 'outputs'): { doc: AiChatPresetsDocument; activePath: string } {
+        const settingKey = `${kind}ConfigPath`;
+        const relPath = `${kind}.yaml`;
         const loc = this.resolveFileLocations(settingKey, relPath);
         const { data, activePath } = this.readYamlWithFallback<Partial<AiChatPresetsDocument>>(loc.writablePath, loc.bundledPath);
         const rawItems = Array.isArray(data.items) ? data.items : [];
@@ -298,7 +299,7 @@ export class AiChatConfigService {
         return { doc: { defaultId, items }, activePath };
     }
 
-    public async savePresets(kind: 'contexts' | 'outputs', doc: AiChatPresetsDocument): Promise<string> {
+    public async savePresets(kind: 'contexts' | 'expecteds' | 'outputs', doc: AiChatPresetsDocument): Promise<string> {
         const targetPath = await this.ensureWritableConfigFile(kind);
         const sanitized: AiChatPresetsDocument = {
             defaultId: String(doc.defaultId || doc.items[0]?.id || ''),
@@ -1021,6 +1022,7 @@ export class AiChatConfigService {
         const notebooks = this.loadNotebooks();
         const referenceKits = this.loadReferenceKits();
         const contexts = this.loadPresets('contexts');
+        const expecteds = this.loadPresets('expecteds');
         const outputs = this.loadPresets('outputs');
         const validators = this.loadValidators();
         const skillsLoc = this.resolveSkillsDirLocations();
@@ -1036,6 +1038,7 @@ export class AiChatConfigService {
             notebooksDoc: notebooks.doc,
             referenceKitsDoc: referenceKits.doc,
             contextsDoc: contexts.doc,
+            expectedsDoc: expecteds.doc,
             outputsDoc: outputs.doc,
             skills,
             extraSkills: this.listExtraSkills(),
@@ -1046,6 +1049,7 @@ export class AiChatConfigService {
                 notebooksConfigPath: notebooks.activePath,
                 referenceKitsConfigPath: referenceKits.activePath,
                 contextsConfigPath: contexts.activePath,
+                expectedsConfigPath: expecteds.activePath,
                 outputsConfigPath: outputs.activePath,
                 skillsConfigDir: fs.existsSync(skillsLoc.writableDir) ? skillsLoc.writableDir : skillsLoc.bundledDir,
                 validatorsConfigPath: validators.activePath,

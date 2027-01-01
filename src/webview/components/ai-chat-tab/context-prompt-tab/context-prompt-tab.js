@@ -20,7 +20,8 @@ export class ContextPromptTab {
             onOpenPresetModal,
             onContentChanged: () => onBudgetChanged?.()
         });
-        this.expectedBlock = new ExpectedBlockComponent({
+        this.expectedBlock = new ExpectedBlockComponent(state, {
+            onOpenPresetModal,
             onContentChanged: () => onBudgetChanged?.(),
             onSubmitShortcut
         });
@@ -44,14 +45,20 @@ export class ContextPromptTab {
     onConfigLoaded(firstLoad) {
         const bundle = this.state.bundle;
         const prevCtxId = this.contextBlock.getSelectedId() || (firstLoad ? bundle?.contextsDoc?.defaultId : '');
+        const prevExpectedId = this.expectedBlock.getSelectedId() || (firstLoad ? bundle?.expectedsDoc?.defaultId : '');
         const prevOutId = this.outputBlock.getSelectedId() || (firstLoad ? bundle?.outputsDoc?.defaultId : '');
         this.contextBlock.populate(bundle?.contextsDoc?.items || [], prevCtxId);
+        this.expectedBlock.populate(bundle?.expectedsDoc?.items || [], prevExpectedId);
         this.outputBlock.populate(bundle?.outputsDoc?.items || [], prevOutId);
         if (!firstLoad && !prevCtxId) this.contextBlock.setSelectedId('');
+        if (!firstLoad && !prevExpectedId) this.expectedBlock.setSelectedId('');
         if (!firstLoad && !prevOutId) this.outputBlock.setSelectedId('');
 
         if (firstLoad || (prevCtxId && !this.contextBlock.getValue().trim())) {
             this.contextBlock.applyPreset(this.contextBlock.getSelectedId());
+        }
+        if (firstLoad || (prevExpectedId && !this.expectedBlock.getValue().trim())) {
+            this.expectedBlock.applyPreset(this.expectedBlock.getSelectedId());
         }
         if (firstLoad || (prevOutId && !this.outputBlock.getValue().trim())) {
             this.outputBlock.applyPreset(this.outputBlock.getSelectedId(), firstLoad);
@@ -64,6 +71,9 @@ export class ContextPromptTab {
         if (kind === 'outputs') {
             this.outputBlock.setSelectedId(id);
             this.outputBlock.applyPreset(id, true);
+        } else if (kind === 'expecteds') {
+            this.expectedBlock.setSelectedId(id);
+            this.expectedBlock.applyPreset(id);
         } else {
             this.contextBlock.setSelectedId(id);
             this.contextBlock.applyPreset(id);
@@ -73,6 +83,7 @@ export class ContextPromptTab {
 
     refreshPresetDeleteButtons() {
         this.contextBlock.refreshDeleteButton();
+        this.expectedBlock.refreshDeleteButton();
         this.outputBlock.refreshDeleteButton();
     }
 
@@ -84,6 +95,7 @@ export class ContextPromptTab {
         this.contextBlock.setSelectedId('');
         this.contextBlock.setValue('');
         this.expectedBlock.setValue('');
+        this.expectedBlock.setSelectedId('');
         this.outputBlock.setSelectedId('');
         this.outputBlock.setValue('');
         this.outputSkillsBar.selectDefaultSkills();
@@ -99,6 +111,7 @@ export class ContextPromptTab {
         if (entry.outputPresetId) {
             this.outputBlock.setSelectedId(entry.outputPresetId);
         }
+        this.expectedBlock.setSelectedId(entry.expectedPresetId || '');
         this.contextBlock.setValue(entry.contextText || '');
         this.expectedBlock.setValue(entry.expectedText || '');
         this.outputBlock.setValue(entry.outputText || '');
@@ -108,6 +121,7 @@ export class ContextPromptTab {
         return {
             contextPresetId: this.contextBlock.getSelectedId(),
             contextText: this.contextBlock.getValue(),
+            expectedPresetId: this.expectedBlock.getSelectedId(),
             expectedText: overrideExpected !== undefined ? overrideExpected : this.expectedBlock.getValue(),
             outputPresetId: this.outputBlock.getSelectedId(),
             outputText: this.outputBlock.getValue(),

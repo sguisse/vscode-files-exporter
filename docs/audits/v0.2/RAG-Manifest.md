@@ -29,6 +29,15 @@ Open this manifest and one phase at a time. Each phase includes its own evidence
 
 For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
 
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record P01-02 compile result and advance task to REVIEW (awaiting full test/lint output)
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
+    Validation: webpack 5.107.2 compiled successfully in 3720 ms (node --test and lint outputs not attached in snippet)
+    Evidence: Script result from run-p01-02-checks.sh
+    Recovery: Socket-only mode preserved; legacy .vfe-rag-password never read as fallback
+    Blocker: Full node --test (instance.spec.ts, rag-security.spec.ts) and npm run lint outputs not yet verified in transcript
+    Next: Confirm P01-02 test/lint output for DONE sign-off, then start P01-03
+    Reviewer: pending
+
     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record P01-01 baseline measurements in REVIEW and advance Phase 01 rollup to 1/6
     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
     Validation: 30/30 focused tests passed (7769 ms); eslint passed (0 errors); eval-retrieval 0a002f1 nomic-embed-text (167 queries, MRR +0.065 search / +0.069 +RAG, depth-4 p95 9 ms, 50-file sync 4.5 s)
