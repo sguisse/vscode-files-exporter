@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const test = require('node:test');
 const ts = require('typescript');
@@ -150,6 +151,75 @@ test('a long pause with the stop button visible does not end the capture', async
     const result = await service.sendPrompt(target, {}, 'hi', { responseTimeoutMs: 20000 });
 
     assert.equal(result.rawResponse, 'full answer');
+});
+
+for (const [name, chunkBytes, stallReason] of [
+    ['fails early when Gemini sends only keep-alives', 38, /only keep-alives for 150s/],
+    ['fails early when the Gemini stream goes silent', 0, /no data for 90s/],
+    ['keeps waiting while Gemini content chunks arrive', 177, null]
+]) {
+    test(name, async (t) => {
+        t.mock.timers.enable({ apis: ['Date'] });
+        const cdpEvents = new EventEmitter();
+        let sentAt = Infinity;
+        let stopped = false;
+        const elapsed = () => Date.now() - sentAt;
+        const page = {
+            url: () => 'https://gemini.google.com/app',
+            keyboard: { press: async () => {}, insertText: async () => {} },
+            waitForTimeout: async () => {
+                t.mock.timers.tick(10000);
+                if (chunkBytes && elapsed() > 0) cdpEvents.emit('Network.dataReceived', { requestId: 'reply', dataLength: chunkBytes });
+            },
+            locator: () => ({ count: async () => 0 }),
+            context: () => ({
+                newCDPSession: async () => Object.assign(cdpEvents, { send: async () => {}, detach: async () => {} })
+            })
+        };
+        const input = { click: async () => {}, evaluate: async () => 'textarea', fill: async () => {} };
+        const service = new AiChatPlaywrightService({ getOrCreatePage: async () => page });
+        const answered = () => elapsed() >= 200000;
+        Object.assign(service, {
+            waitForAuthAndReady: async () => input,
+            selectModelAndLevel: async () => {},
+            findFirstVisibleMatch: async () => ({ selector: 'send', locator: { innerText: async () => 'Neon', isEnabled: async () => true, click: async () => {
+                sentAt = Date.now();
+                cdpEvents.emit('Network.requestWillBeSent', { requestId: 'reply', request: { url: '/StreamGenerate' } });
+            } } }),
+            getElementTextLength: async () => 0,
+            countResponses: async () => (answered() ? 1 : 0),
+            extractLatestResponseMarkdown: async () => (answered() ? 'late answer' : ''),
+            findVisibleNow: async () => (answered() ? null : { selector: 'stop', locator: { innerText: async () => 'Neon', click: async () => { stopped = true; } } }),
+            captureDebugScreenshot: async () => undefined,
+            readLatestResponseStatus: async () => '',
+            readSessionTitle: async () => 'session'
+        });
+        const target = {
+            id: 'google-gemini', name: 'Gemini', baseUrl: 'https://gemini.google.com/app',
+            selectors: {}, timing: { stabilityMs: 100, responseTimeoutMs: 300000 }
+        };
+        const sent = service.sendPrompt(target, {}, 'hi', {});
+
+        if (stallReason) {
+            await assert.rejects(sent, stallReason);
+        } else {
+            assert.equal((await sent).rawResponse, 'late answer');
+        }
+        assert.equal(stopped, Boolean(stallReason));
+    });
+}
+
+test('never binds the Gemini prompt box to the temporary textarea', async () => {
+    const service = new AiChatPlaywrightService({});
+    let asked;
+    service.findFirstVisible = async (_page, selectors) => (asked = selectors, {});
+    const wait = (baseUrl) => service.waitForAuthAndReady({ url: () => baseUrl },
+        { baseUrl, timing: { signInTimeoutMs: 1000 } }, ['rich-textarea [contenteditable="true"]', 'textarea'], {});
+
+    await wait('https://gemini.google.com/app');
+    assert.deepEqual(asked, ['rich-textarea [contenteditable="true"]']);
+    await wait('https://example.com');
+    assert.deepEqual(asked, ['rich-textarea [contenteditable="true"]', 'textarea']);
 });
 
 test('shows Gemini\'s own status line in the log while it is still thinking', async () => {

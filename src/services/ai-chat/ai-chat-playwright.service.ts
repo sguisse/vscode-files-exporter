@@ -20,6 +20,10 @@ import { parseAiChatResponse } from './ai-chat-response-parser.util';
 import { parseSimpleYaml } from '../simple-yaml.util';
 
 const GEMINI_MODEL_CHANGE_SETTLE_MS = 1500;
+// ponytail: from a few observed Neon High runs (first keep-alive 38 B at 60s, slowest reply 85s); raise if real replies get cut.
+const GEMINI_SILENT_STALL_MS = 90000;
+const GEMINI_NO_CONTENT_STALL_MS = 150000;
+const GEMINI_KEEP_ALIVE_MAX_BYTES = 100;
 
 export interface AiChatProgressEvent {
     step: number;
@@ -357,6 +361,10 @@ export class AiChatPlaywrightService {
     ): Promise<PlaywrightLocatorLike> {
         const deadline = Date.now() + target.timing.signInTimeoutMs;
         let notifiedSignIn = false;
+        // Gemini shows a temporary textarea before its editor loads; a locator bound to it cannot be used later.
+        if (new URL(target.baseUrl).hostname === 'gemini.google.com') {
+            readySelectors = readySelectors.filter((selector) => selector !== 'textarea');
+        }
         while (Date.now() < deadline) {
             this.throwIfAborted(options.signal);
             const currentUrl = page.url();
@@ -1318,7 +1326,7 @@ export class AiChatPlaywrightService {
             headless: options.headless,
             idleTimeoutMs: options.idleTimeoutMs
         });
-        let trace: ReturnType<AiChatPlaywrightService['traceGeminiReply']> | undefined;
+        let trace: Awaited<ReturnType<AiChatPlaywrightService['traceGeminiReply']>> | undefined;
 
         try {
             const currentUrl = page.url();
@@ -1399,7 +1407,7 @@ export class AiChatPlaywrightService {
                 const picker = await this.findVisibleNow(page, options.targetModelsConfig?.pickerSelectors ?? []);
                 const label = (await picker?.locator?.innerText().catch(() => ''))?.replace(/\s+/g, ' ').trim() || 'unknown';
                 options.onLog?.(`[gemini] Sending from ${page.url()} with model "${label}"`, 'debug');
-                trace = this.traceGeminiReply(page, options.onLog);
+                trace = await this.traceGeminiReply(page, options.onLog);
             }
             const sendMatch = await this.findFirstVisibleMatch(
                 page,
@@ -1459,6 +1467,7 @@ export class AiChatPlaywrightService {
             let sawNewContent = false;
             let lastStatusLine = '';
             let sawThinkingOverlay = false;
+            let stallReason: string | undefined;
             const isGemini = new URL(target.baseUrl).hostname === 'gemini.google.com';
 
             while (Date.now() < (isGenerating ? generatingDeadline : deadline)) {
@@ -1537,6 +1546,14 @@ export class AiChatPlaywrightService {
                     );
                     break;
                 }
+                stallReason = trace?.stalled();
+                if (stallReason) {
+                    options.onLog?.(`Gemini reply stalled: ${stallReason}. Stopping it.`, 'warn');
+                    await stopMatch?.locator.click().catch((err: unknown) => {
+                        options.onLog?.(`[debug] Could not click stop: ${err instanceof Error ? err.message : String(err)}`, 'debug');
+                    });
+                    break;
+                }
                 const modelResponseCount = await page.locator('model-response').count().catch(() => 0);
                 const isThinkingOrSearching = modelResponseCount > beforeCount;
                 const nonStartTimeoutMs = Math.min(isThinkingOrSearching ? 120000 : 45000, effectiveResponseTimeoutMs);
@@ -1560,7 +1577,8 @@ export class AiChatPlaywrightService {
             if (!latestText) {
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-empty-response');
                 const network = trace ? ` Network: ${trace.state()}.` : '';
-                throw new Error(`No response captured from ${target.name}.${network}${shot ? ` Screenshot: ${shot}` : ''}`);
+                const stall = stallReason ? ` Stalled: ${stallReason}. Send again or pick a faster model.` : '';
+                throw new Error(`No response captured from ${target.name}.${stall}${network}${shot ? ` Screenshot: ${shot}` : ''}`);
             }
 
             options.onProgress?.({ step: 5, total: 5, label: 'Parse response', detail: `${latestText.length} chars`, state: 'running' });
@@ -1607,10 +1625,47 @@ export class AiChatPlaywrightService {
     }
 
     // Gemini produces a reply with one StreamGenerate call; its fate tells a capture problem from a server stall.
-    private traceGeminiReply(
+    private async traceGeminiReply(
         page: PlaywrightPageLike,
         log: AiChatPlaywrightOptions['onLog']
-    ): { state: () => string; dispose: () => void } {
+    ): Promise<{ state: () => string; stalled: () => string | undefined; dispose: () => void }> {
+        // Playwright's page events carry no chunk sizes, so stall detection needs CDP.
+        let streamId = '';
+        let lastByteAt = 0;
+        let lastContentAt = 0;
+        let cdp: any;
+        try {
+            cdp = await (page as any).context().newCDPSession(page);
+            await cdp.send('Network.enable');
+            cdp.on('Network.requestWillBeSent', (event: any) => {
+                if (event.request.url.includes('/StreamGenerate')) {
+                    streamId = event.requestId;
+                    lastByteAt = lastContentAt = Date.now();
+                }
+            });
+            cdp.on('Network.dataReceived', (event: any) => {
+                if (event.requestId !== streamId) return;
+                lastByteAt = Date.now();
+                if (event.dataLength > GEMINI_KEEP_ALIVE_MAX_BYTES) lastContentAt = lastByteAt;
+            });
+            const end = (event: any) => {
+                if (event.requestId === streamId) streamId = '';
+            };
+            cdp.on('Network.loadingFinished', end);
+            cdp.on('Network.loadingFailed', end);
+        } catch (err: unknown) {
+            log?.(`[debug] Gemini stall detection unavailable: ${err instanceof Error ? err.message : String(err)}`, 'debug');
+        }
+        const stalled = (): string | undefined => {
+            if (!streamId) return undefined;
+            if (Date.now() - lastByteAt >= GEMINI_SILENT_STALL_MS) {
+                return `no data for ${GEMINI_SILENT_STALL_MS / 1000}s`;
+            }
+            if (Date.now() - lastContentAt >= GEMINI_NO_CONTENT_STALL_MS) {
+                return `only keep-alives for ${GEMINI_NO_CONTENT_STALL_MS / 1000}s`;
+            }
+            return undefined;
+        };
         const events = page as unknown as {
             on?: (event: string, listener: (arg: any) => void) => void;
             off?: (event: string, listener: (arg: any) => void) => void;
@@ -1635,7 +1690,11 @@ export class AiChatPlaywrightService {
         Object.entries(listeners).forEach(([event, listener]) => events.on?.(event, listener));
         return {
             state: () => state,
-            dispose: () => Object.entries(listeners).forEach(([event, listener]) => events.off?.(event, listener))
+            stalled,
+            dispose: () => {
+                Object.entries(listeners).forEach(([event, listener]) => events.off?.(event, listener));
+                void cdp?.detach().catch(() => {});
+            }
         };
     }
 

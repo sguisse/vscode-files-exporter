@@ -685,10 +685,10 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-textarea-wrap > .ai-chat-textarea-quick { padding-right: 98px; }
 .ai-chat-textarea-separator { width: 1px; height: 16px; background: var(--vscode-panel-border); }
 .ai-chat-textarea-action-btn:disabled { opacity: 0.35; cursor: default; }
-.ai-chat-history-controls { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.ai-chat-history-select { width: 140px; min-width: 60px; flex-shrink: 1; }
-.ai-chat-history-controls ~ .ai-chat-block-controls { flex: 1 1 200px; flex-wrap: nowrap; }
-.ai-chat-history-controls ~ .ai-chat-block-controls > .ai-chat-preset-select { flex: 0 1 220px; min-width: 60px; width: auto; }
+.ai-chat-history-controls { display: inline-flex; align-items: center; gap: 2px; flex: 1 1 0; min-width: 0; }
+.ai-chat-history-select { flex: 1 1 0; width: 0; min-width: 0; }
+.ai-chat-history-controls ~ .ai-chat-block-controls { flex: 0 1 auto; flex-wrap: nowrap; }
+.ai-chat-history-controls ~ .ai-chat-block-controls > .ai-chat-preset-select { flex: 0 1 auto; min-width: 0; max-width: none; width: auto; }
 .ai-chat-commit-footer { flex: 0 0 128px; min-height: 92px; max-height: 65%; display: flex; flex-direction: column; gap: 6px; background: var(--vscode-sideBar-background); margin: 0 -10px -10px -10px; padding: 8px 10px 10px 10px; overflow: hidden; }
 .ai-chat-commit-footer-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
 .ai-chat-commit-footer-body { display: flex; gap: 8px; align-items: stretch; flex: 1; min-height: 0; }
