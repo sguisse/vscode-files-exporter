@@ -11,6 +11,9 @@ import {
 import { extractAffectedFilesFromPatch } from './ai-chat-response-parser.util';
 import { PathResolverService } from '../path-resolver.service';
 
+const GIT_PATCH_SCRIPT = 'update-from-git-patch.sh';
+const GIT_PATCH_FILE = 'git-generated.patch';
+
 interface SpawnExecResult {
     code: number;
     stdout: string;
@@ -36,13 +39,17 @@ export class AiChatPatchService {
         command: string,
         args: string[],
         cwd: string,
-        options: { stdin?: string; timeoutMs?: number } = {}
+        options: { stdin?: string; timeoutMs?: number; env?: Record<string, string> } = {}
     ): Promise<SpawnExecResult> {
         return new Promise((resolve) => {
             let stdout = '';
             let stderr = '';
             let settled = false;
-            const child = spawn(command, args, { cwd, shell: false });
+            const child = spawn(command, args, {
+                cwd,
+                shell: false,
+                ...(options.env ? { env: { ...process.env, ...options.env } } : {})
+            });
 
             const timer = options.timeoutMs
                 ? setTimeout(() => {
@@ -339,14 +346,14 @@ export class AiChatPatchService {
     }
 
     /** `git apply`, retried without the end-of-file anchor git adds to a hunk that has no trailing context. */
-    private async gitApply(cwd: string, patch: string, flags: string[] = []): Promise<SpawnExecResult & { relaxed?: boolean }> {
+    private async gitApply(cwd: string, patch: string): Promise<SpawnExecResult & { relaxed?: boolean }> {
         const run = (extra: string[]) => this.runProcess(
             'git',
             ['apply', '--recount', '--ignore-whitespace', '--verbose', ...extra, '-'],
             cwd,
             { stdin: `${patch}\n`, timeoutMs: 30000 }
         );
-        const strict = await run(flags);
+        const strict = await run([]);
         // Relaxed mode locates a hunk by its text alone, so every hunk needs at least 3 existing lines.
         const locatable = patch.split(/^@@.*$/m).slice(1).every((hunk) =>
             (hunk.split(/^(?:diff --git |--- a\/)/m)[0].match(/^[ -]/gm)?.length || 0) >= 3);
@@ -357,7 +364,7 @@ export class AiChatPatchService {
         if ((await run(['--check', '--reverse', '--unidiff-zero'])).code === 0) {
             return { ...strict, stderr: `This patch is already applied.\n${strict.stderr}` };
         }
-        const relaxed = await run([...flags, '--unidiff-zero']);
+        const relaxed = await run(['--unidiff-zero']);
         return relaxed.code === 0 ? { ...relaxed, relaxed: true } : strict;
     }
 
@@ -380,6 +387,7 @@ export class AiChatPatchService {
         commitMessage: string;
         commitAfterValidation: boolean;
         workspaceRoot: string;
+        gitPatchToolsDir: string;
         tempPatchPath: string;
         validators: AiChatValidatorRule[];
         onLog?: (line: string) => void;
@@ -404,10 +412,9 @@ export class AiChatPatchService {
         await fs.promises.mkdir(path.dirname(params.tempPatchPath), { recursive: true });
         await fs.promises.writeFile(params.tempPatchPath, `${cleanPatch}\n`, 'utf8');
 
-        params.onLog?.('🧪 Checking patch with git apply --check...');
-        const checkRes = await this.gitApply(params.workspaceRoot, cleanPatch, ['--check']);
-        if (checkRes.code !== 0) {
-            const errText = [checkRes.stderr, checkRes.stdout].filter(Boolean).join('\n').trim();
+        const scriptPath = path.join(params.gitPatchToolsDir, GIT_PATCH_SCRIPT);
+        if (!fs.existsSync(scriptPath)) {
+            const error = `${scriptPath} not found. Reload the window to restore the git-patch tools.`;
             return {
                 applied: false,
                 committed: false,
@@ -415,23 +422,23 @@ export class AiChatPatchService {
                 tempPatchPath: params.tempPatchPath,
                 validators: [],
                 allValidatorsPassed: false,
-                error: `git apply --check failed:\n${errText}`,
-                errorContextForChat: this.buildErrorContextForChat(
-                    'The generated unified diff failed `git apply --check`:',
-                    errText,
-                    affectedFiles
-                )
+                error,
+                errorContextForChat: this.buildErrorContextForChat('The git-patch tools are missing:', error, affectedFiles)
             };
         }
+        // The script applies git-generated.patch from its own folder, so that copy is overridden first.
+        await fs.promises.writeFile(path.join(params.gitPatchToolsDir, GIT_PATCH_FILE), `${cleanPatch}\n`, 'utf8');
 
-        if (checkRes.relaxed) {
-            params.onLog?.('⚠️ A hunk lacks trailing context: placed by its leading context only. Review the diff.');
-        }
         const snapshotPath = await this.createRecoverySnapshot(params.workspaceRoot, affectedFiles);
         params.onSnapshotCreated?.();
         params.onLog?.(`💾 Recovery snapshot created: ${snapshotPath}`);
 
-        const applyRes = await this.gitApply(params.workspaceRoot, cleanPatch);
+        params.onLog?.(`🧩 Running ${GIT_PATCH_SCRIPT}...`);
+        const applyRes = await this.runProcess('bash', [scriptPath], params.workspaceRoot, {
+            timeoutMs: 600000,
+            // The script starts with `clear`, which exits non-zero without a TERM and would stop it under `set -e`.
+            env: { TERM: 'xterm' }
+        });
         if (applyRes.code !== 0) {
             const errText = [applyRes.stderr, applyRes.stdout].filter(Boolean).join('\n').trim();
             return {
@@ -442,8 +449,8 @@ export class AiChatPatchService {
                 tempPatchPath: params.tempPatchPath,
                 validators: [],
                 allValidatorsPassed: false,
-                error: `git apply failed:\n${errText}`,
-                errorContextForChat: this.buildErrorContextForChat('`git apply` failed:', errText, affectedFiles)
+                error: `${GIT_PATCH_SCRIPT} failed:\n${errText}`,
+                errorContextForChat: this.buildErrorContextForChat(`\`${GIT_PATCH_SCRIPT}\` failed:`, errText, affectedFiles)
             };
         }
 

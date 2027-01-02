@@ -163,19 +163,27 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         const repo = path.join(dir, 'repo');
         fs.mkdirSync(repo);
         require('node:child_process').execFileSync('git', ['init', '-q'], { cwd: repo });
+        fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ scripts: { compile: 'node -e 0' } }));
+        const tools = path.join(repo, '.file-exporter', 'git-patch');
+        fs.mkdirSync(tools, { recursive: true });
+        fs.copyFileSync(path.resolve(__dirname, '../../assets/ai-chat/git-patch/update-from-git-patch.sh'), path.join(tools, 'update-from-git-patch.sh'));
         const notes = path.join(repo, 'notes.txt');
         fs.writeFileSync(notes, 'one\ntwo\nthree\nfour\n');
-        const apply = (patchText) => new AiChatPatchService().applyAndCommit({
-            patchText, commitMessage: '', commitAfterValidation: false, workspaceRoot: repo,
+        const apply = (patchText, gitPatchToolsDir = tools) => new AiChatPatchService().applyAndCommit({
+            patchText, commitMessage: '', commitAfterValidation: false, workspaceRoot: repo, gitPatchToolsDir,
             tempPatchPath: path.join(dir, 'apply.patch'), validators: []
         });
         const header = 'diff --git a/notes.txt b/notes.txt\n--- a/notes.txt\n+++ b/notes.txt\n';
-        const noTrailingContext = `${header}@@ -1,5 +1,6 @@\n one\n two\n three\n+added`;
-        assert.equal((await apply(noTrailingContext)).applied, true);
+        const addLine = `${header}@@ -1,4 +1,5 @@\n one\n two\n three\n+added\n four`;
+        const applied = await apply(addLine);
+        assert.equal(applied.applied, true, applied.error);
         assert.equal(fs.readFileSync(notes, 'utf8'), 'one\ntwo\nthree\nadded\nfour\n');
-        assert.match((await apply(noTrailingContext)).error, /already applied/);
-        assert.equal((await apply(`${header}@@ -1 +1,2 @@\n one\n+vague`)).applied, false);
+        assert.equal(fs.readFileSync(path.join(tools, 'git-generated.patch'), 'utf8'), `${addLine}\n`, 'the script reads the overridden patch');
+        const reapplied = await apply(addLine);
+        assert.equal(reapplied.applied, false);
+        assert.match(reapplied.error, /update-from-git-patch\.sh failed/);
         assert.equal(fs.readFileSync(notes, 'utf8'), 'one\ntwo\nthree\nadded\nfour\n');
+        assert.match((await apply(addLine, path.join(repo, 'missing'))).error, /not found/);
         const { extractAffectedFilesFromPatch } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
         assert.deepEqual(extractAffectedFilesFromPatch('diff --git "a/old name " "b/new name "\n'), ['old name ', 'new name ']);
         const handler = Object.create(AiChatHandler.prototype);
@@ -307,6 +315,7 @@ test('host saves commit edits and applied state even when validation fails', asy
         };
         handler.configService = {
             getWorkspaceRootPath: () => '/workspace',
+            getTargetWorkspaceFileExporterFolder: () => '.file-exporter',
             getAiChatPatchTempFilePath: () => '/temp.patch'
         };
         handler.aiConfigService = { loadValidators: () => ({ doc: { validators: [] } }) };

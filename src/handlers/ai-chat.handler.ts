@@ -1959,12 +1959,13 @@ export class AiChatHandler {
             const totalSteps = commitAfterValidation ? 4 : 3;
             this.postTerminal(`--- ${commitAfterValidation ? 'Apply, Validate & Commit' : 'Apply & Validate'} ---`, 'info');
             this.postStatus(commitAfterValidation ? 'Applying patch, validating & committing...' : 'Applying patch & running validators...');
-            this.postProgress(1, totalSteps, 'Check & snapshot', 'git apply --check', 'running');
+            this.postProgress(1, totalSteps, 'Snapshot & apply', 'update-from-git-patch.sh', 'running');
             const result = await this.patchService.applyAndCommit({
                 patchText,
                 commitMessage,
                 commitAfterValidation,
                 workspaceRoot,
+                gitPatchToolsDir: path.join(workspaceRoot, this.configService.getTargetWorkspaceFileExporterFolder(), 'git-patch'),
                 tempPatchPath,
                 validators: validatorsDoc.validators,
                 onSnapshotCreated: () => {
