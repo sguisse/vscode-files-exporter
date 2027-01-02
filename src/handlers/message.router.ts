@@ -14,7 +14,7 @@ import { ProcessRunnerService } from '../services/process-runner.service';
 import { GitService } from '../services/git.service';
 import { FileSystemService } from '../services/file-system.service';
 import { PathResolverService } from '../services/path-resolver.service';
-import { NotebookService } from '../services/notebook.service';
+import { NotebookService, NotebookSyncEvent } from '../services/notebook.service';
 import { HeadlessExportService } from '../services/headless-export.service';
 import { AiChatHandler } from './ai-chat.handler';
 
@@ -425,18 +425,15 @@ export class MessageRouter {
             }
             return false;
         }
-        const sync = () => this.notebookService!.replaceSources(
+        const sync = (onEvent: (event: NotebookSyncEvent) => void) => this.notebookService!.replaceSources(
             notebookId, lastExport.directory, 'txt', lastExport.baseFilename,
-            live ? (event) => live({ ...event }) : undefined,
+            onEvent,
             !!formData?.notebookAutoSyncHeadless
         );
         try {
             const result = live
-                ? await sync()
-                : await vscode.window.withProgress(
-                    { location: vscode.ProgressLocation.Notification, title: 'Syncing export with Gemini Notebook...' },
-                    sync
-                );
+                ? await sync((event) => live({ ...event }))
+                : await this.syncWithProgressNotification(sync);
             postTerminalLog(this.panel, `\n📓 Notebook synced: ${result.removedFiles.length} source(s) removed, ${result.addedFiles.length} added.\nReport: ${result.reportPath}\n`);
             if (live) {
                 live({ type: 'done', removed: result.removedFiles.length, added: result.addedFiles.length, reportPath: result.reportPath });
@@ -455,11 +452,51 @@ export class MessageRouter {
             postTerminalLog(this.panel, `\n❌ Notebook sync ${stopped ? 'stopped' : 'failed'}: ${err.message}\n`);
             if (live) {
                 live({ type: stopped ? 'stopped' : 'error', message: stopped ? 'Stopped by user. Notebook sources may have been partially updated.' : err.message });
+            } else if (stopped) {
+                vscode.window.showWarningMessage('Notebook sync stopped. Notebook sources may have been partially updated.');
             } else {
                 vscode.window.showErrorMessage(`Notebook sync failed: ${err.message}`);
             }
             return false;
         }
+    }
+
+    // VS Code fixes the label of a progress notification's stop button to "Cancel".
+    private syncWithProgressNotification<T>(sync: (onEvent: (event: NotebookSyncEvent) => void) => Promise<T>) {
+        return vscode.window.withProgress(
+            { location: vscode.ProgressLocation.Notification, title: 'Syncing export with Gemini Notebook', cancellable: true },
+            async (progress, token) => {
+                const startedAt = Date.now();
+                let removed = 0, removeTotal = 0, added = 0, addTotal = 0, percent = 0;
+                const report = () => {
+                    // The sync creates its abort controller late, so a cancel is re-sent until the sync ends.
+                    if (token.isCancellationRequested) this.notebookService?.abort();
+                    const total = removeTotal + addTotal;
+                    const next = total ? ((removed + added) / total) * 100 : 0;
+                    const elapsed = new Date(Date.now() - startedAt).toISOString().slice(14, 19);
+                    progress.report({ increment: next - percent, message: `Removal ${removed}/${removeTotal} · Add ${added}/${addTotal} · ${elapsed}` });
+                    percent = next;
+                };
+                token.onCancellationRequested(report);
+                report();
+                const timer = setInterval(report, 1000);
+                try {
+                    return await sync((event) => {
+                        if (event.type === 'plan') {
+                            removeTotal = event.remove?.length ?? 0;
+                            addTotal = event.upload?.length ?? 0;
+                        } else if (event.type === 'removed') {
+                            removed++;
+                        } else {
+                            added++;
+                        }
+                        report();
+                    });
+                } finally {
+                    clearInterval(timer);
+                }
+            }
+        );
     }
 
     private async handleRunExportWithNotebookSync(message: any, signal: AbortSignal) {

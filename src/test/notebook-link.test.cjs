@@ -140,10 +140,12 @@ test('Notebook Close remains disabled until the entire operation finishes', () =
     const elements = new Map();
     const element = () => ({
         style: {}, dataset: {}, listeners: {},
-        addEventListener(type, handler) { this.listeners[type] = handler; }
+        addEventListener(type, handler) { this.listeners[type] = handler; },
+        querySelectorAll: () => []
     });
     for (const id of ['btn-nb-sync-run', 'btn-nb-sync-stop', 'nb-sync-stop-label', 'btn-nb-sync-close',
-        'btn-nb-sync-open', 'btn-nb-sync-clear-chrome', 'nb-sync-progress-bar', 'nb-sync-progress-text', 'nb-sync-status']) {
+        'btn-nb-sync-open', 'btn-nb-sync-clear-chrome', 'nb-sync-progress-remove', 'nb-sync-progress-add', 'nb-sync-progress-text', 'nb-sync-status',
+        'nb-sync-delete-body', 'nb-sync-delete-count', 'nb-sync-add-body', 'nb-sync-add-count']) {
         elements.set(`#${id}`, element());
     }
     elements.set('.nb-sync-header', element());
@@ -209,14 +211,70 @@ test('Notebook Close remains disabled until the entire operation finishes', () =
         NotebookSyncModalComponent.handleSyncEvent({ type: 'finished' });
         assert.equal(close.disabled, false);
 
-        NotebookSyncModalComponent.open('test', { live: true, data: {} });
-        NotebookSyncModalComponent.handleSyncEvent({ type: 'done', removed: 1, added: 1, reportPath: 'report' });
-        assert.equal(close.disabled, true);
-        NotebookSyncModalComponent.handleSyncEvent({ type: 'finished' });
-        assert.equal(close.disabled, false);
+        const realNow = Date.now;
+        let now = 1000;
+        Date.now = () => now;
+        try {
+            NotebookSyncModalComponent.open('test', { live: true, data: {} });
+            NotebookSyncModalComponent.handleSyncEvent({ type: 'plan', remove: ['a', 'b'], upload: ['c', 'd'] });
+            NotebookSyncModalComponent.handleSyncEvent({ type: 'removed', name: 'a' });
+            now += 65000;
+            NotebookSyncModalComponent.handleSyncEvent({ type: 'uploaded', name: 'c' });
+            const text = elements.get('#nb-sync-progress-text');
+            assert.equal(text.innerHTML.replace(/<[^>]+>/g, ''), '1 / 2 files removal processed | 1 / 2 files to Add/Replace to process | time elapsed 01:05');
+            assert.deepEqual([elements.get('#nb-sync-progress-remove').style.width, elements.get('#nb-sync-progress-add').style.width], ['25%', '25%']);
+            NotebookSyncModalComponent.handleSyncEvent({ type: 'done', removed: 1, added: 1, reportPath: 'report' });
+            assert.equal(close.disabled, true);
+            NotebookSyncModalComponent.handleSyncEvent({ type: 'finished' });
+            assert.equal(close.disabled, false);
+            now += 5000;
+            NotebookSyncModalComponent.handleResult({ filesToPush: ['c'], sourcesToDelete: [] });
+            assert.match(text.innerHTML, /time elapsed 01:05$/, 'the timer stops with the operation');
+        } finally {
+            Date.now = realNow;
+        }
     } finally {
         global.document = originalDocument;
     }
+});
+
+test('the Notebook sync notification counts removals and adds, and Cancel stops the sync', async () => {
+    const reports = [];
+    const warnings = [];
+    let cancel;
+    let aborted = 0;
+    const token = { isCancellationRequested: false, onCancellationRequested: handler => { cancel = handler; } };
+    const { MessageRouter } = loadModule(path.resolve(__dirname, '../handlers/message.router.ts'), {
+        vscode: {
+            ProgressLocation: {},
+            window: {
+                withProgress: (options, task) => {
+                    assert.equal(options.cancellable, true);
+                    return task({ report: report => reports.push(report) }, token);
+                },
+                showWarningMessage: message => { warnings.push(message); }
+            }
+        },
+        '../services/output-log.service': { postTerminalLog() {} }
+    });
+    const router = Object.create(MessageRouter.prototype);
+    router.panel = {};
+    router.orchestrator = { lastExport: { directory: '/export', baseFilename: 'test' } };
+    router.notebookService = {
+        abort: () => { aborted++; },
+        replaceSources: async (id, directory, ext, baseFilename, onEvent) => {
+            onEvent({ type: 'plan', remove: ['a', 'b'], upload: ['c'] });
+            onEvent({ type: 'removed', name: 'a' });
+            token.isCancellationRequested = true;
+            cancel();
+            throw new Error('Stopped by user.');
+        }
+    };
+    assert.equal(await router.autoSyncNotebook({ notebook: true, notebookAutoSync: true, notebookId: 'test' }), false);
+    assert.match(reports.at(-1).message, /^Removal 1\/2 · Add 0\/1 · \d\d:\d\d$/);
+    assert.equal(Math.round(reports.reduce((sum, report) => sum + report.increment, 0)), 33);
+    assert.equal(aborted, 1);
+    assert.match(warnings[0], /sync stopped/);
 });
 
 test('Interactive button opens the sync popup and starts the preview', () => {
@@ -555,7 +613,7 @@ test('Run Export auto-syncs the notebook only when Notebook and Auto Sync are en
     const vscode = {
         ProgressLocation: { Notification: 15 },
         window: {
-            withProgress: async (_options, task) => task(),
+            withProgress: async (_options, task) => task({ report() {} }, { isCancellationRequested: false, onCancellationRequested() {} }),
             showWarningMessage: async (...args) => { prompts.push(args); return undefined; },
             showInformationMessage: async () => undefined,
             showErrorMessage: () => undefined

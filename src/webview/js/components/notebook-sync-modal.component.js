@@ -14,7 +14,11 @@ let running = false;
 let stopping = false;
 let previewDone = false;
 let currentPattern = '';
-let progress = { total: 0, done: 0 };
+const emptyProgress = () => ({ removeTotal: 0, removeDone: 0, addTotal: 0, addDone: 0 });
+let progress = emptyProgress();
+let startedAt = 0;
+let endedAt = 0;
+let timer;
 
 const el = (id) => document.getElementById(DIALOG_ID)?.querySelector(`#${id}`) ?? null;
 const loadingHtml = (text) => `<div class="nb-sync-placeholder"><span class="codicon codicon-sync spin-anim"></span> ${escapeHtml(text)}</div>`;
@@ -43,9 +47,25 @@ function emptyDeleteHtml() {
 }
 
 function updateProgress() {
-    const pct = progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
-    el('nb-sync-progress-bar').style.width = `${pct}%`;
-    el('nb-sync-progress-text').textContent = `${progress.done} / ${progress.total} file(s) processed`;
+    const { removeTotal, removeDone, addTotal, addDone } = progress;
+    const width = (done) => `${removeTotal + addTotal ? (done / (removeTotal + addTotal)) * 100 : 0}%`;
+    const elapsed = new Date((endedAt || Date.now()) - startedAt).toISOString().slice(14, 19);
+    el('nb-sync-progress-remove').style.width = width(removeDone);
+    el('nb-sync-progress-add').style.width = width(addDone);
+    el('nb-sync-progress-text').innerHTML = `<span class="nb-sync-count-remove">${removeDone} / ${removeTotal} files removal processed</span> | <span class="nb-sync-count-add">${addDone} / ${addTotal} files to Add/Replace to process</span> | time elapsed ${elapsed}`;
+}
+
+function startTimer() {
+    clearInterval(timer);
+    startedAt = Date.now();
+    endedAt = 0;
+    timer = setInterval(updateProgress, 1000);
+}
+
+function stopTimer() {
+    clearInterval(timer);
+    endedAt = Date.now();
+    updateProgress();
 }
 
 function setStatus(text) {
@@ -70,6 +90,8 @@ function setRunning(on) {
     running = on;
     if (!on) stopping = false;
     refreshButtons();
+    if (on) startTimer();
+    else stopTimer();
 }
 
 // Turns the "(page screenshot: <path>)" suffix of an error into a link that opens the image in VS Code.
@@ -127,7 +149,7 @@ export const NotebookSyncModalComponent = {
         running = true;
         stopping = false;
         previewDone = false;
-        progress = { total: 0, done: 0 };
+        progress = emptyProgress();
         const previouslyFocused = document.activeElement;
         const dialog = document.createElement('dialog');
         dialog.id = DIALOG_ID;
@@ -154,8 +176,8 @@ export const NotebookSyncModalComponent = {
                 </section>
             </div>
             <div class="nb-sync-progress-wrap">
-                <div class="nb-sync-progress"><div id="nb-sync-progress-bar" class="nb-sync-progress-bar"></div></div>
-                <div id="nb-sync-progress-text" class="nb-sync-progress-text">0 / 0 file(s) processed</div>
+                <div class="nb-sync-progress"><div id="nb-sync-progress-remove" class="nb-sync-progress-remove"></div><div id="nb-sync-progress-add" class="nb-sync-progress-add"></div></div>
+                <div id="nb-sync-progress-text" class="nb-sync-progress-text"></div>
             </div>
             <div id="nb-sync-status" class="nb-sync-status" role="status"></div>
             <div id="nb-sync-footer-info" class="nb-sync-footer-info"></div>
@@ -202,9 +224,9 @@ export const NotebookSyncModalComponent = {
         });
         dialog.querySelector('#btn-nb-sync-run')?.addEventListener('click', () => {
             if (running || !previewDone) return;
+            progress = emptyProgress();
             setRunning(true);
             setStatus('Starting export...');
-            progress = { total: 0, done: 0 };
             updateProgress();
             bridge.postMessage('runExportWithNotebookSync', {
                 currentHistoryId: state.currentSelectedId,
@@ -219,13 +241,12 @@ export const NotebookSyncModalComponent = {
             bridge.postMessage('stopNotebookSync');
         });
 
+        startTimer();
         updateProgress();
         refreshButtons();
         dialog.showModal();
         if (options.live && options.data) {
             setStatus('Starting export...');
-            progress = { total: 0, done: 0 };
-            updateProgress();
             bridge.postMessage('runExportWithNotebookSync', {
                 currentHistoryId: state.currentSelectedId,
                 data: options.data
@@ -261,7 +282,7 @@ export const NotebookSyncModalComponent = {
             renderList('nb-sync-delete-body', 'nb-sync-delete-count', sourcesToDelete, 'delete', emptyDeleteHtml());
         }
         if (filesToPush && sourcesToDelete) {
-            progress = { total: filesToPush.length + sourcesToDelete.length, done: 0 };
+            progress = { ...emptyProgress(), removeTotal: sourcesToDelete.length, addTotal: filesToPush.length };
             updateProgress();
         }
         if (message.exportDir) {
@@ -301,19 +322,19 @@ export const NotebookSyncModalComponent = {
             case 'plan':
                 renderList('nb-sync-delete-body', 'nb-sync-delete-count', event.remove || [], 'delete', emptyDeleteHtml());
                 renderList('nb-sync-add-body', 'nb-sync-add-count', event.upload || [], 'add', 'No file to upload.');
-                progress = { total: (event.remove || []).length + (event.upload || []).length, done: 0 };
+                progress = { ...emptyProgress(), removeTotal: (event.remove || []).length, addTotal: (event.upload || []).length };
                 updateProgress();
                 setStatus(`Replacing ${(event.remove || []).length} source(s) with ${(event.upload || []).length} file(s)...`);
                 break;
             case 'removed':
                 markItem('nb-sync-delete-body', event.name, 'is-removed', 'codicon-close');
-                progress.done++;
+                progress.removeDone++;
                 updateProgress();
                 setStatus(`Removed "${event.name}".`);
                 break;
             case 'uploaded':
                 markItem('nb-sync-add-body', event.name, 'is-uploaded', 'codicon-check');
-                progress.done++;
+                progress.addDone++;
                 updateProgress();
                 setStatus(`Uploaded "${event.name}".`);
                 break;
