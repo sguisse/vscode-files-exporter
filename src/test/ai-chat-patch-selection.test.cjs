@@ -184,8 +184,11 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         assert.match(reapplied.error, /update-from-git-patch\.sh failed/);
         assert.equal(fs.readFileSync(notes, 'utf8'), 'one\ntwo\nthree\nadded\nfour\n');
         assert.match((await apply(addLine, path.join(repo, 'missing'))).error, /not found/);
-        const { extractAffectedFilesFromPatch } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
+        const { extractAffectedFilesFromPatch, parseAiChatResponse } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
         assert.deepEqual(extractAffectedFilesFromPatch('diff --git "a/old name " "b/new name "\n'), ['old name ', 'new name ']);
+        const fence = '```';
+        assert.deepEqual(parseAiChatResponse(`Need these:\n${fence}plaintext\nsrc/a.ts\nsrc/b.css\n${fence}`).missingFiles, ['src/a.ts', 'src/b.css']);
+        assert.deepEqual(parseAiChatResponse(`${fence}plaintext\nsrc/a.ts\n- src/b.ts\n${fence}`).missingFiles, []);
         const handler = Object.create(AiChatHandler.prototype);
         const messages = [];
         handler.panel = { webview: { postMessage: (message) => messages.push(message) } };

@@ -544,7 +544,7 @@ export function parseAiChatResponse(rawResponse: string): AiChatParsedResponse {
     let missingFiles: string[] = [];
     if (!patchText) {
         for (const b of blocks) {
-            if (b.lang === 'text' || b.lang === 'txt' || b.lang === '') {
+            if (['', 'text', 'txt', 'plaintext'].includes(b.lang)) {
                 const detected = looksLikeMissingFilesList(b.content);
                 if (detected.length > 0) {
                     missingFiles = detected;
