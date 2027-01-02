@@ -255,7 +255,17 @@ export interface AiChatReferenceKitsDocument {
     items: AiChatReferenceKit[];
 }
 
+export type AiChatPromptKind = 'contexts' | 'expecteds' | 'outputs';
+
+export interface AiChatPromptHistoryEntry {
+    at: string;
+    content: string;
+}
+
+export type AiChatPromptHistory = Record<AiChatPromptKind, AiChatPromptHistoryEntry[]>;
+
 export interface AiChatConfigBundle {
+    promptHistory: AiChatPromptHistory;
     targetsDoc: AiChatTargetsDocument;
     modelsDoc: AiChatModelsDocument;
     notebooksDoc: AiChatNotebooksDocument;

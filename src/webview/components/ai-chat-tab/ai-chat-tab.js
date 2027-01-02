@@ -133,7 +133,7 @@ export class AiChatTab {
         });
 
         this.contextPromptTab = new ContextPromptTab(this.state, {
-            onOpenPresetModal: (kind) => this.presetModal.open(kind),
+            onOpenPresetModal: (kind, content) => this.presetModal.open(kind, content),
             onOpenSkillModal: (skillId) => this.skillModal.open(skillId),
             onBudgetChanged: () => this.referencesTab.renderContextBudgetBar(),
             onOutputContractChanged: () => this.referencesTab.renderExtraSkills(),
@@ -896,10 +896,12 @@ export class AiChatTab {
                 break;
                 }
             case 'aiChatPresetSelected':
-                this.contextPromptTab.applyPresetSelected(
-                    message.kind === 'outputs' ? 'outputs' : 'contexts',
-                    message.id
-                );
+                this.contextPromptTab.applyPresetSelected(message.kind, message.id);
+                this.llmResultPane.refreshActionButtons();
+                break;
+            case 'aiChatPromptHistory':
+                if (this.state.bundle) this.state.bundle.promptHistory = message.promptHistory;
+                this.contextPromptTab.refreshHistories();
                 break;
                 case 'aiChatMultiBlockPasteContent':
                     this.applyMultiBlockPaste(message);

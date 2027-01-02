@@ -91,6 +91,15 @@ export function initTextareaCopyButtons() {
         wrap.appendChild(textarea);
         actions.appendChild(clearBtn);
         actions.appendChild(copyBtn);
+        if (textarea.id === 'ai-chat-quick-message') {
+            const send = el('btn-ai-chat-quick-send');
+            if (send) {
+                const separator = document.createElement('span');
+                separator.className = 'ai-chat-textarea-separator';
+                separator.setAttribute('aria-hidden', 'true');
+                actions.prepend(send, separator);
+            }
+        }
         wrap.appendChild(actions);
     });
 }

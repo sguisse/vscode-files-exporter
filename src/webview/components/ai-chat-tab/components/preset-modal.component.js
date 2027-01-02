@@ -37,14 +37,14 @@ export class PresetModalComponent {
         });
     }
 
-    open(kind) {
+    open(kind, content = '') {
         this.state.activePresetModalKind = ['contexts', 'expecteds', 'outputs'].includes(kind) ? kind : 'contexts';
         const label = { contexts: 'Context', expecteds: 'Expected', outputs: 'Output' }[this.state.activePresetModalKind];
         el('ai-chat-preset-modal-title').textContent = `Add ${label} Preset`;
         el('ai-chat-preset-modal-subtitle').textContent = `Saved directly to ${this.state.activePresetModalKind}.yaml`;
         el('ai-chat-preset-label').value = '';
         el('ai-chat-preset-id').value = '';
-        el('ai-chat-preset-content').value = '';
+        el('ai-chat-preset-content').value = content;
         el('ai-chat-preset-default').checked = false;
         const dialog = el('ai-chat-preset-modal');
         if (dialog && !dialog.open) {

@@ -347,7 +347,8 @@ function serializeScalar(value: unknown, indentSpaces: number): string {
         return String(value);
     }
     const text = String(value);
-    if (text.includes('\n')) {
+    // A block scalar takes its indent from the first line, so an indented first line must stay quoted.
+    if (text.includes('\n') && !/^\n*[ \t]/.test(text)) {
         const prefix = ' '.repeat(indentSpaces + 2);
         const body = text
             .replace(/\r\n/g, '\n')

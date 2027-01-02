@@ -2,6 +2,7 @@ import { ContextBlockComponent } from './components/context-block.component.js';
 import { ExpectedBlockComponent } from './components/expected-block.component.js';
 import { OutputBlockComponent } from './components/output-block.component.js';
 import { OutputSkillsBarComponent } from './components/output-skills-bar.component.js';
+import { PromptHistoryComponent } from './components/prompt-history.component.js';
 
 export class ContextPromptTab {
     constructor(state, { onOpenPresetModal, onOpenSkillModal, onBudgetChanged, onOutputContractChanged, onSubmitShortcut } = {}) {
@@ -34,13 +35,30 @@ export class ContextPromptTab {
                 onBudgetChanged?.();
             }
         });
+        this.quickBlock = new ExpectedBlockComponent(state, {
+            name: 'quick',
+            textareaId: 'ai-chat-quick-message',
+            onOpenPresetModal
+        });
+        this.histories = [
+            ['context', 'contexts', 'ai-chat-context-text', (content) => onOpenPresetModal?.('contexts', content)],
+            ['expected', 'expecteds', 'ai-chat-expected-text', (content) => this.expectedBlock.addPreset(content)],
+            ['output', 'outputs', 'ai-chat-output-text', (content) => onOpenPresetModal?.('outputs', content)],
+            ['quick', 'expecteds', 'ai-chat-quick-message', (content) => this.quickBlock.addPreset(content)]
+        ].map(([name, kind, textareaId, onToPreset]) => new PromptHistoryComponent(state, { name, kind, textareaId, onToPreset }));
     }
 
     init() {
         this.contextBlock.init();
         this.expectedBlock.init();
         this.outputBlock.init();
+        this.quickBlock.init();
+        this.histories.forEach((history) => history.init());
         this.outputSkillsBar.init();
+    }
+
+    refreshHistories() {
+        this.histories.forEach((history) => history.refresh());
     }
 
     onConfigLoaded(firstLoad) {
@@ -65,6 +83,11 @@ export class ContextPromptTab {
             this.outputBlock.applyPreset(this.outputBlock.getSelectedId(), firstLoad);
         }
         this.refreshPresetDeleteButtons();
+
+        // The quick block starts with no preset, so loading never overwrites what is being typed.
+        this.quickBlock.populate([{ id: '', label: 'Preset…' }, ...(bundle?.expectedsDoc?.items || [])], this.quickBlock.getSelectedId());
+        this.quickBlock.refreshDeleteButton();
+        this.refreshHistories();
     }
 
     applyPresetSelected(kind, id) {
@@ -73,19 +96,22 @@ export class ContextPromptTab {
             this.outputBlock.setSelectedId(id);
             this.outputBlock.applyPreset(id, true);
         } else if (kind === 'expecteds') {
-            this.expectedBlock.setSelectedId(id);
-            this.expectedBlock.applyPreset(id);
+            const block = this.state.expectedsPresetOrigin === 'quick' ? this.quickBlock : this.expectedBlock;
+            block.setSelectedId(id);
+            block.applyPreset(id);
         } else {
             this.contextBlock.setSelectedId(id);
             this.contextBlock.applyPreset(id);
         }
         this.refreshPresetDeleteButtons();
+        this.refreshHistories();
     }
 
     refreshPresetDeleteButtons() {
         this.contextBlock.refreshDeleteButton();
         this.expectedBlock.refreshDeleteButton();
         this.outputBlock.refreshDeleteButton();
+        this.quickBlock.refreshDeleteButton();
     }
 
     setExpectedText(text) {
@@ -99,6 +125,8 @@ export class ContextPromptTab {
         this.expectedBlock.setSelectedId('');
         this.outputBlock.setSelectedId('');
         this.outputBlock.setValue('');
+        this.quickBlock.setSelectedId('');
+        this.refreshHistories();
         this.outputSkillsBar.selectDefaultSkills();
         this.contextBlock.onContentChanged?.();
         this.outputBlock.onOutputChanged?.();

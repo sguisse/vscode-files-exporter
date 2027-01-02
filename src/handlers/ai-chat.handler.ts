@@ -123,6 +123,12 @@ export class AiChatHandler {
             case 'aiChatOpenConfigFile':
                 await this.handleOpenConfigFile(message);
                 return true;
+            case 'aiChatRemovePromptHistory':
+                if (['contexts', 'expecteds', 'outputs'].includes(message.kind)) {
+                    this.aiConfigService.removePromptHistory(message.kind, String(message.at || ''));
+                    this.postPromptHistory();
+                }
+                return true;
             case 'aiChatSavePresets':
                 await this.handleSavePresets(message);
                 return true;
@@ -1287,6 +1293,22 @@ export class AiChatHandler {
         }
     }
 
+    private postPromptHistory(): void {
+        this.panel.webview.postMessage({ command: 'aiChatPromptHistory', promptHistory: this.aiConfigService.loadPromptHistories() });
+    }
+
+    // History is a convenience: failing to write it must never block a send.
+    private recordPromptHistory(request: AiChatPromptRequest): void {
+        try {
+            this.aiConfigService.addPromptHistory('contexts', request.contextText);
+            this.aiConfigService.addPromptHistory('expecteds', request.expectedText);
+            this.aiConfigService.addPromptHistory('outputs', request.outputText);
+            this.postPromptHistory();
+        } catch (err: unknown) {
+            this.postTerminal(`Prompt history not saved: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+        }
+    }
+
     private async handleCopyPrompt(message: any): Promise<void> {
         try {
             const request = (message.request || {}) as AiChatPromptRequest;
@@ -1330,6 +1352,7 @@ export class AiChatHandler {
                 return;
             }
             await vscode.env.clipboard.writeText(assembledPrompt);
+            this.recordPromptHistory(request);
 
             const estimatedPromptTokens = this.estimateTokens(assembledPrompt);
             const estimatedBasePromptTokens = this.estimateTokens(coreOnlyPrompt);
@@ -1635,6 +1658,7 @@ export class AiChatHandler {
             isEstimated: true
         };
 
+        this.recordPromptHistory(request);
         const repo = this.configService.getRepoName();
         const historyEntry = await this.aiHistoryService.append({
             repo,

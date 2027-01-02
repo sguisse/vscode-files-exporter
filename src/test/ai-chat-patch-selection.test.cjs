@@ -187,6 +187,16 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         const { extractAffectedFilesFromPatch, parseAiChatResponse } = require('../services/ai-chat/ai-chat-response-parser.util.ts');
         assert.deepEqual(extractAffectedFilesFromPatch('diff --git "a/old name " "b/new name "\n'), ['old name ', 'new name ']);
         const fence = '```';
+        for (const content of ['', '  \n ', 'one', 'one\n', '  indented\nflush\n\nlast: line # kept', '  indented\nflush\n\nlast: line # kept', 'one']) {
+            config.addPromptHistory('expecteds', content);
+        }
+        const stored = config.loadPromptHistory('expecteds');
+        assert.deepEqual(stored.map((entry) => entry.content), ['one', '  indented\nflush\n\nlast: line # kept', 'one']);
+        config.addPromptHistory('outputs', 'first line\nsecond line');
+        assert.match(fs.readFileSync(path.join(dir, 'storage', 'ai-chat', 'outputs-history.yaml'), 'utf8'), /- at: ".+Z"\n    content: \|-\n {6}first line\n {6}second line\n/);
+        config.removePromptHistory('expecteds', stored[1].at);
+        assert.equal(config.loadPromptHistory('expecteds').some((entry) => entry.content.includes('indented')), false);
+        assert.deepEqual(config.loadPromptHistory('contexts'), []);
         assert.deepEqual(parseAiChatResponse(`Need these:\n${fence}plaintext\nsrc/a.ts\nsrc/b.css\n${fence}`).missingFiles, ['src/a.ts', 'src/b.css']);
         assert.deepEqual(parseAiChatResponse(`${fence}plaintext\nsrc/a.ts\n- src/b.ts\n${fence}`).missingFiles, []);
         const handler = Object.create(AiChatHandler.prototype);
@@ -900,6 +910,63 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.equal(await quick.inputValue(), '');
         assert.equal((await page.locator('[data-history-id="quick"] .ai-chat-prompt-expected').innerText()).replace(/\s+/g, ' ').trim(),
             '<expected> And now?');
+
+        // Sent history: ↑/↓ recall, dropdown selection, removal and conversion to a preset.
+        await page.evaluate(() => {
+            const at = (day) => `2027-01-0${day}T10:00:00.000Z`;
+            messages.length = 0;
+            tab.state.isBusy = false;
+            tab.state.bundle = { expectedsDoc: { defaultId: 'p', items: [{ id: 'p', label: 'P', content: 'preset text' }] } };
+            tab.handleMessage({ command: 'aiChatPromptHistory', promptHistory: { contexts: [], outputs: [], expecteds: [
+                { at: at(1), content: 'oldest' }, { at: at(2), content: 'newest\nsecond line' }
+            ] } });
+            tab.leftTabsNav.switchTo('prompt');
+        });
+        const expected = page.locator('#ai-chat-expected-text');
+        await expected.fill('draft');
+        const caret = (position) => expected.evaluate((node, at) => node.setSelectionRange(at ?? node.value.length, at ?? node.value.length), position);
+        await caret(0);
+        await expected.press('ArrowUp');
+        assert.equal(await expected.inputValue(), 'newest\nsecond line');
+        await expected.press('ArrowUp');
+        assert.equal(await expected.inputValue(), 'oldest');
+        await expected.press('ArrowUp');
+        assert.equal(await expected.inputValue(), 'oldest', 'stops at the oldest entry');
+        await caret(null);
+        await expected.press('ArrowDown');
+        assert.equal(await expected.inputValue(), 'newest\nsecond line');
+        await caret(null);
+        await expected.press('ArrowDown');
+        assert.equal(await expected.inputValue(), 'draft', 'returns to the unsent draft');
+        await caret(2);
+        await expected.press('ArrowUp');
+        assert.equal(await expected.inputValue(), 'draft', 'the arrow only moves the caret inside the text');
+
+        const remove = page.locator('#btn-ai-chat-expected-history-remove');
+        assert.equal(await remove.evaluate((button) => button.disabled), true);
+        await page.locator('#ai-chat-expected-history').selectOption('2027-01-01T10:00:00.000Z');
+        assert.equal(await expected.inputValue(), 'oldest');
+        await page.locator('#btn-ai-chat-expected-history-preset').click();
+        assert.equal(await page.locator('#ai-chat-preset-content').inputValue(), 'oldest');
+        await page.locator('#btn-ai-chat-preset-cancel').click();
+        await remove.click();
+        assert.deepEqual(await page.evaluate(() => messages.find((m) => m.command === 'aiChatRemovePromptHistory')),
+            { command: 'aiChatRemovePromptHistory', kind: 'expecteds', at: '2027-01-01T10:00:00.000Z' });
+
+        // The quick message shares the <expected> history and presets, without touching the <expected> text.
+        await quick.fill('');
+        await quick.press('ArrowUp');
+        assert.equal(await quick.inputValue(), 'newest\nsecond line');
+        assert.equal(await quickSend.isDisabled(), false);
+        await page.evaluate(() => {
+            tab.contextPromptTab.quickBlock.populate(tab.state.bundle.expectedsDoc.items, '');
+            tab.state.expectedsPresetOrigin = 'quick';
+            tab.handleMessage({ command: 'aiChatPresetSelected', kind: 'expecteds', id: 'p' });
+        });
+        assert.deepEqual([await quick.inputValue(), await expected.inputValue()], ['preset text', 'oldest']);
+        assert.deepEqual(await page.evaluate(() => [...document.getElementById('btn-ai-chat-quick-send').parentElement.children]
+            .map((node) => node.id || node.className.replace('ai-chat-textarea-action-btn ', ''))),
+        ['btn-ai-chat-quick-send', 'ai-chat-textarea-separator', 'ai-chat-textarea-clear-btn', 'ai-chat-textarea-copy-btn']);
     } finally {
         await browser.close();
     }

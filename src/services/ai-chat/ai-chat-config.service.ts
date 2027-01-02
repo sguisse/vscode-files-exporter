@@ -8,6 +8,9 @@ import {
     AiChatNotebooksDiffSummary,
     AiChatNotebooksDocument,
     AiChatPresetsDocument,
+    AiChatPromptHistory,
+    AiChatPromptHistoryEntry,
+    AiChatPromptKind,
     AiChatPromptPreset,
     AiChatProviderCategory,
     AiChatReferenceKit,
@@ -311,6 +314,52 @@ export class AiChatConfigService {
         };
         await fs.promises.writeFile(targetPath, stringifySimpleYaml(sanitized), 'utf8');
         return targetPath;
+    }
+
+    // Sent prompts stay in the extension's own storage, never beside a preset file that may be shared.
+    private promptHistoryPath(kind: AiChatPromptKind): string {
+        return path.join(this.userFallbackDir, `${kind}-history.yaml`);
+    }
+
+    /** Sent contents of one prompt block, oldest first. */
+    public loadPromptHistory(kind: AiChatPromptKind): AiChatPromptHistoryEntry[] {
+        const file = this.promptHistoryPath(kind);
+        if (!fs.existsSync(file)) {
+            return [];
+        }
+        const data = parseSimpleYaml<{ entries?: any[] }>(fs.readFileSync(file, 'utf8'));
+        return (Array.isArray(data.entries) ? data.entries : [])
+            .map((entry: any) => ({ at: String(entry?.at || ''), content: String(entry?.content ?? '') }))
+            .filter((entry) => entry.at && entry.content.trim());
+    }
+
+    public loadPromptHistories(): AiChatPromptHistory {
+        return {
+            contexts: this.loadPromptHistory('contexts'),
+            expecteds: this.loadPromptHistory('expecteds'),
+            outputs: this.loadPromptHistory('outputs')
+        };
+    }
+
+    public addPromptHistory(kind: AiChatPromptKind, content: string): void {
+        // Normalized the way YAML reads it back, so an identical send is recognized.
+        const text = String(content || '').replace(/\r\n/g, '\n').replace(/^[ \t]+$/gm, '').trimEnd();
+        const entries = this.loadPromptHistory(kind);
+        if (!text || entries[entries.length - 1]?.content === text) {
+            return;
+        }
+        // ponytail: the file is rewritten on each send; the 100-entry cap keeps that cheap.
+        this.writePromptHistory(kind, [...entries, { at: new Date().toISOString(), content: text }].slice(-100));
+    }
+
+    public removePromptHistory(kind: AiChatPromptKind, at: string): void {
+        this.writePromptHistory(kind, this.loadPromptHistory(kind).filter((entry) => entry.at !== at));
+    }
+
+    private writePromptHistory(kind: AiChatPromptKind, entries: AiChatPromptHistoryEntry[]): void {
+        const file = this.promptHistoryPath(kind);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, stringifySimpleYaml({ entries }), 'utf8');
     }
 
     public loadSkill(skillId: string): AiChatSkillDefinition {
@@ -1040,6 +1089,7 @@ export class AiChatConfigService {
             contextsDoc: contexts.doc,
             expectedsDoc: expecteds.doc,
             outputsDoc: outputs.doc,
+            promptHistory: this.loadPromptHistories(),
             skills,
             extraSkills: this.listExtraSkills(),
             validatorsDoc: validators.doc,

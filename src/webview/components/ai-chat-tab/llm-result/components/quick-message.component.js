@@ -10,6 +10,7 @@ export class QuickMessageComponent {
     init() {
         const textarea = el('ai-chat-quick-message');
         textarea?.addEventListener('input', () => this.refreshButton());
+        el('ai-chat-quick-select')?.addEventListener('change', () => this.refreshButton());
         textarea?.addEventListener('keydown', (e) => {
             if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                 e.preventDefault();

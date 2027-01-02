@@ -1532,14 +1532,20 @@
                                 </div>
 
                                 <div id="ai-chat-quick-footer" class="ai-chat-quick-footer">
-                                    <div class="ai-chat-quick-header">
+                                    <div class="ai-chat-block-header">
                                         <span class="ai-chat-block-title"><span class="codicon codicon-comment"></span> Quick Message</span>
-                                        <span class="ai-chat-hint-inline">Cmd/Ctrl+Enter</span>
-                                        <button id="btn-ai-chat-quick-send" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send without context or output, with the attached references" disabled>
-                                            <span class="codicon codicon-send"></span><span>Send</span>
-                                        </button>
+                                        <div class="ai-chat-block-controls">
+                                            <select id="ai-chat-quick-select" class="ai-chat-select ai-chat-preset-select" aria-label="Quick message preset"></select>
+                                            <vscode-button id="btn-ai-chat-add-quick-preset" appearance="icon" class="icon-btn" data-tooltip="Add a new expected preset to expecteds.yaml"><span class="codicon codicon-add"></span></vscode-button>
+                                            <vscode-button id="btn-ai-chat-save-quick-preset" appearance="icon" class="icon-btn" data-tooltip="Save the quick message into the selected preset in expecteds.yaml"><span class="codicon codicon-save"></span></vscode-button>
+                                            <vscode-button id="btn-ai-chat-delete-quick-preset" appearance="icon" class="icon-btn" data-tooltip="Remove selected expected preset from expecteds.yaml"><span class="codicon codicon-trash"></span></vscode-button>
+                                            <vscode-button id="btn-ai-chat-open-quicks-yaml" appearance="icon" class="icon-btn" data-tooltip="Open expecteds.yaml in VS Code"><span class="codicon codicon-go-to-file"></span></vscode-button>
+                                        </div>
                                     </div>
-                                    <textarea id="ai-chat-quick-message" class="ai-chat-textarea ai-chat-textarea-quick" rows="2" aria-label="Quick message" placeholder="Ask a follow-up... (:: for emoji, paste a file or image to attach it)"></textarea>
+                                    <textarea id="ai-chat-quick-message" class="ai-chat-textarea ai-chat-textarea-quick" rows="2" aria-label="Quick message" placeholder="Ask a follow-up... (Cmd/Ctrl+Enter to send, ↑/↓ history, :: emoji)"></textarea>
+                                    <button id="btn-ai-chat-quick-send" type="button" class="ai-chat-textarea-action-btn" aria-label="Send quick message" data-tooltip="Send (Cmd/Ctrl+Enter) without context or output" disabled>
+                                        <span class="codicon codicon-chevron-right"></span>
+                                    </button>
                                 </div>
                             </div>
                             <!-- END: components/webview/ai-chat-tab/blocks/llm-result-pane.html -->
