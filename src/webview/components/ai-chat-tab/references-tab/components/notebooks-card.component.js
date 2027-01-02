@@ -9,6 +9,12 @@ import {
     compareNullableSortNumbers,
     savePersistedReferencesForRepo
 } from '../../ai-chat-state.js';
+import {
+    bindReferenceCopyButtons,
+    copySelectedReferenceTitles,
+    referenceCopyButtonHtml,
+    referenceTitle
+} from './reference-copy.component.js';
 
 export class NotebooksCardComponent {
     constructor(state, { getNotebookAttachStatus, onFetchNotebooks, onSelectionChanged } = {}) {
@@ -39,6 +45,11 @@ export class NotebooksCardComponent {
             savePersistedReferencesForRepo(this.state);
             this.render();
             this.onSelectionChanged?.();
+        });
+        el('btn-ai-chat-copy-notebook-titles')?.addEventListener('click', () => {
+            if (!this.supportsNotebooks) return;
+            const lines = this.selectedReferenceTitles();
+            if (lines.length) copySelectedReferenceTitles(lines, 'Selected Notebook titles');
         });
         el('ai-chat-ref-notebooks-search')?.addEventListener('input', (e) => {
             if (!this.supportsNotebooks) return;
@@ -234,6 +245,22 @@ export class NotebooksCardComponent {
         this.onSelectionChanged?.();
     }
 
+    // Selected notebooks in display order, then selected ids no longer on the target.
+    getSelectedItems(allNotebooks) {
+        const byId = new Map(allNotebooks.map((nb) => [nb.id, nb]));
+        const selectedSet = new Set(this.state.selectedNotebookIds);
+        const selectedPresent = allNotebooks.filter((nb) => selectedSet.has(nb.id));
+        const missingSelected = this.state.selectedNotebookIds
+            .filter((id) => !byId.has(id))
+            .map((id) => ({ id, title: id, missingOnTarget: true }));
+        return [...selectedPresent, ...missingSelected];
+    }
+
+    selectedReferenceTitles() {
+        return this.getSelectedItems(this.getNotebooksForCurrentTarget())
+            .map((nb) => referenceTitle('notebook', nb.title));
+    }
+
     render() {
         const listEl = el('ai-chat-ref-notebooks-list');
         const countEl = el('ai-chat-ref-notebooks-count');
@@ -257,7 +284,6 @@ export class NotebooksCardComponent {
         }
 
         const allNotebooks = this.getNotebooksForCurrentTarget();
-        const byId = new Map(allNotebooks.map((nb) => [nb.id, nb]));
         const selectedSet = new Set(this.state.selectedNotebookIds);
         const queryNorm = normalizeNotebookKey(this.state.notebookSearchQuery);
 
@@ -269,12 +295,10 @@ export class NotebooksCardComponent {
             return hay.includes(queryNorm);
         };
 
-        const selectedPresent = allNotebooks.filter((nb) => selectedSet.has(nb.id));
-        const missingSelected = this.state.selectedNotebookIds
-            .filter((id) => !byId.has(id))
-            .map((id) => ({ id, title: id, missingOnTarget: true }));
-        const selectedItems = [...selectedPresent, ...missingSelected];
+        const selectedItems = this.getSelectedItems(allNotebooks);
         const unselectedItems = allNotebooks.filter((nb) => !selectedSet.has(nb.id) && matchesQuery(nb));
+        const copyAllBtn = el('btn-ai-chat-copy-notebook-titles');
+        if (copyAllBtn) copyAllBtn.disabled = selectedItems.length === 0;
 
         if (countEl) {
             countEl.textContent = `${selectedItems.length} selected`;
@@ -365,7 +389,7 @@ export class NotebooksCardComponent {
                             <span>${escapeHtml(metaParts.join(' • ') || (isMissing ? 'Previously selected notebook' : 'Cached notebook'))}</span>
                         </div>
                     </div>
-                    ${syncBtn}
+                    <div class="ai-chat-ref-row-actions">${syncBtn}${referenceCopyButtonHtml('notebook', nb.title)}</div>
                 </div>
             `;
         };
@@ -382,6 +406,7 @@ export class NotebooksCardComponent {
         }
 
         listEl.innerHTML = htmlParts.join('');
+        bindReferenceCopyButtons(listEl);
         listEl.querySelectorAll('.ai-chat-ref-row').forEach((row) => {
             row.addEventListener('click', (e) => {
                 if (e.target.closest('.ai-chat-ref-sync-btn')) {

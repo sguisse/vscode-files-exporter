@@ -10,6 +10,12 @@ import {
     estimateTokens,
     savePersistedReferencesForRepo
 } from '../../ai-chat-state.js';
+import {
+    bindReferenceCopyButtons,
+    copySelectedReferenceTitles,
+    referenceCopyButtonHtml,
+    referenceTitle
+} from './reference-copy.component.js';
 
 // Output skills and their <output> checkbox, in display order.
 const OUTPUT_SKILL_INPUTS = {
@@ -41,6 +47,10 @@ export class ExtraSkillsCardComponent {
         });
         el('btn-ai-chat-ref-skills-open-dir')?.addEventListener('click', () => {
             bridge.postMessage('aiChatOpenSkillsDir');
+        });
+        el('btn-ai-chat-ref-skills-copy')?.addEventListener('click', () => {
+            const lines = this.selectedReferenceTitles();
+            if (lines.length) copySelectedReferenceTitles(lines, 'Selected Extra Skill titles');
         });
         el('btn-ai-chat-ref-skills-clear')?.addEventListener('click', () => {
             const unchecked = Object.values(OUTPUT_SKILL_INPUTS).filter(uncheckOutputSkill).length;
@@ -120,6 +130,29 @@ export class ExtraSkillsCardComponent {
         return this.getExtraSkills().find((s) => s.id === skillId) || null;
     }
 
+    getTickedOutputSkillIds() {
+        return new Set(Object.keys(OUTPUT_SKILL_INPUTS).filter((id) => el(OUTPUT_SKILL_INPUTS[id])?.checked));
+    }
+
+    // Ticked output skills come first, then the other selected skills, then missing references.
+    getSelectedItems(allSkills = this.getExtraSkills()) {
+        const byId = new Map(allSkills.map((s) => [s.id, s]));
+        const selectedSet = new Set(this.state.selectedExtraSkillIds);
+        const selectedPresent = allSkills.filter((s) => selectedSet.has(s.id));
+        const missingSelected = this.state.selectedExtraSkillIds
+            .filter((id) => !byId.has(id))
+            .map((id) => ({ id, name: id, description: '', instructions: '', missingSkill: true }));
+        const ticked = this.getTickedOutputSkillIds();
+        const pinned = Object.keys(OUTPUT_SKILL_INPUTS)
+            .filter((id) => byId.has(id) && (selectedSet.has(id) || ticked.has(id)))
+            .map((id) => byId.get(id));
+        return [...pinned, ...selectedPresent.filter((s) => !pinned.includes(s)), ...missingSelected];
+    }
+
+    selectedReferenceTitles() {
+        return this.getSelectedItems().map((skill) => referenceTitle('skill', skill.name || skill.id));
+    }
+
     hasPatchConflict(skill) {
         if (!skill) return false;
         const patchInjected = Boolean(el('ai-chat-inject-skill-patch')?.checked);
@@ -154,24 +187,17 @@ export class ExtraSkillsCardComponent {
         if (!listEl) return;
 
         const allSkills = this.getExtraSkills();
-        const byId = new Map(allSkills.map((s) => [s.id, s]));
-        const selectedSet = new Set(this.state.selectedExtraSkillIds);
         const queryNorm = normalizeNotebookKey(this.state.extraSkillSearchQuery);
         const matchesQuery = (s) => {
             if (!queryNorm) return true;
             return normalizeNotebookKey(`${s.name || ''} ${s.id || ''} ${s.description || ''}`).includes(queryNorm);
         };
 
-        const selectedPresent = allSkills.filter((s) => selectedSet.has(s.id));
-        const missingSelected = this.state.selectedExtraSkillIds
-            .filter((id) => !byId.has(id))
-            .map((id) => ({ id, name: id, description: '', instructions: '', missingSkill: true }));
-        const ticked = new Set(Object.keys(OUTPUT_SKILL_INPUTS).filter((id) => el(OUTPUT_SKILL_INPUTS[id])?.checked));
-        const pinned = Object.keys(OUTPUT_SKILL_INPUTS)
-            .filter((id) => byId.has(id) && (selectedSet.has(id) || ticked.has(id)))
-            .map((id) => byId.get(id));
-        const selectedItems = [...pinned, ...selectedPresent.filter((s) => !pinned.includes(s)), ...missingSelected];
+        const selectedItems = this.getSelectedItems(allSkills);
+        const ticked = this.getTickedOutputSkillIds();
         const unselectedItems = allSkills.filter((s) => !selectedItems.includes(s) && matchesQuery(s));
+        const copyAllBtn = el('btn-ai-chat-ref-skills-copy');
+        if (copyAllBtn) copyAllBtn.disabled = selectedItems.length === 0;
 
         if (countEl) {
             countEl.textContent = `${selectedItems.length} selected`;
@@ -257,6 +283,7 @@ export class ExtraSkillsCardComponent {
                         ${!isMissing && skill.isExtra
                             ? `<button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-skill-id="${escapeAttr(skill.id)}" title="Delete Extra Skill YAML"><span class="codicon codicon-trash"></span></button>`
                             : ''}
+                        ${referenceCopyButtonHtml('skill', skill.name || skill.id)}
                     </div>
                 </div>
             `;
@@ -273,6 +300,7 @@ export class ExtraSkillsCardComponent {
             htmlParts.push('<div class="ai-chat-empty-hint">No other extra skills match your filter.</div>');
         }
         listEl.innerHTML = htmlParts.join('');
+        bindReferenceCopyButtons(listEl);
         listEl.querySelectorAll('[data-reattach-skill-id]').forEach((btn) => {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();

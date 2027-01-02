@@ -124,6 +124,22 @@ Status: IN_PROGRESS | Owner: AI-Collaborator | Evidence: rag-security.spec.ts, r
     Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
     Blocker: Awaiting local PostgreSQL 19 test output
     Next: Run run-p01-06-checks.sh and submit sanitized output for REVIEW
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Queue Phase 02 P02-01 check script while awaiting P01-06 verification
+    Changed: docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p02-01-checks.sh
+    Validation: Pending local execution of run-p01-06-checks.sh and run-p02-01-checks.sh
+    Evidence: Phase 01 cards P01-01 through P01-06 reconciled; P02-01 runner queued
+    Recovery: Keep TCP disabled and socket-only mode active
+    Blocker: Awaiting local PostgreSQL 19 test and lint output
+    Next: Run run-p01-06-checks.sh then run-p02-01-checks.sh and attach sanitized output
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Record verified local PostgreSQL 19 run-p02-01-checks.sh results
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md
+    Validation: 33/33 tests pass (7214.5 ms), eslint clean, webpack 5.107.2 compiled in 3962 ms
+    Evidence: run-p02-01-checks.sh output against PG 19 (rag-embedding 10, rag-security 14, rag-retriever 6, instance 3)
+    Recovery: Keep TCP disabled and socket-only mode active; lexical fallback and redaction active
+    Blocker: Awaiting reviewer sign-off for P01-01-P01-06 DONE rollup
+    Next: Reviewer sign-off on P01-01-P01-06, then open docs/audits/v0.2/rag-plan/02-tools.md for P02-01
     Changed: src/services/rag/rag-security.spec.ts, src/services/rag/redaction.util.ts, src/handlers/rag.handler.ts, src/services/rag/sync.service.ts, docs/audits/v0.2/rag-plan/run-p01-06-checks.sh
     Validation: Pending local execution of run-p01-06-checks.sh
     Evidence: Idempotent redaction/quarantine coverage + source generation/manifest binding checks

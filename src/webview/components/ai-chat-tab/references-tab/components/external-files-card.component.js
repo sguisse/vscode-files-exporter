@@ -8,6 +8,12 @@ import {
     formatFileSourceLabel,
     savePersistedReferencesForRepo
 } from '../../ai-chat-state.js';
+import {
+    bindReferenceCopyButtons,
+    copySelectedReferenceTitles,
+    referenceCopyButtonHtml,
+    referenceTitle
+} from './reference-copy.component.js';
 
 const FILE_DRAG_TYPES = ['Files', 'resourceurls', 'codefiles', 'application/vnd.code.uri-list'];
 
@@ -67,6 +73,10 @@ export class ExternalFilesCardComponent {
         });
         el('btn-ai-chat-ref-clean-broken')?.addEventListener('click', () => {
             this.removeMissing();
+        });
+        el('btn-ai-chat-copy-file-titles')?.addEventListener('click', () => {
+            const lines = this.selectedReferenceTitles();
+            if (lines.length) copySelectedReferenceTitles(lines, 'Selected External File titles');
         });
         el('btn-ai-chat-clear-files')?.addEventListener('click', () => {
             if (!this.state.includeLatestExport && this.state.externalFiles.length === 0) return;
@@ -193,6 +203,10 @@ export class ExternalFilesCardComponent {
         return added;
     }
 
+    selectedReferenceTitles() {
+        return this.state.externalFiles.map((f) => referenceTitle('file', f.label));
+    }
+
     removeFile(filePath) {
         const target = String(filePath || '');
         this.state.externalFiles = this.state.externalFiles.filter((f) => f.path !== target);
@@ -271,6 +285,10 @@ export class ExternalFilesCardComponent {
         }
         if (clearBtn) {
             clearBtn.disabled = totalSelected === 0;
+        }
+        const copyAllBtn = el('btn-ai-chat-copy-file-titles');
+        if (copyAllBtn) {
+            copyAllBtn.disabled = this.state.externalFiles.length === 0;
         }
         if (toggleExportBtn) {
             toggleExportBtn.classList.toggle('is-active', this.state.includeLatestExport);
@@ -389,6 +407,7 @@ export class ExternalFilesCardComponent {
                     <div class="ai-chat-ref-row-actions">
                         ${isMissing ? `<button type="button" class="ai-chat-ref-icon-btn" data-replace-file-path="${escapeAttr(f.path)}" title="Replace missing file"><span class="codicon codicon-replace"></span></button>` : `<button type="button" class="ai-chat-ref-icon-btn" data-reattach-file-path="${escapeAttr(f.path)}" title="Force file to be reattached on next send" aria-label="Force reattach ${escapeAttr(f.label)}"><span class="codicon codicon-refresh"></span></button><button type="button" class="ai-chat-ref-icon-btn" data-open-file-path="${escapeAttr(f.path)}" title="Open file in VS Code"><span class="codicon codicon-go-to-file"></span></button>`}
                         <button type="button" class="ai-chat-ref-icon-btn is-danger" data-delete-file-path="${escapeAttr(f.path)}" title="Remove file reference"><span class="codicon codicon-close"></span></button>
+                        ${referenceCopyButtonHtml('file', f.label)}
                     </div>
                 </div>
             `);
@@ -400,6 +419,7 @@ export class ExternalFilesCardComponent {
         }
 
         listEl.innerHTML = htmlParts.join('');
+        bindReferenceCopyButtons(listEl);
         el('btn-ai-chat-ref-refresh-export')?.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();

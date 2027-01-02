@@ -165,6 +165,13 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         handler.context = { globalStorageUri: { fsPath: path.join(dir, 'storage') } };
         handler.configService = { getWorkspaceRootPath: () => dir, getActiveWorkspaceRootPath: () => dir };
         handler.inspectExternalFile = (filePath) => ({ path: filePath, exists: fs.existsSync(filePath), isFile: true });
+        const exportDir = path.join(dir, 'exports');
+        fs.mkdirSync(exportDir);
+        for (const name of ['run-tree.json', 'run-exported-tree.json', 'run-report.json', 'run.log', 'data.yaml']) {
+            fs.writeFileSync(path.join(exportDir, name), '{}');
+        }
+        handler.configService.getDefaultExportDirPath = () => exportDir;
+        assert.deepEqual(handler.resolveLatestExportInfo(undefined, null).files.map((f) => path.basename(f.path)), ['data.yaml']);
         const names = Array.from({ length: 10 }, (_, index) => `file ${index}.txt`);
         names.forEach((name) => fs.writeFileSync(path.join(dir, name), `content ${name}\n`));
         const { ClipboardService } = require('../services/clipboard/clipboard.service.ts');
@@ -397,7 +404,7 @@ test('patch selection retains edited commit messages and disables applied patche
         const fileRow = page.locator('[data-file-path="/same.txt"]');
         assert.match(await fileRow.textContent(), /Attached \(T1\)/);
         assert.deepEqual(await fileRow.locator('.ai-chat-ref-row-actions button').evaluateAll((buttons) =>
-            buttons.map((button) => button.title)), ['Force file to be reattached on next send', 'Open file in VS Code', 'Remove file reference']);
+            buttons.map((button) => button.title)), ['Force file to be reattached on next send', 'Open file in VS Code', 'Remove file reference', 'Copy reference title']);
         await fileRow.locator('[data-reattach-file-path]').evaluate((button) => button.click());
         assert.match(await fileRow.textContent(), /Will re-attach/);
         assert.deepEqual(await page.evaluate(() => tab.collectPromptRequest().reattachedFilePaths), ['/same.txt']);
@@ -520,6 +527,18 @@ test('patch selection retains edited commit messages and disables applied patche
         const skillOrder = () => page.locator('#ai-chat-ref-skills-list .ai-chat-ref-row')
             .evaluateAll((rows) => rows.map((row) => row.dataset.extraSkillId));
         assert.deepEqual(await skillOrder(), ['git-patch-manifest-builder', 'missing-files-list-builder', 'alpha']);
+        await page.evaluate(() => tab.referencesTab.mergeExternalFiles([{ path: '/ref.txt', label: 'ref.txt', exists: true, isFile: true, sizeBytes: 1 }]));
+        await page.locator('[data-file-path="/ref.txt"] .ai-chat-ref-copy-btn').evaluate((button) => button.click());
+        assert.ok(await page.evaluate(() => messages.some((m) => m.command === 'aiChatCopyText' && m.text === 'External file - ref.txt')));
+        await page.locator('#btn-ai-chat-copy-file-titles').evaluate((button) => button.click());
+        assert.ok(await page.evaluate(() => messages.some((m) => m.command === 'aiChatCopyText' && m.text === 'External file - ref.txt')));
+        await page.locator('#btn-ai-chat-ref-skills-copy').evaluate((button) => button.click());
+        assert.ok(await page.evaluate(() => messages.some((m) => m.command === 'aiChatCopyText'
+            && m.text === 'Extra skill - Zeta patch\nExtra skill - Missing files\nExtra skill - Alpha')));
+        await page.locator('[data-extra-skill-id="alpha"] .ai-chat-ref-copy-btn').evaluate((button) => button.click());
+        assert.ok(await page.evaluate(() => messages.some((m) => m.command === 'aiChatCopyText' && m.text === 'Extra skill - Alpha')));
+        assert.deepEqual(await page.evaluate(() => tab.state.selectedExtraSkillIds), ['alpha'], 'copy does not toggle the row');
+        await page.evaluate(() => tab.referencesTab.removeExternalFile('/ref.txt'));
         assert.match(await skillRow.textContent(), /Will re-attach/);
         await skillRow.locator('[data-remove-skill-id]').evaluate((button) => button.click());
         assert.equal(await page.locator('#ai-chat-inject-skill-patch').isChecked(), false);

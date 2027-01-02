@@ -2781,6 +2781,7 @@ export class AiChatHandler {
         if (lower.endsWith('-anonymization-map.json')) return true;
         if (lower.endsWith('.log') || lower.endsWith('.zip') || lower.endsWith('.tar') || lower.endsWith('.gz')) return true;
         if (lower.endsWith('-report.json') || lower.endsWith('_report.json') || lower === 'export-report.json') return true;
+        if (lower.endsWith('-tree.json')) return true;
         if (lower.endsWith('-tree.txt') || lower.endsWith('-tree.md') || lower.endsWith('-treeview.txt')) return true;
         return false;
     }

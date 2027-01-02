@@ -29,10 +29,28 @@ Open this manifest and one phase at a time. Each phase includes its own evidence
 
 For each change append one compact record below the task status. Use dates in YYYY-MM-DD format. Record the actual owner, not a fictional role. Do not include private payloads or machine-specific secrets.
 
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Advance Phase 01 exit checks and document Phase 02 P02-01 readiness
+    Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, docs/audits/v0.2/rag-plan/run-p02-01-checks.sh
+    Validation: Pending local execution of run-p01-06-checks.sh and run-p02-01-checks.sh (no unrun tests marked passed)
+    Evidence: Phase 01 P01-01-P01-06 artifacts reconciled; P02-01 check script drafted for local PostgreSQL 19 verification
+    Recovery: Keep TCP disabled and socket-only mode active; retain lexical fallback and mandatory redaction
+    Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-06 sign-offs still pending
+    Next: Run run-p01-06-checks.sh and run-p02-01-checks.sh from any directory and attach sanitized output
+    Reviewer: pending
+
     Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Advance P01-06 dirty-generation watcher in rag.handler.ts
     Changed: docs/audits/v0.2/RAG-Manifest.md, docs/audits/v0.2/rag-plan/01-baseline.md, src/handlers/rag.handler.ts
     Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
     Evidence: Coalesced workspace file-system watcher in registerRag without triggering external tools
+    Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
+    Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-05 DONE sign-offs still pending
+    Next: Run run-p01-06-checks.sh from any directory and attach sanitized output
+    Reviewer: pending
+
+    Date: 2027-01-01 | Revision: c4185f74d69671f8df8af8d13ccc669d5a2fcd12 | Decision: Reconcile P01-06 patch-apply check after watcher already landed in rag.handler.ts
+    Changed: docs/audits/v0.2/RAG-Manifest.md
+    Validation: Pending local execution of run-p01-06-checks.sh (no unrun tests marked passed)
+    Evidence: Confirmed dirtyTimer and FileSystemWatcher already present in src/handlers/rag.handler.ts; skipped duplicate hunk
     Recovery: Disable auto-refresh and retain stale indicators with mandatory redaction
     Blocker: No local disk/PostgreSQL/Ollama access in chat; P01-01-P01-05 DONE sign-offs still pending
     Next: Run run-p01-06-checks.sh from any directory and attach sanitized output
