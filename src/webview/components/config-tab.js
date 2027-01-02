@@ -71,7 +71,7 @@ export class ConfigTab {
         setVal('cfg-excludeExtensionsRegex', s.excludeExtensionsRegex || '');
 
         const defaultSearchPaths = [
-            '${workspaceFolder}/${targetWorkspaceFolderName}',
+            '${workspaceFolder}/${targetExportedFilesFolder}',
             '~/.exported-files/save'
         ];
         const searchPaths = Array.isArray(s.toggledConfigSearchPaths) && s.toggledConfigSearchPaths.length > 0

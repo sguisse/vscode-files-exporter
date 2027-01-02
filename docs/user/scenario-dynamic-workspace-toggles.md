@@ -9,7 +9,7 @@ This scenario walks through how **Files Exporter** discovers, activates, removes
 * **Current Workspace Root:** `/Users/mac-SGUISS21/my-java-app` (must contain a `.git` directory or worktree `.git` file to allow any file removal).
 * **Toggled Config Search Paths** (`filesExporter.toggledConfigSearchPaths` in **Config** tab / VS Code Settings):
   ```text
-  ${workspaceFolder}/${targetWorkspaceFolderName}
+  ${workspaceFolder}/${targetExportedFilesFolder}
   ~/.exported-files/save
   ```
 * **Toggle Flag:** `Enable toggled config in workspace` checked in the **Export** tab (persisted as `"enable_toggled_config_in_workspace": true` in `*-report.json`).

@@ -108,7 +108,10 @@ export class ExporterWebviewPanel {
                     fileExtsCategoryGroups: this.configService.getFileExtsCategoryGroups()
                 });
             }
-            if (e.affectsConfiguration('filesExporter.targetWorkspaceFolderName')) {
+            if (e.affectsConfiguration('filesExporter.targetWorkspaceFileExporterFolder')) {
+                this.configService.ensureWorkspaceStorage(this.context.extensionPath);
+            }
+            if (e.affectsConfiguration('filesExporter.targetExportedFilesFolder') || e.affectsConfiguration('filesExporter.targetWorkspaceFileExporterFolder')) {
                 this.configService.ensureTargetFolderInGitignore();
             }
             if (e.affectsConfiguration('filesExporter.aiChat')) {

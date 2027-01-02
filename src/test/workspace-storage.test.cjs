@@ -12,13 +12,15 @@ test('workspace storage preserves ignore files, defaults and recovery discovery'
     const oldTs = require.extensions['.ts'];
     let folders = [{ uri: { fsPath: temp } }];
     let target;
+    let rootFolder;
     const errors = [];
     try {
         Module._load = function (request, ...args) {
             if (request === 'vscode') return {
                 workspace: {
                     get workspaceFolders() { return folders; },
-                    getConfiguration: () => ({ get: (key) => key === 'targetWorkspaceFolderName' ? target : undefined })
+                    getConfiguration: () => ({ get: (key) => key === 'targetExportedFilesFolder' ? target
+                        : key === 'targetWorkspaceFileExporterFolder' ? rootFolder : undefined })
                 },
                 window: { showErrorMessage: (message) => errors.push(message) },
                 EventEmitter: class { event = () => {}; dispose() {} }
@@ -40,7 +42,28 @@ test('workspace storage preserves ignore files, defaults and recovery discovery'
         fs.unlinkSync(ignore);
         config.ensureWorkspaceStorage();
         assert.equal(fs.readFileSync(ignore, 'utf8'), '*\n');
+
+        const extension = path.join(temp, 'extension');
+        const assets = path.join(extension, 'assets', 'ai-chat', 'git-patch');
+        fs.mkdirSync(assets, { recursive: true });
+        fs.writeFileSync(path.join(assets, 'update-from-git-patch.sh'), 'echo v1\n');
+        fs.writeFileSync(path.join(assets, 'git-generated.patch'), '');
+        const copiedScript = path.join(temp, '.file-exporter', 'git-patch', 'update-from-git-patch.sh');
+        config.ensureWorkspaceStorage(extension);
+        assert.equal(fs.readFileSync(copiedScript, 'utf8'), 'echo v1\n');
+        assert.equal(fs.existsSync(path.join(temp, '.file-exporter', 'git-patch', 'git-generated.patch')), true);
+        fs.writeFileSync(copiedScript, 'edited in the workspace');
+        fs.writeFileSync(path.join(assets, 'update-from-git-patch.sh'), 'echo v2\n');
+        config.ensureWorkspaceStorage(extension);
+        assert.equal(fs.readFileSync(copiedScript, 'utf8'), 'edited in the workspace', 'existing git-patch tools are never overwritten');
+
         assert.equal(config.getDefaultExportDirPath(), path.join(temp, '.file-exporter', 'exported-files'));
+        rootFolder = 'kit';
+        assert.equal(config.getDefaultExportDirPath(), path.join(temp, 'kit', 'exported-files'));
+        target = '$targetWorkspaceFileExporterFolder/archive';
+        assert.equal(config.getDefaultExportDirPath(), path.join(temp, 'kit', 'archive'));
+        assert.equal(config.resolveConfiguredPath('${workspaceFolder}/${targetExportedFilesFolder}', ''), path.join(temp, 'kit', 'archive'));
+        rootFolder = undefined;
         target = 'custom-exports';
         assert.equal(config.getDefaultExportDirPath(), path.join(temp, 'custom-exports'));
         folders = [];

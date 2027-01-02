@@ -539,7 +539,7 @@ const renderConfigPanel = () => `
         bodyHtml: `
             <ul class="help-list">
                 <li><strong>General &amp; Import Defaults:</strong> Set default Output Format, Max File Size (KB), Import target path (<code>\${workspaceFolder}/import</code>), Max Parent Exclusion Level (0–10), Tooltip Delay, Clipboard Timeout, History YAML path, and Notebook Base URL.</li>
-                <li><strong>Toggled Config Search Paths:</strong> List one directory per line (supports <code>\${workspaceFolder}</code>, <code>\${targetWorkspaceFolderName}</code>, and <code>~</code>) scanned for exports with <em>Toggable config</em> enabled.</li>
+                <li><strong>Toggled Config Search Paths:</strong> List one directory per line (supports <code>\${workspaceFolder}</code>, <code>\${targetExportedFilesFolder}</code>, and <code>~</code>) scanned for exports with <em>Toggable config</em> enabled.</li>
                 <li><strong>Default Regex Filters:</strong> Pre-seed Include/Exclude Paths and Extensions for new profiles, using <span class="codicon codicon-unfold"></span> to explode compact regex groups into readable lines.</li>
             </ul>
         `

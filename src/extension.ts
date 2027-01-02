@@ -18,7 +18,7 @@ let activeBrowserDaemon: BrowserDaemonService | undefined;
 
 export function activate(context: vscode.ExtensionContext) {
     const configService = new ConfigService();
-    configService.ensureWorkspaceStorage();
+    configService.ensureWorkspaceStorage(context.extensionPath);
     configService.ensureTargetFolderInGitignore();
 
     const historyService = new HistoryService(configService.getHistoryFilePath());

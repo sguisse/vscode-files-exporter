@@ -57,7 +57,7 @@ export class SettingsController {
             await this.handleLoadPluginSettings(!message.silent);
             if (
                 this.onTogglesConfigChanged &&
-                ('toggledConfigSearchPaths' in updates || 'targetWorkspaceFolderName' in updates)
+                ('toggledConfigSearchPaths' in updates || 'targetExportedFilesFolder' in updates || 'targetWorkspaceFileExporterFolder' in updates)
             ) {
                 await this.onTogglesConfigChanged();
             }

@@ -307,10 +307,15 @@
                     "default": "~/files-exporter/.files-exporter-history.yaml",
                     "description": "Absolute path to the history log file."
                 },
-                "filesExporter.targetWorkspaceFolderName": {
+                "filesExporter.targetWorkspaceFileExporterFolder": {
                     "type": "string",
-                    "default": ".file-exporter/exported-files",
-                    "description": "Target workspace folder name used to store exported files."
+                    "default": ".file-exporter",
+                    "description": "Workspace folder used to store files related to files-exporter (exported files, recovery snapshots, git-patch tools)."
+                },
+                "filesExporter.targetExportedFilesFolder": {
+                    "type": "string",
+                    "default": "$targetWorkspaceFileExporterFolder/exported-files",
+                    "description": "Workspace folder used to store exported files. $targetWorkspaceFileExporterFolder expands to the files-exporter folder setting."
                 },
                 "filesExporter.toggledConfigSearchPaths": {
                     "type": "array",
@@ -318,10 +323,10 @@
                         "type": "string"
                     },
                     "default": [
-                        "${workspaceFolder}/${targetWorkspaceFolderName}",
+                        "${workspaceFolder}/${targetExportedFilesFolder}",
                         "~/.exported-files/save"
                     ],
-                    "description": "List of directory paths searched for export reports with enable_toggled_config_in_workspace enabled. Supports ${workspaceFolder}, ${targetWorkspaceFolderName}, and ~."
+                    "description": "List of directory paths searched for export reports with enable_toggled_config_in_workspace enabled. Supports ${workspaceFolder}, ${targetExportedFilesFolder}, and ~."
                 },
                 "filesExporter.defaultImportPath": {
                     "type": "string",

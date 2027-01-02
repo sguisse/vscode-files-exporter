@@ -735,7 +735,7 @@ export class MessageRouter {
                 vscode.window.showInformationMessage('✅ Files Exporter settings saved.');
             }
             await this.handleLoadPluginSettings(!message.silent);
-            if ('toggledConfigSearchPaths' in updates || 'targetWorkspaceFolderName' in updates) {
+            if ('toggledConfigSearchPaths' in updates || 'targetExportedFilesFolder' in updates || 'targetWorkspaceFileExporterFolder' in updates) {
                 await this.handleListWorkspaceToggles();
             }
         } catch (err: any) {

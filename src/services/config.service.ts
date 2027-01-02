@@ -6,9 +6,12 @@ import { execSync } from 'child_process';
 
 export class ConfigService {
     private static readonly PREFIX = 'filesExporter';
-    private static readonly DEFAULT_TARGET_FOLDER = '.file-exporter/exported-files';
+    private static readonly DEFAULT_FILE_EXPORTER_FOLDER = '.file-exporter';
+    private static readonly DEFAULT_EXPORTED_FILES_FOLDER = '$targetWorkspaceFileExporterFolder/exported-files';
+    private static readonly EXPORTED_FOLDER_PLACEHOLDER = /\$\{targetExportedFilesFolder\}/g;
+    private static readonly GIT_PATCH_ASSETS = ['git-generated.patch', 'update-from-git-patch.sh'];
     private static readonly DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS = [
-        '${workspaceFolder}/${targetWorkspaceFolderName}',
+        '${workspaceFolder}/${targetExportedFilesFolder}',
         '~/.exported-files/save'
     ];
 
@@ -24,10 +27,20 @@ export class ConfigService {
         return this.getConfiguration().get<boolean>('pinBrowserTab') ?? true;
     }
 
-    public getTargetWorkspaceFolderName(): string {
-        const rawName = (this.getConfiguration().get<string>('targetWorkspaceFolderName') || '').trim();
-        const normalized = rawName.replace(/^[\\/]+|[\\/]+$/g, '');
-        return normalized || ConfigService.DEFAULT_TARGET_FOLDER;
+    public getTargetWorkspaceFileExporterFolder(): string {
+        return this.normalizeRelativeFolder(this.getConfiguration().get<string>('targetWorkspaceFileExporterFolder'))
+            || ConfigService.DEFAULT_FILE_EXPORTER_FOLDER;
+    }
+
+    /** Exported files folder relative to the workspace, with `$targetWorkspaceFileExporterFolder` expanded. */
+    public getTargetExportedFilesFolder(): string {
+        const raw = this.getConfiguration().get<string>('targetExportedFilesFolder') || ConfigService.DEFAULT_EXPORTED_FILES_FOLDER;
+        const expanded = raw.replace(/\$\{?targetWorkspaceFileExporterFolder\}?/g, this.getTargetWorkspaceFileExporterFolder());
+        return this.normalizeRelativeFolder(expanded) || `${this.getTargetWorkspaceFileExporterFolder()}/exported-files`;
+    }
+
+    private normalizeRelativeFolder(rawName: string | undefined): string {
+        return String(rawName || '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
     }
 
     /**
@@ -77,7 +90,7 @@ export class ConfigService {
     public getDefaultExportDirPath(resourceUri?: vscode.Uri): string {
         const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
         if (activeWs) {
-            return path.join(activeWs, this.getTargetWorkspaceFolderName());
+            return path.join(activeWs, this.getTargetExportedFilesFolder());
         }
         return path.join(os.homedir(), '.exported-files', 'save');
     }
@@ -93,7 +106,7 @@ export class ConfigService {
             : ConfigService.DEFAULT_TOGGLED_CONFIG_SEARCH_PATHS;
 
         const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
-        const targetFolderName = this.getTargetWorkspaceFolderName();
+        const targetFolderName = this.getTargetExportedFilesFolder();
         const homeDir = os.homedir();
 
         const resolvedPaths: string[] = [];
@@ -109,7 +122,7 @@ export class ConfigService {
 
             let resolved = trimmed
                 .replace(/\$\{workspaceFolder\}/g, activeWs || '')
-                .replace(/\$\{targetWorkspaceFolderName\}/g, targetFolderName);
+                .replace(ConfigService.EXPORTED_FOLDER_PLACEHOLDER, targetFolderName);
 
             if (resolved === '~') {
                 resolved = homeDir;
@@ -136,9 +149,9 @@ export class ConfigService {
         return this.getConfiguration().get<boolean>('disableGitignoreAutoUpdate') ?? false;
     }
 
-    public ensureWorkspaceStorage(): void {
+    public ensureWorkspaceStorage(extensionPath?: string): void {
         for (const folder of vscode.workspace.workspaceFolders || []) {
-            const storageDir = path.join(folder.uri.fsPath, '.file-exporter');
+            const storageDir = path.join(folder.uri.fsPath, this.getTargetWorkspaceFileExporterFolder());
             try {
                 fs.mkdirSync(storageDir, { recursive: true });
                 try {
@@ -146,10 +159,26 @@ export class ConfigService {
                 } catch (error: unknown) {
                     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
                 }
+                if (extensionPath) {
+                    this.copyMissingGitPatchAssets(extensionPath, path.join(storageDir, 'git-patch'));
+                }
             } catch (error: unknown) {
                 const detail = error instanceof Error ? error.message : String(error);
                 console.error(`Failed to initialize workspace storage at ${storageDir}:`, error);
                 void vscode.window.showErrorMessage(`Failed to initialize Files Exporter storage: ${detail}`);
+            }
+        }
+    }
+
+    /** Copies the git-patch tools into the workspace; an existing file is never overwritten (COPYFILE_EXCL). */
+    private copyMissingGitPatchAssets(extensionPath: string, targetDir: string): void {
+        const sourceDir = path.join(extensionPath, 'assets', 'ai-chat', 'git-patch');
+        fs.mkdirSync(targetDir, { recursive: true });
+        for (const fileName of ConfigService.GIT_PATCH_ASSETS) {
+            try {
+                fs.copyFileSync(path.join(sourceDir, fileName), path.join(targetDir, fileName), fs.constants.COPYFILE_EXCL);
+            } catch (error: unknown) {
+                if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
             }
         }
     }
@@ -199,7 +228,7 @@ export class ConfigService {
             return;
         }
 
-        const targetFolderName = this.getTargetWorkspaceFolderName();
+        const targetFolderName = this.getTargetExportedFilesFolder();
         const requiredEntries = [`${targetFolderName}/`, '*-anonymization-map.json'];
         for (const ignoreName of ['.copilotignore', '.aiexclude']) {
             this.ensureIgnoreEntries(path.join(workspaceRoot, ignoreName), requiredEntries);
@@ -216,7 +245,7 @@ export class ConfigService {
             return;
         }
 
-        const targetFolderName = this.getTargetWorkspaceFolderName();
+        const targetFolderName = this.getTargetExportedFilesFolder();
         this.ensureIgnoreEntries(path.join(workspaceRoot, '.gitignore'), [`${targetFolderName}/`]);
         this.ensureAiExcludeGovernance(resourceUri);
     }
@@ -253,12 +282,12 @@ export class ConfigService {
             return fallbackPath;
         }
         const activeWs = this.getActiveWorkspaceRootPath(resourceUri);
-        const targetFolderName = this.getTargetWorkspaceFolderName();
+        const targetFolderName = this.getTargetExportedFilesFolder();
         const homeDir = os.homedir();
 
         let resolved = trimmed
             .replace(/\$\{workspaceFolder\}/g, activeWs || homeDir)
-            .replace(/\$\{targetWorkspaceFolderName\}/g, targetFolderName);
+            .replace(ConfigService.EXPORTED_FOLDER_PLACEHOLDER, targetFolderName);
 
         if (resolved === '~') {
             resolved = homeDir;
