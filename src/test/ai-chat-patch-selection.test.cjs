@@ -101,7 +101,8 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
             withSessionLock: async (key, fn) => fn(),
             getMessages: () => transcript,
             appendTurn: (key, user, assistant) => { transcript.push({ role: 'user', content: user }, { role: 'assistant', content: assistant }); return transcript.length / 2; },
-            replaceSession: (key, messages) => { transcript.splice(0, transcript.length, ...messages); return messages.length / 2; }
+            replaceSession: (key, messages) => { transcript.splice(0, transcript.length, ...messages); return messages.length / 2; },
+            clearSession: () => transcript.splice(0)
         };
         preflight.browserDaemon = { getStatus: () => ({}) };
         preflight.buildProviderContext = () => ({});
@@ -134,6 +135,24 @@ test('Fix in Chat prepares every patch file, using one manifest at ten and rejec
         assert.match(transcript[0].content, /version one/);
         await preflight.handleRunPrompt({ request: skillRequest });
         assert.equal(sent[4].systemInstructions, '');
+        const live = path.join(dir, 'live.txt');
+        fs.writeFileSync(live, 'alpha content');
+        preflight.inspectExternalFile = AiChatHandler.prototype.inspectExternalFile;
+        const liveRequest = {
+            targetId: 'target', expectedText: 'Read the file', contextText: '', outputText: '',
+            references: { externalFiles: [{ path: live, source: 'disk', label: 'live.txt' }], extraSkillIds: [], attachPolicy: 'new-session-or-changed' }
+        };
+        await preflight.handleRunPrompt({ request: { ...liveRequest, newSession: true } });
+        assert.match(sent.at(-1).userTurnContent, /alpha content/);
+        await preflight.handleRunPrompt({ request: { ...liveRequest, newSession: false } });
+        assert.doesNotMatch(sent.at(-1).userTurnContent, /alpha content/, 'an unchanged attachment is not sent again');
+        await preflight.handleRunPrompt({ request: { ...liveRequest, newSession: false, reattachedFilePaths: [live] } });
+        assert.match(sent.at(-1).userTurnContent, /alpha content/, 're-attach sends the file again');
+        fs.writeFileSync(live, 'gamma content, edited on disk');
+        await preflight.handleRunPrompt({ request: { ...liveRequest, newSession: false } });
+        assert.match(sent.at(-1).userTurnContent, /gamma content, edited on disk/, 'a changed file is read from disk');
+        await preflight.handleRunPrompt({ request: { ...liveRequest, newSession: false, reattachedFilePaths: [live] } });
+        assert.match(sent.at(-1).userTurnContent, /gamma content, edited on disk/, 're-attach reloads the latest content');
         const { AiChatPatchService } = require('../services/ai-chat/ai-chat-patch.service.ts');
         fs.mkdirSync(path.join(dir, 'scripts'));
         const scriptPath = path.join(dir, 'scripts', 'check.sh');
@@ -405,6 +424,14 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.match(await fileRow.textContent(), /Attached \(T1\)/);
         assert.deepEqual(await fileRow.locator('.ai-chat-ref-row-actions button').evaluateAll((buttons) =>
             buttons.map((button) => button.title)), ['Force file to be reattached on next send', 'Open file in VS Code', 'Remove file reference', 'Copy reference title']);
+        await page.evaluate(() => tab.syncActiveRefsDisplay());
+        const chipDot = page.locator('#ai-chat-active-refs-chips [data-reattach-file-path="/same.txt"]');
+        assert.equal(await chipDot.count(), 1, 'the attached green dot is a re-attach button');
+        await chipDot.evaluate((button) => button.click());
+        assert.equal(await page.evaluate(() => tab.state.reattachedFilePaths.has('/same.txt')), true);
+        assert.equal(await chipDot.count(), 0, 'the dot stops offering re-attach once it is pending');
+        assert.match(await fileRow.textContent(), /Will re-attach/);
+        await page.evaluate(() => { tab.state.reattachedFilePaths.delete('/same.txt'); tab.syncActiveRefsDisplay(); });
         await fileRow.locator('[data-reattach-file-path]').evaluate((button) => button.click());
         assert.match(await fileRow.textContent(), /Will re-attach/);
         assert.deepEqual(await page.evaluate(() => tab.collectPromptRequest().reattachedFilePaths), ['/same.txt']);
@@ -752,6 +779,18 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.equal(await revert.isDisabled(), true);
         assert.equal(await commit.inputValue(), 'Updated commit');
         assert.match(await page.locator('#ai-chat-validation-results').innerText(), /Lint/);
+        await page.evaluate(() => tab.llmResultPane.renderAffectedFiles(['one.txt', 'two.txt']));
+        const filesCollapsed = () => page.evaluate(() => document.querySelector('.ai-chat-affected-files-body').hidden);
+        assert.equal(await filesCollapsed(), true, 'affected files start collapsed');
+        assert.match(await page.locator('.ai-chat-affected-files-toggle').textContent(), /Files \(2\)/);
+        await page.locator('.ai-chat-affected-files-toggle').evaluate((button) => button.click());
+        assert.equal(await filesCollapsed(), false);
+        assert.equal(await page.locator('.ai-chat-affected-files-body .ai-chat-file-chip').count(), 2);
+        assert.match(await page.locator('#ai-chat-validation-results').textContent(), /Lint/, 'validation results stay visible');
+        await page.evaluate(() => tab.llmResultPane.renderAffectedFiles(['one.txt']));
+        assert.equal(await filesCollapsed(), false, 'the choice survives a re-render');
+        await page.locator('.ai-chat-affected-files-toggle').evaluate((button) => button.click());
+        assert.equal(await filesCollapsed(), true);
         assert.match(await page.locator('#ai-chat-error-banner').innerText(), /validation failed/);
         await page.evaluate(() => {
             tab.runPrompt = (prompt, files) => { window.fixSent = prompt; window.fixFiles = files; };

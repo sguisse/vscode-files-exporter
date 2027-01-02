@@ -664,6 +664,10 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-meta-strip { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; background: var(--vscode-sideBar-background); }
 .ai-chat-meta-strip[hidden] { display: none; }
 .ai-chat-affected-files, .ai-chat-validation-results { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ai-chat-affected-files-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; color: var(--vscode-descriptionForeground); font-family: var(--vscode-font-family); font-size: 11px; font-weight: 600; cursor: pointer; }
+.ai-chat-affected-files-toggle:hover, .ai-chat-affected-files-toggle:focus-visible { color: var(--vscode-foreground); outline: none; }
+.ai-chat-affected-files-body { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+.ai-chat-affected-files-body[hidden] { display: none; }
 .ai-chat-file-chip { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); font-family: var(--vscode-editor-font-family, monospace); }
 .ai-chat-patch-wrapper { flex: 1 1 0; min-height: 120px; display: flex; }
 .ai-chat-textarea-patch { flex: 1; height: 100%; resize: none; }
@@ -814,6 +818,8 @@ dialog.nb-sync-modal { width: 760px; min-height: 420px; box-sizing: border-box; 
 .ai-chat-ref-chip-dot.is-attached { background: var(--vscode-testing-iconPassed, #73c991); }
 .ai-chat-ref-chip-dot.is-pending { background: var(--vscode-textLink-foreground, #3794ff); }
 .ai-chat-ref-chip-dot.is-will-attach { background: var(--vscode-editorWarning-foreground, #e69f00); }
+.ai-chat-ref-chip-dot.is-reattachable { padding: 0; border: 0; cursor: pointer; appearance: none; }
+.ai-chat-ref-chip-dot.is-reattachable:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
 .ai-chat-send-health-pill { cursor: pointer; font-family: var(--vscode-font-family); }
 .ai-chat-send-health-pill[hidden] { display: none; }
 .ai-chat-send-health-pill:hover { filter: brightness(1.1); }

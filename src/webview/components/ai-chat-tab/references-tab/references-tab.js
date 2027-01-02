@@ -184,6 +184,10 @@ export class ReferencesTab {
         this.extraSkillsCard.toggleSelection(skillId);
     }
 
+    reattachFiles(filePaths) {
+        this.externalFilesCard.reattachFiles(filePaths);
+    }
+
     setExtraSkillsCardCollapsed(collapsed) {
         this.extraSkillsCard.setCollapsed(collapsed);
     }

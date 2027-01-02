@@ -1,6 +1,10 @@
 import { el } from '../../ai-chat-state.js';
 
 export class MetaStripComponent {
+    constructor() {
+        this.filesExpanded = false;
+    }
+
     renderAffectedFiles(files) {
         const strip = el('ai-chat-meta-strip');
         const filesEl = el('ai-chat-affected-files');
@@ -10,16 +14,35 @@ export class MetaStripComponent {
         const list = Array.isArray(files) ? files : [];
         filesEl.innerHTML = '';
         if (list.length > 0) {
-            const label = document.createElement('span');
-            label.className = 'ai-chat-hint-inline';
-            label.textContent = `Files (${list.length}):`;
-            filesEl.appendChild(label);
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'ai-chat-affected-files-toggle';
+            toggle.setAttribute('data-tooltip', 'Show or hide the files this patch affects');
+            const chevron = document.createElement('span');
+            const title = document.createElement('span');
+            title.textContent = `Files (${list.length}):`;
+            toggle.append(chevron, title);
+
+            const body = document.createElement('div');
+            body.className = 'ai-chat-affected-files-body';
             list.forEach((file) => {
                 const chip = document.createElement('span');
                 chip.className = 'ai-chat-file-chip';
                 chip.textContent = file;
-                filesEl.appendChild(chip);
+                body.appendChild(chip);
             });
+
+            const syncExpanded = () => {
+                toggle.setAttribute('aria-expanded', String(this.filesExpanded));
+                chevron.className = `codicon ${this.filesExpanded ? 'codicon-chevron-down' : 'codicon-chevron-right'}`;
+                body.hidden = !this.filesExpanded;
+            };
+            toggle.addEventListener('click', () => {
+                this.filesExpanded = !this.filesExpanded;
+                syncExpanded();
+            });
+            syncExpanded();
+            filesEl.append(toggle, body);
         }
         strip.hidden = list.length === 0 && (!valsEl || valsEl.children.length === 0);
     }

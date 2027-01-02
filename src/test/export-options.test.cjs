@@ -45,16 +45,18 @@ test('matching exports reuse a safe folder and external overrides require confir
             { webview: { postMessage: message => messages.push(message) } }
         );
         const config = { paths: [workspace], destDir: path.join(workspace, 'exports'), format: 'txt', headerText: 'header' };
-        await service.run(config);
+        await service.run({ ...config, overrideExistingExport: true });
         const [folder] = fs.readdirSync(config.destDir);
+        assert.equal(folder, '001_workspace');
         fs.writeFileSync(path.join(config.destDir, folder, 'old.txt'), 'old');
-        assert.equal((await service.checkOverrideTarget(config)).folderName, folder);
+        assert.equal((await service.checkOverrideTarget({ ...config, overrideExistingExport: true })).folderName, folder);
+        assert.equal((await service.checkOverrideTarget(config)).folderName, null, 'without Override the config hash is used');
         await service.run({ ...config, overrideExistingExport: true });
         assert.deepEqual(fs.readdirSync(config.destDir), [folder]);
         assert.equal(fs.existsSync(path.join(config.destDir, folder, 'old.txt')), false);
 
         const external = { ...config, destDir: path.join(root, 'external') };
-        await service.run(external);
+        await service.run({ ...external, overrideExistingExport: true });
         const [externalFolder] = fs.readdirSync(external.destDir);
         const externalFile = path.join(external.destDir, externalFolder, 'keep.txt');
         const siblingFile = path.join(external.destDir, 'sibling.txt');
@@ -89,8 +91,7 @@ test('matching exports reuse a safe folder and external overrides require confir
         assert.equal(fs.readFileSync(externalFile, 'utf8'), 'replacement');
         assert.match(errors.at(-1), /confirmed export folder has changed/);
 
-        const externalHash = (await service.checkOverrideTarget(external)).configMd5;
-        const laterFolder = path.join(external.destDir, `1000_${externalHash}`);
+        const laterFolder = path.join(external.destDir, '1000_workspace');
         fs.mkdirSync(laterFolder);
         fs.writeFileSync(path.join(laterFolder, 'old.txt'), 'old');
         warningChoice = { title: 'Validate' };
@@ -102,6 +103,39 @@ test('matching exports reuse a safe folder and external overrides require confir
         assert.equal(saved.headerText, 'header');
         assert.equal(saved.notebook, true);
         assert.equal(saved.notebookId, 'notebook-123');
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('Override existing matches the Base Filename only and names the folder after it', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vfe-override-basename-test-'));
+    try {
+        const workspace = path.join(root, 'workspace');
+        fs.mkdirSync(path.join(workspace, '.git'), { recursive: true });
+        const service = new ExportOrchestratorService(
+            { extensionPath: root },
+            { getWorkspaceRootPath: () => workspace, getPythonScriptPath: () => 'exporter.py' },
+            { executePython: async () => ({ code: 1, signal: null, stdout: '', stderr: 'test' }) },
+            { webview: { postMessage() {} } }
+        );
+        const config = { paths: [workspace], destDir: path.join(workspace, 'exports'), format: 'txt', baseFilename: 'proj', overrideExistingExport: true };
+        await service.run(config);
+        assert.deepEqual(fs.readdirSync(config.destDir), ['001_proj']);
+        fs.writeFileSync(path.join(config.destDir, '001_proj', 'old.txt'), 'old');
+
+        await service.run({ ...config, headerText: 'changed configuration' });
+        assert.deepEqual(fs.readdirSync(config.destDir), ['001_proj']);
+        assert.equal(fs.existsSync(path.join(config.destDir, '001_proj', 'old.txt')), false);
+
+        await service.run({ ...config, baseFilename: 'other' });
+        assert.deepEqual(fs.readdirSync(config.destDir).sort(), ['001_proj', '002_other']);
+        assert.equal((await service.checkOverrideTarget({ ...config, baseFilename: 'other' })).folderName, '002_other');
+
+        const sanitized = await service.checkOverrideTarget({ ...config, baseFilename: 'a/b' });
+        assert.equal(sanitized.folderName, null);
+        await service.run({ ...config, baseFilename: 'a/b' });
+        assert.ok(fs.readdirSync(config.destDir).includes('003_a_b'));
     } finally {
         fs.rmSync(root, { recursive: true, force: true });
     }
@@ -123,7 +157,7 @@ test('non-Git override requires confirmation and keeps workspace boundaries', as
             { webview: { postMessage: message => messages.push(message) } }
         );
         const config = { paths: [workspace], destDir: path.join(workspace, 'exports'), format: 'txt' };
-        await service.run(config);
+        await service.run({ ...config, overrideExistingExport: true });
         const [folder] = fs.readdirSync(config.destDir);
         const existing = path.join(config.destDir, folder, 'keep.txt');
         fs.writeFileSync(existing, 'original');
@@ -153,7 +187,7 @@ test('non-Git override requires confirmation and keeps workspace boundaries', as
         const symlink = path.join(workspace, 'linked');
         fs.symlinkSync(external, symlink, 'dir');
         const linkedConfig = { ...config, destDir: symlink };
-        await service.run(linkedConfig);
+        await service.run({ ...linkedConfig, overrideExistingExport: true });
         const [externalFolder] = fs.readdirSync(external);
         const externalFile = path.join(external, externalFolder, 'keep.txt');
         fs.writeFileSync(externalFile, 'external');
@@ -163,7 +197,7 @@ test('non-Git override requires confirmation and keeps workspace boundaries', as
         assert.equal(warnings.length, warningCount);
         assert.match(errors.at(-1), /outside the current workspace/);
 
-        const externalConfig = { ...config, destDir: external };
+        const externalConfig = { ...config, destDir: external, baseFilename: 'approved', overrideExistingExport: true };
         await service.run(externalConfig);
         const match = await service.checkOverrideTarget(externalConfig);
         const approvedFile = path.join(external, match.folderName, 'approved.txt');
@@ -187,29 +221,24 @@ test('matching folder lookup and override both select the latest indexed export'
             { executePython: async () => ({ code: 1, signal: null, stdout: '', stderr: 'test' }) },
             { webview: { postMessage() {} } }
         );
-        const config = { paths: [root], destDir: path.join(root, 'exports'), format: 'txt' };
+        const config = { paths: [root], destDir: path.join(root, 'exports'), format: 'txt', overrideExistingExport: true };
+        const id = path.basename(root);
+        fs.mkdirSync(config.destDir);
+        const older = path.join(config.destDir, `001_${id}`);
+        const latest = path.join(config.destDir, `1000_${id}`);
+        fs.mkdirSync(older);
+        fs.mkdirSync(latest);
+        fs.mkdirSync(path.join(config.destDir, '999_unrelated'));
+        fs.writeFileSync(path.join(older, 'keep'), 'old');
+        fs.writeFileSync(path.join(latest, 'clear'), 'new');
+        assert.equal((await service.checkOverrideTarget(config)).folderName, `1000_${id}`);
         await service.run(config);
+        assert.equal(fs.readFileSync(path.join(older, 'keep'), 'utf8'), 'old');
+        assert.equal(fs.existsSync(path.join(latest, 'clear')), false);
         await service.run(config);
-        const folders = fs.readdirSync(config.destDir).sort();
-        assert.equal(folders.length, 2);
-        assert.equal((await service.checkOverrideTarget(config)).folderName, folders[1]);
-        fs.writeFileSync(path.join(config.destDir, folders[0], 'keep'), 'old');
-        fs.writeFileSync(path.join(config.destDir, folders[1], 'clear'), 'new');
-        await service.run({ ...config, overrideExistingExport: true });
-        assert.equal(fs.readFileSync(path.join(config.destDir, folders[0], 'keep'), 'utf8'), 'old');
-        assert.equal(fs.existsSync(path.join(config.destDir, folders[1], 'clear')), false);
+        assert.deepEqual(fs.readdirSync(config.destDir).sort(), [`001_${id}`, `1000_${id}`, '999_unrelated']);
         const hash = (await service.checkOverrideTarget(config)).configMd5;
-        const folder999 = path.join(config.destDir, `999_${hash}`);
-        const folder1000 = path.join(config.destDir, `1000_${hash}`);
-        fs.mkdirSync(folder999);
-        fs.mkdirSync(folder1000);
-        fs.writeFileSync(path.join(folder999, 'keep'), 'old');
-        fs.writeFileSync(path.join(folder1000, 'clear'), 'new');
-        assert.equal((await service.checkOverrideTarget(config)).folderName, path.basename(folder1000));
-        await service.run({ ...config, overrideExistingExport: true });
-        assert.equal(fs.readFileSync(path.join(folder999, 'keep'), 'utf8'), 'old');
-        assert.equal(fs.existsSync(path.join(folder1000, 'clear')), false);
-        await service.run(config);
+        await service.run({ ...config, overrideExistingExport: false });
         assert.equal(fs.existsSync(path.join(config.destDir, `1001_${hash}`)), true);
     } finally {
         fs.rmSync(root, { recursive: true, force: true });

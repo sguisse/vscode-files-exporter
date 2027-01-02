@@ -1,5 +1,5 @@
 <div class="collapsible-block" id="block-destination">
-    <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute distribution path folder location where structured files will be generated in indexed 00X_&lt;MD5&gt; subfolders.">
+    <div class="collapsible-block-header tooltip-bottom" data-tooltip="Absolute distribution path folder location where structured files will be generated in indexed 00X_&lt;MD5&gt; subfolders (00X_&lt;Base Filename&gt; with Override existing).">
         <div class="collapsible-title-group">
             <span class="codicon codicon-chevron-down" id="icon-block-destination"></span>
             <span>💾 Destination Directory</span>
@@ -26,7 +26,7 @@
                 <span id="baseFilenameIconPreview"></span>
             </div>
             <vscode-checkbox id="enableToggledConfigInWorkspace" data-tooltip="Show a quick toggle button next to the top tabs to add/remove this exported config's files in the current workspace.">Toggable&nbsp;config</vscode-checkbox>
-            <vscode-checkbox id="overrideExistingExport" data-tooltip="Override existing 00X_&lt;MD5&gt; subfolder if an export with the exact same configuration already exists.">Override&nbsp;existing</vscode-checkbox>
+            <vscode-checkbox id="overrideExistingExport" data-tooltip="Override existing 00X_&lt;Base Filename&gt; subfolder: replace its contents when an export with the same Base Filename already exists, whatever the configuration.">Override&nbsp;existing</vscode-checkbox>
             <vscode-checkbox id="includeTimestampInFilename" data-tooltip="Include timestamp in generated output filenames (timestamp is always saved inside report.json)." checked>Timestamp&nbsp;in&nbsp;filename</vscode-checkbox>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap;">

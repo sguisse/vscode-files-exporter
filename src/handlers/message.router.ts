@@ -1306,7 +1306,7 @@ export class MessageRouter {
             const listDir = this.listedExportReports.get(reportPath);
             if (!listDir) throw new Error('The report is not in the current report list. Refresh and try again.');
             const exportDir = path.dirname(reportPath);
-            if (path.dirname(exportDir) !== listDir || !/^\d{3,}_[a-f0-9]{32}$/i.test(path.basename(exportDir))) {
+            if (path.dirname(exportDir) !== listDir || !/^\d{3,}_[^\\/:*?"<>|\x00-\x1f]+$/.test(path.basename(exportDir))) {
                 throw new Error('Only indexed export folders inside the reports directory can be removed.');
             }
             const workspaceRoot = this.configService.getWorkspaceRootPath();

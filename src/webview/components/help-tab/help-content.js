@@ -258,7 +258,7 @@ const renderExportPanel = () => `
                 <li><strong>Directory Scope (<span class="codicon codicon-home"></span>):</strong> Toggle between the local workspace export folder and your persistent <code>USER_HOME/.exported-files/save</code> archive.</li>
                 <li><strong>Base Filename &amp; Icon:</strong> Customize export prefixes and assign an emoji, HTTPS URL, or <code>file://</code> icon shown in the Import list and top toolbar toggle.</li>
                 <li><strong>Toggable config:</strong> For structured formats (YAML, JSON, XML, TOML), exposes a quick mount/unmount icon in the top toolbar with pre-removal ZIP snapshots and Git dirty-tree safety.</li>
-                <li><strong>Override existing &amp; Timestamp:</strong> Reuse the same <code>00X_&lt;MD5&gt;</code> folder cleanly or keep timestamped output filenames.</li>
+                <li><strong>Override existing &amp; Timestamp:</strong> Reuse the <code>00X_&lt;Base Filename&gt;</code> folder for the same Base Filename (replacing its contents), or keep timestamped output filenames.</li>
                 <li><strong>Gemini Notebook Integration:</strong> Check <strong>Notebook</strong> to generate TXT-compatible sources; enable <strong>Auto Sync</strong> (optionally <strong>Headless Sync</strong>) with your <strong>Notebook ID</strong> to replace matching sources automatically, preview diffs via <strong>Interactive</strong>, or download a standalone <code>notebook_autonomous_sync.zip</code> via <strong>Export script</strong>.</li>
             </ul>
         `
@@ -412,7 +412,7 @@ const renderAiChatPanel = () => `
                     <div class="help-subcard-title">Reference Kits &amp; Attach Policy</div>
                     <ul class="help-list">
                         <li><strong>Reference Kits:</strong> Save and one-click apply combinations of Notebooks, External Files, Extra Skills, and Attach Policy (<code>reference-kits.yaml</code>). An amber selector warns when modified unsaved changes exist.</li>
-                        <li><strong>Attach Policy:</strong> Use <em>New session or changed only (delta)</em> to avoid redundant uploads on follow-up turns. Re-select a file or skill, or use its re-attach button, to provide its latest content on the next send; <strong>Force re-attach</strong> resets the whole session ledger.</li>
+                        <li><strong>Attach Policy:</strong> Use <em>New session or changed only (delta)</em> to avoid redundant uploads on follow-up turns. Re-select a file or skill, use its re-attach button, or click a green dot in <strong>References attached to this prompt</strong>, to provide its latest content on the next send; <strong>Force re-attach</strong> resets the whole session ledger.</li>
                     </ul>
                 </div>
                 <div class="help-subcard">

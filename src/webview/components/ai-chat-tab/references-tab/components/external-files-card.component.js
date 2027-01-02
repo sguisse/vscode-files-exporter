@@ -207,6 +207,14 @@ export class ExternalFilesCardComponent {
         return this.state.externalFiles.map((f) => referenceTitle('file', f.label));
     }
 
+    reattachFiles(filePaths) {
+        for (const filePath of filePaths) {
+            if (filePath) this.state.reattachedFilePaths.add(filePath);
+        }
+        this.render();
+        this.onSelectionChanged?.();
+    }
+
     removeFile(filePath) {
         const target = String(filePath || '');
         this.state.externalFiles = this.state.externalFiles.filter((f) => f.path !== target);

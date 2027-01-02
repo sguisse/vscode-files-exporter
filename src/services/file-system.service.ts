@@ -58,7 +58,7 @@ export class FileSystemService {
         const info = PathResolverService.resolvePath(dirPath, workspaceRoot);
         const stat = await fsPromises.lstat(info.resolvedPath);
         const realPath = await fsPromises.realpath(info.resolvedPath);
-        if (!info.isExternal || !/^\d{3,}_[a-f0-9]{32}$/i.test(path.basename(info.resolvedPath)) ||
+        if (!info.isExternal || !/^\d{3,}_[^\\/:*?"<>|\x00-\x1f]+$/.test(path.basename(info.resolvedPath)) ||
             !stat.isDirectory() || stat.dev !== confirmedStat.dev || stat.ino !== confirmedStat.ino ||
             realPath !== confirmedRealPath) {
             throw new Error('Override blocked: the confirmed export folder has changed.');

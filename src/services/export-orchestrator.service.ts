@@ -10,6 +10,9 @@ import { FileSystemService } from './file-system.service';
 
 const EXPORT_TASK_ID = 'export-run';
 const FILTER_SIM_TASK_ID = 'filter-sim';
+// Indexed export folders are `NNN_<ID>`; the ID is the config MD5, or the Base Filename with Override existing.
+const INDEXED_FOLDER_PATTERN = /^(\d{3,})_(.+)$/;
+const INDEXED_FOLDER_UNSAFE_CHARS = /[\\/:*?"<>|\x00-\x1f]/g;
 
 export class ExportOrchestratorService {
     private isExportRunning = false;
@@ -42,21 +45,21 @@ export class ExportOrchestratorService {
         const baseFilename = formData.baseFilename?.trim() || defaultBaseFilename;
 
         const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
+        const folderId = this.indexedFolderId(!!formData.overrideExistingExport, configMd5, baseFilename);
 
         if (!fs.existsSync(baseDestDirectory)) {
             return { exists: false, folderName: null, configMd5 };
         }
 
         const entries = await fs.promises.readdir(baseDestDirectory, { withFileTypes: true });
-        const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
         let folderName: string | null = null;
         let latestIndex = -1;
         for (const entry of entries) {
             if (!entry.isDirectory()) {
                 continue;
             }
-            const match = entry.name.match(folderPattern);
-            if (match && match[2].toLowerCase() === configMd5.toLowerCase() && Number(match[1]) > latestIndex) {
+            const match = entry.name.match(INDEXED_FOLDER_PATTERN);
+            if (match && match[2].toLowerCase() === folderId.toLowerCase() && Number(match[1]) > latestIndex) {
                 latestIndex = Number(match[1]);
                 folderName = entry.name;
             }
@@ -113,16 +116,22 @@ export class ExportOrchestratorService {
         return crypto.createHash('md5').update(JSON.stringify(normalizedConfig)).digest('hex');
     }
 
+    /** Subfolder ID: the config MD5, or the Base Filename (sanitized for a folder name) when Override existing is checked. */
+    private indexedFolderId(overrideExisting: boolean, configMd5: string, baseFilename: string): string {
+        return overrideExisting ? baseFilename.replace(INDEXED_FOLDER_UNSAFE_CHARS, '_') : configMd5;
+    }
+
     private async resolveIndexedExportSubdir(
         baseDestDir: string,
         configMd5: string,
         overrideExisting: boolean,
+        baseFilename: string,
         workspaceRoot: string,
         countTxtFiles: boolean
     ): Promise<{ directory: string; previousTxtCount: number } | null> {
         await fs.promises.mkdir(baseDestDir, { recursive: true });
         const entries = await fs.promises.readdir(baseDestDir, { withFileTypes: true });
-        const folderPattern = /^(\d{3,})_([a-f0-9]{32})$/i;
+        const folderId = this.indexedFolderId(overrideExisting, configMd5, baseFilename);
 
         let maxIndex = 0;
         let matchIndex = -1;
@@ -132,7 +141,7 @@ export class ExportOrchestratorService {
             if (!entry.isDirectory()) {
                 continue;
             }
-            const match = entry.name.match(folderPattern);
+            const match = entry.name.match(INDEXED_FOLDER_PATTERN);
             if (!match) {
                 continue;
             }
@@ -140,7 +149,7 @@ export class ExportOrchestratorService {
             if (idx > maxIndex) {
                 maxIndex = idx;
             }
-            if (match[2].toLowerCase() === configMd5.toLowerCase() && idx > matchIndex) {
+            if (match[2].toLowerCase() === folderId.toLowerCase() && idx > matchIndex) {
                 matchIndex = idx;
                 existingMatchDir = path.join(baseDestDir, entry.name);
             }
@@ -198,7 +207,7 @@ export class ExportOrchestratorService {
         }
 
         const nextPrefix = String(maxIndex + 1).padStart(3, '0');
-        const targetSubdir = path.join(baseDestDir, `${nextPrefix}_${configMd5}`);
+        const targetSubdir = path.join(baseDestDir, `${nextPrefix}_${folderId}`);
         await fs.promises.mkdir(targetSubdir, { recursive: true });
         return { directory: targetSubdir, previousTxtCount: 0 };
     }
@@ -256,7 +265,7 @@ export class ExportOrchestratorService {
             const configMd5 = this.computeConfigMd5(formData, absoluteSourcesArray, baseDestDirectory, baseFilename);
             const indexedDir = formData.stdoutMode
                 ? null
-                : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport, workspaceRoot, !!formData.notebook);
+                : await this.resolveIndexedExportSubdir(baseDestDirectory, configMd5, overrideExistingExport, baseFilename, workspaceRoot, !!formData.notebook);
             if (!formData.stdoutMode && indexedDir === null) {
                 postTerminalLog(this.webviewPanel, '\nExport aborted: override cancelled.\n');
                 return;

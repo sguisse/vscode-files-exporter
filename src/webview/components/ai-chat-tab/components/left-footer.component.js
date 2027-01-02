@@ -456,6 +456,13 @@ export class LeftFooterComponent {
         this.refreshPinModelButton();
     }
 
+    // A green "attached" dot is a button when it can re-attach its reference on the next send.
+    statusDotHtml(status, reattachAttr = '') {
+        const base = `ai-chat-ref-chip-dot is-${status.shortDot}`;
+        if (!reattachAttr || status.shortDot !== 'attached') return `<span class="${base}"></span>`;
+        return `<button type="button" class="${base} is-reattachable" ${reattachAttr} data-tooltip="Attached: click to re-attach, reloading the current content from disk on the next send" aria-label="Re-attach on next send"></button>`;
+    }
+
     renderActiveRefsBar() {
         const chipsEl = el('ai-chat-active-refs-chips');
         const tabBadge = el('ai-chat-references-badge');
@@ -503,7 +510,7 @@ export class LeftFooterComponent {
             chips.push(`
                 <span class="ai-chat-ref-chip is-export${exportMissing ? ' is-missing' : (isStale ? ' is-stale' : '')}" data-tooltip="${escapeAttr(tip)}">
                     <span class="codicon codicon-zap"></span>
-                    ${exportSt ? `<span class="ai-chat-ref-chip-dot is-${exportSt.shortDot}"></span>` : ''}
+                    ${exportSt ? this.statusDotHtml(exportSt, 'data-reattach-export="1"') : ''}
                     <span class="ai-chat-ref-chip-text">Latest Export</span>
                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-latest-export="1" aria-label="Remove Latest Export">
                         <span class="codicon codicon-close"></span>
@@ -518,7 +525,7 @@ export class LeftFooterComponent {
             chips.push(`
                 <span class="ai-chat-ref-chip${isMissing ? ' is-missing' : ''}" ${f.source === 'clipboard' && !isMissing ? '' : `data-tooltip="${escapeAttr(tip)}"`}>
                     ${imageReferenceIcon(f, isMissing)}
-                    ${fileSt ? `<span class="ai-chat-ref-chip-dot is-${fileSt.shortDot}"></span>` : ''}
+                    ${fileSt ? this.statusDotHtml(fileSt, `data-reattach-file-path="${escapeAttr(f.path)}"`) : ''}
                     <span class="ai-chat-ref-chip-text">${escapeHtml(f.label)}</span>
                     <button type="button" class="ai-chat-ref-chip-remove" data-remove-file-path="${escapeAttr(f.path)}" aria-label="Remove ${escapeAttr(f.label)}">
                         <span class="codicon codicon-close"></span>
@@ -575,6 +582,20 @@ export class LeftFooterComponent {
                 e.preventDefault();
                 e.stopPropagation();
                 this.referencesTab.toggleExtraSkillSelection(btn.dataset.removeExtraSkillId);
+            });
+        });
+        chipsEl.querySelectorAll('[data-reattach-file-path]').forEach((dot) => {
+            dot.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.referencesTab.reattachFiles([dot.dataset.reattachFilePath]);
+            });
+        });
+        chipsEl.querySelectorAll('[data-reattach-export]').forEach((dot) => {
+            dot.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                this.referencesTab.reattachFiles((this.state.latestExportInfo?.files || []).map((f) => f.path));
             });
         });
         el('btn-ai-chat-quick-open-refs')?.addEventListener('click', () => {
