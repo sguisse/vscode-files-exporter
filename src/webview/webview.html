@@ -1442,14 +1442,6 @@
                                 <div class="ai-chat-block-header ai-chat-result-header">
                                     <span id="ai-chat-result-title" class="ai-chat-block-title"><span id="ai-chat-result-title-icon" class="codicon codicon-git-compare"></span> <span id="ai-chat-result-title-text">Git Patch / LLM Response</span></span>
                                     <div class="ai-chat-block-controls">
-                                        <div class="ai-chat-view-switch" role="group" aria-label="Response view mode">
-                                            <button id="btn-ai-chat-view-thread" type="button" class="ai-chat-view-switch-btn is-active" aria-pressed="true" data-tooltip="Conversational chat thread view">
-                                                <span class="codicon codicon-comment-discussion" aria-hidden="true"></span><span>Thread</span>
-                                            </button>
-                                            <button id="btn-ai-chat-view-raw" type="button" class="ai-chat-view-switch-btn" aria-pressed="false" data-tooltip="Raw editor and manual paste dock">
-                                                <span class="codicon codicon-edit" aria-hidden="true"></span><span>Raw / Paste</span>
-                                            </button>
-                                        </div>
                                         <div id="ai-chat-thread-controls" class="ai-chat-thread-controls" role="group" aria-label="Conversation collapse controls" hidden>
                                             <button id="btn-ai-chat-collapse-all" type="button" class="ai-chat-thread-ctrl-btn" aria-label="Collapse all exchanges except the last" data-tooltip="Collapse all exchanges (keeps the last exchange expanded)">
                                                 <span class="codicon codicon-collapse-all" aria-hidden="true"></span><span>Collapse All</span>
@@ -1461,15 +1453,6 @@
                                                 <span class="codicon codicon-error" aria-hidden="true"></span><span id="ai-chat-jump-ko-label">0 KO</span>
                                             </button>
                                         </div>
-                                        <vscode-button id="btn-ai-chat-toggle-raw" appearance="secondary" hidden data-tooltip="Toggle between rendered HTML response and raw editable text">
-                                            <span id="ai-chat-toggle-raw-icon" class="codicon codicon-code" style="margin-right: 4px;"></span><span id="ai-chat-toggle-raw-label">Raw</span>
-                                        </vscode-button>
-                                        <vscode-button id="btn-ai-chat-parse-result" appearance="secondary" data-tooltip="Extract unified diff, commit message, and missing files from pasted text">
-                                            <span class="codicon codicon-wand" style="margin-right: 4px;"></span>Parse
-                                        </vscode-button>
-                                        <vscode-button id="btn-ai-chat-preview-diff" appearance="secondary" data-tooltip="Dry-run patch and preview changes in VS Code native Diff Editor">
-                                            <span class="codicon codicon-diff" style="margin-right: 4px;"></span>Preview Diff
-                                        </vscode-button>
                                         <vscode-button id="btn-ai-chat-fix-error" appearance="secondary" class="ai-chat-fix-btn" hidden data-tooltip="Send the apply/validation error back to the active chat session for a fix patch">
                                             <span class="codicon codicon-wrench" style="margin-right: 4px;"></span>Fix in Chat
                                         </vscode-button>
@@ -1489,25 +1472,9 @@
                                     <div id="ai-chat-validation-results" class="ai-chat-validation-results"></div>
                                 </div>
 
-                                <!-- Conversational Thread View (Default) -->
+                                <!-- Conversational Thread View -->
                                 <div id="ai-chat-thread-wrap" class="ai-chat-thread-wrap">
                                     <div id="ai-chat-thread-list" class="ai-chat-thread-list" role="log" aria-live="polite" aria-relevant="additions" aria-label="AI Chat conversation history"></div>
-                                </div>
-
-                                <!-- Main Result Block: Git Patch -->
-                                <div id="ai-chat-patch-wrapper" class="ai-chat-patch-wrapper" hidden>
-                                    <textarea id="ai-chat-patch-output" class="ai-chat-textarea ai-chat-textarea-patch" placeholder="LLM response appears here automatically after Playwright execution, or paste the full Gemini reply here to split Git Patch and Commit Message..."></textarea>
-                                    <div id="ai-chat-response-html-wrap" class="ai-chat-response-html-wrap" hidden>
-                                        <div id="ai-chat-response-html" class="ai-chat-response-html" tabindex="0" role="region" aria-label="LLM Response" data-placeholder="LLM response appears here as streamed HTML..."></div>
-                                        <div class="ai-chat-textarea-actions">
-                                            <button id="btn-ai-chat-clear-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-clear-btn" aria-label="Clear LLM Response" data-tooltip="Clear LLM Response">
-                                                <span class="codicon codicon-trash"></span>
-                                            </button>
-                                            <button id="btn-ai-chat-copy-response-html" type="button" class="ai-chat-textarea-action-btn ai-chat-textarea-copy-btn" aria-label="Copy LLM Response as text to clipboard" data-tooltip="Copy LLM Response as text to clipboard">
-                                                <span class="codicon codicon-copy"></span>
-                                            </button>
-                                        </div>
-                                    </div>
                                 </div>
 
                                 <div id="ai-chat-progress-wrap" class="ai-chat-progress-wrap">
@@ -1524,9 +1491,24 @@
                                     <ol id="ai-chat-progress-steps" class="ai-chat-progress-steps" hidden></ol>
                                 </div>
 
-                                <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize Git Patch and Git Commit Message blocks"></div>
+                                <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
+                                    <span id="ai-chat-missing-files-text"></span>
+                                    <div class="ai-chat-banner-actions">
+                                        <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
+                                        <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
+                                        <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
+                                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
+                                        <label class="ai-chat-checkbox-label" for="ai-chat-missing-attach-manifest">
+                                            <input id="ai-chat-missing-attach-manifest" type="checkbox" />
+                                            <span>Attach as YAML manifest</span>
+                                        </label>
+                                        <vscode-button id="btn-ai-chat-ignore-missing" appearance="secondary" class="ai-chat-banner-ignore">Ignore</vscode-button>
+                                    </div>
+                                </div>
 
-                                <!-- Locked Footer Block: Git Commit Message + Apply & Commit -->
+                                <div id="ai-chat-result-resizer" class="ai-chat-result-resizer" role="separator" aria-orientation="horizontal" title="Drag to resize the Quick Message block"></div>
+
+                                <!-- Git Commit Message + Apply & Commit: docked in the selected Response Card, never shown here -->
                                 <div id="ai-chat-commit-footer" class="ai-chat-commit-footer" aria-live="off">
                                     <div class="ai-chat-commit-footer-header">
                                         <span class="ai-chat-block-title"><span class="codicon codicon-git-commit"></span> Git Commit Message</span>
@@ -1548,19 +1530,16 @@
                                         </div>
                                     </div>
                                 </div>
-                                <div id="ai-chat-missing-files-banner" class="ai-chat-banner ai-chat-banner-info" hidden>
-                                    <span id="ai-chat-missing-files-text"></span>
-                                    <div class="ai-chat-banner-actions">
-                                        <vscode-button id="btn-ai-chat-attach-missing-to-refs" appearance="secondary" data-tooltip="Attach detected missing files directly to References → External Files">Attach to References</vscode-button>
-                                        <vscode-button id="btn-ai-chat-attach-missing-and-resend" appearance="primary" data-tooltip="Attach detected missing files to References and re-send in the active chat session">Attach &amp; Re-send</vscode-button>
-                                        <vscode-button id="btn-ai-chat-add-missing-files" appearance="secondary">Add to Export</vscode-button>
-                                        <vscode-button id="btn-ai-chat-add-missing-and-switch" appearance="secondary">Add &amp; Open Export</vscode-button>
-                                        <label class="ai-chat-checkbox-label" for="ai-chat-missing-attach-manifest">
-                                            <input id="ai-chat-missing-attach-manifest" type="checkbox" />
-                                            <span>Attach as YAML manifest</span>
-                                        </label>
-                                        <vscode-button id="btn-ai-chat-ignore-missing" appearance="secondary" class="ai-chat-banner-ignore">Ignore</vscode-button>
+
+                                <div id="ai-chat-quick-footer" class="ai-chat-quick-footer">
+                                    <div class="ai-chat-quick-header">
+                                        <span class="ai-chat-block-title"><span class="codicon codicon-comment"></span> Quick Message</span>
+                                        <span class="ai-chat-hint-inline">Cmd/Ctrl+Enter</span>
+                                        <button id="btn-ai-chat-quick-send" type="button" class="btn-run-custom ai-chat-send-btn" data-tooltip="Send without context or output, with the attached references" disabled>
+                                            <span class="codicon codicon-send"></span><span>Send</span>
+                                        </button>
                                     </div>
+                                    <textarea id="ai-chat-quick-message" class="ai-chat-textarea ai-chat-textarea-quick" rows="2" aria-label="Quick message" placeholder="Ask a follow-up... (:: for emoji, paste a file or image to attach it)"></textarea>
                                 </div>
                             </div>
                             <!-- END: components/webview/ai-chat-tab/blocks/llm-result-pane.html -->

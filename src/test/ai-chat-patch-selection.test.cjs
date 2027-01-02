@@ -650,9 +650,11 @@ test('patch selection retains edited commit messages and disables applied patche
         assert.equal(await page.locator('[data-history-id="first"] .ai-chat-bubble-commit').innerText(), 'Typed');
         await page.evaluate(() => tab.llmResultPane.renderThread(tab.state.sessionEntries, 'first'));
         assert.equal(await page.evaluate(() => document.activeElement.id), 'ai-chat-commit-message');
-        await page.evaluate(() => tab.llmResultPane.setViewMode('raw'));
+        // With no response card to hold it, the Git Commit block is not shown at all.
+        await page.evaluate(() => tab.llmResultPane.renderThread([], ''));
         assert.equal(await footerHost(), 'ai-chat-result-resizer');
-        await page.evaluate(() => tab.llmResultPane.setViewMode('thread'));
+        assert.equal(await commit.isVisible(), false);
+        await page.evaluate(() => tab.llmResultPane.renderThread(tab.state.sessionEntries, 'first'));
         assert.equal(await footerHost(), 'first');
         for (const theme of ['classic', 'calm', 'pastel']) {
             const style = await page.evaluate((theme) => {
@@ -680,12 +682,7 @@ test('patch selection retains edited commit messages and disables applied patche
             <= document.getElementById('ai-chat-commit-footer').getBoundingClientRect().bottom), 'card footer grows with it');
         await page.evaluate(() => tab.llmResultPane.renderThread(tab.state.sessionEntries, 'first'));
         assert.equal((await commit.boundingBox()).height, resized);
-        await page.evaluate(() => tab.llmResultPane.setViewMode('raw'));
-        assert.ok((await commit.boundingBox()).height < 128, 'pane footer ignores the card height');
-        await page.evaluate(() => {
-            tab.llmResultPane.setViewMode('thread');
-            document.getElementById('ai-chat-commit-footer').style.flex = '';
-        });
+        await page.evaluate(() => { document.getElementById('ai-chat-commit-footer').style.flex = ''; });
         await page.evaluate(() => {
             if (aiChatViewStyle === null) aiChatView.removeAttribute('style');
             else aiChatView.setAttribute('style', aiChatViewStyle);
@@ -825,7 +822,6 @@ test('patch selection retains edited commit messages and disables applied patche
             const entry = { id: 'script-entry', patchText, rawResponse: patchText, status: 'received' };
             tab.state.sessionEntries = [entry];
             tab.state.activeSelectedHistoryId = entry.id;
-            tab.llmResultPane.setViewMode('thread');
             tab.llmResultPane.renderThread(tab.state.sessionEntries, entry.id);
         }, scriptPatch);
         const validationScript = page.locator('[data-history-id="script-entry"] .ai-chat-validation-script-card');
@@ -863,6 +859,47 @@ test('patch selection retains edited commit messages and disables applied patche
             }, theme);
             assert.notEqual(background, 'rgba(0, 0, 0, 0)', theme);
         }
+
+        // Quick message: Cmd/Ctrl+Enter sends the text alone, and the draft clears once the host records it.
+        await page.evaluate(() => {
+            const view = document.getElementById('view-main-ai-chat');
+            view.style.cssText = 'display:flex;height:700px;width:900px';
+            messages.length = 0;
+            delete tab.runPrompt; // restore the real method after the Fix in Chat stub
+            tab.state.isBusy = false;
+            tab.state.sessionEntries = [{ id: 'copied', executionMode: 'clipboard', expectedText: 'earlier', status: 'sent' }];
+            tab.state.activeSelectedHistoryId = tab.state.activeHistoryId = 'copied';
+            document.getElementById('ai-chat-context-text').value = 'ignored context';
+            document.getElementById('ai-chat-output-text').value = 'ignored output';
+            tab.llmResultPane.renderThread(tab.state.sessionEntries, 'copied');
+        });
+        const runRequests = () => page.evaluate(() => messages.filter((m) => m.command === 'aiChatRunPrompt').map((m) => m.request));
+        await page.locator('[data-history-id="copied"] [data-thread-action="paste-dock"]').click();
+        assert.deepEqual(await page.evaluate(() => messages.find((m) => m.command === 'aiChatParseResponse')),
+            { command: 'aiChatParseResponse', fromClipboard: true, saveToHistory: true, historyId: 'copied' });
+        const quick = page.locator('#ai-chat-quick-message');
+        const quickSend = page.locator('#btn-ai-chat-quick-send');
+        assert.equal(await quickSend.isDisabled(), true);
+        const quickBefore = (await quick.boundingBox()).height;
+        const handle = await page.locator('#ai-chat-result-resizer').boundingBox();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(handle.x + handle.width / 2, handle.y - 100, { steps: 4 });
+        await page.mouse.up();
+        assert.ok((await quick.boundingBox()).height >= quickBefore + 80, 'the quick message block is resizable');
+        await quick.fill('And now?');
+        await quick.press('Control+Enter');
+        const [request] = await runRequests();
+        assert.deepEqual([request.expectedText, request.contextText, request.outputText, request.injectSkills],
+            ['And now?', '', '', []]);
+        assert.equal(await quick.inputValue(), 'And now?');
+        await page.evaluate((expectedText) => tab.handleMessage({
+            command: 'aiChatRunStarted',
+            historyEntry: { id: 'quick', expectedText, status: 'sent' }
+        }), request.expectedText);
+        assert.equal(await quick.inputValue(), '');
+        assert.equal((await page.locator('[data-history-id="quick"] .ai-chat-prompt-expected').innerText()).replace(/\s+/g, ' ').trim(),
+            '<expected> And now?');
     } finally {
         await browser.close();
     }

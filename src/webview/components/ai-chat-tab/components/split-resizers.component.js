@@ -32,7 +32,7 @@ export function initSplitPane() {
 
 export function initResultVerticalSplit() {
     const resizer = el('ai-chat-result-resizer');
-    const footer = el('ai-chat-commit-footer');
+    const footer = el('ai-chat-quick-footer');
     const rightPane = el('ai-chat-split-right');
     if (!resizer || !footer || !rightPane) {
         return;

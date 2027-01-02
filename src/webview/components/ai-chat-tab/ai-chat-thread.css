@@ -24,43 +24,6 @@ body {
     --ai-bubble-llm-fg: var(--vscode-foreground);
 }
 
-.ai-chat-view-switch {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px;
-    border-radius: 6px;
-    border: 1px solid var(--ai-border-subtle, var(--vscode-panel-border));
-    background: var(--ai-tint-stone, var(--vscode-sideBar-background));
-    gap: 2px;
-}
-
-.ai-chat-view-switch-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 22px;
-    padding: 0 8px;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--vscode-descriptionForeground);
-    font-family: var(--vscode-font-family);
-    font-size: 11px;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.ai-chat-view-switch-btn:hover {
-    color: var(--vscode-foreground);
-}
-
-.ai-chat-view-switch-btn.is-active {
-    background: var(--ai-surface, var(--vscode-editor-background));
-    border-color: var(--ai-border-hairline, var(--vscode-panel-border));
-    color: var(--vscode-foreground);
-    box-shadow: var(--ai-shadow-xs, none);
-}
-
 .ai-chat-thread-wrap {
     flex: 1 1 0;
     min-height: 0;
@@ -70,11 +33,6 @@ body {
     border-radius: var(--ai-radius-md, 8px);
     background: var(--ai-surface, var(--vscode-editor-background));
     overflow: hidden;
-}
-
-.ai-chat-thread-wrap[hidden],
-.ai-chat-patch-wrapper[hidden] {
-    display: none !important;
 }
 
 .ai-chat-thread-list {
@@ -407,9 +365,6 @@ body.vscode-high-contrast .ai-chat-root { --ai-border-emerald: var(--vscode-cont
 .ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-body { flex-wrap: wrap; }
 .ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-commit-footer-body > :first-child { flex: 1 1 200px; }
 .ai-chat-bubble-llm > .ai-chat-commit-footer .ai-chat-textarea-commit { height: auto; min-height: 68px; max-height: 60vh; resize: vertical; }
-/* Back at the bottom of the pane the textarea fills the footer, whatever height was dragged in a card. */
-.ai-chat-pane-right > .ai-chat-commit-footer .ai-chat-textarea-commit { height: 100% !important; }
-.ai-chat-pane-right:has(.ai-chat-bubble-llm > .ai-chat-commit-footer) #ai-chat-result-resizer { display: none; }
 .ai-chat-bubble-files { display: flex; flex-wrap: wrap; gap: 4px; }
 .ai-chat-diff-details { border: 1px solid var(--ai-border-hairline, var(--vscode-panel-border)); border-radius: 6px; background: var(--vscode-editor-background); overflow: hidden; }
 .ai-chat-diff-details > summary { display: flex; align-items: center; gap: 5px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; }

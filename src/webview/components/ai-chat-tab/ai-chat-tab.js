@@ -211,7 +211,8 @@ export class AiChatTab {
                     this.state.activeSelectedHistoryId = entryId;
                     this.state.activeHistoryId = entryId;
                 },
-                onFixThreadError: (entry, errInfo) => this.fixThreadErrorInChat(entry, errInfo)
+                onFixThreadError: (entry, errInfo) => this.fixThreadErrorInChat(entry, errInfo),
+                onQuickSend: (text) => this.runPrompt(undefined, [], text)
         });
 
         this.historyDrawer = new HistoryDrawerComponent(this.state, {
@@ -263,7 +264,8 @@ export class AiChatTab {
             const targets = [
                 { id: 'ai-chat-context-text', block: 'context' },
                 { id: 'ai-chat-expected-text', block: 'expected' },
-                { id: 'ai-chat-output-text', block: 'output' }
+                { id: 'ai-chat-output-text', block: 'output' },
+                { id: 'ai-chat-quick-message' }
             ];
             targets.forEach(({ id, block }) => {
                 const textarea = el(id);
@@ -286,7 +288,8 @@ export class AiChatTab {
                         return;
                     }
                     const pasted = e.clipboardData?.getData('text/plain') || '';
-                    if (!pasted) return;
+                    // The quick message takes pasted text as-is; only prompt blocks split it.
+                    if (!pasted || !block) return;
                     const extracted = extractPromptBlockFromText(pasted, block);
                     if (!extracted.hasAnyBlock) return;
                     e.preventDefault();
@@ -305,7 +308,7 @@ export class AiChatTab {
                         && e.shiftKey
                         && !e.altKey
                         && (e.code === 'KeyV' || String(e.key || '').toLowerCase() === 'v');
-                    if (!isMultiPaste) return;
+                    if (!isMultiPaste || !block) return;
                     e.preventDefault();
                     e.stopPropagation();
                     bridge.postMessage('aiChatReadClipboardMultiPaste', {
@@ -484,8 +487,14 @@ export class AiChatTab {
         this.llmResultPane.refreshActionButtons();
     }
 
-    collectPromptRequest(overrideExpected) {
-        const promptFields = this.contextPromptTab.collectPromptFields(overrideExpected);
+    collectPromptRequest(overrideExpected, quickMessage) {
+        // A quick message is the <expected> content alone: no context, output contract, or output skills.
+        const promptFields = quickMessage === undefined
+            ? this.contextPromptTab.collectPromptFields(overrideExpected)
+            : {
+                contextPresetId: '', contextText: '', expectedPresetId: '', expectedText: quickMessage,
+                outputPresetId: '', outputText: '', injectSkills: []
+            };
         const references = this.referencesTab.collectSelection();
         references.extraSkillIds = [...new Set([...references.extraSkillIds, ...promptFields.injectSkills])];
         return {
@@ -500,13 +509,13 @@ export class AiChatTab {
                 references,
                 reattachedFilePaths: [...this.state.reattachedFilePaths],
                 reattachedSkillIds: [...this.state.reattachedSkillIds],
-                includeExchangeContext: Boolean(this.state.includeExchangeContext),
+                includeExchangeContext: quickMessage === undefined && Boolean(this.state.includeExchangeContext),
                 exchangeContextMode: this.state.exchangeContextMode === 'full' ? 'full' : 'compact',
                 isForkedSession: Boolean(this.state.activeSession?.isForked)
         };
     }
 
-    runPrompt(overrideExpected, requiredFixFiles = []) {
+    runPrompt(overrideExpected, requiredFixFiles = [], quickMessage) {
         if (this.state.isBusy) return;
         if (this.state.pendingClipboardImages > 0) {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Wait for pasted images to finish saving before sending.' });
@@ -516,7 +525,7 @@ export class AiChatTab {
             bridge.postMessage('showNotification', { type: 'warn', text: 'Wait for pasted files to finish attaching before sending.' });
             return;
         }
-        const request = this.collectPromptRequest(overrideExpected);
+        const request = this.collectPromptRequest(overrideExpected, quickMessage);
         if (requiredFixFiles.length) request.requiredFixFiles = requiredFixFiles;
         if (this.getActiveCapabilities().referenceInjection === 'inline-envelope'
             && !['vscode-lm', 'ollama'].includes(this.getActiveCapabilities().transport)
@@ -538,6 +547,7 @@ export class AiChatTab {
             return;
         }
         const target = this.headerToolbar.getSelectedTarget();
+        this.llmResultPane.quickMessage.markSending(quickMessage);
         this.llmResultPane.startStreaming();
         this.leftTabsNav.switchTo('terminal');
             this.updateProgressScreenshotButton('');
@@ -919,6 +929,7 @@ export class AiChatTab {
                 break;
             }
                 case 'aiChatRunStarted':
+                    this.llmResultPane.quickMessage.confirmSent();
                     if (message.historyEntry) {
                         this.state.activeHistoryId = message.historyEntry.id || '';
                         this.state.activeSelectedHistoryId = this.state.activeHistoryId;

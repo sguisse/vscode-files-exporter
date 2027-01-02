@@ -16,11 +16,9 @@ export class CommitFooterComponent {
     }
 
     updateMode({ isStdResponse }) {
-        const resizer = el('ai-chat-result-resizer');
         const commitFooter = el('ai-chat-commit-footer');
         const commitEl = el('ai-chat-commit-message');
 
-        if (resizer) resizer.hidden = isStdResponse;
         if (commitFooter) commitFooter.hidden = isStdResponse;
         if (commitEl) commitEl.disabled = isStdResponse;
     }

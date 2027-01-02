@@ -5,8 +5,8 @@ const TEXTAREA_LABELS = {
     'ai-chat-context-text': 'Context',
     'ai-chat-expected-text': 'Expected prompt',
     'ai-chat-output-text': 'Output contract',
-    'ai-chat-patch-output': 'Git Patch / LLM Response',
     'ai-chat-commit-message': 'Git Commit Message',
+    'ai-chat-quick-message': 'Quick message',
     'ai-chat-skill-description': 'Skill description',
     'ai-chat-skill-instructions': 'Skill instructions',
     'ai-chat-preset-content': 'Preset content'
@@ -26,7 +26,7 @@ export function initTextareaCopyButtons() {
             wrap.classList.add('is-grow');
         }
         if (
-            textarea.classList.contains('ai-chat-textarea-patch') ||
+            textarea.classList.contains('ai-chat-textarea-quick') ||
             textarea.classList.contains('ai-chat-textarea-commit')
         ) {
             wrap.classList.add('is-fill');

@@ -320,7 +320,7 @@ function buildFullExchangeCopyPayload(entry, turnNum, primaryErr) {
 }
 
 export class ConversationThreadComponent {
-    constructor(state, { renderMarkdown, onSelectEntry, onParse, onPreviewDiff, onRevert, onRateEntry, onForkEntry, onOpenInDock, onOpenPasteDock, onFixError, onCollapseStateChanged, onMissingAction, onRunValidationScript } = {}) {
+    constructor(state, { renderMarkdown, onSelectEntry, onParse, onPreviewDiff, onRevert, onRateEntry, onForkEntry, onPasteReply, onFixError, onCollapseStateChanged, onMissingAction, onRunValidationScript } = {}) {
         this.state = state;
         this.renderMarkdown = renderMarkdown || ((md) => `<pre>${escapeHtml(md)}</pre>`);
         this.onSelectEntry = onSelectEntry;
@@ -329,8 +329,7 @@ export class ConversationThreadComponent {
         this.onRevert = onRevert;
         this.onRateEntry = onRateEntry;
         this.onForkEntry = onForkEntry;
-        this.onOpenInDock = onOpenInDock;
-        this.onOpenPasteDock = onOpenPasteDock;
+        this.onPasteReply = onPasteReply;
         this.onFixError = onFixError;
         this.onCollapseStateChanged = onCollapseStateChanged;
         this.onMissingAction = onMissingAction;
@@ -375,13 +374,11 @@ export class ConversationThreadComponent {
                 const action = actionBtn.dataset.threadAction;
                 const entryId = actionBtn.dataset.entryId || '';
                 const entry = this.lastEntries.find((item) => item && item.id === entryId);
-                if (action === 'paste-dock') {
-                    this.onOpenPasteDock?.();
-                    return;
-                }
                 if (!entry) return;
                 if (actionBtn.disabled) return;
-                if (action === 'parse') {
+                if (action === 'paste-dock') {
+                    this.onPasteReply?.(entry);
+                } else if (action === 'parse') {
                     this.onParse?.(entry);
                 } else if (action === 'preview-diff') {
                     this.onPreviewDiff?.(entry);
@@ -467,8 +464,6 @@ export class ConversationThreadComponent {
                         collapseOlder: this.collapseOlder,
                         preserveScroll: true
                     });
-                } else if (action === 'open-dock') {
-                    this.onOpenInDock?.(entry);
                 }
                 return;
             }
@@ -616,13 +611,13 @@ export class ConversationThreadComponent {
         this.refreshActionButtons(selectedId);
     }
 
-    // The single Git Commit block sits in the footer of the selected Response Card, else at the bottom of the pane.
+    // The Git Commit block lives in the selected Response Card; in the pane it is only parked (hidden by CSS).
     dockCommitFooter() {
         const footer = el('ai-chat-commit-footer');
         const resizer = el('ai-chat-result-resizer');
         if (!footer || !resizer) return;
         const selectedId = this.state.activeSelectedHistoryId || this.state.activeHistoryId;
-        const card = selectedId && this.state.resultViewMode !== 'raw'
+        const card = selectedId
             ? el('ai-chat-thread-list')?.querySelector(`.ai-chat-bubble-llm[data-entry-id="${CSS.escape(selectedId)}"]`)
             : null;
         if (card ? footer.parentElement === card : footer.previousElementSibling === resizer) return;
@@ -724,8 +719,7 @@ export class ConversationThreadComponent {
             const hint = entry?.executionMode === 'clipboard'
                 ? 'Prompt copied to clipboard. Paste the LLM reply to attach it to this turn.'
                 : 'No response captured for this turn.';
-            return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;
-        }
+            return `<div class="ai-chat-bubble-placeholder"><span>${escapeHtml(hint)}</span><button type="button" class="ai-chat-bubble-inline-btn" data-thread-action="paste-dock" data-entry-id="${escapeAttr(entry.id)}" data-tooltip="Parse the reply currently in the clipboard"><span class="codicon codicon-clippy" aria-hidden="true"></span><span>Paste Reply</span></button></div>`;        }
         if (this.rawBubbleIds.has(entry.id)) {
             return `${errorCardHtml}<pre class="ai-chat-bubble-raw"><code>${linkifyPlainTextToSafeHtml(raw || patch)}</code></pre>`;
         }
@@ -948,7 +942,7 @@ export class ConversationThreadComponent {
         const focused = footer?.contains(document.activeElement) ? document.activeElement : null;
         if (footer && listEl.contains(footer)) el('ai-chat-result-resizer')?.after(footer);
         if (this.lastEntries.length === 0) {
-            listEl.innerHTML = '<div class="ai-chat-thread-empty"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span><div class="ai-chat-thread-empty-title">Conversation Thread</div><p>Send a prompt from <strong>&lt;context&gt;</strong> + <strong>&lt;expected&gt;</strong> + <strong>&lt;output&gt;</strong>, or switch to <strong>Raw / Paste</strong> to parse a manual reply.</p></div>';
+            listEl.innerHTML = '<div class="ai-chat-thread-empty"><span class="codicon codicon-comment-discussion" aria-hidden="true"></span><div class="ai-chat-thread-empty-title">Conversation Thread</div><p>Send a prompt from <strong>&lt;context&gt;</strong> + <strong>&lt;expected&gt;</strong> + <strong>&lt;output&gt;</strong>, or type a Quick Message below.</p></div>';
             return;
         }
         const total = this.lastEntries.length;

@@ -1875,7 +1875,13 @@ export class AiChatHandler {
     }
 
     private async handleParseResponse(message: any): Promise<void> {
-        const rawResponse = String(message.rawResponse || '');
+        const rawResponse = message.fromClipboard
+            ? await vscode.env.clipboard.readText()
+            : String(message.rawResponse || '');
+        if (message.fromClipboard && !rawResponse.trim()) {
+            vscode.window.showWarningMessage('The clipboard has no text. Copy the LLM reply, then use Paste Reply again.');
+            return;
+        }
         const parsed = parseAiChatResponse(rawResponse);
         let historyEntry = undefined;
 

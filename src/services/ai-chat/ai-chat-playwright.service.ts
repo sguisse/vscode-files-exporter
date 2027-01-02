@@ -220,13 +220,27 @@ export class AiChatPlaywrightService {
                 .filter(Boolean)
         ));
 
+        const pickerExclude = /upload|import|add|ajouter|tool|outil|micro|voice|dictat|send|envoyer|feedback|commentaire/i;
+
+        // Reads the picker button only ("Neon Élevé", "Helium", "Auto"); nothing is clicked.
+        const compact = (text: string) => text.normalize('NFC').replace(/keyboard_arrow_down|arrow_drop_down|expand_more|\s+/g, '').toLowerCase();
+        const readSelection = async (): Promise<{ label: string; modelOk: boolean; levelOk: boolean }> => {
+            const match = await this.findFirstVisibleMatch(page, pickerSelectors, 1500, pickerExclude);
+            const text = match ? await match.locator.innerText().catch(() => '') : '';
+            const shown = compact(text);
+            const models = [option.model, ...option.modelMatchTexts].filter(Boolean).map(compact);
+            const levels = ['', ...modelsConfig.options.flatMap((o) => o.levelMatchTexts).map(compact)];
+            return {
+                label: text.replace(/\s+/g, ' ').trim(),
+                modelOk: models.some((model) => levels.some((level) => shown === model + level)),
+                levelOk: models.some((model) => option.levelMatchTexts.some((level) => shown === model + compact(level)))
+            };
+        };
+        const needsLevel = option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0;
+        const levelAlreadyOk = (label: string) => options.onLog?.(`No need to change LLM level, already OK ("${label}").`, 'info');
+
         const openPicker = async (): Promise<boolean> => {
-            const match = await this.findFirstVisibleMatch(
-                page,
-                pickerSelectors,
-                1500,
-                /upload|import|add|ajouter|tool|outil|micro|voice|dictat|send|envoyer|feedback|commentaire/i
-            );
+            const match = await this.findFirstVisibleMatch(page, pickerSelectors, 1500, pickerExclude);
             if (match) {
                 const btnText = (await match.locator.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
                 options.onLog?.(`[debug] Clicking model picker (${match.selector}, text="${btnText}")`, 'debug');
@@ -248,27 +262,48 @@ export class AiChatPlaywrightService {
             return false;
         };
 
+        const current = await readSelection();
+        if (current.modelOk) {
+            options.onLog?.(`No need to change LLM, already OK ("${current.label}").`, 'info');
+            if (!needsLevel) {
+                return;
+            }
+            if (current.levelOk) {
+                levelAlreadyOk(current.label);
+                return;
+            }
+        }
+
         options.onLog?.(`[debug] Selecting model "${option.label}"...`, 'debug');
         if (!(await openPicker())) {
             options.onLog?.(`Model picker button not found; keeping current model instead of "${option.label}".`, 'warn');
             return;
         }
 
-        const modelItem = await this.findVisibleMenuItemByTexts(page, option.modelMatchTexts, 2000);
-        if (!modelItem) {
-            const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
-            if (overlayText.trim()) {
-                options.onLog?.(`[debug] Opened overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 200)}`, 'debug');
+        if (!current.modelOk) {
+            const modelItem = await this.findVisibleMenuItemByTexts(page, option.modelMatchTexts, 2000);
+            if (!modelItem) {
+                const overlayText = await page.locator('.cdk-overlay-pane').first().innerText().catch(() => '');
+                if (overlayText.trim()) {
+                    options.onLog?.(`[debug] Opened overlay text: ${overlayText.replace(/\s+/g, ' ').trim().slice(0, 200)}`, 'debug');
+                }
+                options.onLog?.(`Model menu item not found for "${option.label}"; closing menu.`, 'warn');
+                await page.keyboard.press('Escape');
+                return;
             }
-            options.onLog?.(`Model menu item not found for "${option.label}"; closing menu.`, 'warn');
-            await page.keyboard.press('Escape');
-            return;
-        }
-        await modelItem.locator.click();
-        await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 300);
-        options.onLog?.(`[debug] Selected model item "${modelItem.text}".`, 'debug');
+            await modelItem.locator.click();
+            await page.waitForTimeout(isGemini ? GEMINI_MODEL_CHANGE_SETTLE_MS : 300);
+            options.onLog?.(`[debug] Selected model item "${modelItem.text}".`, 'debug');
 
-        if (option.levelMatchTexts.length > 0 && modelsConfig.levelMenuTexts.length > 0) {
+            // Gemini can keep the level across a model change.
+            const updated = needsLevel ? await readSelection() : undefined;
+            if (updated?.levelOk) {
+                levelAlreadyOk(updated.label);
+                return;
+            }
+        }
+
+        if (needsLevel) {
             let levelTrigger = await this.findVisibleMenuItemByTexts(page, modelsConfig.levelMenuTexts, 700);
             let levelItem = !levelTrigger
                 ? await this.findVisibleMenuItemByTexts(page, option.levelMatchTexts, 350)
@@ -1283,6 +1318,7 @@ export class AiChatPlaywrightService {
             headless: options.headless,
             idleTimeoutMs: options.idleTimeoutMs
         });
+        let trace: ReturnType<AiChatPlaywrightService['traceGeminiReply']> | undefined;
 
         try {
             const currentUrl = page.url();
@@ -1359,6 +1395,12 @@ export class AiChatPlaywrightService {
             }
 
             await page.waitForTimeout(500);
+            if (new URL(target.baseUrl).hostname === 'gemini.google.com') {
+                const picker = await this.findVisibleNow(page, options.targetModelsConfig?.pickerSelectors ?? []);
+                const label = (await picker?.locator?.innerText().catch(() => ''))?.replace(/\s+/g, ' ').trim() || 'unknown';
+                options.onLog?.(`[gemini] Sending from ${page.url()} with model "${label}"`, 'debug');
+                trace = this.traceGeminiReply(page, options.onLog);
+            }
             const sendMatch = await this.findFirstVisibleMatch(
                 page,
                 target.selectors.sendButton,
@@ -1473,7 +1515,7 @@ export class AiChatPlaywrightService {
                         options.onProgress?.({ step: 4, total: 5, label: 'Thinking / searching', detail: `${elapsedSec}s`, state: 'running' });
                     }
                     options.onLog?.(
-                        `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s`,
+                        `[debug] poll: responses=${currentCount} (before=${beforeCount}), chars=${currentText.length}, stop=${stopMatch ? stopMatch.selector : 'none'}, elapsed=${elapsedSec}s${trace ? `, ${trace.state()}` : ''}`,
                         'debug'
                     );
                     if (!latestText && !sawThinkingOverlay) {
@@ -1517,7 +1559,8 @@ export class AiChatPlaywrightService {
 
             if (!latestText) {
                 const shot = await this.captureDebugScreenshot(page, options.debugDir, 'ai-chat-empty-response');
-                throw new Error(`No response captured from ${target.name}.${shot ? ` Screenshot: ${shot}` : ''}`);
+                const network = trace ? ` Network: ${trace.state()}.` : '';
+                throw new Error(`No response captured from ${target.name}.${network}${shot ? ` Screenshot: ${shot}` : ''}`);
             }
 
             options.onProgress?.({ step: 5, total: 5, label: 'Parse response', detail: `${latestText.length} chars`, state: 'running' });
@@ -1556,10 +1599,44 @@ export class AiChatPlaywrightService {
             const msg = err instanceof Error ? err.message : String(err);
             throw new Error(`${msg}${shot && !msg.includes('Screenshot:') ? ` (Debug screenshot: ${shot})` : ''}`);
         } finally {
+            trace?.dispose();
             if (this.activeController === controller) {
                 this.activeController = undefined;
             }
         }
+    }
+
+    // Gemini produces a reply with one StreamGenerate call; its fate tells a capture problem from a server stall.
+    private traceGeminiReply(
+        page: PlaywrightPageLike,
+        log: AiChatPlaywrightOptions['onLog']
+    ): { state: () => string; dispose: () => void } {
+        const events = page as unknown as {
+            on?: (event: string, listener: (arg: any) => void) => void;
+            off?: (event: string, listener: (arg: any) => void) => void;
+        };
+        const startedAt = Date.now();
+        const elapsed = () => `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
+        let state = 'StreamGenerate not sent';
+        const note = (request: any, next: string) => {
+            if (!String(request.url()).includes('/StreamGenerate')) {
+                return;
+            }
+            state = `StreamGenerate ${next} at ${elapsed()}`;
+            log?.(`[gemini] ${state}`, 'debug');
+        };
+        const listeners: Record<string, (arg: any) => void> = {
+            request: (request) => note(request, 'sent'),
+            response: (response) => note(response.request(), `answered HTTP ${response.status()}, still streaming`),
+            requestfinished: (request) => note(request, 'completed'),
+            requestfailed: (request) => note(request, `failed (${request.failure()?.errorText})`),
+            pageerror: (error) => log?.(`[gemini] page error: ${String(error?.message).slice(0, 200)}`, 'debug')
+        };
+        Object.entries(listeners).forEach(([event, listener]) => events.on?.(event, listener));
+        return {
+            state: () => state,
+            dispose: () => Object.entries(listeners).forEach(([event, listener]) => events.off?.(event, listener))
+        };
     }
 
     private async readFieldValue(page: PlaywrightPageLike, selectors: string[]): Promise<string> {

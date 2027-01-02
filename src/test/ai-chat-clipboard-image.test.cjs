@@ -458,7 +458,7 @@ test('pasting from each prompt block attaches PNGs, preserves text paste, and pr
             });
             tab.referencesTab.countBrokenReferences = () => 0;
             tab.headerToolbar = { getSelectedTarget: () => ({}), updateProgress() {} };
-            tab.llmResultPane = { startStreaming() {} };
+            tab.llmResultPane = { startStreaming() {}, quickMessage: { markSending() {} } };
             tab.leftTabsNav = { switchTo() {} };
             tab.updateProgressScreenshotButton = () => {};
             tab.setBusy = () => {};

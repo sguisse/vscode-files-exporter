@@ -1,67 +1,9 @@
-import { bridge } from '../../../../js/core/vscode.bridge.js';
 import { escapeHtml, escapeAttr } from '../../../../js/core/dom-safe.js';
-import { BACKTICKS_3, el } from '../../ai-chat-state.js';
 
+// Holds the selected response (the patch text that Apply reads) and renders markdown for the thread cards.
 export class ResponseViewerComponent {
-    constructor(state, { onInputChanged, onPasteParse, onClearRequested } = {}) {
-        this.state = state;
-        this.onInputChanged = onInputChanged;
-        this.onPasteParse = onPasteParse;
-        this.onClearRequested = onClearRequested;
-    }
-
-    init() {
-        const patchEl = el('ai-chat-patch-output');
-        const htmlEl = el('ai-chat-response-html');
-
-        patchEl?.addEventListener('input', () => {
-            this.onInputChanged?.();
-        });
-        patchEl?.addEventListener('paste', () => {
-            setTimeout(() => {
-                const raw = patchEl.value || '';
-                if (raw.includes(BACKTICKS_3) || /^diff --git /m.test(raw)) {
-                    this.onPasteParse?.();
-                }
-            }, 30);
-        });
-        htmlEl?.addEventListener('paste', (e) => {
-            const pasted = e.clipboardData?.getData('text/plain') || '';
-            if (!pasted) return;
-            e.preventDefault();
-            if (patchEl) {
-                patchEl.value = pasted;
-            }
-            this.state.rawViewOverride = false;
-            this.state.isStreamingResponse = false;
-            this.onPasteParse?.();
-        });
-        el('btn-ai-chat-clear-response-html')?.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            this.onClearRequested?.();
-        });
-
-        const htmlCopyBtn = el('btn-ai-chat-copy-response-html');
-        let htmlCopyResetTimer = null;
-        htmlCopyBtn?.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const text = String(htmlEl?.innerText || htmlEl?.textContent || '')
-                .replace(/\r\n/g, '\n')
-                .trim();
-            bridge.postMessage('aiChatCopyText', { text, label: 'LLM Response' });
-            if (text) {
-                const icon = htmlCopyBtn.querySelector('.codicon');
-                htmlCopyBtn.classList.add('is-copied');
-                if (icon) icon.className = 'codicon codicon-check';
-                if (htmlCopyResetTimer) clearTimeout(htmlCopyResetTimer);
-                htmlCopyResetTimer = setTimeout(() => {
-                    htmlCopyBtn.classList.remove('is-copied');
-                    if (icon) icon.className = 'codicon codicon-copy';
-                }, 1500);
-            }
-        });
+    constructor() {
+        this.value = '';
     }
 
     formatInlineMarkdown(raw) {
@@ -193,56 +135,11 @@ export class ResponseViewerComponent {
         return out.join('');
     }
 
-    renderHtml(rawText, streaming = false) {
-        const htmlEl = el('ai-chat-response-html');
-        if (!htmlEl) return;
-        const wasNearBottom = (htmlEl.scrollHeight - htmlEl.scrollTop - htmlEl.clientHeight) < 48;
-        const text = String(rawText || '');
-        htmlEl.innerHTML = text.trim() ? this.renderMarkdownToSafeHtml(text) : '';
-        htmlEl.classList.toggle('is-streaming', Boolean(streaming));
-        if (streaming && wasNearBottom) {
-            htmlEl.scrollTop = htmlEl.scrollHeight;
-        }
-    }
-
-    stopStreamingIndicator() {
-        el('ai-chat-response-html')?.classList.remove('is-streaming');
-    }
-
-    updateMode({ isStdResponse, showHtml }) {
-        const htmlWrap = el('ai-chat-response-html-wrap');
-        const patchEl = el('ai-chat-patch-output');
-        if (htmlWrap) {
-            htmlWrap.hidden = !showHtml;
-        }
-        if (patchEl) {
-            const label = isStdResponse ? 'LLM Response' : 'Git Patch / LLM Response';
-            patchEl.dataset.copyLabel = label;
-            const copyBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-copy-btn');
-            if (copyBtn) {
-                copyBtn.setAttribute('aria-label', `Copy ${label} to clipboard`);
-                copyBtn.setAttribute('data-tooltip', `Copy ${label} to clipboard`);
-            }
-            const clearBtn = patchEl.parentElement?.querySelector('.ai-chat-textarea-clear-btn');
-            if (clearBtn) {
-                clearBtn.setAttribute('aria-label', `Clear ${label}`);
-                clearBtn.setAttribute('data-tooltip', `Clear ${label}`);
-            }
-        }
-    }
-
     getValue() {
-        return el('ai-chat-patch-output')?.value || '';
+        return this.value;
     }
 
     setValue(text) {
-        const patchEl = el('ai-chat-patch-output');
-        if (patchEl) {
-            patchEl.value = text || '';
-        }
-    }
-
-    focusRaw() {
-        el('ai-chat-patch-output')?.focus();
+        this.value = text || '';
     }
 }

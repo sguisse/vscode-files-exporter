@@ -45,6 +45,40 @@ for (const [host, expectedModelWait, expectedLevelWait] of [
     }
 }
 
+test('reads the picker label first and changes only what is not already selected', async () => {
+    const config = {
+        pickerSelectors: ['picker'], levelMenuTexts: ['level menu'],
+        options: [
+            { model: 'Helium', modelMatchTexts: ['Helium'], levelMatchTexts: ['Bas', 'Low'] },
+            { model: 'Neon', modelMatchTexts: ['Neon'], levelMatchTexts: ['Élevé', 'High'] }
+        ]
+    };
+    const neonHigh = { label: 'Neon - High', model: 'Neon', modelMatchTexts: ['Neon'], levelMatchTexts: ['Élevé', 'High'] };
+    const run = async (labelBefore, labelAfterModel = labelBefore) => {
+        const events = [];
+        const logs = [];
+        let label = labelBefore;
+        const item = (name, onClick = () => {}) => ({ text: name, locator: { click: async () => { events.push(name); onClick(); }, innerText: async () => name } });
+        const service = new AiChatPlaywrightService({});
+        service.findFirstVisibleMatch = async () => ({ selector: 'picker', locator: { ...item('picker').locator, innerText: async () => label } });
+        service.findVisibleMenuItemByTexts = async (_page, texts) => {
+            if (texts[0] === 'Neon') return item('model', () => { label = labelAfterModel; });
+            return texts[0] === 'level menu' ? null : item('level');
+        };
+        await service.selectModelAndLevel({ waitForTimeout: async () => {} }, { baseUrl: 'https://gemini.google.com/app' }, config, neonHigh,
+            { onLog: (line) => { if (line.startsWith('No need')) logs.push(line.split(' (')[0]); } });
+        return { events, logs };
+    };
+    const llmOk = 'No need to change LLM, already OK';
+    const levelOk = 'No need to change LLM level, already OK';
+    for (const shown of ['Neon Élevé', 'NeonÉlevé\nkeyboard_arrow_down']) {
+        assert.deepEqual(await run(shown), { events: [], logs: [llmOk, levelOk] }, shown);
+    }
+    assert.deepEqual(await run('Neon Bas'), { events: ['picker', 'level'], logs: [llmOk] });
+    assert.deepEqual(await run('Helium', 'Neon Élevé'), { events: ['picker', 'model'], logs: [levelOk] });
+    assert.deepEqual(await run('Auto'), { events: ['picker', 'model', 'level'], logs: [] });
+});
+
 test('keeps waiting past the user timeout while the stop button is visible', async () => {
     const page = {
         url: () => 'https://gemini.google.com/app',
